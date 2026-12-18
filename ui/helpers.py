@@ -9,6 +9,7 @@ Imported by app.py (which re-exports them) and by the ui.tabs.* modules.
 This module must NOT import from app or ui.tabs to avoid circular imports.
 """
 
+import hashlib
 import json
 from datetime import datetime
 from pathlib import Path
@@ -23,11 +24,40 @@ from database import (
     get_active_llm_jobs, add_pending_upload, get_session,
 )
 from llm_jobs import submit_job
+from pdf_processor import file_hash
 from translations import t
 
 
 # Maximum allowed file size: 50 MB
 _MAX_FILE_SIZE = 50 * 1024 * 1024
+
+
+def _upload_dest_name(reports_dir: Path, name: str, data: bytes) -> str:
+    """The name under which an upload is stored in the shared ``reports_input/``.
+
+    ``reports_input/`` is shared by all patients and ``Report.filename`` is not
+    unique, so an upload must never overwrite a different file: a lab's generic
+    ``Befund.pdf`` uploaded by patient B used to replace patient A's file, and
+    A's next reprocess then re-extracted B's document into A. A name is reused
+    only when the file there has identical content (a re-upload — the existing
+    SHA-256 dedup then applies as before); otherwise the upload goes to the
+    first free ``name (2).pdf``, ``name (3).pdf``, … — "free" meaning no file on
+    disk and no report row of different content under that name.
+    """
+    digest = hashlib.sha256(data).hexdigest()
+    stem, suffix = Path(name).stem, Path(name).suffix
+    n = 1
+    with get_session() as s:
+        while True:
+            candidate = name if n == 1 else f"{stem} ({n}){suffix}"
+            path = reports_dir / candidate
+            if path.exists():
+                if file_hash(path) == digest:
+                    return candidate
+            elif not s.query(Report).filter(
+                    Report.filename == candidate, Report.file_hash != digest).first():
+                return candidate
+            n += 1
 
 
 def _handle_file_upload(patient_id: int | None = None):
@@ -62,10 +92,13 @@ def _handle_file_upload(patient_id: int | None = None):
         if f.size > _MAX_FILE_SIZE:
             st.warning(f"{t('warning_file_too_large')}: {f.name} ({f.size / (1024*1024):.1f} MB > 50 MB)")
             continue
-        dest = reports_dir / safe_name
-        with open(dest, "wb") as dst:
-            dst.write(f.read())
-        saved.append(safe_name)
+        data = f.read()
+        # Never overwrite a different file under the same name (see
+        # _upload_dest_name); the pending binding below uses the stored name.
+        stored_name = _upload_dest_name(reports_dir, safe_name, data)
+        with open(reports_dir / stored_name, "wb") as dst:
+            dst.write(data)
+        saved.append(stored_name)
     if saved:
         # Bind every saved file to the uploading patient before anything can
         # process it, and count how many are newly queued so the Reports tab can

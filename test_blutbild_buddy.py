@@ -4369,9 +4369,12 @@ class TestReprocessPdfs(unittest.TestCase):
             if p.exists():
                 p.unlink()
         self.session.commit()
+        # The real hash of the file on disk: reprocess only re-extracts a
+        # report whose PDF is still the one it was extracted from.
         report = database.Report(
             patient_id=self.patient.id, filename="reproc.pdf",
-            file_hash="reproc_hash_1", report_date=datetime(2025, 1, 1),
+            file_hash=file_hash(self.pdf_dir / "reproc.pdf"),
+            report_date=datetime(2025, 1, 1),
         )
         self.session.add(report)
         self.session.flush()
@@ -4672,6 +4675,116 @@ class TestReprocessPdfs(unittest.TestCase):
         self.assertEqual(len(dps), 1)
         self.assertEqual(dps[0].ref_low, 99.0)  # never re-extracted
         self.assertNotIn("other.pdf", stored.result_text or "")
+
+    def test_reprocess_same_filename_other_patient_untouched(self):
+        """REGRESSION: a filename is not a report identity.
+
+        Uploads share ``reports_input/``, so another patient's upload named
+        ``reproc.pdf`` used to overwrite this patient's file. Reprocessing then
+        deleted BOTH patients' ``reproc.pdf`` rows (no patient filter) and
+        re-extracted the other patient's PDF into this patient. Now the file on
+        disk must still match the report's hash, and only this patient's rows
+        are touched.
+        """
+        own = self.session.query(database.Report).filter(
+            database.Report.filename == "reproc.pdf").first()
+        own.file_hash = "overwritten_hash"  # the file on disk is no longer ours
+        other_patient = database.get_or_create_patient(self.session, "SameNameOwner")
+        theirs = database.Report(
+            patient_id=other_patient.id, filename="reproc.pdf",
+            file_hash=file_hash(self.pdf_dir / "reproc.pdf"),
+            report_date=datetime(2024, 5, 1),
+        )
+        self.session.add(theirs)
+        self.session.flush()
+        self.session.add(database.DataPoint(
+            report_id=theirs.id, canonical_name="Z", original_name="Z",
+            value=7.0, unit="mg/l", ref_low=99.0, ref_high=100.0,
+        ))
+        self.session.commit()
+        own_id, theirs_id = own.id, theirs.id
+
+        job = self._run_reprocess(patient_id=self.patient.id)
+        self.session.expire_all()
+        stored = database.get_llm_job(self.session, job.id)
+
+        # The other patient's report and data are untouched.
+        r = self.session.get(database.Report, theirs_id)
+        self.assertIsNotNone(r)
+        self.assertEqual(r.patient_id, other_patient.id)
+        dps = self.session.query(database.DataPoint).filter(
+            database.DataPoint.report_id == theirs_id).all()
+        self.assertEqual([(d.canonical_name, d.ref_low) for d in dps], [("Z", 99.0)])
+        # This patient's report is kept as it was, not replaced by their PDF.
+        mine = self.session.query(database.Report).filter(
+            database.Report.patient_id == self.patient.id).all()
+        self.assertEqual([m.id for m in mine], [own_id])
+        dps = self.session.query(database.DataPoint).filter(
+            database.DataPoint.report_id == own_id).all()
+        self.assertEqual([(d.canonical_name, d.ref_low) for d in dps], [("A", 0.5)])
+        self.assertIn("ersetzt", stored.error or stored.result_text or "")
+
+    def test_reprocess_keeps_other_patients_risk_flags(self):
+        """REGRESSION: the risk refresh after a reprocess is patient-scoped.
+
+        An unscoped refresh_risk_flags deleted and rebuilt every patient's
+        flags, dropping the other patient's LLM explanations.
+        """
+        other_patient = database.get_or_create_patient(self.session, "FlagOwner")
+        other = database.Report(
+            patient_id=other_patient.id, filename="other.pdf",
+            file_hash="other_hash_flags", report_date=datetime(2024, 5, 1),
+        )
+        self.session.add(other)
+        self.session.flush()
+        dp = database.DataPoint(
+            report_id=other.id, canonical_name="Ferritin", original_name="Ferritin",
+            value=900.0, unit="ng/ml", ref_low=30.0, ref_high=400.0, is_abnormal=True,
+        )
+        self.session.add(dp)
+        self.session.flush()
+        self.session.add(database.RiskFlag(
+            report_id=other.id, data_point_id=dp.id, category="out-of-range",
+            severity=3, rank=1, description="Ferritin hoch",
+            explanation="LLM-Erklaerung"))
+        self.session.commit()
+        other_id = other.id
+
+        job = self._run_reprocess(patient_id=self.patient.id)
+        self.session.expire_all()
+        self.assertEqual(database.get_llm_job(self.session, job.id).status, "done")
+        flags = self.session.query(database.RiskFlag).filter(
+            database.RiskFlag.report_id == other_id).all()
+        self.assertEqual([(f.description, f.explanation) for f in flags],
+                         [("Ferritin hoch", "LLM-Erklaerung")])
+
+    def test_reprocess_success_keeps_and_regenerates_summary(self):
+        """REGRESSION: a successful reprocess deleted the summaries tied to the
+        re-extracted reports and never replaced them (only a failure restored
+        them). The old summary is now re-linked and a fresh one generated."""
+        report = self.session.query(database.Report).filter(
+            database.Report.filename == "reproc.pdf").first()
+        self.session.query(database.PatientSummary).filter(
+            database.PatientSummary.patient_id == self.patient.id).delete()
+        self.session.add(database.PatientSummary(
+            patient_id=self.patient.id, report_id=report.id,
+            summary_text="alte Zusammenfassung", created_at=datetime(2020, 1, 1)))
+        self.session.commit()
+
+        job = self._run_reprocess(patient_id=self.patient.id)
+        self.session.expire_all()
+        self.assertEqual(database.get_llm_job(self.session, job.id).status, "done")
+        new_report = self.session.query(database.Report).filter(
+            database.Report.filename == "reproc.pdf").first()
+        sums = self.session.query(database.PatientSummary).filter(
+            database.PatientSummary.patient_id == self.patient.id).all()
+        texts = {ps.summary_text: ps.report_id for ps in sums}
+        # The old summary survives, linked to the new report row …
+        self.assertEqual(texts.get("alte Zusammenfassung"), new_report.id)
+        # … and a fresh one (the mocked LLM answers "{}") is the latest.
+        self.assertEqual(len(sums), 2)
+        latest = database.get_latest_patient_summary(self.session, self.patient.id)
+        self.assertEqual(latest.summary_text, "{}")
 
 
 class TestDataQualityParsing(unittest.TestCase):
@@ -8087,6 +8200,53 @@ class TestPatientIsolation(unittest.TestCase):
         self.assertTrue(database.remove_pending_upload(self.session, "a.pdf"))
         self.assertEqual([p.filename for p in database.list_pending_uploads(self.session, b.id)],
                          ["b.pdf"])
+
+    def test_upload_never_overwrites_a_different_file(self):
+        """REGRESSION: uploads went to reports_input/<original name> and silently
+        replaced an existing file — patient B's generic ``Befund.pdf`` overwrote
+        patient A's, so A's next reprocess re-extracted B's document into A.
+        A different file now gets a free name; identical content reuses its name."""
+        import streamlit as st
+        from ui.helpers import _handle_file_upload
+
+        class _Upload:
+            def __init__(self, name, data):
+                self.name, self._data, self.size = name, data, len(data)
+
+            def read(self):
+                return self._data
+
+        a, b = self._patient("Alice"), self._patient("Bob")
+        # A report row whose PDF is gone still owns its name.
+        self._report(a, "Alt.pdf", "hash_of_old_alt")
+        reports_dir = Path(tempfile.mkdtemp(prefix="bb_upload_"))
+
+        def upload(patient, name, data):
+            st.session_state["_uploaded_pdfs"] = [_Upload(name, data)]
+            _handle_file_upload(patient.id)
+
+        try:
+            with patch.object(config, "REPORTS_DIR", str(reports_dir)):
+                upload(a, "Befund.pdf", b"%PDF alice")
+                upload(b, "Befund.pdf", b"%PDF bob")
+                upload(b, "Befund.pdf", b"%PDF bob")  # identical re-upload
+                upload(a, "Alt.pdf", b"%PDF new alt")
+        finally:
+            for k in ("_uploaded_pdfs", "_files_uploaded", "_pending_queued_count"):
+                st.session_state.pop(k, None)
+
+        self.assertEqual((reports_dir / "Befund.pdf").read_bytes(), b"%PDF alice")
+        self.assertEqual((reports_dir / "Befund (2).pdf").read_bytes(), b"%PDF bob")
+        self.assertFalse((reports_dir / "Befund (3).pdf").exists())
+        self.assertFalse((reports_dir / "Alt.pdf").exists())
+        self.assertEqual((reports_dir / "Alt (2).pdf").read_bytes(), b"%PDF new alt")
+        # The patient binding uses the stored name.
+        self.assertEqual(
+            sorted(p.filename for p in database.list_pending_uploads(self.session, a.id)),
+            ["Alt (2).pdf", "Befund.pdf"])
+        self.assertEqual(
+            [p.filename for p in database.list_pending_uploads(self.session, b.id)],
+            ["Befund (2).pdf"])
 
     def test_process_new_pdfs_forces_selected_patient(self):
         """A patient-scoped run processes ONLY that patient's pending uploads and
