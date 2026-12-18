@@ -48,8 +48,10 @@ def _build_xlsx_bytes(df_pivot: pd.DataFrame, date_list: list, marker_col_label:
 
     for row_idx, row_data in enumerate(df_pivot.to_dict("records"), 2):
         marker_value = row_data[marker_col_label]
-        ref_low = row_data.get("Min")
-        ref_high = row_data.get("Max")
+        # The pivot rows are keyed by the SAME translated labels the caller
+        # passed in — the on-screen table and the XLSX share one label source.
+        ref_low = row_data.get(ref_min_label)
+        ref_high = row_data.get(ref_max_label)
 
         # Marker column (left-aligned)
         ws.cell(row=row_idx, column=1, value=marker_value).alignment = Alignment(
@@ -111,14 +113,18 @@ def render_all_values_tab(session, patient, patient_reports):
         date_list = [col_labels[c] for c in columns]
 
         if all_entries and columns:
-            # Build pivot table rows with separate ref min/max columns
+            # Build pivot table rows with separate ref min/max columns.
+            # The reference columns carry the translated labels (same t() keys
+            # the XLSX export uses) — hardcoded "Min"/"Max" showed English
+            # headers in the German UI.
             c_marker = t("col_marker")
+            c_ref_min, c_ref_max = t("col_reference_min"), t("col_reference_max")
             pivot_rows = []
             disabled_by_label = {}
             for cname, unit in all_entries:
                 label = marker_label(cname, unit)
                 ref_low, ref_high = ref_lookup.get((cname, unit), (None, None))
-                row = {c_marker: label, "Min": ref_low, "Max": ref_high}
+                row = {c_marker: label, c_ref_min: ref_low, c_ref_max: ref_high}
                 has_value = False
                 for col_key in columns:
                     col_label = col_labels[col_key]
@@ -157,8 +163,8 @@ def render_all_values_tab(session, patient, patient_reports):
                 label = row.get(c_marker, '')
                 disabled_dates = disabled_by_label.get(label, set())
 
-                ref_low_str = row.get('Min', '')
-                ref_high_str = row.get('Max', '')
+                ref_low_str = row.get(c_ref_min, '')
+                ref_high_str = row.get(c_ref_max, '')
 
                 try:
                     ref_low = float(ref_low_str) if ref_low_str and ref_low_str != 'None' else None

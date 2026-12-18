@@ -33,12 +33,12 @@ import json
 from pathlib import Path
 
 import streamlit as st
-from sqlalchemy import func, text
+from sqlalchemy import func
 
 import config
 from database import (
     DataPoint, DataQualityFinding, LlmJob, Report, RiskFlag,
-    _finding_data_points_owned, commit_version, get_session,
+    _finding_data_points_owned, commit_version, data_version, get_session,
 )
 
 # Lightweight, ORM-free stand-ins for the rows the tabs render.
@@ -73,11 +73,10 @@ def cache_token() -> tuple:
     """Token that changes whenever the database changed.
 
     Pass it as the first argument of every cached helper below. Cheap: one
-    in-process counter read plus one PRAGMA round-trip.
+    in-process counter read plus one PRAGMA round-trip on a raw pooled
+    connection (``database.data_version`` — no ORM Session per cached read).
     """
-    with get_session() as s:
-        data_version = s.execute(text("PRAGMA data_version")).scalar()
-    return (commit_version(), data_version)
+    return (commit_version(), data_version())
 
 
 # ── Reports ───────────────────────────────────────────────────────────────────

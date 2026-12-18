@@ -131,11 +131,24 @@ def render_overview_tab(session, patient, patient_reports, min_date, max_date, t
         # default outside the options, which kills the WHOLE app view. Drop the
         # stale entries before handing the list over as `default`.
         valid_favs = [f for f in stored_favs if f in fav_options]
+        # `default` only applies on the widget's FIRST render — once the key
+        # exists, Streamlit serves the persisted widget value, which can still
+        # hold a favorite that went stale since (marker renamed, report
+        # deleted). Drop the key BEFORE the widget renders when the stored
+        # value contains entries outside the live options, so it re-initialises
+        # from `default=valid_favs` — a widget's state cannot be written after
+        # it rendered. Without this the stale entry survives in the widget and
+        # the diff below re-saves it to the DB on every run.
+        _fav_key = f"fav_select_{patient.id}"
+        _stored_widget = st.session_state.get(_fav_key)
+        if (isinstance(_stored_widget, list)
+                and any(f not in fav_options for f in _stored_widget)):
+            del st.session_state[_fav_key]
         selected_fav_labels = st.multiselect(
             t("multiselect_favorites"),
             options=fav_options,
             default=valid_favs,
-            key=f"fav_select_{patient.id}",
+            key=_fav_key,
         )
         if selected_fav_labels != valid_favs:
             patient.favorites = json.dumps(selected_fav_labels)

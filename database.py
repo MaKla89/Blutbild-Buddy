@@ -38,6 +38,17 @@ def _bump_commit_version(_session):
 def commit_version() -> int:
     """Current in-process commit counter (see _commit_version)."""
     return _commit_version
+
+
+def data_version() -> int:
+    """SQLite ``PRAGMA data_version`` — changes when ANOTHER connection writes
+    the file (see ui.queries.cache_token for why it is combined with
+    commit_version()). Runs on a raw pooled connection on purpose: the value
+    is a single integer, and every cached UI query read used to pay for a full
+    ORM Session (identity map, transaction bookkeeping) just to read it.
+    """
+    with _ensure_engine().connect() as conn:
+        return conn.execute(text("PRAGMA data_version")).scalar()
 # DB path the current engine was created for. Streamlit re-executes app.py
 # (and thus init_db()) on every rerun; when the path is unchanged we can skip
 # engine recreation and all migration checks entirely.
@@ -2288,6 +2299,33 @@ def get_or_create_patient(session: SASession, name: str) -> Patient:
         session.add(patient)
         session.flush()
     return patient
+
+
+def create_patient(session: SASession, name: str) -> tuple[Patient | None, str]:
+    """Create a patient explicitly from the UI. Returns (patient, status).
+
+    Status is "created" or "duplicate" — a name whose normalized form already
+    belongs to another patient is refused, the same rule ``rename_patient``
+    enforces: ``get_or_create_patient`` matches on ``name_normalized``, so a
+    second patient with the same normalized name would be unreachable for
+    extraction and indistinguishable in every picker. The caller must merge
+    instead of creating a twin.
+
+    This is the ONLY UI entry point for new patients: since uploads became
+    patient-scoped, extraction never creates patients anymore, so without it
+    a fresh database would have no way to get a first patient at all.
+    """
+    name = (name or "").strip()
+    if not name:
+        return None, "empty"
+    normalized = normalize_patient_name(name)
+    clash = session.query(Patient.id).filter(Patient.name_normalized == normalized).first()
+    if clash is not None:
+        return None, "duplicate"
+    patient = Patient(name=name, name_normalized=normalized)
+    session.add(patient)
+    session.commit()
+    return patient, "created"
 
 
 def update_patient_profile(

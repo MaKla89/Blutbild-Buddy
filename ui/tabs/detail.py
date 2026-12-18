@@ -120,16 +120,23 @@ def render_detail_tab(session, patient, patient_reports):
             df = pd.DataFrame(rows)
 
             # Snapshot of the enabled state from the previous run, keyed by
-            # report id so it survives the st.rerun() dance in app.py. The
-            # data_editor widget (keyed by report id too) keeps its checkbox
-            # state across reruns, so diffing its output against this
-            # snapshot yields exactly the rows the user flipped.
-            snap_key = f"dp_snapshot_{selected_report.id}"
+            # report id AND cache token (same pattern as the Mapping tab).
+            # The data_editor widget keeps its own copy of the table across
+            # reruns, so diffing its output against this snapshot yields
+            # exactly the rows the user flipped — but ONLY while both belong
+            # to the same DB state. The token half is what keeps the diff
+            # honest: any DB change (this tab's own toggle, a job disabling
+            # a value, a reprocess replacing the rows) changes the token, so
+            # editor and snapshot are rebuilt from the freshly-queried rows
+            # instead of replaying a stale widget copy against data that no
+            # longer exists.
+            _token = queries.cache_token()
+            snap_key = f"dp_snapshot_{selected_report.id}_{_token}"
             prev_enabled = st.session_state.get(snap_key)
 
             editor_df = st.data_editor(
                 df,
-                key=f"dp_editor_{selected_report.id}",
+                key=f"dp_editor_{selected_report.id}_{_token}",
                 hide_index=True,
                 num_rows="fixed",
                 column_config={

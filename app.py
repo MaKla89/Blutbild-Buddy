@@ -6,11 +6,9 @@ load_dotenv()  # Load .env file into os.environ before config reads it
 import config
 
 from database import (
-    init_db, get_session, Patient, Report, DataPoint, RiskFlag,
-    get_latest_patient_summary, patient_age_years, collect_report_artifacts,
+    init_db, get_session, get_latest_patient_summary,
     mark_stale_llm_jobs_interrupted, get_active_llm_jobs,
 )
-from llm_client import generate_patient_summary
 from llm_jobs import active_job_ids, abort_job
 from translations import t, set_lang, _get_lang
 
@@ -78,67 +76,6 @@ if "pdf_dpi" not in st.session_state:
     st.session_state.pdf_dpi = 200
 if "pdf_batch_size" not in st.session_state:
     st.session_state.pdf_batch_size = 0
-
-
-def _generate_summary_for_patient(session, patient, llm):
-    """Gather data and call LLM to generate a patient health summary."""
-    from datetime import datetime, timedelta
-    # Use naive datetime to match naive Report.report_date storage
-    cutoff = datetime.now() - timedelta(days=2 * 365)
-
-    # Recent data points (last 2 years)
-    recent_dps = (
-        session.query(DataPoint, Report.report_date)
-        .join(Report)
-        .filter(
-            Report.patient_id == patient.id,
-            DataPoint.value.isnot(None),
-            DataPoint.is_disabled == False,  # noqa: E712
-            Report.report_date >= cutoff,
-        )
-        .order_by(Report.report_date)
-        .all()
-    )
-    recent_data = [
-        (rd, dp.canonical_name, dp.value, dp.unit, dp.ref_low, dp.ref_high, dp.is_abnormal)
-        for dp, rd in recent_dps
-    ]
-
-    # Historical data for chronically abnormal biomarkers (R3-11: bounded to
-    # pre-cutoff values of markers that are also abnormal recently — no
-    # overlap with the recent window, capped per biomarker).
-    historical_data = _collect_historical_data(session, patient.id, cutoff)
-    artifacts = collect_report_artifacts(session, patient.id, start_date=cutoff)
-
-    # Risk flags — include urgency + LLM explanation so the summary agrees
-    # with the Risks tab (same findings, same urgency) instead of re-guessing.
-    risk_flags = (
-        session.query(RiskFlag.category, RiskFlag.description,
-                      RiskFlag.severity, RiskFlag.explanation)
-        .join(Report)
-        .filter(Report.patient_id == patient.id)
-        .all()
-    )
-    _urgency_by_severity = {3: "critical", 2: "long_term"}
-    risk_data = [
-        (rf.category, rf.description, _urgency_by_severity.get(rf.severity), rf.explanation)
-        for rf in risk_flags
-    ]
-
-    profile = {
-        "age": patient_age_years(patient),
-        "sex": patient.sex,
-        "clinical_context": patient.clinical_context,
-    }
-
-    lang = _get_lang()
-    try:
-        return generate_patient_summary(
-            llm, patient.name, recent_data, historical_data, risk_data, lang,
-            profile=profile, artifacts=artifacts,
-        )
-    except Exception:
-        return None
 
 
 def _render_health_summary(session, patient, t):
@@ -358,8 +295,7 @@ def main():
     # state inside the tab: it is the scope of everything this tab lists and of
     # every job it submits.
     with reports_tab:
-        _render_reports_tab(session, patients, selected_patient,
-                            _generate_summary_for_patient)
+        _render_reports_tab(session, selected_patient)
 
     # --- TAB: Patients ---
     with mgmt_subtabs[0]:
@@ -379,6 +315,9 @@ def main():
     # set by any of them is picked up here.
     if st.session_state.get("_rerun_requested", False):
         st.session_state._rerun_requested = False
+        # st.rerun() raises, so the session.close() at the end of main() never
+        # runs on this path — release the DB connection here (same as below).
+        session.close()
         st.rerun()
 
     # If no patient selected, stop here — but render the SAME tab bar with a

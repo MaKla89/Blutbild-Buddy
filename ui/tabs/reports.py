@@ -43,7 +43,7 @@ from ui.helpers import (
 )
 
 
-def render_reports_tab(session, patients, patient, gen_summary):
+def render_reports_tab(session, patient):
     """Render the Reports management tab for one patient.
 
     ``patient`` is the selected patient — the scope of the upload queue, the
@@ -148,8 +148,9 @@ def render_reports_tab(session, patients, patient, gen_summary):
                             params={"patient_id": patient_id},
                         )
                         if job is None:
-                            st.session_state._flash_reprocess_pdfs = [
-                                ("info", t("msg_job_already_running"))]
+                            # _flash appends — a direct assignment would
+                            # overwrite any message already queued for this key.
+                            _flash("reprocess_pdfs", "info", t("msg_job_already_running"))
                         else:
                             _flash("reprocess_pdfs", "info", t("msg_job_submitted"))
                         st.rerun()
@@ -213,20 +214,26 @@ def render_reports_tab(session, patients, patient, gen_summary):
         # Build report data with status and biomarker count.
         # One grouped query for all per-report counts (was N+1: one query per
         # report, twice — once here and again for the delete dialog below).
+        # Scoped to this patient's report ids (already loaded as db_reports):
+        # an unscoped GROUP BY scans the whole data_points table on every rerun
+        # of the tab, for numbers only ever read back for these rows.
+        _report_ids = [r.id for r in db_reports]
         dp_counts = dict(
             session.query(DataPoint.report_id, func.count(DataPoint.id))
+            .filter(DataPoint.report_id.in_(_report_ids))
             .group_by(DataPoint.report_id)
             .all()
-        )
+        ) if _report_ids else {}
         # Artifact counts (qualitative / narrative findings) per report — shown
         # next to the biomarker count so the user sees at a glance which reports
         # yielded written-text findings. Counts ALL artifacts (like the biomarker
         # column counts all data points), disabled included.
         artifact_counts = dict(
             session.query(ReportArtifact.report_id, func.count(ReportArtifact.id))
+            .filter(ReportArtifact.report_id.in_(_report_ids))
             .group_by(ReportArtifact.report_id)
             .all()
-        )
+        ) if _report_ids else {}
         report_data = []
         # Unprocessed uploads first — they are waiting for "Alle PDFs verarbeiten".
         for fn in unprocessed:

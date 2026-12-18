@@ -3640,28 +3640,47 @@ class TestDisabledMeasurements(unittest.TestCase):
         self.assertEqual(referencing, 0)
 
     def test_summary_recent_data_excludes_disabled(self):
-        import app
-        from analyzer import refresh_risk_flags
-        refresh_risk_flags(self.session, llm=None)
-        dp = (
-            self.session.query(database.DataPoint)
-            .filter(database.DataPoint.value == 2.8)
-            .one()
+        """The summary prompt's recent-data collection must skip disabled
+        measurements, like every other LLM analysis.
+
+        Pinned on ``llm_jobs._gather_summary_data`` — the function the
+        regen_summary job and the post-extraction auto-summary actually use.
+        (app.py used to carry a private copy of this logic that nothing in the
+        app called; it was dead code.) The rows are seeded dated NOW because
+        the window is a rolling 2 years — the class fixture's 2024 dates have
+        aged out of it, which would make the assertion vacuously true.
+        """
+        import llm_jobs
+        rep = database.Report(
+            patient_id=self.patient.id, filename="dis_recent.pdf",
+            file_hash="dis_hash_recent", report_date=datetime.now(),
         )
-        database.set_data_point_disabled(self.session, dp.id, True)
-
-        captured = {}
-
-        def fake_summary(llm, patient_name, recent_dps, historical_dps, risk_flags, lang=None, profile=None, artifacts=None):
-            captured["recent"] = list(recent_dps)
-            return "ok"
-
-        with patch.object(app, "generate_patient_summary", side_effect=fake_summary):
-            result = app._generate_summary_for_patient(self.session, self.patient, object())
-        self.assertEqual(result, "ok")
-        # The disabled Kreatinin value (2.8) must not appear in the recent data
-        values = [row[2] for row in captured["recent"] if row[1] == "Kreatinin"]
-        self.assertNotIn(2.8, values)
+        self.session.add(rep)
+        self.session.flush()
+        for value, disabled in ((1.0, False), (2.8, True)):
+            self.session.add(database.DataPoint(
+                report_id=rep.id, canonical_name="Kreatinin",
+                original_name="Kreatinin", value=value, unit="mg/dl",
+                ref_low=0.6, ref_high=1.2, is_abnormal=value > 1.2,
+                is_disabled=disabled,
+            ))
+        self.session.commit()
+        try:
+            recent, _hist, _risks, _profile, _artifacts = (
+                llm_jobs._gather_summary_data(self.session, self.patient)
+            )
+            values = [row[2] for row in recent if row[1] == "Kreatinin"]
+            # The disabled Kreatinin value (2.8) must not appear in the recent data
+            self.assertNotIn(2.8, values)
+            # ...and the exclusion must not drop the marker wholesale.
+            self.assertIn(1.0, values, "enabled recent value missing from summary data")
+        finally:
+            # Leave the fixture exactly as the sibling tests expect: several of
+            # them look the critical value up with ``.one()``.
+            self.session.query(database.DataPoint).filter(
+                database.DataPoint.report_id == rep.id).delete(synchronize_session=False)
+            self.session.delete(rep)
+            self.session.commit()
 
     def test_load_data_excludes_disabled(self):
         import app
@@ -7773,6 +7792,30 @@ class TestUiBehaviourAppTest(unittest.TestCase):
         self._assert_clean(at)
         self.assertIsNotNone(at.title)
 
+    def test_first_patient_can_be_created_from_the_patients_tab(self):
+        """REGRESSION: with uploads bound to a selected patient and extraction
+        no longer creating patients, the app had NO entry point for new patients
+        at all — a fresh DB was a dead end (Reports refuses uploads without a
+        patient, the Patients tab only offered rename/merge/delete). The create
+        form must render on the empty DB, and creating must produce a real
+        patient the picker can then select."""
+        at = self._run_app()
+        self._assert_clean(at)
+        self.assertEqual(self.session.query(database.Patient).count(), 0)
+        # The form is present even with zero patients (it renders before the
+        # "no patients" early exit).
+        self.assertIn("_new_patient_name_input", {ti.key for ti in at.text_input})
+        self.assertIn("btn_create_patient_action", {b.key for b in at.button})
+        at.text_input(key="_new_patient_name_input").set_value("Neue Patientin")
+        at.button(key="btn_create_patient_action").click()
+        at.run()
+        self._assert_clean(at)
+        rows = self.session.query(database.Patient).all()
+        self.assertEqual([p.name for p in rows], ["Neue Patientin"])
+        # The patient is now selectable in the top picker (identity switch).
+        sel = next(s for s in at.selectbox if s.key == "_selected_patient")
+        self.assertFalse(sel.disabled, "patient picker still disabled after creating one")
+
     def test_all_tabs_render_with_patient_selected(self):
         """Smoke test for every tab body: all tab content renders on every rerun,
         so one broken tab breaks the whole page. Guards the cached-query wiring
@@ -8286,6 +8329,182 @@ class TestUiBehaviourAppTest(unittest.TestCase):
         self.assertLess(counter["n"], 700,
                         f"{counter['n']} translation lookups in one rerun")
 
+    # ── UI audit regressions (validate-then-fix plan, 2026-12) ───────────────
+
+    def test_rename_field_follows_the_selected_patient(self):
+        """Regression: the rename text input had a FIXED key, so after the
+        first render Streamlit kept the session-state value and ignored
+        `value=` — switching the rename picker from patient A to B left A's
+        name in the box, and clicking rename then renamed B to A's name (or
+        hit the duplicate guard). The field is keyed per patient now, so it
+        re-initialises from the selected patient's name."""
+        a = self._seed_patient(name="Anna, Test", reports=1)
+        b = self._seed_patient(name="Bea, Test", reports=1)
+        at = self._run_app()
+        self._assert_clean(at)
+        # First render: the field shows patient A (the picker's default).
+        ti_a = next(ti for ti in at.text_input
+                    if ti.key == f"rename_patient_input_{a.id}")
+        self.assertEqual(ti_a.value, a.name)
+        # Switch the picker to B and rerun.
+        at.selectbox(key="_rename_patient_select").select(b.id)
+        at.run()
+        self._assert_clean(at)
+        ti_b = next(ti for ti in at.text_input
+                    if ti.key == f"rename_patient_input_{b.id}")
+        self.assertEqual(ti_b.value, b.name,
+                         "rename field still shows the previous patient's name")
+
+    def test_delete_patient_clears_every_patient_picker(self):
+        """After a delete, every picker on the Patients tab must re-default:
+        the deleted id lingers in the widget state of the rename/profile/merge
+        pickers otherwise. Streamlit 1.58 self-heals a selectbox whose state
+        value left the options (it clamps to the first option and writes the
+        clamped value back — verified by probe), so this is defensive hygiene
+        rather than a crash fix; the test pins that the keys are popped."""
+        from pathlib import Path
+        src = Path("ui/tabs/patients.py").read_text(encoding="utf-8")
+        for key in ("_delete_patient_select", "_rename_patient_select",
+                    "_profile_patient_select", "_merge_source", "_merge_target"):
+            self.assertIn(key, src, f"delete cleanup must pop {key}")
+
+    def test_first_rerun_check_closes_the_session(self):
+        """Regression: the FIRST _rerun_requested check (after the management
+        tabs) called st.rerun() without session.close() — st.rerun() raises,
+        so the end-of-main() close never ran and the DB connection leaked
+        until GC. Both checks must close first."""
+        from pathlib import Path
+        src = Path("app.py").read_text(encoding="utf-8")
+        blocks = src.split('if st.session_state.get("_rerun_requested", False):')
+        self.assertGreaterEqual(len(blocks), 3,
+                                "expected the two _rerun_requested checks")
+        for block in blocks[1:]:
+            # Statements only: comments may legitimately mention
+            # session.close()/st.rerun() without executing them.
+            stmts = [ln for ln in block.splitlines()
+                     if ln.strip() and not ln.strip().startswith("#")]
+            head = []
+            for ln in stmts:
+                if "st.rerun()" in ln:
+                    break
+                head.append(ln)
+            self.assertTrue(any("session.close()" in ln for ln in head),
+                            "a _rerun_requested check reruns without closing the session")
+
+    def test_reports_tab_has_no_dead_summary_params(self):
+        """The Reports tab never used `patients`/`gen_summary` (summary
+        regeneration runs through the regen_summary job), and app.py's
+        _generate_summary_for_patient was dead code — both removed."""
+        from pathlib import Path
+        reports_src = Path("ui/tabs/reports.py").read_text(encoding="utf-8")
+        self.assertIn("def render_reports_tab(session, patient):", reports_src)
+        app_src = Path("app.py").read_text(encoding="utf-8")
+        self.assertNotIn("_generate_summary_for_patient", app_src)
+        self.assertNotIn("gen_summary", reports_src)
+
+    def test_report_counts_are_patient_scoped(self):
+        """The per-report data-point/artifact counts grouped over the WHOLE
+        tables on every rerun of the tab; they are scoped to the patient's
+        report ids now (displayed numbers were always correct — this is the
+        full-table-scan half)."""
+        from pathlib import Path
+        src = Path("ui/tabs/reports.py").read_text(encoding="utf-8")
+        self.assertIn("DataPoint.report_id.in_(_report_ids)", src)
+        self.assertIn("ReportArtifact.report_id.in_(_report_ids)", src)
+
+    def test_all_values_ref_columns_use_translated_labels(self):
+        """The on-screen matrix hardcoded English 'Min'/'Max' row keys while
+        the XLSX export used t('col_reference_min'/'max') — one label source
+        now feeds both, so a translation change reaches the table too."""
+        from pathlib import Path
+        src = Path("ui/tabs/all_values.py").read_text(encoding="utf-8")
+        # No hardcoded pivot keys left (the docstring mentions "Min"/"Max" in
+        # prose — check the code lines only).
+        code_lines = [ln for ln in src.splitlines()
+                      if not ln.lstrip().startswith("#")]
+        for ln in code_lines:
+            self.assertNotIn('"Min"', ln)
+            self.assertNotIn('"Max"', ln)
+        self.assertIn("row_data.get(ref_min_label)", src)
+        self.assertIn("row.get(c_ref_min", src)
+
+    def test_stale_favorite_is_dropped_from_the_widget_not_resent(self):
+        """Regression: `default=` only applies on the widget's FIRST render.
+        A favorite that went stale afterwards (its marker's data deleted)
+        survived in the widget state and the diff re-saved it to the DB on
+        every run. The widget key is dropped before render when it holds a
+        stale entry, so the selection re-initialises from the valid list."""
+        self._seed_patient(
+            favorites='["H\u00e4moglobin (g/dl)", "CRP (mg/l)"]',
+            markers=(("H\u00e4moglobin", "g/dl", 14.0, 18.0),
+                     ("CRP", "mg/l", 0.0, 5.0)))
+        at = self._run_app()
+        self._assert_clean(at)
+        fav = next(m for m in at.multiselect if m.key.startswith("fav_select_"))
+        self.assertEqual(sorted(fav.value),
+                         ["CRP (mg/l)", "H\u00e4moglobin (g/dl)"])
+        # Delete every CRP measurement: the favorite is now stale.
+        self.session.query(database.DataPoint).filter(
+            database.DataPoint.canonical_name == "CRP").delete(synchronize_session=False)
+        self.session.commit()
+        at.run()
+        self._assert_clean(at)
+        fav = next(m for m in at.multiselect if m.key.startswith("fav_select_"))
+        self.assertEqual(fav.value, ["H\u00e4moglobin (g/dl)"],
+                         "stale favorite survived in the widget")
+
+    def test_chat_delete_dialog_owns_its_session(self):
+        """Every destructive dialog opens its own DB session because it
+        re-runs independently of main() (whose session is closed by then).
+        The chat delete dialog used the main run's session — a use-after-
+        close. AppTest cannot fire dialog buttons, so the pattern is pinned
+        on the source."""
+        from pathlib import Path
+        src = Path("ui/tabs/chat.py").read_text(encoding="utf-8")
+        self.assertIn("def _confirm_delete_conversation(conv, sel_key", src,
+                      "dialog must not take the main session anymore")
+        body = src.split("def _confirm_delete_conversation")[1]
+        self.assertIn("with get_session() as op_session:", body)
+        self.assertIn("delete_chat_conversation(op_session", body)
+
+    def test_reprocess_dialog_queues_flash_via_helper(self):
+        """A direct `st.session_state._flash_reprocess_pdfs = [...]`
+        assignment overwrites any message already queued for that key; the
+        _flash helper appends."""
+        from pathlib import Path
+        src = Path("ui/tabs/reports.py").read_text(encoding="utf-8")
+        self.assertNotIn("_flash_reprocess_pdfs =", src)
+
+    def test_cache_token_does_not_open_an_orm_session(self):
+        """Every cached helper calls cache_token(), so each cached read used
+        to open a full ORM Session just for the PRAGMA round-trip. The token
+        now reads the counter + PRAGMA on a raw pooled connection."""
+        from pathlib import Path
+        src = Path("ui/queries.py").read_text(encoding="utf-8")
+        body = src.split("def cache_token()")[1].split("def ")[0]
+        self.assertNotIn("get_session", body)
+        self.assertIn("data_version()", body)
+        # And the token still invalidates on writes (behavioural half).
+        from ui import queries
+        p = self._seed_patient()
+        before = queries.cache_token()
+        self.session.add(database.Report(
+            patient_id=p.id, filename="tok.pdf", file_hash="h_tok",
+            report_date=datetime(2024, 5, 1), panel_type="Kleines Blutbild"))
+        self.session.commit()
+        self.assertNotEqual(queries.cache_token(), before)
+
+    def test_detail_editor_snapshot_is_keyed_on_cache_token(self):
+        """The Detail tab's enable/disable diff keyed its snapshot on the
+        report id alone, so an external DB change (a job disabling a value,
+        a reprocess) desynced the widget copy from the freshly-queried rows.
+        Editor + snapshot carry the cache token now, like the Mapping tab."""
+        from pathlib import Path
+        src = Path("ui/tabs/detail.py").read_text(encoding="utf-8")
+        self.assertIn('_token = queries.cache_token()', src)
+        self.assertIn('snap_key = f"dp_snapshot_{selected_report.id}_{_token}"', src)
+        self.assertIn('key=f"dp_editor_{selected_report.id}_{_token}"', src)
+
 
 class TestPatientIsolation(unittest.TestCase):
     """WP6/WP7: strict per-patient separation.
@@ -8366,6 +8585,25 @@ class TestPatientIsolation(unittest.TestCase):
         self.assertTrue(database.remove_pending_upload(self.session, "a.pdf"))
         self.assertEqual([p.filename for p in database.list_pending_uploads(self.session, b.id)],
                          ["b.pdf"])
+
+    # ── Explicit patient creation (the only UI entry point) ─────────────────
+
+    def test_create_patient_and_duplicate(self):
+        """create_patient is the UI's only way to make a patient (uploads are
+        patient-scoped, extraction never creates one). A second create with a
+        name that normalizes to an existing patient is refused — a twin would
+        be unreachable for extraction and indistinguishable in the pickers."""
+        p, status = database.create_patient(self.session, "Anna Doe")
+        self.assertEqual(status, "created")
+        self.assertIsNotNone(p.id)
+        self.assertEqual(p.name_normalized, "Doe, Anna")
+        # Same name again, and a spelling that normalizes to the same identity.
+        self.assertEqual(database.create_patient(self.session, "Anna Doe")[1], "duplicate")
+        self.assertEqual(database.create_patient(self.session, "Doe, Anna")[1], "duplicate")
+        # A genuinely different patient still works; blank names are rejected.
+        self.assertEqual(database.create_patient(self.session, "Bob Roe")[1], "created")
+        self.assertEqual(database.create_patient(self.session, "   ")[1], "empty")
+        self.assertEqual(self.session.query(database.Patient).count(), 2)
 
     def test_upload_never_overwrites_a_different_file(self):
         """REGRESSION: uploads went to reports_input/<original name> and silently

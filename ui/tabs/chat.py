@@ -345,7 +345,7 @@ def render_chat_tab(session, patient, lang, min_date, max_date, time_range_key):
     if conv is not None and c_del.button(
         t("btn_delete_chat"), key=f"chat_del_{patient.id}_{conv.id}"
     ):
-        _confirm_delete_conversation(session, conv, sel_key, widget_key)
+        _confirm_delete_conversation(conv, sel_key, widget_key)
 
     if conv is None:
         # No conversation yet: the transcript is empty and the first question
@@ -468,28 +468,36 @@ def _poll_chat_answer(conversation_id: int, patient_id: int | None = None):
             st.rerun()
 
 
-def _confirm_delete_conversation(session, conv, sel_key: str, widget_key: str):
+def _confirm_delete_conversation(conv, sel_key: str, widget_key: str):
     """Confirmation dialog for deleting a conversation (destructive → dialog,
     same pattern as report deletion)."""
+    # Capture the plain values NOW, while the caller's session is still open:
+    # the dialog re-runs later, when `conv` would be a detached ORM object.
+    conv_id = conv.id
+    conv_title = conv.title
 
     @st.dialog(t("dialog_confirm_delete_chat_title"), width="medium")
     def _dialog():
-        n = session.query(ChatMessage).filter(
-            ChatMessage.conversation_id == conv.id).count()
-        st.markdown(t(
-            "dialog_confirm_delete_chat_text",
-            title=conv.title or t("chat_untitled"), n=n,
-        ))
-        cols = st.columns(2)
-        if cols[0].button(t("btn_confirm_delete"), type="secondary",
-                          key="dlg_del_chat_confirm", width="stretch"):
-            delete_chat_conversation(session, conv.id)
-            # Drop both selection keys: the deleted id must not linger in the
-            # selectbox's widget state (it would no longer be a valid option).
-            st.session_state.pop(sel_key, None)
-            st.session_state.pop(widget_key, None)
-            session.close()
-            st.rerun()
-        cols[1].button(t("btn_cancel"), key="dlg_del_chat_cancel", width="stretch")
+        # The dialog re-runs independently of main(), so it owns its own DB
+        # session (same pattern as the report/patient delete dialogs): by the
+        # time the confirm button triggers its own run, main's `session` has
+        # been closed at the end of main().
+        with get_session() as op_session:
+            n = op_session.query(ChatMessage).filter(
+                ChatMessage.conversation_id == conv_id).count()
+            st.markdown(t(
+                "dialog_confirm_delete_chat_text",
+                title=conv_title or t("chat_untitled"), n=n,
+            ))
+            cols = st.columns(2)
+            if cols[0].button(t("btn_confirm_delete"), type="secondary",
+                              key="dlg_del_chat_confirm", width="stretch"):
+                delete_chat_conversation(op_session, conv_id)
+                # Drop both selection keys: the deleted id must not linger in the
+                # selectbox's widget state (it would no longer be a valid option).
+                st.session_state.pop(sel_key, None)
+                st.session_state.pop(widget_key, None)
+                st.rerun()
+            cols[1].button(t("btn_cancel"), key="dlg_del_chat_cancel", width="stretch")
 
     _dialog()

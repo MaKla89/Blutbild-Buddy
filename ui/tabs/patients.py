@@ -20,7 +20,7 @@ from sqlalchemy import func
 
 from database import (
     Report, DataPoint, rename_patient, merge_patients, delete_patient,
-    get_session, update_patient_profile,
+    get_session, update_patient_profile, create_patient,
 )
 from translations import t, _get_lang
 from ui.helpers import _flash, _show_flash
@@ -30,6 +30,44 @@ def render_patients_tab(session, patients):
     """Render the Patients management tab."""
     st.subheader(t("subheader_patients_manage"))
     st.caption(t("caption_patients_manage"))
+
+    # ── Create patient section ───────────────────────────────────────────────
+    # This is the ONLY entry point for new patients: since uploads became
+    # patient-scoped (an upload needs a selected patient, and extraction files
+    # reports under the uploader and ignores the name on the PDF), nothing
+    # creates a patient implicitly anymore. Without this form a fresh database
+    # could never get a first patient — the Reports tab refuses uploads
+    # without one. It therefore renders BEFORE the "no patients" early exit.
+    _show_flash("patient_create")
+    st.markdown(f"➕ **{t('subheader_create_patient')}**")
+    st.caption(t("caption_create_patient"))
+    col_new1, col_new2 = st.columns([3, 1])
+    with col_new1:
+        new_patient_name = st.text_input(
+            t("label_new_patient_name"),
+            key="_new_patient_name_input",
+            placeholder=t("placeholder_new_patient_name"),
+            label_visibility="collapsed",
+        )
+    with col_new2:
+        st.write("")  # align the button with the input baseline
+        if st.button(t("btn_create_patient"), type="primary",
+                     width="stretch", key="btn_create_patient_action"):
+            name = (new_patient_name or "").strip()
+            if not name:
+                st.error(t("error_create_patient_empty"))
+            else:
+                _, status = create_patient(session, name)
+                if status == "created":
+                    # The patient list, the top picker and has_patient all come
+                    # from the data loaded before this run — reload via the
+                    # app-level rerun and show the result on the next run
+                    # (st.rerun() discards anything rendered in this one).
+                    _flash("patient_create", "success",
+                           t("msg_patient_created", name=name))
+                    st.session_state._rerun_requested = True
+                elif status == "duplicate":
+                    st.error(t("msg_rename_duplicate", name=name))
 
     if not patients:
         st.info(t("msg_no_patients"))
@@ -110,7 +148,12 @@ def render_patients_tab(session, patients):
         )
     selected_for_rename = patient_names[rename_id]
     with col_rename2:
-        new_name = st.text_input(t("rename_patient"), value=selected_for_rename, key="rename_patient_input")
+        # Keyed per patient (like the profile fields below): with a fixed key,
+        # Streamlit keeps the session-state value once the widget exists and
+        # ignores `value=`, so switching the rename picker from A to B left A's
+        # name in the box — renaming B to A's name on the next click.
+        new_name = st.text_input(t("rename_patient"), value=selected_for_rename,
+                                 key=f"rename_patient_input_{rename_id}")
 
     if st.button(t("rename_patient"), type="secondary", width='stretch', key="btn_rename_patient_action"):
         if new_name and new_name != selected_for_rename:
@@ -293,8 +336,8 @@ def render_patients_tab(session, patients):
               values=dp_counts.get(patient_id, 0))
         )
         st.caption(t("dialog_delete_patient_scope"))
-        keep_files = st.checkbox(t("label_delete_pdf_files"), value=False,
-                                 key="dlg_delete_patient_files")
+        delete_files = st.checkbox(t("label_delete_pdf_files"), value=False,
+                                   key="dlg_delete_patient_files")
         confirm_text = st.text_input(t("label_confirm_patient_name"),
                                      key="dlg_delete_patient_confirm_text",
                                      placeholder=patient_name)
@@ -311,7 +354,7 @@ def render_patients_tab(session, patients):
                     return
                 with get_session() as op_session:
                     result = delete_patient(op_session, patient_id,
-                                            delete_pdf_files=keep_files)
+                                            delete_pdf_files=delete_files)
                 if "error" in result:
                     _flash("patient_delete", "error", result["error"])
                 else:
@@ -325,7 +368,18 @@ def render_patients_tab(session, patients):
                            t("msg_patient_deleted", name=patient_name,
                              reports=result["reports"], values=result["data_points"],
                              pdfs=result["pdf_files_deleted"]))
-                    for key in ("_delete_patient_select", "dlg_delete_patient_confirm_text"):
+                    # Every picker on this tab holds a patient id in its widget
+                    # state — the deleted id is no longer among their options,
+                    # which leaves a stale selection at best and raises
+                    # StreamlitAPIException at worst. Drop them all so each
+                    # selectbox re-defaults on the next run (the per-patient
+                    # rename/profile field keys are keyed by id and simply
+                    # become unreachable, like the patient itself).
+                    for key in ("_delete_patient_select",
+                                "dlg_delete_patient_confirm_text",
+                                "_rename_patient_select",
+                                "_profile_patient_select",
+                                "_merge_source", "_merge_target"):
                         st.session_state.pop(key, None)
                 st.rerun()
 
