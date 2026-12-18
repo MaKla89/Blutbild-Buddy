@@ -9,6 +9,19 @@ from database import Patient, Report, DataPoint, RiskFlag, ReportArtifact, norma
 from translations import t
 
 
+def _measured_at():
+    """SQL expression for WHEN a value was measured.
+
+    A multi-column report prints several result series (draw dates) in one
+    document; each value then carries its own ``DataPoint.result_date`` while
+    ``Report.report_date`` is the same for all of them. Ordering by the report
+    date alone made "latest" an arbitrary pick among those columns, so an
+    older critical column could headline a card although the newer column is
+    normal. Fall back to the report date for ordinary single-column reports.
+    """
+    return func.coalesce(DataPoint.result_date, Report.report_date)
+
+
 def _compute_trend(values: list[float]) -> float:
     if len(values) < 2:
         return 0.0
@@ -199,51 +212,72 @@ def _detect_concerning_trends(dps: list) -> list[RiskFlag]:
 
     values = [dp.DataPoint.value for dp in dps]
     latest_dp = dps[-1].DataPoint
-    latest_report_date = dps[-1].report_date
     first_val = values[0]
     last_val = values[-1]
+    net_change = last_val - first_val
 
-    # Use reference-range-aware percentage change instead of raw value change.
-    # A 2% absolute change on a 0-100 scale is less meaningful than a 20%
-    # relative change on a 4-8 scale, but being ABOVE the reference range
-    # matters more than the raw percentage delta.
+    # WHEN IS A TREND "CONCERNING"?
+    #
+    # Always required: a consistent direction — the regression slope and the
+    # net change first -> last agree in sign. The label ("steigend"/"fallend")
+    # and the percentage are both derived from that one net change, so they
+    # can no longer contradict each other (the slope used to set the label
+    # while the percentage came from first/last).
+    #
+    # Then either
+    #   A) the latest value is OUTSIDE its reference range and the series
+    #      moves further away from it (rising above the upper / falling below
+    #      the lower limit): an abnormal value that keeps getting worse; or
+    #   B) a meaningful move that involves abnormal territory: |net change| is
+    #      at least concerning_trend_pct % of the reference range width (for a
+    #      one-sided range "< 5" / "> 60": of the bound) AND some value of the
+    #      series is outside its range. The width is the scale, NOT the first
+    #      value: relative to a near-zero first value any wobble is huge
+    #      (Base Excess -1 -> -1.9 = "-90%"). B also covers a large swing back
+    #      from abnormal, which _detect_critical_values deliberately leaves to
+    #      this detector as warning-level context.
+    # A marker that only moved within its normal range is not a finding.
+    #
+    # The old test flagged any marker whose LATEST value was >= 15% of the
+    # range width away from the range centre, regardless of the change; with
+    # concerning_trend_min_points = 2 nearly every twice-measured marker got a
+    # card (CRP 0.5 -> 0.52, Natrium 143 -> 143.2, Kalium 5.0 -> 4.9).
+    slope = _compute_trend(values)
+    if abs(slope) < 1e-10 or net_change == 0 or (slope > 0) != (net_change > 0):
+        return flags
+
     ref_low = latest_dp.ref_low
     ref_high = latest_dp.ref_high
-
-    if first_val == 0:
-        if last_val == 0:
-            return flags
-        pct_change = abs(last_val) * 100
-    else:
-        pct_change = ((last_val - first_val) / abs(first_val)) * 100
-
-    # Also compute how far the latest value is from the reference range center.
-    # One-sided bounds (R3-08): use the single bound as the "center" so a trend
-    # moving away from it still registers.
     if ref_low is not None and ref_high is not None:
-        ref_center = (ref_low + ref_high) / 2
         ref_range_size = _get_range_size(ref_low, ref_high)
     elif ref_high is not None:
-        ref_center = ref_high
         ref_range_size = abs(ref_high)
     elif ref_low is not None:
-        ref_center = ref_low
         ref_range_size = abs(ref_low)
     else:
-        ref_center = None
         ref_range_size = 0
-    pct_from_center = abs(last_val - ref_center) / ref_range_size * 100 if (ref_center and ref_range_size > 0) else 0
 
-    # Flag if either the raw trend is significant OR the latest value is
-    # moving away from the reference range center by a meaningful amount
-    if abs(pct_change) < min_pct and pct_from_center < min_pct:
-        return flags
+    if ref_range_size > 0:
+        worsening_abnormal = (
+            (net_change > 0 and ref_high is not None and last_val > ref_high)
+            or (net_change < 0 and ref_low is not None and last_val < ref_low)
+        )
+        meaningful_move = (
+            abs(net_change) / ref_range_size * 100 >= min_pct
+            and any(dp.DataPoint.is_abnormal for dp in dps)
+        )
+        if not (worsening_abnormal or meaningful_move):
+            return flags
+    else:
+        # No usable reference range: nothing to measure against but the
+        # values themselves — keep the relative-change test.
+        if first_val == 0 or abs(net_change / first_val) * 100 < min_pct:
+            return flags
 
-    slope = _compute_trend(values)
-    if abs(slope) < 1e-10:
-        return flags
-
-    direction = t("risk_trend_rising") if slope > 0 else t("risk_trend_falling")
+    direction = t("risk_trend_rising") if net_change > 0 else t("risk_trend_falling")
+    # Relative change for display only; undefined for a first value of 0
+    # (the former abs(last) * 100 stand-in was a made-up number), so omit it.
+    pct_str = f" ({net_change / abs(first_val) * 100:+.0f}%)" if first_val != 0 else ""
     flags.append(RiskFlag(
         report_id=latest_dp.report_id,
         data_point_id=latest_dp.id,
@@ -251,8 +285,8 @@ def _detect_concerning_trends(dps: list) -> list[RiskFlag]:
         severity=2,
         description=(
             f"{latest_dp.canonical_name} zeigt {direction}: "
-            f"von {first_val:.1f} auf {last_val:.1f} {latest_dp.unit or ''} "
-            f"({pct_change:+.0f}%)."
+            f"von {first_val:.1f} auf {last_val:.1f} {latest_dp.unit or ''}"
+            f"{pct_str}."
         ),
     ))
     return flags
@@ -356,7 +390,11 @@ def _dedup_by_biomarker(flags: list[RiskFlag], session: SASession, max_flags: in
         if flag.data_point_id and flag.data_point_id in dp_map:
             cname = normalize_canonical_name(dp_map[flag.data_point_id].canonical_name)
         if cname is None:
-            cname = flag.description[:30].lower()
+            # No data point (missing_marker, cross-biomarker, report_artifact):
+            # key by category + FULL description. A 30-char prefix collapsed
+            # distinct findings sharing an opening phrase ("Patient berichtet
+            # über Müdigkeit" / "… über Gelenkschmerzen") into one card.
+            cname = f"{flag.category}\x00{flag.description}".lower()
 
         if cname not in biomarker_flags:
             biomarker_flags[cname] = []
@@ -375,14 +413,16 @@ def _dedup_by_biomarker(flags: list[RiskFlag], session: SASession, max_flags: in
     dps_by_patient_name: dict[tuple[int, str], list] = {}
     for pid in patient_ids:
         rows = (
-            session.query(DataPoint, Report.report_date)
+            # ``report_date`` on these rows is the MEASUREMENT date (see
+            # _measured_at), so multi-column reports order by draw date.
+            session.query(DataPoint, _measured_at().label("report_date"))
             .join(Report)
             .filter(
                 DataPoint.value.isnot(None),
                 DataPoint.is_disabled == False,  # noqa: E712
                 Report.patient_id == pid,
             )
-            .order_by(Report.report_date)
+            .order_by(_measured_at(), DataPoint.id)
             .all()
         )
         for row in rows:
@@ -412,7 +452,7 @@ def _dedup_by_biomarker(flags: list[RiskFlag], session: SASession, max_flags: in
                 dp = dp_map[flag.data_point_id]
                 if patient_id is None:
                     patient_id = dp.report.patient_id
-                dp_date = dp.report.report_date
+                dp_date = dp.result_date or dp.report.report_date
                 if latest_report_date is None or (dp_date is not None and dp_date > latest_report_date):
                     latest_report_date = dp_date
 
@@ -503,11 +543,17 @@ def _dedup_by_biomarker(flags: list[RiskFlag], session: SASession, max_flags: in
         context_str = ""
         if worst_dp is not None and worst_dp_data is not None and worst_dp.id != latest_dp.id:
             worst_date = worst_dp_data.report_date.strftime("%d.%m.%Y") if worst_dp_data.report_date else "?"
-            worst_dev_str = _deviation_str(worst_dp.value, ref_low, ref_high)
+            # Format the historical value with ITS OWN unit and reference range:
+            # the series is merged by base name, so an older value may come
+            # from another lab (different range) or another unit (mg/dl vs
+            # mmol/l). Using the latest point's unit/range mislabeled e.g.
+            # "250 mg/dl" as "250 mmol/l, 4364% über der Obergrenze".
+            worst_unit = worst_dp.unit or ""
+            worst_dev_str = _deviation_str(worst_dp.value, worst_dp.ref_low, worst_dp.ref_high)
             if worst_dev_str:
-                context_str = f"Bisheriger Extremwert: {worst_dp.value} {unit} ({worst_date}, {worst_dev_str})"
+                context_str = f"Bisheriger Extremwert: {worst_dp.value} {worst_unit} ({worst_date}, {worst_dev_str})"
             else:
-                context_str = f"Bisheriger Extremwert: {worst_dp.value} {unit} ({worst_date})"
+                context_str = f"Bisheriger Extremwert: {worst_dp.value} {worst_unit} ({worst_date})"
 
         parts = [f"{display_name}: {status_str} (Referenzbereich {range_str} {unit})"]
         if context_str:
@@ -554,7 +600,7 @@ def _get_biomarker_latest(session: SASession, patient_id: int, canonical_name: s
             DataPoint.is_disabled == False,  # noqa: E712
             Report.patient_id == patient_id,
         )
-        .order_by(Report.report_date.desc())
+        .order_by(_measured_at().desc(), DataPoint.id.desc())
         .first()
     )
     if result:
@@ -961,9 +1007,13 @@ def _analyze_patient(session: SASession, patient: Patient) -> list[RiskFlag]:
         .all()
     )
 
+    series = []
     for lname, lunit in biomarker_groups:
         dps = (
-            session.query(DataPoint, Report.report_date)
+            # ``report_date`` here is the measurement date (_measured_at): the
+            # detectors' "latest" must be the newest result column of a
+            # multi-column report, not an arbitrary one.
+            session.query(DataPoint, _measured_at().label("report_date"))
             .join(Report)
             .filter(
                 func.lower(DataPoint.canonical_name) == lname,
@@ -972,16 +1022,36 @@ def _analyze_patient(session: SASession, patient: Patient) -> list[RiskFlag]:
                 DataPoint.is_disabled == False,  # noqa: E712
                 Report.patient_id == patient.id,
             )
-            .order_by(Report.report_date.asc())
+            .order_by(_measured_at().asc(), DataPoint.id.asc())
             .all()
         )
 
-        if not dps:
-            continue
+        if dps:
+            series.append((normalize_canonical_name(lname), dps))
 
-        flags.extend(_detect_critical_values(dps))
+    # Detection groups by (name, unit) — values in different units cannot form
+    # one trend — but _dedup_by_biomarker merges by base name. When a marker
+    # switched units (Glukose mg/dl in 2024, mmol/l in 2025) the OLD unit's
+    # series still ends in its own "latest" value, and a critical/abnormal
+    # value there was reported as current although the marker's newest
+    # measurement (in the other unit) is normal. critical_value and
+    # value_changed both claim the value is current, so they only run on the
+    # series that holds the marker's newest measurement.
+    newest_by_marker: dict[str, datetime] = {}
+    for key, dps in series:
+        last = dps[-1].report_date
+        if last is not None and (key not in newest_by_marker or last > newest_by_marker[key]):
+            newest_by_marker[key] = last
+
+    for key, dps in series:
+        last = dps[-1].report_date
+        newest = newest_by_marker.get(key)
+        is_current = last is None or newest is None or last >= newest
+        if is_current:
+            flags.extend(_detect_critical_values(dps))
         flags.extend(_detect_concerning_trends(dps))
-        flags.extend(_detect_value_changes(dps, reports))
+        if is_current:
+            flags.extend(_detect_value_changes(dps, reports))
 
     # 2. Cross-biomarker pattern detection
     flags.extend(
@@ -1130,7 +1200,7 @@ def _build_findings_with_context(session: SASession, flags: list[RiskFlag]) -> l
         session.query(
             Report.patient_id,
             DataPoint.canonical_name,
-            Report.report_date,
+            _measured_at(),
             DataPoint.value,
             DataPoint.unit,
             DataPoint.ref_low,

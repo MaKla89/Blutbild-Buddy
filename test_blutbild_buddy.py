@@ -613,6 +613,30 @@ class TestAnalyzerExtended(unittest.TestCase):
             0,
         )
 
+    def test_artifacts_with_common_prefix_are_not_collapsed(self):
+        """Flags without a data point were deduped by description[:30], so two
+        artifacts sharing an opening phrase collapsed into one card."""
+        from analyzer import _analyze_patient, _dedup_by_biomarker
+        patient = database.get_or_create_patient(self.session, "Artifact Prefix Patient")
+        report = database.Report(
+            patient_id=patient.id, filename="artifact_prefix.pdf",
+            file_hash="artifact_prefix_hash", report_date=datetime(2025, 1, 1),
+        )
+        self.session.add(report)
+        self.session.flush()
+        for text in ("Patient berichtet über Müdigkeit",
+                     "Patient berichtet über Gelenkschmerzen"):
+            self.session.add(database.ReportArtifact(
+                report_id=report.id, category="Anamnese", text=text,
+            ))
+        self.session.commit()
+
+        flags = _dedup_by_biomarker(_analyze_patient(self.session, patient), self.session)
+        descriptions = [f.description for f in flags if f.category == "report_artifact"]
+        self.assertEqual(len(descriptions), 2, descriptions)
+        self.assertTrue(any("Müdigkeit" in d for d in descriptions))
+        self.assertTrue(any("Gelenkschmerzen" in d for d in descriptions))
+
 
 class TestParseReferenceRange(unittest.TestCase):
     def test_range_dash(self):
@@ -1062,6 +1086,57 @@ class TestDedupParenthesizedName(unittest.TestCase):
             f"Enhanced description missing; got: {[f.description for f in flags]}",
         )
 
+    def _seed_unit_switch(self, db_name, latest_value):
+        """Glukose 250 mg/dl (70–100) in 2024, then ``latest_value`` mmol/l (3.9–5.6) in 2025."""
+        session = _fresh_db(db_name)
+        patient = database.get_or_create_patient(session, "UnitSwitchPatient")
+        for i, (d, value, unit, lo, hi) in enumerate((
+            (datetime(2024, 1, 1), 250.0, "mg/dl", 70.0, 100.0),
+            (datetime(2025, 1, 1), latest_value, "mmol/l", 3.9, 5.6),
+        )):
+            report = database.Report(
+                patient_id=patient.id, filename=f"unit_switch_{i}.pdf",
+                file_hash=f"unit_switch_hash_{i}", report_date=d,
+            )
+            session.add(report)
+            session.flush()
+            session.add(database.DataPoint(
+                report_id=report.id, canonical_name="Glukose (nüchtern)",
+                original_name="Glukose", value=value, unit=unit,
+                ref_low=lo, ref_high=hi, is_abnormal=value > hi or value < lo,
+            ))
+        session.commit()
+        return session
+
+    def test_old_unit_critical_does_not_flag_normal_marker(self):
+        """A critical value in the OLD unit's series must not be reported as a
+        current critical finding when the newest value (other unit) is normal."""
+        session = self._seed_unit_switch("test_dedup_unit_switch_normal.db", 5.0)
+        try:
+            from analyzer import analyze_trends
+            flags = analyze_trends(session)
+            self.assertNotIn("critical_value", {f.category for f in flags},
+                             [f.description for f in flags])
+        finally:
+            session.close()
+
+    def test_historical_extreme_uses_its_own_unit_and_range(self):
+        session = self._seed_unit_switch("test_dedup_unit_switch_high.db", 7.5)
+        try:
+            from analyzer import analyze_trends
+            flags = analyze_trends(session)
+            glu = [f for f in flags if f.description.startswith("Glukose")]
+            self.assertEqual(len(glu), 1, [f.description for f in flags])
+            desc = glu[0].description
+            # Headline: latest value in its unit/range ((7.5-5.6)/5.6 = 34%).
+            self.assertIn("7.5 mmol/l (01.01.2025, 34% über der Obergrenze)", desc)
+            # Context: the old value in ITS unit/range ((250-100)/100 = 150%),
+            # not "250.0 mmol/l, 4364% über der Obergrenze".
+            self.assertIn("Bisheriger Extremwert: 250.0 mg/dl (01.01.2024, 150% über der Obergrenze)", desc)
+            self.assertNotIn("250.0 mmol/l", desc)
+        finally:
+            session.close()
+
 
 class TestDedupDescriptionBelowRange(unittest.TestCase):
     """Regression test: below-range values on a narrow ref range must not
@@ -1157,6 +1232,38 @@ class TestDedupDescriptionBelowRange(unittest.TestCase):
             # (2.8 - 1.2) / 1.2 = 133% above the upper limit.
             self.assertIn("133% über der Obergrenze", desc, f"Got: {desc!r}")
             self.assertNotIn("unter der Untergrenze", desc)
+        finally:
+            session.close()
+
+    def test_multi_column_report_latest_is_newest_result_date(self):
+        """One report with two result columns: the newer column (by
+        DataPoint.result_date) is the current value. Ordering only by
+        Report.report_date made the older critical column the headline."""
+        session = _fresh_db("test_dedup_multicolumn.db")
+        try:
+            patient = database.get_or_create_patient(session, "MultiColumnPatient")
+            report = database.Report(
+                patient_id=patient.id, filename="multi.pdf",
+                file_hash="multi_hash_1", report_date=datetime(2025, 5, 2),
+            )
+            session.add(report)
+            session.flush()
+            for value, rdate in ((6.8, datetime(2025, 5, 1)), (4.5, datetime(2025, 5, 2))):
+                session.add(database.DataPoint(
+                    report_id=report.id, canonical_name="Kalium",
+                    original_name="Kalium", value=value, unit="mmol/l",
+                    ref_low=3.5, ref_high=5.1, is_abnormal=value > 5.1,
+                    result_date=rdate,
+                ))
+            session.commit()
+            from analyzer import analyze_trends
+            flags = analyze_trends(session)
+            self.assertNotIn("critical_value", {f.category for f in flags})
+            k_flags = [f for f in flags if f.description.startswith("Kalium")]
+            self.assertEqual(len(k_flags), 1, [f.description for f in flags])
+            desc = k_flags[0].description
+            self.assertTrue(desc.startswith("Kalium: 4.5 mmol/l (02.05.2025, im Bereich)"), desc)
+            self.assertIn("Bisheriger Extremwert: 6.8 mmol/l (01.05.2025", desc)
         finally:
             session.close()
 
@@ -2149,6 +2256,65 @@ class TestAnalyzerPrimitives(unittest.TestCase):
         from analyzer import _compute_trend
         trend = _compute_trend([10.0])
         self.assertEqual(trend, 0.0)
+
+    @staticmethod
+    def _trend_rows(name, values, lo, hi, unit="mmol/l"):
+        """(DataPoint, report_date)-shaped rows as _detect_concerning_trends gets them."""
+        from types import SimpleNamespace
+        rows = []
+        for i, v in enumerate(values):
+            dp = SimpleNamespace(
+                id=i + 1, report_id=i + 1, canonical_name=name, value=v, unit=unit,
+                ref_low=lo, ref_high=hi,
+                is_abnormal=(hi is not None and v > hi) or (lo is not None and v < lo),
+            )
+            rows.append(SimpleNamespace(DataPoint=dp, report_date=datetime(2020 + i, 1, 1)))
+        return rows
+
+    def test_concerning_trend_ignores_small_in_range_moves(self):
+        """Stable in-range values must not become 'concerning' trends just
+        because the latest value sits away from the range centre."""
+        from analyzer import _detect_concerning_trends
+        cases = [
+            ("CRP", [0.5, 0.52], None, 5.0),           # one-sided range
+            ("Natrium", [143.0, 143.2], 135.0, 145.0),
+            ("Kalium", [5.0, 4.9], 3.5, 5.1),           # toward normal
+            ("Base Excess", [-1.0, -1.9], -2.0, 2.0),   # near-zero first value
+        ]
+        for name, values, lo, hi in cases:
+            with self.subTest(name=name):
+                self.assertEqual(_detect_concerning_trends(self._trend_rows(name, values, lo, hi)), [])
+
+    def test_concerning_trend_flags_meaningful_abnormal_trend(self):
+        from analyzer import _detect_concerning_trends
+        flags = _detect_concerning_trends(
+            self._trend_rows("Vitamin D (25-OH)", [35, 28, 22, 18, 15, 12], 30, 100, "ng/ml"))
+        self.assertEqual(len(flags), 1)
+        self.assertEqual(flags[0].category, "concerning_trend")
+        self.assertIn("fallend: von 35.0 auf 12.0 ng/ml (-66%)", flags[0].description)
+        # Already above a one-sided limit and still rising: concerning even
+        # though the move is small relative to the bound (15 / 130 = 12%).
+        flags = _detect_concerning_trends(
+            self._trend_rows("LDL-Cholesterin", [140, 145, 150, 152, 154, 155], None, 130, "mg/dl"))
+        self.assertEqual(len(flags), 1)
+        self.assertIn("steigend: von 140.0 auf 155.0 mg/dl (+11%)", flags[0].description)
+
+    def test_concerning_trend_label_and_pct_agree(self):
+        """Label came from the regression slope, the % from first/last: for
+        10, 1, 30, 9 that printed 'steigend ... (-10%)'. A series whose slope
+        and net change disagree has no consistent direction -> no flag."""
+        from analyzer import _detect_concerning_trends
+        flags = _detect_concerning_trends(self._trend_rows("CRP", [10, 1, 30, 9], None, 5.0, "mg/l"))
+        self.assertEqual(flags, [])
+
+    def test_concerning_trend_zero_first_value_has_no_fake_pct(self):
+        """A first value of 0 used to yield pct = abs(last) * 100 (a made-up
+        figure); the relative change is undefined, so it is omitted."""
+        from analyzer import _detect_concerning_trends
+        flags = _detect_concerning_trends(self._trend_rows("Troponin T", [0.0, 0.5], None, 0.014, "ng/ml"))
+        self.assertEqual(len(flags), 1)
+        self.assertIn("steigend: von 0.0 auf 0.5 ng/ml.", flags[0].description)
+        self.assertNotIn("%", flags[0].description)
 
 class TestFindBiomarkerInfo(unittest.TestCase):
     """Tests for database helper functions."""
