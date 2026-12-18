@@ -613,6 +613,30 @@ class TestAnalyzerExtended(unittest.TestCase):
             0,
         )
 
+    def test_artifacts_with_common_prefix_are_not_collapsed(self):
+        """Flags without a data point were deduped by description[:30], so two
+        artifacts sharing an opening phrase collapsed into one card."""
+        from analyzer import _analyze_patient, _dedup_by_biomarker
+        patient = database.get_or_create_patient(self.session, "Artifact Prefix Patient")
+        report = database.Report(
+            patient_id=patient.id, filename="artifact_prefix.pdf",
+            file_hash="artifact_prefix_hash", report_date=datetime(2025, 1, 1),
+        )
+        self.session.add(report)
+        self.session.flush()
+        for text in ("Patient berichtet über Müdigkeit",
+                     "Patient berichtet über Gelenkschmerzen"):
+            self.session.add(database.ReportArtifact(
+                report_id=report.id, category="Anamnese", text=text,
+            ))
+        self.session.commit()
+
+        flags = _dedup_by_biomarker(_analyze_patient(self.session, patient), self.session)
+        descriptions = [f.description for f in flags if f.category == "report_artifact"]
+        self.assertEqual(len(descriptions), 2, descriptions)
+        self.assertTrue(any("Müdigkeit" in d for d in descriptions))
+        self.assertTrue(any("Gelenkschmerzen" in d for d in descriptions))
+
 
 class TestParseReferenceRange(unittest.TestCase):
     def test_range_dash(self):
@@ -656,6 +680,39 @@ class TestParseReferenceRange(unittest.TestCase):
         low, high = _parse_reference_range("negativ")
         self.assertIsNone(low)
         self.assertIsNone(high)
+
+    def test_german_thousands_dots(self):
+        # "150.000 - 400.000" is 150 000–400 000 /µl, not 150–400: read as
+        # decimals, a correct platelet count of 250 000 was flagged abnormal.
+        from extractor import _parse_reference_range, _is_value_abnormal
+        low, high = _parse_reference_range("150.000 - 400.000")
+        self.assertEqual((low, high), (150000.0, 400000.0))
+        self.assertFalse(_is_value_abnormal(250000.0, low, high))
+        # One unambiguous bound ('10.000') decides the other ('4.000').
+        self.assertEqual(_parse_reference_range("4.000-10.000"), (4000.0, 10000.0))
+        self.assertEqual(_parse_reference_range("1.234,5 - 2.000,0"), (1234.5, 2000.0))
+
+    def test_ambiguous_dot_group_uses_unit(self):
+        from extractor import _parse_reference_range
+        # 'x.yyy' alone stays a decimal (unchanged behaviour) ...
+        self.assertEqual(_parse_reference_range("1.000-2.000"), (1.0, 2.0))
+        self.assertEqual(_parse_reference_range("0.250-1.500"), (0.25, 1.5))
+        # ... but is a thousands group for an unscaled per-µl cell count.
+        self.assertEqual(_parse_reference_range("1.000-2.000", "/µl"), (1000.0, 2000.0))
+
+    def test_more_range_formats(self):
+        from extractor import _parse_reference_range
+        self.assertEqual(_parse_reference_range("<= 5"), (None, 5.0))
+        self.assertEqual(_parse_reference_range("≤ 5"), (None, 5.0))
+        self.assertEqual(_parse_reference_range("bis 5"), (None, 5.0))
+        self.assertEqual(_parse_reference_range("≥ 5"), (5.0, None))
+        self.assertEqual(_parse_reference_range(">= 5"), (5.0, None))
+        self.assertEqual(_parse_reference_range("-3 - 3"), (-3.0, 3.0))
+        self.assertEqual(_parse_reference_range("-3 – 3"), (-3.0, 3.0))
+        self.assertEqual(_parse_reference_range("3.5 - 5.0 mmol/l"), (3.5, 5.0))
+        self.assertEqual(_parse_reference_range("< 5,2 mg/dl"), (None, 5.2))
+        # Trailing garbage that is not a unit still rejects the whole string.
+        self.assertEqual(_parse_reference_range("4.2-6.1-7"), (None, None))
 
 
 class TestNormalizePatientName(unittest.TestCase):
@@ -1029,6 +1086,57 @@ class TestDedupParenthesizedName(unittest.TestCase):
             f"Enhanced description missing; got: {[f.description for f in flags]}",
         )
 
+    def _seed_unit_switch(self, db_name, latest_value):
+        """Glukose 250 mg/dl (70–100) in 2024, then ``latest_value`` mmol/l (3.9–5.6) in 2025."""
+        session = _fresh_db(db_name)
+        patient = database.get_or_create_patient(session, "UnitSwitchPatient")
+        for i, (d, value, unit, lo, hi) in enumerate((
+            (datetime(2024, 1, 1), 250.0, "mg/dl", 70.0, 100.0),
+            (datetime(2025, 1, 1), latest_value, "mmol/l", 3.9, 5.6),
+        )):
+            report = database.Report(
+                patient_id=patient.id, filename=f"unit_switch_{i}.pdf",
+                file_hash=f"unit_switch_hash_{i}", report_date=d,
+            )
+            session.add(report)
+            session.flush()
+            session.add(database.DataPoint(
+                report_id=report.id, canonical_name="Glukose (nüchtern)",
+                original_name="Glukose", value=value, unit=unit,
+                ref_low=lo, ref_high=hi, is_abnormal=value > hi or value < lo,
+            ))
+        session.commit()
+        return session
+
+    def test_old_unit_critical_does_not_flag_normal_marker(self):
+        """A critical value in the OLD unit's series must not be reported as a
+        current critical finding when the newest value (other unit) is normal."""
+        session = self._seed_unit_switch("test_dedup_unit_switch_normal.db", 5.0)
+        try:
+            from analyzer import analyze_trends
+            flags = analyze_trends(session)
+            self.assertNotIn("critical_value", {f.category for f in flags},
+                             [f.description for f in flags])
+        finally:
+            session.close()
+
+    def test_historical_extreme_uses_its_own_unit_and_range(self):
+        session = self._seed_unit_switch("test_dedup_unit_switch_high.db", 7.5)
+        try:
+            from analyzer import analyze_trends
+            flags = analyze_trends(session)
+            glu = [f for f in flags if f.description.startswith("Glukose")]
+            self.assertEqual(len(glu), 1, [f.description for f in flags])
+            desc = glu[0].description
+            # Headline: latest value in its unit/range ((7.5-5.6)/5.6 = 34%).
+            self.assertIn("7.5 mmol/l (01.01.2025, 34% über der Obergrenze)", desc)
+            # Context: the old value in ITS unit/range ((250-100)/100 = 150%),
+            # not "250.0 mmol/l, 4364% über der Obergrenze".
+            self.assertIn("Bisheriger Extremwert: 250.0 mg/dl (01.01.2024, 150% über der Obergrenze)", desc)
+            self.assertNotIn("250.0 mmol/l", desc)
+        finally:
+            session.close()
+
 
 class TestDedupDescriptionBelowRange(unittest.TestCase):
     """Regression test: below-range values on a narrow ref range must not
@@ -1124,6 +1232,38 @@ class TestDedupDescriptionBelowRange(unittest.TestCase):
             # (2.8 - 1.2) / 1.2 = 133% above the upper limit.
             self.assertIn("133% über der Obergrenze", desc, f"Got: {desc!r}")
             self.assertNotIn("unter der Untergrenze", desc)
+        finally:
+            session.close()
+
+    def test_multi_column_report_latest_is_newest_result_date(self):
+        """One report with two result columns: the newer column (by
+        DataPoint.result_date) is the current value. Ordering only by
+        Report.report_date made the older critical column the headline."""
+        session = _fresh_db("test_dedup_multicolumn.db")
+        try:
+            patient = database.get_or_create_patient(session, "MultiColumnPatient")
+            report = database.Report(
+                patient_id=patient.id, filename="multi.pdf",
+                file_hash="multi_hash_1", report_date=datetime(2025, 5, 2),
+            )
+            session.add(report)
+            session.flush()
+            for value, rdate in ((6.8, datetime(2025, 5, 1)), (4.5, datetime(2025, 5, 2))):
+                session.add(database.DataPoint(
+                    report_id=report.id, canonical_name="Kalium",
+                    original_name="Kalium", value=value, unit="mmol/l",
+                    ref_low=3.5, ref_high=5.1, is_abnormal=value > 5.1,
+                    result_date=rdate,
+                ))
+            session.commit()
+            from analyzer import analyze_trends
+            flags = analyze_trends(session)
+            self.assertNotIn("critical_value", {f.category for f in flags})
+            k_flags = [f for f in flags if f.description.startswith("Kalium")]
+            self.assertEqual(len(k_flags), 1, [f.description for f in flags])
+            desc = k_flags[0].description
+            self.assertTrue(desc.startswith("Kalium: 4.5 mmol/l (02.05.2025, im Bereich)"), desc)
+            self.assertIn("Bisheriger Extremwert: 6.8 mmol/l (01.05.2025", desc)
         finally:
             session.close()
 
@@ -2067,6 +2207,28 @@ class TestDetectMissingMarkers(unittest.TestCase):
         flags = _detect_missing_markers(self.session, patient.id, datetime(2025, 6, 1))
         self.assertEqual(len(flags), 0)
 
+    def test_marker_only_in_undated_report_no_crash(self):
+        """A required marker whose only measurement sits in an undated report
+        (report_date=None, e.g. no date found by the LLM) must neither crash
+        (``datetime - None`` TypeError aborted the whole risk refresh) nor be
+        flagged as overdue — its age is unknown."""
+        from analyzer import _detect_missing_markers
+        patient = database.get_or_create_patient(self.session, 'UndatedMarker')
+        undated = database.Report(
+            patient_id=patient.id, filename='undated.pdf',
+            file_hash='undated_hash', report_date=None,
+        )
+        self.session.add(undated)
+        self.session.flush()
+        self.session.add(database.DataPoint(
+            report_id=undated.id, canonical_name='Kreatinin',
+            original_name='Kreatinin', value=1.0, unit='mg/dl',
+            ref_low=None, ref_high=None, is_abnormal=False,
+        ))
+        self.session.commit()
+        flags = _detect_missing_markers(self.session, patient.id, datetime(2025, 6, 1))
+        self.assertFalse(any('Kreatinin' in f.description for f in flags))
+
 
 class TestAnalyzerPrimitives(unittest.TestCase):
     """Tests for analyzer primitive functions."""
@@ -2094,6 +2256,65 @@ class TestAnalyzerPrimitives(unittest.TestCase):
         from analyzer import _compute_trend
         trend = _compute_trend([10.0])
         self.assertEqual(trend, 0.0)
+
+    @staticmethod
+    def _trend_rows(name, values, lo, hi, unit="mmol/l"):
+        """(DataPoint, report_date)-shaped rows as _detect_concerning_trends gets them."""
+        from types import SimpleNamespace
+        rows = []
+        for i, v in enumerate(values):
+            dp = SimpleNamespace(
+                id=i + 1, report_id=i + 1, canonical_name=name, value=v, unit=unit,
+                ref_low=lo, ref_high=hi,
+                is_abnormal=(hi is not None and v > hi) or (lo is not None and v < lo),
+            )
+            rows.append(SimpleNamespace(DataPoint=dp, report_date=datetime(2020 + i, 1, 1)))
+        return rows
+
+    def test_concerning_trend_ignores_small_in_range_moves(self):
+        """Stable in-range values must not become 'concerning' trends just
+        because the latest value sits away from the range centre."""
+        from analyzer import _detect_concerning_trends
+        cases = [
+            ("CRP", [0.5, 0.52], None, 5.0),           # one-sided range
+            ("Natrium", [143.0, 143.2], 135.0, 145.0),
+            ("Kalium", [5.0, 4.9], 3.5, 5.1),           # toward normal
+            ("Base Excess", [-1.0, -1.9], -2.0, 2.0),   # near-zero first value
+        ]
+        for name, values, lo, hi in cases:
+            with self.subTest(name=name):
+                self.assertEqual(_detect_concerning_trends(self._trend_rows(name, values, lo, hi)), [])
+
+    def test_concerning_trend_flags_meaningful_abnormal_trend(self):
+        from analyzer import _detect_concerning_trends
+        flags = _detect_concerning_trends(
+            self._trend_rows("Vitamin D (25-OH)", [35, 28, 22, 18, 15, 12], 30, 100, "ng/ml"))
+        self.assertEqual(len(flags), 1)
+        self.assertEqual(flags[0].category, "concerning_trend")
+        self.assertIn("fallend: von 35.0 auf 12.0 ng/ml (-66%)", flags[0].description)
+        # Already above a one-sided limit and still rising: concerning even
+        # though the move is small relative to the bound (15 / 130 = 12%).
+        flags = _detect_concerning_trends(
+            self._trend_rows("LDL-Cholesterin", [140, 145, 150, 152, 154, 155], None, 130, "mg/dl"))
+        self.assertEqual(len(flags), 1)
+        self.assertIn("steigend: von 140.0 auf 155.0 mg/dl (+11%)", flags[0].description)
+
+    def test_concerning_trend_label_and_pct_agree(self):
+        """Label came from the regression slope, the % from first/last: for
+        10, 1, 30, 9 that printed 'steigend ... (-10%)'. A series whose slope
+        and net change disagree has no consistent direction -> no flag."""
+        from analyzer import _detect_concerning_trends
+        flags = _detect_concerning_trends(self._trend_rows("CRP", [10, 1, 30, 9], None, 5.0, "mg/l"))
+        self.assertEqual(flags, [])
+
+    def test_concerning_trend_zero_first_value_has_no_fake_pct(self):
+        """A first value of 0 used to yield pct = abs(last) * 100 (a made-up
+        figure); the relative change is undefined, so it is omitted."""
+        from analyzer import _detect_concerning_trends
+        flags = _detect_concerning_trends(self._trend_rows("Troponin T", [0.0, 0.5], None, 0.014, "ng/ml"))
+        self.assertEqual(len(flags), 1)
+        self.assertIn("steigend: von 0.0 auf 0.5 ng/ml.", flags[0].description)
+        self.assertNotIn("%", flags[0].description)
 
 class TestFindBiomarkerInfo(unittest.TestCase):
     """Tests for database helper functions."""
@@ -2247,6 +2468,52 @@ class TestFindBiomarkerInfo(unittest.TestCase):
         low, high = _convert_ref_range('Testosteron gesamt', 3.78, 3.09, 'ng/ml', 'ng/dl')
         self.assertAlmostEqual(low, 378.0, places=1)
         self.assertAlmostEqual(high, 309.0, places=1)
+
+    def test_default_ref_progesterone_is_ng_per_ml(self):
+        """Progesteron 0.1–25 is an ng/ml range (German labs), not ng/dl.
+
+        Stored as ng/dl it became 0.001–0.25 ng/ml, flagging every luteal value.
+        """
+        from config import get_default_ref_range, unit_known_for_marker
+        low, high, _ = get_default_ref_range('Progesteron', 'ng/ml')
+        self.assertAlmostEqual(low, 0.1, places=3)
+        self.assertAlmostEqual(high, 25.0, places=3)
+        # 1 ng/ml = 3.18 nmol/l
+        low, high, _ = get_default_ref_range('Progesteron', 'nmol/l')
+        self.assertAlmostEqual(low, 0.318, places=3)
+        self.assertAlmostEqual(high, 79.5, places=1)
+        self.assertTrue(unit_known_for_marker('Progesteron', 'ng/ml'))
+
+    def test_default_ref_d_dimer_cutoff(self):
+        """D-Dimer cut-off is 0.5 µg/ml (= 0.5 mg/l = 500 µg/l FEU), not 500 µg/ml."""
+        from config import get_default_ref_range
+        from extractor import _is_value_abnormal
+        for unit, high in (('µg/ml', 0.5), ('mg/l', 0.5), ('µg/l', 500.0)):
+            lo, hi, _ = get_default_ref_range('D-Dimere', unit)
+            self.assertAlmostEqual(hi, high, places=3, msg=unit)
+        lo, hi, _ = get_default_ref_range('D-Dimere', 'µg/ml')
+        self.assertTrue(_is_value_abnormal(2.0, lo, hi))
+
+    def test_default_ref_vldl_upper_bound(self):
+        """VLDL-Cholesterin upper limit is ~30 mg/dl; 20 mg/dl is normal."""
+        from config import get_default_ref_range
+        _, high, _ = get_default_ref_range('VLDL-Cholesterin', 'mg/dl')
+        self.assertEqual(high, 30.0)
+
+    def test_misleading_aliases_not_resolved(self):
+        """Aliases that named a different quantity must not resolve to it.
+
+        BUN ≠ urea (×2.14), Base Deficit has the opposite sign of Base Excess,
+        TfR is the transferrin receptor, Albumin Urin is not total protein,
+        'Hämo' is ambiguous with Hämoglobin, 'AK' just means 'Antikörper'.
+        """
+        from config import resolve_canonical
+        for name in ('BUN', 'Base Deficit', 'BD', 'TFR', 'Albumin Urin', 'Hämo', 'AK'):
+            self.assertIsNone(resolve_canonical(name), name)
+        self.assertEqual(resolve_canonical('Urobilinogen Urin'), 'Urin-Urobilinogen')
+        # 'P' stays Phosphat only — no longer shared with Progesteron
+        self.assertEqual(resolve_canonical('P'), 'Phosphat')
+        self.assertNotIn('P', config._CANONICAL_BIOMARKERS['Progesteron']['aliases'])
 
 
 class TestFindBiomarkerInfoSubstring(unittest.TestCase):
@@ -3652,6 +3919,15 @@ class TestParseRefRange(unittest.TestCase):
         self.assertEqual(_parse_ref_range("90–120 ml/ min"), (90.0, 120.0, "ml/min"))
         self.assertEqual(_parse_ref_range("< 5.2 mg/ dl"), (None, 5.2, "mg/dl"))
 
+    def test_german_numbers_and_more_formats(self):
+        from database import _parse_ref_range
+        self.assertEqual(_parse_ref_range("150.000 - 400.000 /µl"),
+                         (150000.0, 400000.0, "/µl"))
+        self.assertEqual(_parse_ref_range("1.000-2.000 /µl"), (1000.0, 2000.0, "/µl"))
+        self.assertEqual(_parse_ref_range("≤ 5 mg/l"), (None, 5.0, "mg/l"))
+        self.assertEqual(_parse_ref_range("-3 - 3"), (-3.0, 3.0, None))
+        self.assertEqual(_parse_ref_range("150-400 10^3/µl"), (150.0, 400.0, "10^3/µl"))
+
 
 class TestUpdateBiomarkerRegistry(unittest.TestCase):
     """update_biomarker_registry: manual edits share LLM-accept semantics."""
@@ -4259,9 +4535,12 @@ class TestReprocessPdfs(unittest.TestCase):
             if p.exists():
                 p.unlink()
         self.session.commit()
+        # The real hash of the file on disk: reprocess only re-extracts a
+        # report whose PDF is still the one it was extracted from.
         report = database.Report(
             patient_id=self.patient.id, filename="reproc.pdf",
-            file_hash="reproc_hash_1", report_date=datetime(2025, 1, 1),
+            file_hash=file_hash(self.pdf_dir / "reproc.pdf"),
+            report_date=datetime(2025, 1, 1),
         )
         self.session.add(report)
         self.session.flush()
@@ -4562,6 +4841,116 @@ class TestReprocessPdfs(unittest.TestCase):
         self.assertEqual(len(dps), 1)
         self.assertEqual(dps[0].ref_low, 99.0)  # never re-extracted
         self.assertNotIn("other.pdf", stored.result_text or "")
+
+    def test_reprocess_same_filename_other_patient_untouched(self):
+        """REGRESSION: a filename is not a report identity.
+
+        Uploads share ``reports_input/``, so another patient's upload named
+        ``reproc.pdf`` used to overwrite this patient's file. Reprocessing then
+        deleted BOTH patients' ``reproc.pdf`` rows (no patient filter) and
+        re-extracted the other patient's PDF into this patient. Now the file on
+        disk must still match the report's hash, and only this patient's rows
+        are touched.
+        """
+        own = self.session.query(database.Report).filter(
+            database.Report.filename == "reproc.pdf").first()
+        own.file_hash = "overwritten_hash"  # the file on disk is no longer ours
+        other_patient = database.get_or_create_patient(self.session, "SameNameOwner")
+        theirs = database.Report(
+            patient_id=other_patient.id, filename="reproc.pdf",
+            file_hash=file_hash(self.pdf_dir / "reproc.pdf"),
+            report_date=datetime(2024, 5, 1),
+        )
+        self.session.add(theirs)
+        self.session.flush()
+        self.session.add(database.DataPoint(
+            report_id=theirs.id, canonical_name="Z", original_name="Z",
+            value=7.0, unit="mg/l", ref_low=99.0, ref_high=100.0,
+        ))
+        self.session.commit()
+        own_id, theirs_id = own.id, theirs.id
+
+        job = self._run_reprocess(patient_id=self.patient.id)
+        self.session.expire_all()
+        stored = database.get_llm_job(self.session, job.id)
+
+        # The other patient's report and data are untouched.
+        r = self.session.get(database.Report, theirs_id)
+        self.assertIsNotNone(r)
+        self.assertEqual(r.patient_id, other_patient.id)
+        dps = self.session.query(database.DataPoint).filter(
+            database.DataPoint.report_id == theirs_id).all()
+        self.assertEqual([(d.canonical_name, d.ref_low) for d in dps], [("Z", 99.0)])
+        # This patient's report is kept as it was, not replaced by their PDF.
+        mine = self.session.query(database.Report).filter(
+            database.Report.patient_id == self.patient.id).all()
+        self.assertEqual([m.id for m in mine], [own_id])
+        dps = self.session.query(database.DataPoint).filter(
+            database.DataPoint.report_id == own_id).all()
+        self.assertEqual([(d.canonical_name, d.ref_low) for d in dps], [("A", 0.5)])
+        self.assertIn("ersetzt", stored.error or stored.result_text or "")
+
+    def test_reprocess_keeps_other_patients_risk_flags(self):
+        """REGRESSION: the risk refresh after a reprocess is patient-scoped.
+
+        An unscoped refresh_risk_flags deleted and rebuilt every patient's
+        flags, dropping the other patient's LLM explanations.
+        """
+        other_patient = database.get_or_create_patient(self.session, "FlagOwner")
+        other = database.Report(
+            patient_id=other_patient.id, filename="other.pdf",
+            file_hash="other_hash_flags", report_date=datetime(2024, 5, 1),
+        )
+        self.session.add(other)
+        self.session.flush()
+        dp = database.DataPoint(
+            report_id=other.id, canonical_name="Ferritin", original_name="Ferritin",
+            value=900.0, unit="ng/ml", ref_low=30.0, ref_high=400.0, is_abnormal=True,
+        )
+        self.session.add(dp)
+        self.session.flush()
+        self.session.add(database.RiskFlag(
+            report_id=other.id, data_point_id=dp.id, category="out-of-range",
+            severity=3, rank=1, description="Ferritin hoch",
+            explanation="LLM-Erklaerung"))
+        self.session.commit()
+        other_id = other.id
+
+        job = self._run_reprocess(patient_id=self.patient.id)
+        self.session.expire_all()
+        self.assertEqual(database.get_llm_job(self.session, job.id).status, "done")
+        flags = self.session.query(database.RiskFlag).filter(
+            database.RiskFlag.report_id == other_id).all()
+        self.assertEqual([(f.description, f.explanation) for f in flags],
+                         [("Ferritin hoch", "LLM-Erklaerung")])
+
+    def test_reprocess_success_keeps_and_regenerates_summary(self):
+        """REGRESSION: a successful reprocess deleted the summaries tied to the
+        re-extracted reports and never replaced them (only a failure restored
+        them). The old summary is now re-linked and a fresh one generated."""
+        report = self.session.query(database.Report).filter(
+            database.Report.filename == "reproc.pdf").first()
+        self.session.query(database.PatientSummary).filter(
+            database.PatientSummary.patient_id == self.patient.id).delete()
+        self.session.add(database.PatientSummary(
+            patient_id=self.patient.id, report_id=report.id,
+            summary_text="alte Zusammenfassung", created_at=datetime(2020, 1, 1)))
+        self.session.commit()
+
+        job = self._run_reprocess(patient_id=self.patient.id)
+        self.session.expire_all()
+        self.assertEqual(database.get_llm_job(self.session, job.id).status, "done")
+        new_report = self.session.query(database.Report).filter(
+            database.Report.filename == "reproc.pdf").first()
+        sums = self.session.query(database.PatientSummary).filter(
+            database.PatientSummary.patient_id == self.patient.id).all()
+        texts = {ps.summary_text: ps.report_id for ps in sums}
+        # The old summary survives, linked to the new report row …
+        self.assertEqual(texts.get("alte Zusammenfassung"), new_report.id)
+        # … and a fresh one (the mocked LLM answers "{}") is the latest.
+        self.assertEqual(len(sums), 2)
+        latest = database.get_latest_patient_summary(self.session, self.patient.id)
+        self.assertEqual(latest.summary_text, "{}")
 
 
 class TestDataQualityParsing(unittest.TestCase):
@@ -7365,6 +7754,19 @@ class TestUiBehaviourAppTest(unittest.TestCase):
         self.assertIsNotNone(fav)
         self.assertEqual(fav.value, [])
 
+    def test_patients_tab_keeps_same_named_patients_apart(self):
+        """Regression: the Patients tab keyed its pickers by display name, so two
+        patients with the same name (an older DB, or the old unchecked rename)
+        collapsed into ONE entry and rename/merge/delete hit whichever row the
+        name resolved to. The pickers select by id; both stay selectable."""
+        a = self._seed_patient(name="Doe, Jane", reports=1)
+        b = self._seed_patient(name="Doe, Jane", reports=0)  # file_hash is keyed by name
+        at = self._run_app()
+        self._assert_clean(at)
+        merge_src = next(s for s in at.selectbox if s.key == "_merge_source")
+        self.assertEqual(sorted(merge_src.options),
+                         sorted([f"Doe, Jane (#{a.id})", f"Doe, Jane (#{b.id})"]))
+
     def test_app_renders_without_patient(self):
         """Empty database: the app must render the no-patient state, not crash."""
         at = self._run_app()
@@ -7965,6 +8367,53 @@ class TestPatientIsolation(unittest.TestCase):
         self.assertEqual([p.filename for p in database.list_pending_uploads(self.session, b.id)],
                          ["b.pdf"])
 
+    def test_upload_never_overwrites_a_different_file(self):
+        """REGRESSION: uploads went to reports_input/<original name> and silently
+        replaced an existing file — patient B's generic ``Befund.pdf`` overwrote
+        patient A's, so A's next reprocess re-extracted B's document into A.
+        A different file now gets a free name; identical content reuses its name."""
+        import streamlit as st
+        from ui.helpers import _handle_file_upload
+
+        class _Upload:
+            def __init__(self, name, data):
+                self.name, self._data, self.size = name, data, len(data)
+
+            def read(self):
+                return self._data
+
+        a, b = self._patient("Alice"), self._patient("Bob")
+        # A report row whose PDF is gone still owns its name.
+        self._report(a, "Alt.pdf", "hash_of_old_alt")
+        reports_dir = Path(tempfile.mkdtemp(prefix="bb_upload_"))
+
+        def upload(patient, name, data):
+            st.session_state["_uploaded_pdfs"] = [_Upload(name, data)]
+            _handle_file_upload(patient.id)
+
+        try:
+            with patch.object(config, "REPORTS_DIR", str(reports_dir)):
+                upload(a, "Befund.pdf", b"%PDF alice")
+                upload(b, "Befund.pdf", b"%PDF bob")
+                upload(b, "Befund.pdf", b"%PDF bob")  # identical re-upload
+                upload(a, "Alt.pdf", b"%PDF new alt")
+        finally:
+            for k in ("_uploaded_pdfs", "_files_uploaded", "_pending_queued_count"):
+                st.session_state.pop(k, None)
+
+        self.assertEqual((reports_dir / "Befund.pdf").read_bytes(), b"%PDF alice")
+        self.assertEqual((reports_dir / "Befund (2).pdf").read_bytes(), b"%PDF bob")
+        self.assertFalse((reports_dir / "Befund (3).pdf").exists())
+        self.assertFalse((reports_dir / "Alt.pdf").exists())
+        self.assertEqual((reports_dir / "Alt (2).pdf").read_bytes(), b"%PDF new alt")
+        # The patient binding uses the stored name.
+        self.assertEqual(
+            sorted(p.filename for p in database.list_pending_uploads(self.session, a.id)),
+            ["Alt (2).pdf", "Befund.pdf"])
+        self.assertEqual(
+            [p.filename for p in database.list_pending_uploads(self.session, b.id)],
+            ["Befund (2).pdf"])
+
     def test_process_new_pdfs_forces_selected_patient(self):
         """A patient-scoped run processes ONLY that patient's pending uploads and
         files the report under the uploader — the name read off the PDF is ignored."""
@@ -8164,6 +8613,118 @@ class TestPatientIsolation(unittest.TestCase):
         self.assertTrue((pdf_dir / "shared.pdf").exists())
         self.assertEqual(counts["pdf_files_deleted"], 1)
         self.assertEqual(counts["pdf_files_kept"], 1)
+
+    def test_merge_patients_rehomes_every_patient_keyed_row(self):
+        """merge_patients must move EVERY patient-keyed row, not only reports.
+
+        Pending uploads, findings and jobs left on the deleted source id were
+        inherited by the next patient created (SQLite reuses the highest
+        rowid): "process all" would extract the source's queued PDF into a
+        stranger, and their findings/job history showed up there too.
+        """
+        tgt, src = self._patient("Target"), self._patient("Source")
+        rs = self._report(src, "s.pdf", "h_s")
+        self.session.add(database.DataQualityFinding(
+            patient_id=src.id, category="unit", target_type="registry",
+            biomarker="CRP", report_id=rs.id, description="d"))
+        database.add_pending_upload(self.session, "queued.pdf", src.id)
+        database.create_llm_job(self.session, "backfill", "job", patient_id=src.id)
+        self.session.commit()
+        src_id = src.id
+
+        database.merge_patients(self.session, src_id, tgt.id)
+
+        for model in (database.PendingUpload, database.DataQualityFinding,
+                      database.LlmJob):
+            self.assertEqual(
+                self.session.query(model).filter(model.patient_id == src_id).count(), 0,
+                f"{model.__tablename__} still points at the merged-away source")
+            self.assertEqual(
+                self.session.query(model).filter(model.patient_id == tgt.id).count(), 1,
+                f"{model.__tablename__} row did not move to the target")
+        # A brand-new patient reusing the source's rowid inherits nothing.
+        fresh = self._patient("Fresh")
+        self.session.commit()
+        self.assertEqual(database.list_pending_uploads(self.session, fresh.id), [])
+
+    def test_rename_patient_refuses_a_name_another_patient_has(self):
+        """rename_patient is keyed by id and refuses a name that normalizes to
+        ANOTHER patient's — the duplicate would be unreachable for extraction
+        (get_or_create_patient matches name_normalized) and ambiguous in the UI."""
+        a, b = self._patient("Alice Alpha"), self._patient("Bob Beta")
+        self.session.commit()
+        self.assertEqual(database.rename_patient(self.session, b.id, "Alpha, Alice"),
+                         "duplicate")
+        self.session.refresh(b)
+        self.assertEqual(b.name, "Bob Beta")
+        # Re-spelling a patient's OWN name is not a collision.
+        self.assertEqual(database.rename_patient(self.session, a.id, "alice alpha"),
+                         "renamed")
+        self.assertEqual(database.rename_patient(self.session, 999999, "X"), "not_found")
+
+    # ── Report delete / stale data-point findings ────────────────────────────
+
+    def _dp_finding(self, patient, report_id, dp):
+        f = database.DataQualityFinding(
+            patient_id=patient.id, category="value", target_type="data_point",
+            biomarker=dp.canonical_name, report_id=report_id,
+            data_point_ids=json.dumps([dp.id]), description="d",
+            action="disable_value", params_json="{}", status="pending")
+        self.session.add(f)
+        self.session.commit()
+        return f
+
+    def test_delete_report_removes_its_findings(self):
+        """A deleted report's findings go with it — both the ones raised on the
+        report and the on-demand check's (report_id NULL) that name one of its
+        measurements. Another report's finding stays."""
+        a = self._patient("Alice")
+        r1, r2 = self._report(a, "1.pdf", "h1"), self._report(a, "2.pdf", "h2")
+        dp1, dp2 = self._dp(r1, "CRP", 5.0, "mg/l"), self._dp(r2, "CRP", 6.0, "mg/l")
+        on_report = self._dp_finding(a, r1.id, dp1).id
+        from_check = self._dp_finding(a, None, dp1).id
+        other = self._dp_finding(a, r2.id, dp2).id
+        r1_id = r1.id
+
+        self.assertEqual(database.delete_report(self.session, r1_id, a.id), "1.pdf")
+
+        self.session.expire_all()
+        remaining = {f.id for f in self.session.query(database.DataQualityFinding).all()}
+        self.assertNotIn(on_report, remaining)
+        self.assertNotIn(from_check, remaining)
+        self.assertIn(other, remaining)
+        self.assertIsNone(self.session.get(database.Report, r1_id))
+        self.assertEqual(self.session.query(database.DataPoint)
+                         .filter(database.DataPoint.report_id == r1_id).count(), 0)
+
+    def test_delete_report_refuses_other_patients_report(self):
+        a, b = self._patient("Alice"), self._patient("Bob")
+        rb = self._report(b, "b.pdf", "hb")
+        self.assertIsNone(database.delete_report(self.session, rb.id, a.id))
+        self.assertIsNotNone(self.session.get(database.Report, rb.id))
+
+    def test_stale_finding_cannot_touch_reused_data_point_id(self):
+        """A finding left behind by an old delete (an existing DB) must not apply
+        to the row that inherited its data-point id — here Bob's."""
+        a, b = self._patient("Alice"), self._patient("Bob")
+        ra = self._report(a, "a.pdf", "ha")
+        dp_a = self._dp(ra, "CRP", 5.0, "mg/l")
+        finding_id = self._dp_finding(a, ra.id, dp_a).id
+        old_id = dp_a.id
+        # The pre-fix delete path: rows gone, finding left pending.
+        self.session.query(database.DataPoint).filter(
+            database.DataPoint.report_id == ra.id).delete()
+        self.session.delete(ra)
+        self.session.commit()
+        rb = self._report(b, "b.pdf", "hb")
+        dp_b = self._dp(rb, "Kalium", 6.8, "mmol/l")
+        self.assertEqual(dp_b.id, old_id)  # SQLite reused the id
+
+        out = database.apply_data_quality_finding(self.session, finding_id)
+
+        self.assertEqual(out["status"], "skipped")
+        self.session.refresh(dp_b)
+        self.assertFalse(dp_b.is_disabled)
 
     # ── LLM job listing / kind lock scoping ──────────────────────────────────
 
@@ -8436,6 +8997,40 @@ class TestEntryConfidenceAndRaw(unittest.TestCase):
         e = BiomarkerEntry(name="Hb", value="4.2-6.1", unit="g/dl")
         self.assertIsNone(e.value)
         self.assertEqual(e.value_raw, "4.2-6.1")
+
+    def test_value_german_thousands_and_decimal_rules(self):
+        from schemas import BiomarkerEntry, _parse_value
+        # '7.500 /µl' is 7 500 leukocytes, not 7.5 (a 1000x error).
+        self.assertEqual(BiomarkerEntry(name="Leukozyten", value="7.500", unit="/µl").value, 7500.0)
+        # The same digits in a scaled count unit / a concentration stay decimal.
+        self.assertEqual(BiomarkerEntry(name="Leukozyten", value="7.500", unit="Tsd/µl").value, 7.5)
+        self.assertEqual(BiomarkerEntry(name="CRP", value="1.250", unit="mg/l").value, 1.25)
+        self.assertEqual(_parse_value("250.000"), 250000.0)
+        self.assertEqual(_parse_value("1.234.567"), 1234567.0)
+        self.assertEqual(_parse_value("1.234,5"), 1234.5)  # was lost (None)
+        self.assertEqual(_parse_value("1,234.5"), 1234.5)
+        # Decimal commas / points keep their meaning.
+        self.assertEqual(_parse_value("1,234"), 1.234)
+        self.assertEqual(_parse_value("0.250"), 0.25)
+        self.assertEqual(_parse_value("4.5"), 4.5)
+        self.assertEqual(_parse_value("-3,2"), -3.2)
+        self.assertIsNone(_parse_value("1.2.3"))
+
+    def test_value_comparison_prefixes(self):
+        from schemas import _parse_value
+        self.assertEqual(_parse_value("<0,5"), 0.5)
+        self.assertEqual(_parse_value("<= 5"), 5.0)
+        self.assertEqual(_parse_value("≤ 5"), 5.0)  # was None
+        self.assertEqual(_parse_value("≥ 5"), 5.0)
+
+    def test_bare_number_comma_decimal(self):
+        # is_number() accepted '5,2' but bare_number() then did float('5,2') and
+        # raised — a German bare number in the reference column crashed the
+        # extractor's column checks instead of being flagged.
+        from schemas import bare_number
+        self.assertEqual(bare_number("5,2"), 5.2)
+        self.assertIsNone(bare_number("≤ 5"))
+        self.assertIsNone(bare_number("4,2-6,1"))
 
     def test_value_raw_none_for_native_number(self):
         from schemas import BiomarkerEntry
@@ -8754,6 +9349,13 @@ class TestUpdateDataPoint(unittest.TestCase):
         self.session.expire_all()
         self.assertAlmostEqual(self.dp.value, 13.18)
 
+    def test_value_edit_reads_german_thousands(self):
+        out = database.update_data_point(self.session, self.dp.id, self.pid,
+                                         value="1.234,5")
+        self.assertEqual(out["status"], "applied")
+        self.session.expire_all()
+        self.assertAlmostEqual(self.dp.value, 1234.5)  # was 1.234
+
     def test_value_edit_clears_value_with_empty_cell(self):
         out = database.update_data_point(self.session, self.dp.id, self.pid,
                                          value="")
@@ -8873,6 +9475,28 @@ class TestUpdateDataPoint(unittest.TestCase):
         self.assertEqual(out["status"], "skipped")
         self.session.expire_all()
         self.assertEqual(self.dp.ref_high, 5.0)
+
+    def test_rejected_edit_leaves_no_half_mutation_for_a_later_commit(self):
+        """A unit change + an invalid field is rejected as a whole: the unit
+        conversion must not stay staged on the row, or the NEXT edit's commit in
+        the same session (the editor loops rows, then refreshes risk flags)
+        persists a converted value the user was told was rejected."""
+        self.dp.canonical_name = "Glukose (nüchtern)"
+        self.dp.value, self.dp.unit = 100.0, "mg/dl"
+        self.dp.ref_low, self.dp.ref_high = 70.0, 110.0
+        self.session.commit()
+        out = database.update_data_point(self.session, self.dp.id, self.pid,
+                                         unit="mmol/l", ref_range="unsicher")
+        self.assertEqual(out["status"], "skipped")
+        # Another row's valid edit commits the session.
+        self.foreign_dp.report.patient_id = self.pid
+        self.session.commit()
+        self.assertEqual(database.update_data_point(
+            self.session, self.foreign_dp.id, self.pid, value="2")["status"], "applied")
+        self.session.expire_all()
+        self.assertEqual((self.dp.value, self.dp.unit, self.dp.ref_low, self.dp.ref_high),
+                         (100.0, "mg/dl", 70.0, 110.0))
+        self.assertFalse(self.dp.is_corrected)
 
     # ── scoping, idempotence, findings ──────────────────────────────────
 

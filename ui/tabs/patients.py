@@ -39,7 +39,20 @@ def render_patients_tab(session, patients):
     _plural = "" if len(patients) == 1 else ("e" if _get_lang() == "de" else "s")
     st.markdown(f"**{t('heading_patients_list', n=len(patients), plural=_plural)}**")
 
-    patient_options = {p.name: p.id for p in patients}
+    # Every picker below selects a patient ID and only DISPLAYS the name:
+    # names are not unique in older databases, and a name-keyed dict silently
+    # collapsed two same-named patients into one entry (rename/merge/delete
+    # then hit whichever row the name resolved to). A name shared by several
+    # patients is shown with its id so the entries stay distinguishable.
+    _name_counts: dict[str, int] = {}
+    for p in patients:
+        _name_counts[p.name] = _name_counts.get(p.name, 0) + 1
+    patient_options = {
+        p.id: (p.name if _name_counts[p.name] == 1 else f"{p.name} (#{p.id})")
+        for p in patients
+    }
+    patient_names = {p.id: p.name for p in patients}
+    current_options = list(patient_options.keys())
 
     # Table-style display of patients.
     # Two grouped queries for all per-patient counts (was N+1: two queries per
@@ -89,19 +102,24 @@ def render_patients_tab(session, patients):
 
     col_rename1, col_rename2 = st.columns(2)
     with col_rename1:
-        selected_for_rename = st.selectbox(
+        rename_id = st.selectbox(
             t("select_patient"),
-            options=list(patient_options.keys()),
+            options=current_options,
+            format_func=patient_options.get,
             key="_rename_patient_select",
         )
+    selected_for_rename = patient_names[rename_id]
     with col_rename2:
         new_name = st.text_input(t("rename_patient"), value=selected_for_rename, key="rename_patient_input")
 
     if st.button(t("rename_patient"), type="secondary", width='stretch', key="btn_rename_patient_action"):
         if new_name and new_name != selected_for_rename:
-            if rename_patient(session, selected_for_rename, new_name):
+            outcome = rename_patient(session, rename_id, new_name)
+            if outcome == "renamed":
                 _flash("patient_rename", "success", t("msg_renamed", old=selected_for_rename, new=new_name))
                 st.session_state._rerun_requested = True
+            elif outcome == "duplicate":
+                _flash("patient_rename", "error", t("msg_rename_duplicate", name=new_name))
             else:
                 _flash("patient_rename", "error", t("msg_rename_error"))
         elif new_name == selected_for_rename:
@@ -114,12 +132,13 @@ def render_patients_tab(session, patients):
     st.markdown(f"🧑 **{t('subheader_patient_profile')}**")
     st.caption(t("caption_patient_profile"))
 
-    profile_name = st.selectbox(
+    profile_id = st.selectbox(
         t("select_patient"),
-        options=list(patient_options.keys()),
+        options=current_options,
+        format_func=patient_options.get,
         key="_profile_patient_select",
     )
-    profile_patient = next(p for p in patients if p.name == profile_name)
+    profile_patient = next(p for p in patients if p.id == profile_id)
 
     _SEX_OPTIONS = ["", "f", "m", "d"]
     _SEX_LABELS = {
@@ -169,8 +188,6 @@ def render_patients_tab(session, patients):
     st.markdown(f"🔗 **{t('subheader_merge_patients')}**")
     st.warning(t("warning_confirm_merge"))
 
-    current_options = list(patient_options.keys())
-
     col_merge1, col_merge2 = st.columns(2)
     with col_merge1:
         default_source = 0
@@ -178,9 +195,10 @@ def render_patients_tab(session, patients):
             saved_source = st.session_state._merge_source
             if saved_source in patient_options:
                 default_source = current_options.index(saved_source)
-        source_name = st.selectbox(
+        source_id = st.selectbox(
             t("select_source_patient"),
             options=current_options,
+            format_func=patient_options.get,
             index=default_source,
             key="_merge_source",
         )
@@ -192,9 +210,10 @@ def render_patients_tab(session, patients):
                 default_target = current_options.index(saved_target)
             elif default_target >= len(current_options):
                 default_target = len(current_options) - 1
-        target_name = st.selectbox(
+        target_id = st.selectbox(
             t("select_target_patient"),
             options=current_options,
+            format_func=patient_options.get,
             index=default_target,
             key="_merge_target",
         )
@@ -204,8 +223,8 @@ def render_patients_tab(session, patients):
         st.markdown(
             t(
                 "dialog_confirm_merge_text",
-                source=source_name,
-                target=target_name,
+                source=patient_options[source_id],
+                target=patient_options[target_id],
             )
         )
         col_c1, col_c2 = st.columns([1, 1])
@@ -217,11 +236,7 @@ def render_patients_tab(session, patients):
                 # The dialog re-runs independently of main(), so it owns its
                 # own DB session (same pattern as the long-op fragments).
                 with get_session() as op_session:
-                    result = merge_patients(
-                        op_session,
-                        patient_options[source_name],
-                        patient_options[target_name],
-                    )
+                    result = merge_patients(op_session, source_id, target_id)
                 if "error" in result:
                     st.session_state._flash_merge = ("error", result["error"])
                 else:
@@ -236,7 +251,7 @@ def render_patients_tab(session, patients):
                 st.rerun()
 
     if st.button(t("btn_confirm_merge"), type="secondary", width='stretch', key="btn_merge_patients_action"):
-        if source_name == target_name:
+        if source_id == target_id:
             st.error(t("error_merge_same_patient"))
         else:
             _confirm_merge()
@@ -261,15 +276,16 @@ def render_patients_tab(session, patients):
 
     col_del1, col_del2 = st.columns([3, 1])
     with col_del1:
-        delete_name = st.selectbox(
+        delete_id = st.selectbox(
             t("select_patient"),
             options=current_options,
+            format_func=patient_options.get,
             key="_delete_patient_select",
         )
 
     @st.dialog(t("dialog_confirm_delete_patient_title"), width="medium")
-    def _confirm_delete_patient(patient_name: str):
-        patient_id = patient_options[patient_name]
+    def _confirm_delete_patient(patient_id: int):
+        patient_name = patient_names[patient_id]
         st.markdown(
             t("dialog_confirm_delete_patient_text",
               name=patient_name,
@@ -316,7 +332,7 @@ def render_patients_tab(session, patients):
     with col_del2:
         if st.button(t("btn_delete_patient"), type="secondary", width="stretch",
                      key="btn_delete_patient_action"):
-            _confirm_delete_patient(delete_name)
+            _confirm_delete_patient(delete_id)
 
     if _del_msg := st.session_state.pop("_flash_patient_delete", None):
         getattr(st, _del_msg[0])(_del_msg[1])

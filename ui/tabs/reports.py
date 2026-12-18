@@ -31,8 +31,8 @@ from sqlalchemy import func
 
 import config
 from database import (
-    Report, DataPoint, RiskFlag, ReportArtifact, get_session,
-    list_pending_uploads,
+    Report, DataPoint, ReportArtifact, get_session,
+    delete_report, list_pending_uploads,
 )
 from llm_jobs import submit_job
 from translations import t, _get_lang
@@ -324,17 +324,13 @@ def render_reports_tab(session, patients, patient, gen_summary):
                     with get_session() as op_session:
                         # Scoped by patient as well as id: a filename is not
                         # unique across patients, and this dialog only ever
-                        # offers this patient's own reports.
-                        report = op_session.query(Report).filter(
-                            Report.id == delete_options[selected_filename],
-                            Report.patient_id == patient.id,
-                        ).first()
-                        if report:
-                            op_session.query(DataPoint).filter(DataPoint.report_id == report.id).delete()
-                            op_session.query(RiskFlag).filter(RiskFlag.report_id == report.id).delete()
-                            op_session.delete(report)
-                            op_session.commit()
-                            st.session_state._flash_delete_report = t("msg_report_deleted", filename=report.filename)
+                        # offers this patient's own reports. delete_report also
+                        # drops the report's findings (their bare data-point ids
+                        # would otherwise be reused by the next report).
+                        deleted = delete_report(
+                            op_session, delete_options[selected_filename], patient.id)
+                        if deleted is not None:
+                            st.session_state._flash_delete_report = t("msg_report_deleted", filename=deleted)
                     st.rerun()
 
         with col_del2:

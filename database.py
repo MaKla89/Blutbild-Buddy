@@ -14,6 +14,7 @@ from sqlalchemy.orm import (
 )
 
 import config as _config
+from schemas import parse_number, parse_range_parts
 
 _logger = logging.getLogger(__name__)
 
@@ -1068,7 +1069,7 @@ def set_data_point_disabled(session, dp_id: int, disabled: bool) -> DataPoint | 
 _UNSET = object()
 
 
-def _parse_single_value(text):
+def _parse_single_value(text, unit=None):
     """Parse one measurement cell into a float. Returns (value, error).
 
     Accepts a number or a numeric string with either decimal separator (German
@@ -1090,16 +1091,17 @@ def _parse_single_value(text):
     # first bound, which would bake the misread back into the measurement.
     if re.match(r"^[<>]?\s*[\d.,]+\s*[\u2013\u2014~-]\s*[\d.,]+", s):
         return None, "range_not_a_value"
-    num = s.replace(" ", "").replace(",", ".")
+    num = s.replace(" ", "")
     # Keep only the leading numeric run so a stray unit typed into the value
-    # cell ('13.18 mg/l') still parses — the unit has its own field.
-    m = re.match(r"^[-+]?(?:\d+(?:\.\d*)?|\.\d+)", num)
+    # cell ('13.18 mg/l') still parses — the unit has its own field. The run is
+    # read German-aware ('1.234,5', '250.000') like an extracted value.
+    m = re.match(r"^[-+]?\d[\d.,]*", num)
     if not m:
         return None, "not_a_number"
-    try:
-        return float(m.group(0)), None
-    except ValueError:
+    parsed = parse_number(m.group(0).rstrip(".,"), unit)
+    if parsed is None:
         return None, "not_a_number"
+    return parsed, None
 
 
 def _set_dp_unit(dp: DataPoint, new_unit: str) -> bool:
@@ -1197,6 +1199,12 @@ def update_data_point(session: SASession, dp_id: int, patient_id: int, *,
 
     changed: list[str] = []
 
+    # Validate EVERY field before touching the row. A rejected field returns
+    # "skipped", but an earlier field's mutation (a unit conversion rewrites
+    # value and range) would stay staged on the ORM object — and the caller's
+    # next commit in the same session (the next edited row, the risk refresh)
+    # would persist the half edit the user was told was rejected.
+    new_unit = _UNSET
     if unit is not _UNSET:
         raw_unit = "" if unit is None else str(unit)
         if raw_unit.strip():
@@ -1211,18 +1219,12 @@ def update_data_point(session: SASession, dp_id: int, patient_id: int, *,
             # value-preserving (case/spacing drift, notation variants) — the
             # same call the extractor makes, so a hand-entered 'Tsd/µl' lands
             # on '10³/µl' like an extracted one would.
-            target = _config.canonicalize_unit(dp.canonical_name, cleaned,
-                                               registry=get_registry(session))
-            if target != (clean_unit(dp.unit) or ""):
-                if not _set_dp_unit(dp, target):
-                    return {"status": "skipped",
-                            "detail": f"cannot convert to '{target}'",
-                            "changed": changed}
-                changed.append("unit")
-        elif dp.unit:
-            dp.unit = None
-            changed.append("unit")
+            new_unit = _config.canonicalize_unit(dp.canonical_name, cleaned,
+                                                 registry=get_registry(session))
+        else:
+            new_unit = None
 
+    new_range = _UNSET
     if ref_range is not _UNSET:
         low = high = None
         if isinstance(ref_range, (tuple, list)):
@@ -1230,26 +1232,48 @@ def update_data_point(session: SASession, dp_id: int, patient_id: int, *,
         else:
             raw = "" if ref_range is None else str(ref_range)
             if raw.strip():
-                low, high, _ru = _parse_ref_range(raw)
+                low, high, _ru = _parse_ref_range(raw, dp.unit)
                 if low is None and high is None:
                     return {"status": "skipped",
                             "detail": f"could not read a range from '{raw.strip()}'",
                             "changed": changed}
+        new_range = (low, high)
+
+    new_value = _UNSET
+    if value is not _UNSET:
+        parsed, err = _parse_single_value(value, dp.unit)
+        if err:
+            return {"status": "skipped",
+                    "detail": ("a range belongs in the reference field, not the value"
+                               if err == "range_not_a_value" else "value is not a number"),
+                    "changed": changed}
+        new_value = parsed
+
+    # Apply. The unit goes first (a conversion rewrites value and range, which
+    # the explicit edits below then override); _set_dp_unit leaves the row
+    # untouched when it refuses, and nothing else has been mutated yet.
+    if new_unit is not _UNSET:
+        if new_unit is not None and new_unit != (clean_unit(dp.unit) or ""):
+            if not _set_dp_unit(dp, new_unit):
+                return {"status": "skipped",
+                        "detail": f"cannot convert to '{new_unit}'",
+                        "changed": changed}
+            changed.append("unit")
+        elif new_unit is None and dp.unit:
+            dp.unit = None
+            changed.append("unit")
+
+    if new_range is not _UNSET:
+        low, high = new_range
         if (dp.ref_low, dp.ref_high) != (low, high):
             dp.ref_low = float(low) if low is not None else None
             dp.ref_high = float(high) if high is not None else None
             _recompute_abnormal(dp)
             changed.append("ref_range")
 
-    if value is not _UNSET:
-        parsed, err = _parse_single_value(value)
-        if err:
-            return {"status": "skipped",
-                    "detail": ("a range belongs in the reference field, not the value"
-                               if err == "range_not_a_value" else "value is not a number"),
-                    "changed": changed}
-        if dp.value != parsed:
-            dp.value = parsed
+    if new_value is not _UNSET:
+        if dp.value != new_value:
+            dp.value = new_value
             _recompute_abnormal(dp)
             changed.append("value")
 
@@ -1933,7 +1957,8 @@ def merge_patients(session: SASession, source_patient_id: int, target_patient_id
     """Merge source patient into target patient.
 
     Moves all reports (and their data points + risk flags) from source to target,
-    re-points the source's LLM summaries and biomarker info onto the target, then
+    re-points every other patient-keyed row (summaries, biomarker info, chats,
+    pending uploads, data-quality findings, LLM jobs) onto the target, then
     deletes the source patient row.
 
     Returns a dict with merge stats: { 'reports_moved': int, 'dps_moved': int,
@@ -2006,6 +2031,16 @@ def merge_patients(session: SASession, source_patient_id: int, target_patient_id
         else:
             info.patient_id = target_patient_id
             infos_moved += 1
+
+    # Every remaining patient-keyed table moves too. Left behind, these rows
+    # point at the deleted source id — and SQLite reuses the highest rowid, so
+    # the NEXT patient created would inherit the source's pending uploads
+    # ("process all" would extract them into the wrong person), its data-quality
+    # findings and its job history. Findings keep their report/data-point ids,
+    # which stay valid because the reports above were moved in place.
+    for model in (PendingUpload, DataQualityFinding, LlmJob):
+        session.query(model).filter(model.patient_id == source_patient_id).update(
+            {model.patient_id: target_patient_id}, synchronize_session="fetch")
 
     # Inherit demographics from the source when the target has none — the
     # merged data belongs to one physical person, and silently losing the
@@ -2150,6 +2185,47 @@ def delete_patient(session: SASession, patient_id: int, delete_pdf_files: bool =
     return counts
 
 
+def delete_report(session: SASession, report_id: int, patient_id: int) -> str | None:
+    """Delete one of ``patient_id``'s reports with its measurements and findings.
+
+    Returns the deleted report's filename, or None when no such report belongs
+    to that patient. Besides the report-keyed children (data points, risk
+    flags, artifacts) this removes the data-quality findings about the report:
+    those raised on it (``report_id``) and pending data-point findings of the
+    same patient that name one of its measurements (the on-demand check stores
+    ``report_id=NULL``). Left behind, a finding keeps bare data-point ids that
+    SQLite hands out again — accepting it would rewrite whatever row inherits
+    the id, possibly another patient's.
+    """
+    report = session.query(Report).filter(
+        Report.id == report_id, Report.patient_id == patient_id).first()
+    if report is None:
+        return None
+    filename = report.filename
+    dp_ids = {str(i) for (i,) in session.query(DataPoint.id)
+              .filter(DataPoint.report_id == report_id).all()}
+    session.query(DataQualityFinding).filter(
+        DataQualityFinding.report_id == report_id).delete(synchronize_session=False)
+    if dp_ids:
+        for f in (session.query(DataQualityFinding)
+                  .filter(DataQualityFinding.patient_id == patient_id,
+                          DataQualityFinding.target_type == "data_point",
+                          DataQualityFinding.status == "pending")
+                  .all()):
+            try:
+                ids = json.loads(f.data_point_ids) if f.data_point_ids else []
+            except (json.JSONDecodeError, TypeError):
+                continue
+            if dp_ids & {str(i) for i in ids}:
+                session.delete(f)
+    for model in (RiskFlag, DataPoint, ReportArtifact):
+        session.query(model).filter(model.report_id == report_id).delete(
+            synchronize_session=False)
+    session.query(Report).filter(Report.id == report_id).delete(synchronize_session=False)
+    session.commit()
+    return filename
+
+
 # ── Pending uploads (uploaded PDFs bound to a patient — see ui/tabs/reports.py)
 
 def add_pending_upload(session: SASession, filename: str, patient_id: int) -> bool:
@@ -2250,16 +2326,32 @@ def patient_age_years(patient, reference_date=None) -> int | None:
     return age if age >= 0 else None
 
 
-def rename_patient(session: SASession, current_name: str, new_name: str) -> bool:
-    """Rename a patient, updating all associated reports and data points."""
-    patient = session.query(Patient).filter(Patient.name == current_name).first()
-    if not patient:
-        return False
+def rename_patient(session: SASession, patient_id: int, new_name: str) -> str:
+    """Rename a patient. Returns "renamed", "not_found" or "duplicate".
+
+    Keyed by id, not by the display name: names were never unique, so a
+    name lookup could rename the wrong one of two same-named patients. A new
+    name whose normalized form already belongs to ANOTHER patient is refused
+    ("duplicate") — get_or_create_patient matches on ``name_normalized``, so a
+    second patient with the same normalized name would be unreachable for
+    extraction and indistinguishable in every picker. Merge them instead.
+    """
+    patient = session.get(Patient, patient_id)
+    if patient is None:
+        return "not_found"
+    normalized = normalize_patient_name(new_name)
+    clash = (
+        session.query(Patient.id)
+        .filter(Patient.name_normalized == normalized, Patient.id != patient_id)
+        .first()
+    )
+    if clash is not None:
+        return "duplicate"
 
     patient.name = new_name
-    patient.name_normalized = normalize_patient_name(new_name)
+    patient.name_normalized = normalized
     session.commit()
-    return True
+    return "renamed"
 
 
 def get_latest_patient_summary(session: SASession, patient_id: int):
@@ -2586,36 +2678,25 @@ def delete_all_biomarker_infos(session: SASession, patient_id: int):
     session.commit()
 
 
-def _parse_ref_range(proposed: str) -> tuple[float | None, float | None, str | None]:
+def _parse_ref_range(proposed: str, unit: str | None = None
+                     ) -> tuple[float | None, float | None, str | None]:
     """Parse a proposed ref range string into (low, high, unit).
 
-    Supported forms (separators: en-dash –, hyphen -, tilde ~):
+    Supported forms (separators: en-dash –, em-dash —, hyphen -, tilde ~, bis):
       "100–200 U/l"  -> (100.0, 200.0, "U/l")
-      "< 5.2 mg/dl"  -> (None, 5.2, "mg/dl")
-      "> 90 %"       -> (90.0, None, "%")
+      "< 5.2 mg/dl"  -> (None, 5.2, "mg/dl")   (also <=, ≤, bis)
+      "> 90 %"       -> (90.0, None, "%")      (also >=, ≥)
+      "-3 - 3"       -> (-3.0, 3.0, None)
+    Numbers are read German-aware via schemas.parse_number ("150.000 - 400.000
+    /µl" -> 150000/400000); ``unit`` is context for an ambiguous "x.yyy" bound
+    when the string carries no unit itself.
     Returns (None, None, None) when the string cannot be parsed.
     """
-    s = proposed.strip()
-    if not s:
+    parts = parse_range_parts(proposed, unit)
+    if parts is None:
         return (None, None, None)
-    m = re.match(r"^([<>])\s*([\d.,]+)\s*(.*)$", s)
-    if m:
-        op, num, unit = m.group(1), m.group(2), m.group(3).strip()
-        try:
-            val = float(num.replace(",", "."))
-        except ValueError:
-            return (None, None, None)
-        unit = clean_unit(unit)
-        return ((None, val, unit) if op == "<" else (val, None, unit))
-    m = re.match(r"^([\d.,]+)\s*[–\-~]\s*([\d.,]+)\s*(.*)$", s)
-    if m:
-        try:
-            low = float(m.group(1).replace(",", "."))
-            high = float(m.group(2).replace(",", "."))
-        except ValueError:
-            return (None, None, None)
-        return (low, high, clean_unit(m.group(3).strip()))
-    return (None, None, None)
+    low, high, rest = parts
+    return (low, high, clean_unit(rest))
 
 
 def _migrate_name_rows(session: SASession, old_name: str, new_name: str,
@@ -3143,6 +3224,31 @@ def _value_implausible_under_old_unit(dp: DataPoint, old_unit: str, new_unit: st
     return True
 
 
+def _finding_data_points_owned(session: SASession, finding: DataQualityFinding,
+                               ids: list) -> list[DataPoint]:
+    """The DataPoints among ``ids`` that really belong to ``finding``, in id order.
+
+    A finding stores bare data-point ids, and SQLite reuses ids once their rows
+    are deleted (a report delete or reprocess). An id is only honoured when its
+    row sits in a report of ``finding.patient_id`` — and in ``finding.report_id``
+    when the finding names one — so a stale finding can never touch a row that
+    inherited the id, least of all another patient's. Foreign or missing ids
+    are dropped.
+    """
+    dps = []
+    for i in ids:
+        dp = session.get(DataPoint, i)
+        if dp is None:
+            continue
+        if finding.report_id is not None and dp.report_id != finding.report_id:
+            continue
+        report = session.get(Report, dp.report_id)
+        if report is None or report.patient_id != finding.patient_id:
+            continue
+        dps.append(dp)
+    return dps
+
+
 def _apply_data_point_fix(session: SASession, finding: DataQualityFinding, params: dict) -> tuple[bool, str]:
     """Apply a data-point-level fix. Returns (ok, detail). No commit.
 
@@ -3163,8 +3269,7 @@ def _apply_data_point_fix(session: SASession, finding: DataQualityFinding, param
         ids = json.loads(finding.data_point_ids) if finding.data_point_ids else []
     except (json.JSONDecodeError, TypeError):
         return False, "invalid data_point_ids"
-    dps = [session.get(DataPoint, i) for i in ids]
-    dps = [d for d in dps if d is not None]
+    dps = _finding_data_points_owned(session, finding, ids)
     if not dps:
         return False, "no matching data points (already removed?)"
 

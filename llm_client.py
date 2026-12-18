@@ -7,7 +7,7 @@ from PIL import Image
 
 from config import get_unsloth_base_url, get_unsloth_model, get_unsloth_api_key, get_llm_timeout, _CANONICAL_BIOMARKERS
 from pdf_processor import image_to_base64_jpeg
-from schemas import ExtractedPage, NormalizationMapping, VerifyPageResult
+from schemas import ExtractedPage, NormalizationMapping, VerifyPageResult, parse_number
 from translations import _get_lang
 
 # ── Rate limiting ─────────────────────────────────────────────────────────────
@@ -768,11 +768,12 @@ def _parse_findings(raw, allowed_categories=None, allowed_target_types=None) -> 
                     if val is None:
                         coerced[key] = None
                         continue
-                    try:
-                        coerced[key] = float(val)
-                    except (TypeError, ValueError):
+                    # parse_number: a string bound may be German ('4,5', '150.000').
+                    num = parse_number(val) if isinstance(val, (str, int, float)) else None
+                    if num is None:
                         bad = True
                         break
+                    coerced[key] = num
                 if bad or (coerced["low"] is None and coerced["high"] is None):
                     continue
                 params = {**params, "low": coerced["low"], "high": coerced["high"]}

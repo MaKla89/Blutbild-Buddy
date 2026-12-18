@@ -1,3 +1,5 @@
+import re
+
 from pydantic import BaseModel, Field, model_validator
 
 
@@ -40,15 +42,158 @@ def _normalise_column_role(raw: object) -> str:
     return "other"
 
 
-def is_number(s: str) -> bool:
-    s = s.strip().lstrip("<>=").strip().replace(",", ".")
-    if not s:
+# ── German-aware number parsing ──────────────────────────────────────────────
+# German lab reports print "13,18" (decimal comma) and "250.000" (thousands
+# dot); the LLM sometimes passes these through verbatim and sometimes rewrites
+# them English-style. Every place that turns printed text into a number goes
+# through parse_number() so they can never disagree on what "7.500" means.
+
+# Per-volume cell counts printed WITHOUT a scale prefix: their values are large
+# integers (Leukozyten 7.500 /µl, Thrombozyten 250.000 /µl), so a "x.yyy" there
+# is a thousands group. Scaled count units (Tsd/µl, /nl, G/l, 10^3/µl) are NOT
+# listed — their values are small decimals (7,5 Tsd/µl).
+_COUNT_UNITS = {"/µl", "/μl", "/ul", "/mm3", "/mm³"}
+_NUMBER_BODY = re.compile(r"\d[\d.,]*")
+_DOT_GROUPS = re.compile(r"\d{1,3}(?:\.\d{3})+")
+_COMMA_GROUPS = re.compile(r"\d{1,3}(?:,\d{3})+")
+
+
+def _is_count_unit(unit: str | None) -> bool:
+    return bool(unit) and re.sub(r"\s+", "", str(unit)).lower() in _COUNT_UNITS
+
+
+def _dot_is_thousands(body: str) -> bool:
+    """True when a '.'-only number is unambiguously thousands-grouped.
+
+    '1.234.567' (several groups) and '12.500' / '250.000' (a 2–3 digit integer
+    part with exactly three decimals — implausible precision for a lab value)
+    are thousands. '1.250' (single-digit integer part) is ambiguous and
+    '0.250' (leading zero) is always a decimal, so both return False.
+    """
+    if not _DOT_GROUPS.fullmatch(body) or body.startswith("0"):
         return False
+    return body.count(".") > 1 or len(body.split(".", 1)[0]) >= 2
+
+
+def parse_number(text, unit: str | None = None, *, dot_thousands: bool = False) -> float | None:
+    """Parse one printed number, German or English notation. None if not a number.
+
+    Rules (separators inside the number; surrounding whitespace is ignored and
+    a leading +/-/− sign is kept):
+      * both '.' and ',' present → the LAST one is the decimal separator, the
+        other one groups thousands: '1.234,5' → 1234.5, '1,234.5' → 1234.5.
+      * ',' only → decimal comma (German reports): '13,18' → 13.18, and also
+        '1,234' → 1.234. Several commas ('1,234,567') can only be grouping.
+      * '.' only → decimal point, EXCEPT a strict thousands pattern
+        ``^[1-9]\\d{0,2}(\\.\\d{3})+$`` that is one of
+          - several groups: '1.234.567' → 1234567
+          - a 2–3 digit integer part: '12.500' → 12500, '250.000' → 250000
+          - a single-digit integer part ('7.500', '1.250') — genuinely
+            ambiguous (1.25 mg/l vs 1250 /µl), so thousands ONLY when ``unit``
+            is an unscaled per-volume count (/µl, /ul, /mm³) or the caller
+            passes ``dot_thousands=True`` (the other bound of the same range
+            was unambiguously grouped). Otherwise decimal, as before.
+        A leading zero ('0.250') is always a decimal.
+    """
+    if text is None or isinstance(text, bool):
+        return None
+    if isinstance(text, (int, float)):
+        return float(text)
+    s = re.sub(r"\s+", "", str(text))
+    sign = ""
+    if s[:1] in ("+", "-", "−"):
+        sign = "-" if s[0] != "+" else ""
+        s = s[1:]
+    if s[-1:] in (".", ","):
+        s = s[:-1]  # '5.' / '5,' — a dangling separator, as float() accepted
+    if not _NUMBER_BODY.fullmatch(s):
+        return None
+    if "." in s and "," in s:
+        dec = "." if s.rfind(".") > s.rfind(",") else ","
+        sep = "," if dec == "." else "."
+        int_part, frac = s.rsplit(dec, 1)
+        if dec in int_part or not re.fullmatch(r"\d{1,3}(?:%s\d{3})*" % re.escape(sep), int_part):
+            return None
+        s = int_part.replace(sep, "") + "." + frac
+    elif "," in s:
+        if s.count(",") > 1:
+            if not _COMMA_GROUPS.fullmatch(s):
+                return None
+            s = s.replace(",", "")
+        else:
+            s = s.replace(",", ".")
+    elif "." in s:
+        if _dot_is_thousands(s) or (
+            _DOT_GROUPS.fullmatch(s) and not s.startswith("0")
+            and (dot_thousands or _is_count_unit(unit))
+        ):
+            s = s.replace(".", "")
+        elif s.count(".") > 1:
+            return None
     try:
-        float(s)
-        return True
+        return float(sign + s)
     except ValueError:
-        return False
+        return None
+
+
+# A number token inside a range: optional sign, digits with . , separators.
+_NUM_TOKEN = r"[+\-−]?\d[\d.,]*"
+_RANGE_SEP = r"(?:–|—|−|-|~|bis)"
+_ONE_SIDED = re.compile(r"^(<=|>=|=<|=>|≤|≥|<|>|bis)\s*(%s)(.*)$" % _NUM_TOKEN, re.IGNORECASE)
+_TWO_SIDED = re.compile(r"^(%s)\s*%s\s*(%s)(.*)$" % (_NUM_TOKEN, _RANGE_SEP, _NUM_TOKEN), re.IGNORECASE)
+
+
+def _is_trailing_text(rest: str) -> bool:
+    """What follows a range must be nothing or a unit ('mmol/l', '10^3/µl'),
+    never a further separator or comparison ('4-6-7', '< 5 - 6')."""
+    rest = rest.strip()
+    return not rest or not re.match(r"[.,+\-–—−~<>=≤≥]", rest)
+
+
+def parse_range_parts(text: str | None, unit: str | None = None
+                      ) -> tuple[float | None, float | None, str | None] | None:
+    """Split a printed reference range into (low, high, trailing_text).
+
+    Shared by the extractor (PDF reference column) and database._parse_ref_range
+    (proposed/hand-typed ranges). Handles '4,2-6,1', '4.2 – 6.1', '-3 - 3'
+    (negative bound), '0 bis 5', one-sided '< 5', '<= 5', '≤ 5', '≥ 5', 'bis 5',
+    and a trailing unit ('3.5 - 5.0 mmol/l' → trailing 'mmol/l'). Numbers go
+    through :func:`parse_number`; for the ambiguous 'x.yyy' case the trailing
+    unit (or ``unit``) is used as context, and when one bound of a range is
+    unambiguously thousands-grouped ('4.000-10.000') the other bound is read the
+    same way. Returns None when the text is not a range.
+    """
+    if not text:
+        return None
+    s = str(text).strip()
+    m = _ONE_SIDED.match(s)
+    if m:
+        op, num, rest = m.group(1), m.group(2), m.group(3)
+        if not _is_trailing_text(rest):
+            return None
+        val = parse_number(num, unit or rest.strip() or None)
+        if val is None:
+            return None
+        is_upper = op.lower() == "bis" or "<" in op or "≤" in op
+        return (None, val, rest.strip()) if is_upper else (val, None, rest.strip())
+    m = _TWO_SIDED.match(s)
+    if m:
+        a, b, rest = m.group(1), m.group(2), m.group(3)
+        if not _is_trailing_text(rest):
+            return None
+        ctx = unit or rest.strip() or None
+        grouped = any(_dot_is_thousands(re.sub(r"\s+", "", x).lstrip("+-−")) for x in (a, b))
+        low = parse_number(a, ctx, dot_thousands=grouped)
+        high = parse_number(b, ctx, dot_thousands=grouped)
+        if low is None or high is None:
+            return None
+        return low, high, rest.strip()
+    return None
+
+
+def is_number(s: str) -> bool:
+    s = s.strip().lstrip("<>=≤≥").strip()
+    return parse_number(s) is not None
 
 
 def looks_like_range(s: str) -> bool:
@@ -61,7 +206,7 @@ def looks_like_range(s: str) -> bool:
     return False
 
 
-def bare_number(s: str | None) -> float | None:
+def bare_number(s: str | None, unit: str | None = None) -> float | None:
     """A single number with no range separator and no comparison sign.
 
     '5.2' → 5.2. '4.2-6.1', '< 5.2', 'negativ' → None. A bare number sitting in
@@ -71,7 +216,7 @@ def bare_number(s: str | None) -> float | None:
     if not s:
         return None
     s = s.strip()
-    if not s or s.startswith(("<", ">", "=")):
+    if not s or s.startswith(("<", ">", "=", "≤", "≥")):
         return None
     for sep in ("–", "—", "−", "~"):
         if sep in s:
@@ -80,14 +225,15 @@ def bare_number(s: str | None) -> float | None:
     # '4-6' is a range).
     if "-" in s[1:] or s.count("-") > 1:
         return None
-    return float(s) if is_number(s) else None
+    return parse_number(s, unit)
 
 
-def _parse_value(v: str | float | None) -> float | None:
+def _parse_value(v: str | float | None, unit: str | None = None) -> float | None:
     """Parse a biomarker value string, handling LLM quirks like '<5,0' or '1,2'.
 
-    The LLM sometimes returns values with German comma decimals or with
-    comparison prefixes (<, >, <=, >=) that should be stripped.
+    The LLM sometimes returns values with German comma decimals, thousands
+    dots ('250.000') or with comparison prefixes (<, >, <=, >=, ≤, ≥) that
+    should be stripped. ``unit`` disambiguates '7.500' (see parse_number).
     """
     if v is None:
         return None
@@ -98,16 +244,10 @@ def _parse_value(v: str | float | None) -> float | None:
     if not s:
         return None
 
-    # Strip comparison prefixes the LLM may attach: <, >, <=, >=
-    s = s.lstrip("<>=").strip()
+    # Strip comparison prefixes the LLM may attach: <, >, <=, >=, ≤, ≥
+    s = s.lstrip("<>=≤≥").strip()
 
-    # Convert German comma to dot
-    s = s.replace(",", ".")
-
-    try:
-        return float(s)
-    except ValueError:
-        return None
+    return parse_number(s, unit)
 
 
 def _normalise_confidence(raw: object) -> float | None:
@@ -210,7 +350,7 @@ class BiomarkerEntry(BaseModel):
                 # and otherwise too so the review UI can show the exact reading.
                 if text:
                     data["value_raw"] = text
-                data["value"] = _parse_value(raw)
+                data["value"] = _parse_value(raw, data.get("unit"))
             if "confidence" in data:
                 data["confidence"] = _normalise_confidence(data.get("confidence"))
         return data
