@@ -7475,6 +7475,19 @@ class TestUiBehaviourAppTest(unittest.TestCase):
         self.assertIsNotNone(fav)
         self.assertEqual(fav.value, [])
 
+    def test_patients_tab_keeps_same_named_patients_apart(self):
+        """Regression: the Patients tab keyed its pickers by display name, so two
+        patients with the same name (an older DB, or the old unchecked rename)
+        collapsed into ONE entry and rename/merge/delete hit whichever row the
+        name resolved to. The pickers select by id; both stay selectable."""
+        a = self._seed_patient(name="Doe, Jane", reports=1)
+        b = self._seed_patient(name="Doe, Jane", reports=0)  # file_hash is keyed by name
+        at = self._run_app()
+        self._assert_clean(at)
+        merge_src = next(s for s in at.selectbox if s.key == "_merge_source")
+        self.assertEqual(sorted(merge_src.options),
+                         sorted([f"Doe, Jane (#{a.id})", f"Doe, Jane (#{b.id})"]))
+
     def test_app_renders_without_patient(self):
         """Empty database: the app must render the no-patient state, not crash."""
         at = self._run_app()
@@ -8275,6 +8288,118 @@ class TestPatientIsolation(unittest.TestCase):
         self.assertEqual(counts["pdf_files_deleted"], 1)
         self.assertEqual(counts["pdf_files_kept"], 1)
 
+    def test_merge_patients_rehomes_every_patient_keyed_row(self):
+        """merge_patients must move EVERY patient-keyed row, not only reports.
+
+        Pending uploads, findings and jobs left on the deleted source id were
+        inherited by the next patient created (SQLite reuses the highest
+        rowid): "process all" would extract the source's queued PDF into a
+        stranger, and their findings/job history showed up there too.
+        """
+        tgt, src = self._patient("Target"), self._patient("Source")
+        rs = self._report(src, "s.pdf", "h_s")
+        self.session.add(database.DataQualityFinding(
+            patient_id=src.id, category="unit", target_type="registry",
+            biomarker="CRP", report_id=rs.id, description="d"))
+        database.add_pending_upload(self.session, "queued.pdf", src.id)
+        database.create_llm_job(self.session, "backfill", "job", patient_id=src.id)
+        self.session.commit()
+        src_id = src.id
+
+        database.merge_patients(self.session, src_id, tgt.id)
+
+        for model in (database.PendingUpload, database.DataQualityFinding,
+                      database.LlmJob):
+            self.assertEqual(
+                self.session.query(model).filter(model.patient_id == src_id).count(), 0,
+                f"{model.__tablename__} still points at the merged-away source")
+            self.assertEqual(
+                self.session.query(model).filter(model.patient_id == tgt.id).count(), 1,
+                f"{model.__tablename__} row did not move to the target")
+        # A brand-new patient reusing the source's rowid inherits nothing.
+        fresh = self._patient("Fresh")
+        self.session.commit()
+        self.assertEqual(database.list_pending_uploads(self.session, fresh.id), [])
+
+    def test_rename_patient_refuses_a_name_another_patient_has(self):
+        """rename_patient is keyed by id and refuses a name that normalizes to
+        ANOTHER patient's — the duplicate would be unreachable for extraction
+        (get_or_create_patient matches name_normalized) and ambiguous in the UI."""
+        a, b = self._patient("Alice Alpha"), self._patient("Bob Beta")
+        self.session.commit()
+        self.assertEqual(database.rename_patient(self.session, b.id, "Alpha, Alice"),
+                         "duplicate")
+        self.session.refresh(b)
+        self.assertEqual(b.name, "Bob Beta")
+        # Re-spelling a patient's OWN name is not a collision.
+        self.assertEqual(database.rename_patient(self.session, a.id, "alice alpha"),
+                         "renamed")
+        self.assertEqual(database.rename_patient(self.session, 999999, "X"), "not_found")
+
+    # ── Report delete / stale data-point findings ────────────────────────────
+
+    def _dp_finding(self, patient, report_id, dp):
+        f = database.DataQualityFinding(
+            patient_id=patient.id, category="value", target_type="data_point",
+            biomarker=dp.canonical_name, report_id=report_id,
+            data_point_ids=json.dumps([dp.id]), description="d",
+            action="disable_value", params_json="{}", status="pending")
+        self.session.add(f)
+        self.session.commit()
+        return f
+
+    def test_delete_report_removes_its_findings(self):
+        """A deleted report's findings go with it — both the ones raised on the
+        report and the on-demand check's (report_id NULL) that name one of its
+        measurements. Another report's finding stays."""
+        a = self._patient("Alice")
+        r1, r2 = self._report(a, "1.pdf", "h1"), self._report(a, "2.pdf", "h2")
+        dp1, dp2 = self._dp(r1, "CRP", 5.0, "mg/l"), self._dp(r2, "CRP", 6.0, "mg/l")
+        on_report = self._dp_finding(a, r1.id, dp1).id
+        from_check = self._dp_finding(a, None, dp1).id
+        other = self._dp_finding(a, r2.id, dp2).id
+        r1_id = r1.id
+
+        self.assertEqual(database.delete_report(self.session, r1_id, a.id), "1.pdf")
+
+        self.session.expire_all()
+        remaining = {f.id for f in self.session.query(database.DataQualityFinding).all()}
+        self.assertNotIn(on_report, remaining)
+        self.assertNotIn(from_check, remaining)
+        self.assertIn(other, remaining)
+        self.assertIsNone(self.session.get(database.Report, r1_id))
+        self.assertEqual(self.session.query(database.DataPoint)
+                         .filter(database.DataPoint.report_id == r1_id).count(), 0)
+
+    def test_delete_report_refuses_other_patients_report(self):
+        a, b = self._patient("Alice"), self._patient("Bob")
+        rb = self._report(b, "b.pdf", "hb")
+        self.assertIsNone(database.delete_report(self.session, rb.id, a.id))
+        self.assertIsNotNone(self.session.get(database.Report, rb.id))
+
+    def test_stale_finding_cannot_touch_reused_data_point_id(self):
+        """A finding left behind by an old delete (an existing DB) must not apply
+        to the row that inherited its data-point id — here Bob's."""
+        a, b = self._patient("Alice"), self._patient("Bob")
+        ra = self._report(a, "a.pdf", "ha")
+        dp_a = self._dp(ra, "CRP", 5.0, "mg/l")
+        finding_id = self._dp_finding(a, ra.id, dp_a).id
+        old_id = dp_a.id
+        # The pre-fix delete path: rows gone, finding left pending.
+        self.session.query(database.DataPoint).filter(
+            database.DataPoint.report_id == ra.id).delete()
+        self.session.delete(ra)
+        self.session.commit()
+        rb = self._report(b, "b.pdf", "hb")
+        dp_b = self._dp(rb, "Kalium", 6.8, "mmol/l")
+        self.assertEqual(dp_b.id, old_id)  # SQLite reused the id
+
+        out = database.apply_data_quality_finding(self.session, finding_id)
+
+        self.assertEqual(out["status"], "skipped")
+        self.session.refresh(dp_b)
+        self.assertFalse(dp_b.is_disabled)
+
     # ── LLM job listing / kind lock scoping ──────────────────────────────────
 
     def test_llm_job_listing_scoped(self):
@@ -9024,6 +9149,28 @@ class TestUpdateDataPoint(unittest.TestCase):
         self.assertEqual(out["status"], "skipped")
         self.session.expire_all()
         self.assertEqual(self.dp.ref_high, 5.0)
+
+    def test_rejected_edit_leaves_no_half_mutation_for_a_later_commit(self):
+        """A unit change + an invalid field is rejected as a whole: the unit
+        conversion must not stay staged on the row, or the NEXT edit's commit in
+        the same session (the editor loops rows, then refreshes risk flags)
+        persists a converted value the user was told was rejected."""
+        self.dp.canonical_name = "Glukose (nüchtern)"
+        self.dp.value, self.dp.unit = 100.0, "mg/dl"
+        self.dp.ref_low, self.dp.ref_high = 70.0, 110.0
+        self.session.commit()
+        out = database.update_data_point(self.session, self.dp.id, self.pid,
+                                         unit="mmol/l", ref_range="unsicher")
+        self.assertEqual(out["status"], "skipped")
+        # Another row's valid edit commits the session.
+        self.foreign_dp.report.patient_id = self.pid
+        self.session.commit()
+        self.assertEqual(database.update_data_point(
+            self.session, self.foreign_dp.id, self.pid, value="2")["status"], "applied")
+        self.session.expire_all()
+        self.assertEqual((self.dp.value, self.dp.unit, self.dp.ref_low, self.dp.ref_high),
+                         (100.0, "mg/dl", 70.0, 110.0))
+        self.assertFalse(self.dp.is_corrected)
 
     # ── scoping, idempotence, findings ──────────────────────────────────
 

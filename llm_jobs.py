@@ -914,16 +914,16 @@ def _job_reprocess_pdfs(session, cfg, lang, params):
         session.commit()
 
     # A divergent LLM name answer may have created a stray patient row that
-    # is now empty again — remove it (and its orphaned summaries/infos) so the
-    # patient list stays clean.
+    # is now empty again — remove it (and every row keyed to it, via the same
+    # helper as the Patients tab) so the patient list stays clean and a reused
+    # rowid inherits nothing.
+    from database import delete_patient
     for pid in moved_to:
         p = session.get(Patient, pid)
         if p is not None and not (
             session.query(Report).filter(Report.patient_id == pid).first()
         ):
-            session.query(PatientSummary).filter(PatientSummary.patient_id == pid).delete()
-            session.query(BiomarkerInfo).filter(BiomarkerInfo.patient_id == pid).delete()
-            session.delete(p)  # cascade removes its (now empty) reports
+            delete_patient(session, pid)
     if moved_to:
         session.commit()
 

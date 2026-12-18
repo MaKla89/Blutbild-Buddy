@@ -38,7 +38,7 @@ from sqlalchemy import func, text
 import config
 from database import (
     DataPoint, DataQualityFinding, LlmJob, Report, RiskFlag,
-    commit_version, get_session,
+    _finding_data_points_owned, commit_version, get_session,
 )
 
 # Lightweight, ORM-free stand-ins for the rows the tabs render.
@@ -387,10 +387,9 @@ def _finding_data_points(token, finding_id: int):
         except (json.JSONDecodeError, TypeError):
             return []
         rows = []
-        for dp_id in ids:
-            dp = s.get(DataPoint, dp_id)
-            if dp is None:
-                continue
+        # Ownership-checked: a stale finding's reused id must not show (and
+        # offer to edit) a row of another report or patient.
+        for dp in _finding_data_points_owned(s, f, ids):
             rows.append(FindingValueRow(
                 dp.id, dp.canonical_name, dp.original_name, dp.value, dp.unit,
                 dp.ref_low, dp.ref_high, dp.result_date, dp.column_label,
