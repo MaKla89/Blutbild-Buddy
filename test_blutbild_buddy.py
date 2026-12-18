@@ -2270,6 +2270,52 @@ class TestFindBiomarkerInfo(unittest.TestCase):
         self.assertAlmostEqual(low, 378.0, places=1)
         self.assertAlmostEqual(high, 309.0, places=1)
 
+    def test_default_ref_progesterone_is_ng_per_ml(self):
+        """Progesteron 0.1–25 is an ng/ml range (German labs), not ng/dl.
+
+        Stored as ng/dl it became 0.001–0.25 ng/ml, flagging every luteal value.
+        """
+        from config import get_default_ref_range, unit_known_for_marker
+        low, high, _ = get_default_ref_range('Progesteron', 'ng/ml')
+        self.assertAlmostEqual(low, 0.1, places=3)
+        self.assertAlmostEqual(high, 25.0, places=3)
+        # 1 ng/ml = 3.18 nmol/l
+        low, high, _ = get_default_ref_range('Progesteron', 'nmol/l')
+        self.assertAlmostEqual(low, 0.318, places=3)
+        self.assertAlmostEqual(high, 79.5, places=1)
+        self.assertTrue(unit_known_for_marker('Progesteron', 'ng/ml'))
+
+    def test_default_ref_d_dimer_cutoff(self):
+        """D-Dimer cut-off is 0.5 µg/ml (= 0.5 mg/l = 500 µg/l FEU), not 500 µg/ml."""
+        from config import get_default_ref_range
+        from extractor import _is_value_abnormal
+        for unit, high in (('µg/ml', 0.5), ('mg/l', 0.5), ('µg/l', 500.0)):
+            lo, hi, _ = get_default_ref_range('D-Dimere', unit)
+            self.assertAlmostEqual(hi, high, places=3, msg=unit)
+        lo, hi, _ = get_default_ref_range('D-Dimere', 'µg/ml')
+        self.assertTrue(_is_value_abnormal(2.0, lo, hi))
+
+    def test_default_ref_vldl_upper_bound(self):
+        """VLDL-Cholesterin upper limit is ~30 mg/dl; 20 mg/dl is normal."""
+        from config import get_default_ref_range
+        _, high, _ = get_default_ref_range('VLDL-Cholesterin', 'mg/dl')
+        self.assertEqual(high, 30.0)
+
+    def test_misleading_aliases_not_resolved(self):
+        """Aliases that named a different quantity must not resolve to it.
+
+        BUN ≠ urea (×2.14), Base Deficit has the opposite sign of Base Excess,
+        TfR is the transferrin receptor, Albumin Urin is not total protein,
+        'Hämo' is ambiguous with Hämoglobin, 'AK' just means 'Antikörper'.
+        """
+        from config import resolve_canonical
+        for name in ('BUN', 'Base Deficit', 'BD', 'TFR', 'Albumin Urin', 'Hämo', 'AK'):
+            self.assertIsNone(resolve_canonical(name), name)
+        self.assertEqual(resolve_canonical('Urobilinogen Urin'), 'Urin-Urobilinogen')
+        # 'P' stays Phosphat only — no longer shared with Progesteron
+        self.assertEqual(resolve_canonical('P'), 'Phosphat')
+        self.assertNotIn('P', config._CANONICAL_BIOMARKERS['Progesteron']['aliases'])
+
 
 class TestFindBiomarkerInfoSubstring(unittest.TestCase):
     """Regression: substring tiers (3/4) require len >= 3 on BOTH sides and

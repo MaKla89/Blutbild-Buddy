@@ -50,7 +50,7 @@ _CANONICAL_BIOMARKERS: dict[str, dict] = {
         "default_ref": {"low": 4.5, "high": 5.5, "unit": "Mio./µl"}},
     "Hämoglobin (Hb)": {"units": ["g/dl", "mmol/l"], "aliases": ["Hb", "Haemoglobin", "hemo globin", "Hgb", "Hämoglobin"],
         "default_ref": {"low": 12.0, "high": 17.5, "unit": "g/dl"}},
-    "Hämatokrit (Hkt)": {"units": ["%", "l/l"], "aliases": ["Hkt", "Hct", "Hämo", "Hämatokrit", "Packed Cell Volume", "PCV"],
+    "Hämatokrit (Hkt)": {"units": ["%", "l/l"], "aliases": ["Hkt", "Hct", "Hämatokrit", "Packed Cell Volume", "PCV"],
         "default_ref": {"low": 36.0, "high": 54.0, "unit": "%"}},
     "MCH": {"units": ["pg"], "aliases": ["Mean Corpuscular Hemoglobin", "MCH", "corpusculärer Hämoglobingehalt"],
         "default_ref": {"low": 27.0, "high": 33.0, "unit": "pg"}},
@@ -75,7 +75,7 @@ _CANONICAL_BIOMARKERS: dict[str, dict] = {
         "default_ref": {"low": 15.0, "high": 200.0, "unit": "ng/ml"}},
     "Eisen": {"units": ["µg/dl", "nmol/l"], "aliases": ["Serum-Eisen", "Fe", "serum iron", "Iron", "Eisenspiegel", "serum Fe", "BFE"],
         "default_ref": {"low": 60.0, "high": 170.0, "unit": "µg/dl"}},
-    "Transferrin": {"units": ["mg/dl", "g/l"], "aliases": ["TFR", "Transferrin", "Tf"],
+    "Transferrin": {"units": ["mg/dl", "g/l"], "aliases": ["Transferrin", "Tf"],
         "default_ref": {"low": 200.0, "high": 360.0, "unit": "mg/dl"}},
     "Transferrinsättigung": {"units": ["%"], "aliases": ["TSAT", "Transferrin-Sättigung", "Transferrin saturation", "TS", "Eisensättigung"],
         "default_ref": {"low": 20.0, "high": 55.0, "unit": "%"}},
@@ -95,7 +95,7 @@ _CANONICAL_BIOMARKERS: dict[str, dict] = {
     "Triglyceride": {"units": ["mg/dl", "mmol/l"], "aliases": ["TG", "Triglyzeride", "Triacylglycerole", "TAG"],
         "default_ref": {"low": 0.0, "high": 150.0, "unit": "mg/dl"}},
     "VLDL-Cholesterin": {"units": ["mg/dl", "mmol/l"], "aliases": ["VLDL", "very-low-density lipoprotein"],
-        "default_ref": {"low": 2.0, "high": 10.0, "unit": "mg/dl"}},
+        "default_ref": {"low": 2.0, "high": 30.0, "unit": "mg/dl"}},
     "Lipoprotein (a)": {"units": ["mg/dl", "nmol/l", "mg/L"], "aliases": ["Lp(a)", "Lipoprotein a", "LPa"],
         "default_ref": {"low": 0.0, "high": 30.0, "unit": "mg/dl"}},
     # Leberwerte
@@ -118,7 +118,7 @@ _CANONICAL_BIOMARKERS: dict[str, dict] = {
     # Nierenwerte
     "Kreatinin": {"units": ["mg/dl", "mg/dL", "µmol/l", "µmol/L"], "aliases": ["Crea", "Creatinine", "Kreat"],
         "default_ref": {"low": 0.6, "high": 1.2, "unit": "mg/dl"}},
-    "Harnstoff": {"units": ["mg/dl", "mmol/l", "mg/dL", "mmol/L"], "aliases": ["BUN", "Urea", "Harnstoff", "Blutharnstoff"],
+    "Harnstoff": {"units": ["mg/dl", "mmol/l", "mg/dL", "mmol/L"], "aliases": ["Urea", "Harnstoff", "Blutharnstoff"],
         "default_ref": {"low": 17.0, "high": 43.0, "unit": "mg/dl"}},
     "Harnsäure": {"units": ["mg/dl", "µmol/l", "mg/dL", "µmol/L"], "aliases": ["Harns.", "UA", "Uric Acid", "Harnsaure", "SA"],
         "default_ref": {"low": 2.0, "high": 7.5, "unit": "mg/dl"}},
@@ -172,14 +172,14 @@ _CANONICAL_BIOMARKERS: dict[str, dict] = {
         "default_ref": {"low": 0.0, "high": 15.0, "unit": "IU/ml"}},
     "Anti-Streptolysin O (ASO)": {"units": ["IU/ml", "IE/ml", "IU/L", "IE/L", "U/ml", "U/L"], "aliases": ["ASO", "ASL", "Antistreptolysin O", "Antistreptolysin", "Streptozym"],
         "default_ref": {"low": 0.0, "high": 200.0, "unit": "IU/ml"}},
-    "ANA (Antikörper)": {"units": ["Ratio", "titer", "Einh./ml", "IE/ml"], "aliases": ["ANA", "Antinukleäre Antikörper", "Antinuclear Antibodies", "AK", "Autoantikörper"],
+    "ANA (Antikörper)": {"units": ["Ratio", "titer", "Einh./ml", "IE/ml"], "aliases": ["ANA", "Antinukleäre Antikörper", "Antinuclear Antibodies", "Autoantikörper"],
         "default_ref": {"low": 0.0, "high": 0.4, "unit": "Ratio"}},
     "ENA Pool": {"units": ["IU/ml", "IE/ml", "Einh./ml", "U/ml"], "aliases": ["ENA Pool Plus", "ENA-Pool", "Extractable Nuclear Antigens", "ENA Pool"],
         "default_ref": {"low": 0.0, "high": 7.0, "unit": "IU/ml"}},
     "Anti-Thyroglobulin (TgAb)": {"units": ["IU/ml", "IE/ml", "Einh./ml", "U/ml"], "aliases": ["Anti-Tg", "Anti TG", "Anti-Thyroglobulin Antibody", "TgAb", "Thyroglobulin-Antikörper"],
         "default_ref": {"low": 0.0, "high": 40.0, "unit": "IU/ml"}},
     # Nierenfunktion & Säure-Basen
-    "Base Excess (BE)": {"units": ["mmol/l", "mEq/l", "mmol/L", "mEq/L"], "aliases": ["BE", "Base Excess", "Basenüberschuss", "Base Deficit", "BD"],
+    "Base Excess (BE)": {"units": ["mmol/l", "mEq/l", "mmol/L", "mEq/L"], "aliases": ["BE", "Base Excess", "Basenüberschuss"],
         "default_ref": {"low": -3.0, "high": 3.0, "unit": "mmol/l"}},
     # Blutzucker / Diabetes
     "Glukose (nüchtern)": {"units": ["mg/dl", "mmol/l", "mg/dL", "mmol/L"], "aliases": ["Glukose", "Blutzucker", "BZ", "Glucose", "fasting glucose", "Nüchternglukose"],
@@ -207,7 +207,7 @@ _CANONICAL_BIOMARKERS: dict[str, dict] = {
     "Fibrinogen": {"units": ["mg/dl", "g/l", "mg/dL", "g/L"], "aliases": ["Fibrinogen", "Factor I", "FG"],
         "default_ref": {"low": 200.0, "high": 400.0, "unit": "mg/dl"}},
     "D-Dimere": {"units": ["µg/ml", "mg/l", "µg/mL", "mg/L", "FEU", "DDU"], "aliases": ["DDimer", "D-Dimer", "D-Dimers", "D-Dim"],
-        "default_ref": {"low": 0.0, "high": 500.0, "unit": "µg/ml"}},
+        "default_ref": {"low": 0.0, "high": 0.5, "unit": "µg/ml"}},
     # Hormone
     "Cortisol": {"units": ["µg/dl", "nmol/l", "µg/dL", "nmol/L"], "aliases": ["Cortisol", "Hydrocortison", "Cort"],
         "default_ref": {"low": 5.0, "high": 23.0, "unit": "µg/dl"}},
@@ -217,8 +217,8 @@ _CANONICAL_BIOMARKERS: dict[str, dict] = {
         "default_ref": {"low": 5.0, "high": 21.0, "unit": "pg/ml"}},
     "Östradiol (E2)": {"units": ["pg/ml", "pmol/l", "pg/mL", "pmol/L"], "aliases": ["E2", "Östradiol", "Estradiol", "Estradiol E2"],
         "default_ref": {"low": 10.0, "high": 400.0, "unit": "pg/ml"}},
-    "Progesteron": {"units": ["ng/dl", "nmol/l", "ng/dL", "nmol/L"], "aliases": ["Progesteron", "P"],
-        "default_ref": {"low": 0.1, "high": 25.0, "unit": "ng/dl"}},
+    "Progesteron": {"units": ["ng/ml", "nmol/l", "ng/dl", "ng/mL", "nmol/L", "ng/dL"], "aliases": ["Progesteron"],
+        "default_ref": {"low": 0.1, "high": 25.0, "unit": "ng/ml"}},
     "SHBG": {"units": ["nmol/l", "nmol/L", "IU/l", "IU/L"], "aliases": ["SHBG", "Sexual Hormone Binding Globulin", "HBG", "Sexualhormon-bindendes Globulin"],
         "default_ref": {"low": 15.0, "high": 115.0, "unit": "nmol/l"}},
     "LH": {"units": ["IU/l", "IU/L", "mIU/ml", "mIU/ml"], "aliases": ["LH", "Luteinisierendes Hormon", "Lutropin"],
@@ -232,15 +232,15 @@ _CANONICAL_BIOMARKERS: dict[str, dict] = {
         "default_ref": {"low": 5.0, "high": 7.0, "unit": ""}},
     "Urin-spezifisches Gewicht": {"units": [], "aliases": ["spez. Gewicht Urin", "Dichte Urin", "SG Urin", "Specific Gravity"],
         "default_ref": {"low": 1.005, "high": 1.030, "unit": ""}},
-    "Urin-Protein": {"units": ["mg/dl", "g/l", "mg/24h", "mg/24h", "mg/dL", "g/L"], "aliases": ["Protein Urin", "Urinprotein", "Albumin Urin", "UP"],
+    "Urin-Protein": {"units": ["mg/dl", "g/l", "mg/24h", "mg/24h", "mg/dL", "g/L"], "aliases": ["Protein Urin", "Urinprotein", "UP"],
         "default_ref": {"low": 0.0, "high": 30.0, "unit": "mg/24h"}},
     "Urin-Glukose": {"units": ["mg/dl", "mmol/l", "mg/dL", "mmol/L"], "aliases": ["Glukose Urin", "Zucker Urin", "Glykosurie"],
         "default_ref": {"low": 0.0, "high": 0.0, "unit": "mg/dl"}},
     "Urin-Keton": {"units": [], "aliases": ["Keton Urin", "Ketone Urine", "Ketonurie"],
         "default_ref": {"low": 0.0, "high": 0.0, "unit": ""}},
-    "Urin-Bilirubin": {"units": [], "aliases": ["Bilirubin Urin", "Urobilinogen Urin"],
+    "Urin-Bilirubin": {"units": [], "aliases": ["Bilirubin Urin"],
         "default_ref": {"low": 0.0, "high": 0.0, "unit": ""}},
-    "Urin-Urobilinogen": {"units": ["mg/dl", "mg/l", "mg/dL", "mg/L"], "aliases": ["Urobilinogen", "Uro"],
+    "Urin-Urobilinogen": {"units": ["mg/dl", "mg/l", "mg/dL", "mg/L"], "aliases": ["Urobilinogen", "Urobilinogen Urin", "Uro"],
         "default_ref": {"low": 0.1, "high": 1.0, "unit": "mg/dl"}},
     "Urin-Nitrit": {"units": [], "aliases": ["Nitrit Urin", "Nitrite Urine"],
         "default_ref": {"low": 0.0, "high": 0.0, "unit": ""}},
@@ -299,14 +299,14 @@ def get_default_ref_range(canonical_name: str, unit: str | None = None, registry
       - Triglycerides: mg/dl → mmol/l  (÷ 88.57)
       - Creatinine: mg/dl → µmol/l  (× 88.4)
       - Bilirubin: mg/dl → µmol/l  (× 17.1)
-      - Urea/BUN: mg/dl → mmol/l  (÷ 6.006)
+      - Urea: mg/dl → mmol/l  (÷ 6.006)
       - Iron: µg/dl → nmol/l  (× 179.067)
       - Vitamin B12: pg/ml → pmol/l  (× 0.738)
       - Vitamin D: ng/ml → nmol/l  (× 2.496)
       - Folate: ng/ml → nmol/l  (× 2.266)
       - Testosterone: ng/dl → nmol/l  (× 0.0347)
       - Estradiol: pg/ml → pmol/l  (× 3.671)
-      - Progesterone: ng/dl → nmol/l  (× 0.0318)
+      - Progesterone: ng/ml → nmol/l  (× 3.18)
       - Cortisol: µg/dl → nmol/l  (× 27.59)
       - HbA1c % → mmol/mol  ((% - 2.15) × 10.929)
     """
@@ -358,6 +358,10 @@ _LINEAR_CONVERSIONS = [
     ("folsäure", "ng/ml", "nmol/l", 2.266),
     ("testosteron gesamt", "ng/dl", "nmol/l", 0.0347),
     ("progesteron", "ng/dl", "nmol/l", 0.0318),
+    ("progesteron", "ng/ml", "nmol/l", 3.18),
+    # D-Dimer: µg/ml == mg/l (both 10⁻³ g per litre), µg/l is 1000× that.
+    ("d-dimere", "ug/ml", "mg/l", 1.0),
+    ("d-dimere", "ug/ml", "ug/l", 1000.0),
     # ng/ml is a common lab-report variant of ng/dl (1 dl = 100 ml → ×100).
     ("testosteron gesamt", "ng/ml", "ng/dl", 100.0),
     ("progesteron", "ng/ml", "ng/dl", 100.0),
