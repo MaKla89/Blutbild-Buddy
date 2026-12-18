@@ -657,6 +657,39 @@ class TestParseReferenceRange(unittest.TestCase):
         self.assertIsNone(low)
         self.assertIsNone(high)
 
+    def test_german_thousands_dots(self):
+        # "150.000 - 400.000" is 150 000–400 000 /µl, not 150–400: read as
+        # decimals, a correct platelet count of 250 000 was flagged abnormal.
+        from extractor import _parse_reference_range, _is_value_abnormal
+        low, high = _parse_reference_range("150.000 - 400.000")
+        self.assertEqual((low, high), (150000.0, 400000.0))
+        self.assertFalse(_is_value_abnormal(250000.0, low, high))
+        # One unambiguous bound ('10.000') decides the other ('4.000').
+        self.assertEqual(_parse_reference_range("4.000-10.000"), (4000.0, 10000.0))
+        self.assertEqual(_parse_reference_range("1.234,5 - 2.000,0"), (1234.5, 2000.0))
+
+    def test_ambiguous_dot_group_uses_unit(self):
+        from extractor import _parse_reference_range
+        # 'x.yyy' alone stays a decimal (unchanged behaviour) ...
+        self.assertEqual(_parse_reference_range("1.000-2.000"), (1.0, 2.0))
+        self.assertEqual(_parse_reference_range("0.250-1.500"), (0.25, 1.5))
+        # ... but is a thousands group for an unscaled per-µl cell count.
+        self.assertEqual(_parse_reference_range("1.000-2.000", "/µl"), (1000.0, 2000.0))
+
+    def test_more_range_formats(self):
+        from extractor import _parse_reference_range
+        self.assertEqual(_parse_reference_range("<= 5"), (None, 5.0))
+        self.assertEqual(_parse_reference_range("≤ 5"), (None, 5.0))
+        self.assertEqual(_parse_reference_range("bis 5"), (None, 5.0))
+        self.assertEqual(_parse_reference_range("≥ 5"), (5.0, None))
+        self.assertEqual(_parse_reference_range(">= 5"), (5.0, None))
+        self.assertEqual(_parse_reference_range("-3 - 3"), (-3.0, 3.0))
+        self.assertEqual(_parse_reference_range("-3 – 3"), (-3.0, 3.0))
+        self.assertEqual(_parse_reference_range("3.5 - 5.0 mmol/l"), (3.5, 5.0))
+        self.assertEqual(_parse_reference_range("< 5,2 mg/dl"), (None, 5.2))
+        # Trailing garbage that is not a unit still rejects the whole string.
+        self.assertEqual(_parse_reference_range("4.2-6.1-7"), (None, None))
+
 
 class TestNormalizePatientName(unittest.TestCase):
     def test_simple_two_words(self):
@@ -3719,6 +3752,15 @@ class TestParseRefRange(unittest.TestCase):
         from database import _parse_ref_range
         self.assertEqual(_parse_ref_range("90–120 ml/ min"), (90.0, 120.0, "ml/min"))
         self.assertEqual(_parse_ref_range("< 5.2 mg/ dl"), (None, 5.2, "mg/dl"))
+
+    def test_german_numbers_and_more_formats(self):
+        from database import _parse_ref_range
+        self.assertEqual(_parse_ref_range("150.000 - 400.000 /µl"),
+                         (150000.0, 400000.0, "/µl"))
+        self.assertEqual(_parse_ref_range("1.000-2.000 /µl"), (1000.0, 2000.0, "/µl"))
+        self.assertEqual(_parse_ref_range("≤ 5 mg/l"), (None, 5.0, "mg/l"))
+        self.assertEqual(_parse_ref_range("-3 - 3"), (-3.0, 3.0, None))
+        self.assertEqual(_parse_ref_range("150-400 10^3/µl"), (150.0, 400.0, "10^3/µl"))
 
 
 class TestUpdateBiomarkerRegistry(unittest.TestCase):
@@ -8505,6 +8547,40 @@ class TestEntryConfidenceAndRaw(unittest.TestCase):
         self.assertIsNone(e.value)
         self.assertEqual(e.value_raw, "4.2-6.1")
 
+    def test_value_german_thousands_and_decimal_rules(self):
+        from schemas import BiomarkerEntry, _parse_value
+        # '7.500 /µl' is 7 500 leukocytes, not 7.5 (a 1000x error).
+        self.assertEqual(BiomarkerEntry(name="Leukozyten", value="7.500", unit="/µl").value, 7500.0)
+        # The same digits in a scaled count unit / a concentration stay decimal.
+        self.assertEqual(BiomarkerEntry(name="Leukozyten", value="7.500", unit="Tsd/µl").value, 7.5)
+        self.assertEqual(BiomarkerEntry(name="CRP", value="1.250", unit="mg/l").value, 1.25)
+        self.assertEqual(_parse_value("250.000"), 250000.0)
+        self.assertEqual(_parse_value("1.234.567"), 1234567.0)
+        self.assertEqual(_parse_value("1.234,5"), 1234.5)  # was lost (None)
+        self.assertEqual(_parse_value("1,234.5"), 1234.5)
+        # Decimal commas / points keep their meaning.
+        self.assertEqual(_parse_value("1,234"), 1.234)
+        self.assertEqual(_parse_value("0.250"), 0.25)
+        self.assertEqual(_parse_value("4.5"), 4.5)
+        self.assertEqual(_parse_value("-3,2"), -3.2)
+        self.assertIsNone(_parse_value("1.2.3"))
+
+    def test_value_comparison_prefixes(self):
+        from schemas import _parse_value
+        self.assertEqual(_parse_value("<0,5"), 0.5)
+        self.assertEqual(_parse_value("<= 5"), 5.0)
+        self.assertEqual(_parse_value("≤ 5"), 5.0)  # was None
+        self.assertEqual(_parse_value("≥ 5"), 5.0)
+
+    def test_bare_number_comma_decimal(self):
+        # is_number() accepted '5,2' but bare_number() then did float('5,2') and
+        # raised — a German bare number in the reference column crashed the
+        # extractor's column checks instead of being flagged.
+        from schemas import bare_number
+        self.assertEqual(bare_number("5,2"), 5.2)
+        self.assertIsNone(bare_number("≤ 5"))
+        self.assertIsNone(bare_number("4,2-6,1"))
+
     def test_value_raw_none_for_native_number(self):
         from schemas import BiomarkerEntry
         e = BiomarkerEntry(name="Hb", value=15.0)
@@ -8821,6 +8897,13 @@ class TestUpdateDataPoint(unittest.TestCase):
         self.assertEqual(out["status"], "applied")
         self.session.expire_all()
         self.assertAlmostEqual(self.dp.value, 13.18)
+
+    def test_value_edit_reads_german_thousands(self):
+        out = database.update_data_point(self.session, self.dp.id, self.pid,
+                                         value="1.234,5")
+        self.assertEqual(out["status"], "applied")
+        self.session.expire_all()
+        self.assertAlmostEqual(self.dp.value, 1234.5)  # was 1.234
 
     def test_value_edit_clears_value_with_empty_cell(self):
         out = database.update_data_point(self.session, self.dp.id, self.pid,

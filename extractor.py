@@ -17,7 +17,7 @@ from database import (
 )
 from pdf_processor import pdf_to_base64_jpeg, file_hash
 from llm_client import _build_client, extract_page, extract_pages_batch, is_job_aborted, normalize_names
-from schemas import bare_number, looks_like_range
+from schemas import bare_number, looks_like_range, parse_range_parts
 from translations import t, _get_lang
 
 
@@ -58,33 +58,16 @@ def _normalize_name(name: str, unit: str | None, mappings: list[dict], canonical
     return name
 
 
-def _parse_reference_range(ref_str: str | None) -> tuple[float | None, float | None]:
-    if not ref_str:
+def _parse_reference_range(ref_str: str | None, unit: str | None = None) -> tuple[float | None, float | None]:
+    """'4,2-6,1' → (4.2, 6.1); '< 5.2' / '≤ 5' / 'bis 5' → (None, high);
+    '> 120' / '≥ 5' → (low, None); '-3 - 3' → (-3.0, 3.0); a trailing unit is
+    ignored. German thousands dots ('150.000 - 400.000') are honoured — see
+    schemas.parse_number; ``unit`` disambiguates a lone 'x.yyy' bound.
+    """
+    parts = parse_range_parts(ref_str, unit)
+    if parts is None:
         return None, None
-    ref_str = ref_str.strip().replace(",", ".")
-    # pattern: "< 5.2" → ref_high = 5.2
-    if ref_str.startswith("<"):
-        try:
-            return None, float(ref_str.lstrip("<").strip())
-        except ValueError:
-            return None, None
-    # pattern: "> 120" → ref_low = 120
-    if ref_str.startswith(">"):
-        try:
-            return float(ref_str.lstrip(">").strip()), None
-        except ValueError:
-            return None, None
-    # pattern: "4.2-6.1" or "4.2 – 6.1" or "4,2-6,1"
-    for sep in ["–", "-", "—", "−"]:
-        if sep in ref_str:
-            parts = ref_str.split(sep, 1)
-            try:
-                low = float(parts[0].strip())
-                high = float(parts[1].strip())
-                return low, high
-            except ValueError:
-                pass
-    return None, None
+    return parts[0], parts[1]
 
 
 def _is_value_abnormal(value: float | None, ref_low: float | None, ref_high: float | None) -> bool:
@@ -269,8 +252,8 @@ def _column_findings(
         # range text becomes the reference range, and if the reference field
         # holds a bare number that number is the measurement that was displaced.
         if entry.value is None and looks_like_range(entry.value_raw or ""):
-            new_low, new_high = _parse_reference_range(entry.value_raw)
-            new_value = bare_number(ref_text)
+            new_low, new_high = _parse_reference_range(entry.value_raw, entry.unit)
+            new_value = bare_number(ref_text, units[pos])
             findings.append({
                 "category": "column_swap",
                 "entry_positions": [pos],
@@ -286,7 +269,7 @@ def _column_findings(
         # ranges, one-sided bounds or qualitative words — a lone number there is
         # almost always a measurement read from the wrong column (typically the
         # second result column of a multi-column report).
-        stray = bare_number(ref_text)
+        stray = bare_number(ref_text, units[pos])
         if stray is not None and layout.get("has_ref"):
             d_low, d_high, _du = get_default_ref_range(canonical, units[pos], registry=registry)
             fix = ({"action": "set_ref_range",
@@ -795,7 +778,7 @@ def process_new_pdfs(session: SASession, progress_callback=None, dpi: int | None
                     if snapped != canonical:
                         canonical = snapped
                         unit = canonicalize_unit(canonical, unit, registry=registry)
-                    ref_low, ref_high = _parse_reference_range(entry.reference_range)
+                    ref_low, ref_high = _parse_reference_range(entry.reference_range, entry.unit)
                     had_pdf_ref = ref_low is not None or ref_high is not None
 
                     # Fallback to default reference ranges (active DB registry) when PDF omits them

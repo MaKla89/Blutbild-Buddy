@@ -14,6 +14,7 @@ from sqlalchemy.orm import (
 )
 
 import config as _config
+from schemas import parse_number, parse_range_parts
 
 _logger = logging.getLogger(__name__)
 
@@ -1068,7 +1069,7 @@ def set_data_point_disabled(session, dp_id: int, disabled: bool) -> DataPoint | 
 _UNSET = object()
 
 
-def _parse_single_value(text):
+def _parse_single_value(text, unit=None):
     """Parse one measurement cell into a float. Returns (value, error).
 
     Accepts a number or a numeric string with either decimal separator (German
@@ -1090,16 +1091,17 @@ def _parse_single_value(text):
     # first bound, which would bake the misread back into the measurement.
     if re.match(r"^[<>]?\s*[\d.,]+\s*[\u2013\u2014~-]\s*[\d.,]+", s):
         return None, "range_not_a_value"
-    num = s.replace(" ", "").replace(",", ".")
+    num = s.replace(" ", "")
     # Keep only the leading numeric run so a stray unit typed into the value
-    # cell ('13.18 mg/l') still parses — the unit has its own field.
-    m = re.match(r"^[-+]?(?:\d+(?:\.\d*)?|\.\d+)", num)
+    # cell ('13.18 mg/l') still parses — the unit has its own field. The run is
+    # read German-aware ('1.234,5', '250.000') like an extracted value.
+    m = re.match(r"^[-+]?\d[\d.,]*", num)
     if not m:
         return None, "not_a_number"
-    try:
-        return float(m.group(0)), None
-    except ValueError:
+    parsed = parse_number(m.group(0).rstrip(".,"), unit)
+    if parsed is None:
         return None, "not_a_number"
+    return parsed, None
 
 
 def _set_dp_unit(dp: DataPoint, new_unit: str) -> bool:
@@ -1230,7 +1232,7 @@ def update_data_point(session: SASession, dp_id: int, patient_id: int, *,
         else:
             raw = "" if ref_range is None else str(ref_range)
             if raw.strip():
-                low, high, _ru = _parse_ref_range(raw)
+                low, high, _ru = _parse_ref_range(raw, dp.unit)
                 if low is None and high is None:
                     return {"status": "skipped",
                             "detail": f"could not read a range from '{raw.strip()}'",
@@ -1242,7 +1244,7 @@ def update_data_point(session: SASession, dp_id: int, patient_id: int, *,
             changed.append("ref_range")
 
     if value is not _UNSET:
-        parsed, err = _parse_single_value(value)
+        parsed, err = _parse_single_value(value, dp.unit)
         if err:
             return {"status": "skipped",
                     "detail": ("a range belongs in the reference field, not the value"
@@ -2586,36 +2588,25 @@ def delete_all_biomarker_infos(session: SASession, patient_id: int):
     session.commit()
 
 
-def _parse_ref_range(proposed: str) -> tuple[float | None, float | None, str | None]:
+def _parse_ref_range(proposed: str, unit: str | None = None
+                     ) -> tuple[float | None, float | None, str | None]:
     """Parse a proposed ref range string into (low, high, unit).
 
-    Supported forms (separators: en-dash –, hyphen -, tilde ~):
+    Supported forms (separators: en-dash –, em-dash —, hyphen -, tilde ~, bis):
       "100–200 U/l"  -> (100.0, 200.0, "U/l")
-      "< 5.2 mg/dl"  -> (None, 5.2, "mg/dl")
-      "> 90 %"       -> (90.0, None, "%")
+      "< 5.2 mg/dl"  -> (None, 5.2, "mg/dl")   (also <=, ≤, bis)
+      "> 90 %"       -> (90.0, None, "%")      (also >=, ≥)
+      "-3 - 3"       -> (-3.0, 3.0, None)
+    Numbers are read German-aware via schemas.parse_number ("150.000 - 400.000
+    /µl" -> 150000/400000); ``unit`` is context for an ambiguous "x.yyy" bound
+    when the string carries no unit itself.
     Returns (None, None, None) when the string cannot be parsed.
     """
-    s = proposed.strip()
-    if not s:
+    parts = parse_range_parts(proposed, unit)
+    if parts is None:
         return (None, None, None)
-    m = re.match(r"^([<>])\s*([\d.,]+)\s*(.*)$", s)
-    if m:
-        op, num, unit = m.group(1), m.group(2), m.group(3).strip()
-        try:
-            val = float(num.replace(",", "."))
-        except ValueError:
-            return (None, None, None)
-        unit = clean_unit(unit)
-        return ((None, val, unit) if op == "<" else (val, None, unit))
-    m = re.match(r"^([\d.,]+)\s*[–\-~]\s*([\d.,]+)\s*(.*)$", s)
-    if m:
-        try:
-            low = float(m.group(1).replace(",", "."))
-            high = float(m.group(2).replace(",", "."))
-        except ValueError:
-            return (None, None, None)
-        return (low, high, clean_unit(m.group(3).strip()))
-    return (None, None, None)
+    low, high, rest = parts
+    return (low, high, clean_unit(rest))
 
 
 def _migrate_name_rows(session: SASession, old_name: str, new_name: str,

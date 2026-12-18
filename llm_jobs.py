@@ -54,7 +54,7 @@ from llm_client import (
 )
 from analyzer import refresh_risk_flags
 from extractor import process_new_pdfs, _parse_reference_range
-from schemas import ExtractedPage, TableColumn, BiomarkerEntry
+from schemas import ExtractedPage, TableColumn, BiomarkerEntry, parse_number
 from translations import t, _get_lang
 
 # Kinds that mutate data the main tabs render — when one of these finishes,
@@ -1544,11 +1544,11 @@ def _job_data_quality_check(session, cfg, lang, params):
 
 # ── Second-pass column audit (verify job) ────────────────────────────────────
 
-def _verify_parse_number(text):
+def _verify_parse_number(text, unit=None):
     """Parse a printed measurement the auditor returned into a float.
 
     More lenient than :func:`schemas.bare_number`: accepts a comma decimal
-    separator ("12,5") and surrounding text, but rejects range-shaped strings
+    separator ("12,5") and German thousands dots, but rejects range-shaped strings
     (those are handled as reference ranges, not values). Returns None when the
     text is not a single number.
     """
@@ -1556,11 +1556,7 @@ def _verify_parse_number(text):
         return None
     if isinstance(text, (int, float)):
         return float(text)
-    s = str(text).strip().replace(",", ".")
-    try:
-        return float(s)
-    except ValueError:
-        return None
+    return parse_number(str(text).strip(), unit)
 
 
 def _parse_raw_pages(raw_text: str | None) -> list[dict]:
@@ -1638,8 +1634,8 @@ def _verify_problem_to_finding(prob, dp, registry, lang, report, skip_dp_ids, so
         return None
 
     if problem == "value_from_reference_column":
-        val = _verify_parse_number(prob.value)
-        low, high = (_parse_reference_range(prob.reference_range)
+        val = _verify_parse_number(prob.value, dp.unit)
+        low, high = (_parse_reference_range(prob.reference_range, dp.unit)
                      if prob.reference_range else (None, None))
         unit = dp.unit
         if val is not None and (low is not None or high is not None):
