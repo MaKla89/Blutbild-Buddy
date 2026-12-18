@@ -3,7 +3,7 @@
 All notable changes to Blutbild-Buddy are documented here.
 This project adheres to [Semantic Versioning](https://semver.org/).
 
-## [Unreleased] — since v0.5 (2026-11-16)
+## [Unreleased] — since v0.6 (2026-11-16)
 
 ### Added
 
@@ -81,6 +81,10 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 - The merged PRs #1–#6 brought ~626 lines of new test coverage (German number parsing, trend-alarm rule, risk dedup ordering, reprocess hash keying, merge re-homing, upload collision handling, finding ownership).
 
 ---
+
+## [v0.6] — 2026-11-16
+
+Unit-qualified marker variants (`HbA1c (%)` vs `HbA1c (mmol/mol)`) with a two-level Trends picker, unified display labels via `ui/helpers.marker_label()`, inline manual-correction forms for every data-quality finding, honest stale-unit-proposal reporting, low-confidence findings quoting the actual scan reading, and the tab-selection fix for the running-jobs strip. See `git tag -n99 v0.6`.
 
 ## [v0.5] — 2026-11-06
 
