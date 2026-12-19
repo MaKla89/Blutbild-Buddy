@@ -281,7 +281,11 @@ def render_patients_tab(session, patients):
                 with get_session() as op_session:
                     result = merge_patients(op_session, source_id, target_id)
                 if "error" in result:
-                    st.session_state._flash_merge = ("error", result["error"])
+                    if result["error"] == "active_jobs":
+                        message = t("error_patient_active_jobs", n=result["active_jobs"])
+                    else:
+                        message = result["error"]
+                    st.session_state._flash_merge = ("error", message)
                 else:
                     st.session_state._flash_merge = (
                         "success",
@@ -356,7 +360,11 @@ def render_patients_tab(session, patients):
                     result = delete_patient(op_session, patient_id,
                                             delete_pdf_files=delete_files)
                 if "error" in result:
-                    _flash("patient_delete", "error", result["error"])
+                    if result["error"] == "active_jobs":
+                        message = t("error_patient_active_jobs", n=result["active_jobs"])
+                    else:
+                        message = result["error"]
+                    _flash("patient_delete", "error", message)
                 else:
                     # The deleted patient may be the one currently selected — drop
                     # the picker state so the next rerun re-defaults instead of

@@ -64,12 +64,13 @@ def render_reports_tab(session, patient):
     st.markdown(f"**{t('btn_upload_and_process')}**")
     if st.session_state.pop("_upload_needs_patient", False):
         st.warning(t("warning_upload_needs_patient"))
+    upload_key = f"_uploaded_pdfs_{patient.id}"
     uploaded_files = st.file_uploader(
         t("label_upload_pdf"),
         type=["pdf"],
         accept_multiple_files=True,
-        key="_uploaded_pdfs",
-        on_change=lambda: _handle_file_upload(patient.id),
+        key=upload_key,
+        on_change=lambda: _handle_file_upload(patient.id, upload_key),
     )
 
     # Pending-upload indicator: files are saved to disk on upload but only

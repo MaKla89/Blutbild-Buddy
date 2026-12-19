@@ -1,0 +1,116 @@
+# Implementation plan — extraction safety and human review
+
+Status: **Phase 1 complete; Phase 2 not started**  
+Baseline: `54dce3c`  
+Last updated: 2026-12-19  
+Phase 1 verification: **516 tests, 0 failures, 3 skipped** in both required orders.
+
+This plan is the resumable source of truth. Update the phase/step status after each completed unit of work. Local commits are made at phase boundaries; do not commit unrelated user changes.
+
+## Phase 1 — Patient isolation and destructive workflow safety
+
+Status: **complete**
+
+- [x] **1.1 Fail closed for patient-scoped extraction**
+  - Resolve the patient before selecting files.
+  - Never fall back to a folder scan or PDF-name patient attribution for a patient-scoped request.
+  - Add regression coverage for deleted/missing patient IDs.
+- [x] **1.2 Coordinate patient merge/delete with active jobs**
+  - Prevent merge/delete while relevant jobs are active, or explicitly rebind/cancel them safely.
+  - Surface the reason in the Patients UI.
+- [x] **1.3 Scope no-patient job views**
+  - Separate app-level jobs (`patient_id IS NULL`) from all-patient queries.
+  - Fix the global strip, jobs list, abort controls, and clear-finished behavior.
+- [x] **1.4 Fix upload ownership and queue lifecycle**
+  - Scope uploader state by patient and clear it on patient switch.
+  - Process only newly added files; do not silently reassign pending uploads.
+  - Keep pending uploads until activation or explicit discard.
+  - Include pending uploads in PDF deletion safety checks.
+  - Resolve duplicate uploads instead of leaving them queued forever.
+- [x] **1.5 Fix destructive cleanup**
+  - Prevent deleted chat conversations from receiving orphaned answers, including after SQLite reuses a conversation id.
+  - Delete or explicitly detach report-scoped health summaries.
+- [x] **1.6 UI/data-model robustness**
+  - Handle patients with reports but no measurements in Trends.
+  - Make generated descriptions/interpretations unit-aware or explicitly marker-level.
+- [x] **1.7 Phase 1 verification and commit**
+  - Run focused and full tests in both orders.
+  - Commit Phase 1 changes locally.
+
+## Phase 2 — Fail-safe extraction validation
+
+Status: **not started**
+
+- [ ] **2.1 Multi-column validation**
+  - Add stable extraction-entry identity.
+  - Reject/flag duplicate marker/result-column assignments.
+  - Require valid `column_index` for multiple result columns.
+  - Handle missing layouts without silently losing series information.
+  - Prevent matrix overwrites through unique series identity.
+- [ ] **2.2 Malformed values and validator failures**
+  - Distinguish qualitative values from parse failures.
+  - Create findings for malformed values instead of silently storing `None`.
+  - Record validator exceptions and quarantine affected rows.
+- [ ] **2.3 Confidence handling**
+  - Persist confidence, raw reading, and validation/review status.
+  - Treat missing/unparseable confidence as unknown, not clean.
+  - Remove contradictory confidence examples from prompts.
+  - Exclude unreviewed uncertain values from charts, risks, summaries, chat, and exports.
+- [ ] **2.4 Second-pass audit**
+  - Allow independent audit evidence for rows flagged during extraction.
+  - Preserve previous verify findings for failed pages.
+  - Report failed audit coverage as error/partial, not done.
+- [ ] **2.5 Batching, normalization, and job status**
+  - Require page indices for multi-page batches or retry page-by-page.
+  - Surface normalization failures and unresolved markers.
+  - Rerun relevant validation after canonical-name changes.
+  - Use error/partial status for failed required validation.
+- [ ] **2.6 Phase 2 verification and commit**
+  - Run focused and full tests in both orders.
+  - Commit Phase 2 changes locally.
+
+## Phase 3 — Staged human review gate and UI
+
+Status: **not started**
+
+- [ ] **3.1 Staging data model**
+  - Keep report metadata/raw extraction JSON.
+  - Add extraction-entry review records with stable identity, raw/parsed values, source location, confidence, validation results, and review status.
+  - Link findings to review entries and activated data points.
+  - Migrate existing measurements as confirmed/legacy.
+- [ ] **3.2 Extraction workflow**
+  - Extract into staging without creating active measurements.
+  - Run deterministic validation and optional audit before activation.
+  - Build a review queue for uncertain/ambiguous/high-impact entries.
+  - Activate confirmed values in one transaction; recompute abnormality before risks/summaries.
+  - Exclude pending values from all analysis and exports.
+- [ ] **3.3 Review UI**
+  - Add a review queue to Mapping with flagged/low-confidence/ambiguous/audit filters.
+  - Show source page/crop beside raw and parsed values, unit, range, column/date, confidence, and reasons.
+  - Provide Confirm, Correct, Reject, and Bulk confirm clean actions.
+  - Use highlights only for flagged values; treat model boxes as hints.
+- [ ] **3.4 Phase 3 verification and commit**
+  - Test confirm/correct/reject activation and reprocess decision preservation.
+  - Run focused and full tests in both orders.
+  - Commit Phase 3 changes locally.
+
+## Phase 4 — Regression coverage and rollout safeguards
+
+Status: **not started**
+
+- [ ] **4.1 Regression coverage**
+  - Cover duplicate/missing columns, malformed values, missing layouts, low confidence, validator/normalization failures, partial audit failure, batch ordering, patient switching, upload ownership, deletion, and no-patient job scoping.
+- [ ] **4.2 Rollout safeguards**
+  - Enable the review gate for new extractions behind a feature flag.
+  - Keep existing data confirmed/legacy unless reprocessing is explicitly requested.
+  - Document migration and operational behavior.
+- [ ] **4.3 Final verification and commit**
+  - Run both test orders and inspect the final diff.
+  - Commit Phase 4 changes locally.
+
+## Resume notes
+
+- Current phase: **Phase 2 — fail-safe extraction validation** (not started).
+- Next action: implement stable extraction-entry identity and multi-column validation (step 2.1).
+- Phase 1 commit: local phase-boundary commit; see `git log` for its hash.
+- Commit baseline: `54dce3c`.

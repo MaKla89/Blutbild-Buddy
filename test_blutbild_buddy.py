@@ -3505,9 +3505,9 @@ class TestBulkGenerationIsolation(unittest.TestCase):
         self.assertIn("B", errors[0])
         # A and C persisted; B did not.
         self.session.expire_all()
-        self.assertIsNotNone(database.get_biomarker_info(self.session, self.patient.id, "A"))
-        self.assertIsNone(database.get_biomarker_info(self.session, self.patient.id, "B"))
-        self.assertIsNotNone(database.get_biomarker_info(self.session, self.patient.id, "C"))
+        self.assertIsNotNone(database.get_biomarker_info(self.session, self.patient.id, "A", unit="u"))
+        self.assertIsNone(database.get_biomarker_info(self.session, self.patient.id, "B", unit="u"))
+        self.assertIsNotNone(database.get_biomarker_info(self.session, self.patient.id, "C", unit="u"))
 
     def test_all_success_reports_success_key(self):
         import app
@@ -4190,6 +4190,18 @@ class TestLlmJobs(unittest.TestCase):
         self.assertEqual(stored.status, "error")
         self.assertIn("boom", stored.error or "")
 
+    def test_process_pdfs_failure_is_not_reported_as_success(self):
+        import llm_jobs
+        with patch.object(llm_jobs, "process_new_pdfs", return_value=([], ["patient missing"])):
+            job = llm_jobs.submit_job(
+                "process_pdfs", "job_kind_process_pdfs",
+                params={"patient_id": self.patient.id}, runner=llm_jobs._run_job,
+            )
+        self.session.expire_all()
+        stored = database.get_llm_job(self.session, job.id)
+        self.assertEqual(stored.status, "error")
+        self.assertIn("patient missing", stored.result_text or "")
+
     def test_mark_stale_llm_jobs_interrupted(self):
         import llm_jobs
         # One pending + one running (simulated crash leftovers), one done.
@@ -4247,10 +4259,10 @@ class TestLlmJobs(unittest.TestCase):
         self.assertEqual(stored.status, "done")  # partial success is not an error
         self.assertIn("2 von 3", stored.result_text or "")  # lang="de" snapshot
         self.assertIn("B: boom", stored.result_text or "")
-        # A and C persisted; B did not.
-        self.assertIsNotNone(database.get_biomarker_info(self.session, self.patient.id, "A"))
-        self.assertIsNone(database.get_biomarker_info(self.session, self.patient.id, "B"))
-        self.assertIsNotNone(database.get_biomarker_info(self.session, self.patient.id, "C"))
+        # A and C persisted; B did not. The shared fixture stores mg/l values.
+        self.assertIsNotNone(database.get_biomarker_info(self.session, self.patient.id, "A", unit="mg/l"))
+        self.assertIsNone(database.get_biomarker_info(self.session, self.patient.id, "B", unit="mg/l"))
+        self.assertIsNotNone(database.get_biomarker_info(self.session, self.patient.id, "C", unit="mg/l"))
         # Kind lock released after the run.
         with llm_jobs._kind_lock:
             self.assertNotIn("bulk_descriptions", llm_jobs._active_kinds)
@@ -4276,7 +4288,7 @@ class TestLlmJobs(unittest.TestCase):
         self.session.expire_all()
         stored = database.get_llm_job(self.session, job.id)
         self.assertEqual(stored.status, "done", stored.error)
-        info = database.get_biomarker_info(self.session, self.patient.id, "A")
+        info = database.get_biomarker_info(self.session, self.patient.id, "A", unit="mg/l")
         self.assertEqual(info.description, "desc for A")
 
     def test_gen_interpretation_scopes_to_date_window(self):
@@ -4304,8 +4316,30 @@ class TestLlmJobs(unittest.TestCase):
         self.assertEqual(stored.status, "done", stored.error)
         # The report (2025-01-01) falls inside the window, so its data point is included.
         self.assertEqual(captured["dates"], [datetime(2025, 1, 1)])
-        info = database.get_biomarker_info(self.session, self.patient.id, "A")
+        info = database.get_biomarker_info(self.session, self.patient.id, "A", unit="mg/l")
         self.assertEqual(info.interpretation, "interp for A")
+
+    def test_biomarker_info_unit_variants_do_not_overwrite(self):
+        database.upsert_biomarker_info(
+            self.session, self.patient.id, "CRP", interpretation="legacy"
+        )
+        self.assertIsNone(
+            database.get_biomarker_info(self.session, self.patient.id, "CRP", unit="mg/dl")
+        )
+        database.upsert_biomarker_info(
+            self.session, self.patient.id, "CRP", unit="mg/dl", interpretation="first"
+        )
+        database.upsert_biomarker_info(
+            self.session, self.patient.id, "CRP", unit="mg/l", interpretation="second"
+        )
+        self.assertEqual(
+            database.get_biomarker_info(self.session, self.patient.id, "CRP", unit="mg/dl").interpretation,
+            "first",
+        )
+        self.assertEqual(
+            database.get_biomarker_info(self.session, self.patient.id, "CRP", unit="mg/l").interpretation,
+            "second",
+        )
 
     def test_gen_interpretation_outside_window_has_no_points(self):
         import llm_jobs
@@ -6892,6 +6926,40 @@ class TestChatPersistence(unittest.TestCase):
         self.assertEqual(msgs[-1].content, "Antwort 1")
         self.assertEqual(msgs[-1].job_id, job.id)
 
+    def test_deleted_conversation_cannot_receive_a_finished_answer(self):
+        """Deleting a conversation while its answer is in flight must make the
+        finished job harmless: adoption returns False and no orphaned assistant
+        message is inserted with the deleted conversation id."""
+        from ui.tabs.chat import adopt_chat_answer
+        p = database.get_or_create_patient(self.session, "Deleted Answer Patient")
+        conv = database.create_chat_conversation(self.session, p.id, title="q")
+        database.add_chat_message(self.session, conv.id, "user", "q")
+        job = database.create_llm_job(
+            self.session, "chat_answer", "a", params={"conversation_id": conv.id})
+        job.status = "done"
+        job.result_text = "Antwort nach dem Löschen"
+        self.session.commit()
+        conv_id, job_id = conv.id, job.id
+
+        self.assertTrue(database.delete_chat_conversation(self.session, conv_id))
+        # SQLite may reuse the deleted id for the next conversation. The old
+        # job must not become the new conversation's answer job.
+        replacement = database.create_chat_conversation(
+            self.session, p.id, title="replacement")
+        self.assertEqual(replacement.id, conv_id)
+        self.assertFalse(adopt_chat_answer(self.session, conv_id, job))
+        from ui.tabs.chat import latest_chat_answer_job
+        self.assertIsNone(latest_chat_answer_job(self.session, conv_id, p.id))
+
+        self.session.expire_all()
+        self.assertEqual(database.get_chat_messages(self.session, conv_id), [])
+        self.assertEqual(
+            self.session.query(database.ChatMessage)
+            .filter(database.ChatMessage.conversation_id == conv_id).count(), 0)
+        self.assertIsNotNone(database.get_llm_job(self.session, job_id))
+        database.clear_finished_llm_jobs(self.session, patient_id=p.id)
+        self.assertEqual(database.get_chat_messages(self.session, conv_id), [])
+
     def test_build_llm_messages_drops_unanswered_turns(self):
         from ui.tabs.chat import build_llm_messages
         p = database.get_or_create_patient(self.session, "Payload Patient")
@@ -8043,6 +8111,19 @@ class TestUiBehaviourAppTest(unittest.TestCase):
         self._assert_clean(at)
         self.assertFalse([sb for sb in at.selectbox if sb.key.startswith("trends_unit_")])
 
+    def test_trends_handles_reports_without_measurements(self):
+        """A report can contain narrative findings but no numeric measurements.
+        Trends must show its empty state instead of indexing an empty marker
+        group and raising ``KeyError: None``."""
+        self._seed_patient(reports=1, markers=())
+        at = self._run_app()
+        self._assert_clean(at)
+        from translations import t as _t
+        self.assertIn(_t("info_no_biomarker_data"),
+                      [element.value for element in at.info])
+        self.assertFalse([sb for sb in at.selectbox
+                          if sb.key.startswith("trends_marker_")])
+
     # ── export flow ──────────────────────────────────────────────────────────
 
     def test_xlsx_export_is_a_single_download_button(self):
@@ -8571,20 +8652,29 @@ class TestPatientIsolation(unittest.TestCase):
         self.assertTrue(database.add_pending_upload(self.session, "b.pdf", b.id))
         # Re-adding the same file for the same patient is a no-op (no dup row).
         self.assertFalse(database.add_pending_upload(self.session, "a.pdf", a.id))
-        # A file re-uploaded for a DIFFERENT patient is re-pointed, not duplicated.
-        self.assertTrue(database.add_pending_upload(self.session, "a.pdf", b.id))
+        # A filename already owned by another patient is never reassigned.
+        self.assertFalse(database.add_pending_upload(self.session, "a.pdf", b.id))
 
-        self.assertEqual([p.filename for p in database.list_pending_uploads(self.session, a.id)], [])
-        # b.pdf was created first; a.pdf was re-pointed to Bob later, so its
-        # created_at moved to the front of the (created_at, id) order.
-        self.assertEqual([p.filename for p in database.list_pending_uploads(self.session, b.id)],
-                         ["b.pdf", "a.pdf"])
-        # Unscoped listing sees everything (admin view).
+        self.assertEqual([p.filename for p in database.list_pending_uploads(self.session, a.id)], ["a.pdf"])
+        self.assertEqual([p.filename for p in database.list_pending_uploads(self.session, b.id)], ["b.pdf"])
         self.assertEqual(len(database.list_pending_uploads(self.session)), 2)
 
         self.assertTrue(database.remove_pending_upload(self.session, "a.pdf"))
-        self.assertEqual([p.filename for p in database.list_pending_uploads(self.session, b.id)],
-                         ["b.pdf"])
+        self.assertEqual([p.filename for p in database.list_pending_uploads(self.session, b.id)], ["b.pdf"])
+
+    def test_active_jobs_block_patient_merge_and_delete(self):
+        a, b = self._patient("Alice"), self._patient("Bob")
+        job = database.create_llm_job(self.session, "process_pdfs", "running", patient_id=a.id)
+        job.status = "running"
+        self.session.commit()
+
+        merge_result = database.merge_patients(self.session, a.id, b.id)
+        delete_result = database.delete_patient(self.session, a.id)
+
+        self.assertEqual(merge_result["error"], "active_jobs")
+        self.assertEqual(delete_result["error"], "active_jobs")
+        self.assertIsNotNone(self.session.get(database.Patient, a.id))
+        self.assertIsNotNone(self.session.get(database.Patient, b.id))
 
     # ── Explicit patient creation (the only UI entry point) ─────────────────
 
@@ -8614,8 +8704,9 @@ class TestPatientIsolation(unittest.TestCase):
         from ui.helpers import _handle_file_upload
 
         class _Upload:
-            def __init__(self, name, data):
+            def __init__(self, name, data, file_id):
                 self.name, self._data, self.size = name, data, len(data)
+                self.file_id = file_id
 
             def read(self):
                 return self._data
@@ -8625,19 +8716,21 @@ class TestPatientIsolation(unittest.TestCase):
         self._report(a, "Alt.pdf", "hash_of_old_alt")
         reports_dir = Path(tempfile.mkdtemp(prefix="bb_upload_"))
 
-        def upload(patient, name, data):
-            st.session_state["_uploaded_pdfs"] = [_Upload(name, data)]
-            _handle_file_upload(patient.id)
+        def upload(patient, name, data, file_id):
+            key = f"_uploaded_pdfs_{patient.id}"
+            st.session_state[key] = [_Upload(name, data, file_id)]
+            _handle_file_upload(patient.id, key)
 
         try:
             with patch.object(config, "REPORTS_DIR", str(reports_dir)):
-                upload(a, "Befund.pdf", b"%PDF alice")
-                upload(b, "Befund.pdf", b"%PDF bob")
-                upload(b, "Befund.pdf", b"%PDF bob")  # identical re-upload
-                upload(a, "Alt.pdf", b"%PDF new alt")
+                upload(a, "Befund.pdf", b"%PDF alice", "alice-1")
+                upload(b, "Befund.pdf", b"%PDF bob", "bob-1")
+                upload(b, "Befund.pdf", b"%PDF bob", "bob-1")  # identical re-upload
+                upload(a, "Alt.pdf", b"%PDF new alt", "alice-2")
         finally:
-            for k in ("_uploaded_pdfs", "_files_uploaded", "_pending_queued_count"):
-                st.session_state.pop(k, None)
+            for k in list(st.session_state):
+                if k.startswith("_uploaded_pdfs") or k in ("_files_uploaded", "_pending_queued_count"):
+                    st.session_state.pop(k, None)
 
         self.assertEqual((reports_dir / "Befund.pdf").read_bytes(), b"%PDF alice")
         self.assertEqual((reports_dir / "Befund (2).pdf").read_bytes(), b"%PDF bob")
@@ -8651,6 +8744,79 @@ class TestPatientIsolation(unittest.TestCase):
         self.assertEqual(
             [p.filename for p in database.list_pending_uploads(self.session, b.id)],
             ["Befund (2).pdf"])
+
+    def test_identical_upload_does_not_reuse_another_patients_name(self):
+        import streamlit as st
+        from ui.helpers import _handle_file_upload
+
+        class _Upload:
+            name = "same.pdf"
+            size = 4
+            file_id = "same-1"
+
+            def read(self):
+                return b"same"
+
+        a, b = self._patient("Alice"), self._patient("Bob")
+        self.session.commit()
+        reports_dir = Path(tempfile.mkdtemp(prefix="bb_upload_same_"))
+        try:
+            with patch.object(config, "REPORTS_DIR", str(reports_dir)):
+                key_a = f"_uploaded_pdfs_{a.id}"
+                st.session_state[key_a] = [_Upload()]
+                _handle_file_upload(a.id, key_a)
+                key_b = f"_uploaded_pdfs_{b.id}"
+                st.session_state[key_b] = [_Upload()]
+                _handle_file_upload(b.id, key_b)
+        finally:
+            for k in list(st.session_state):
+                if k.startswith("_uploaded_pdfs") or k in ("_files_uploaded", "_pending_queued_count"):
+                    st.session_state.pop(k, None)
+
+        self.assertEqual(
+            sorted(p.filename for p in database.list_pending_uploads(self.session, a.id)),
+            ["same.pdf"],
+        )
+        self.assertEqual(
+            sorted(p.filename for p in database.list_pending_uploads(self.session, b.id)),
+            ["same (2).pdf"],
+        )
+
+    def test_upload_delta_does_not_reassign_retained_files(self):
+        import streamlit as st
+        from ui.helpers import _handle_file_upload
+
+        class _Upload:
+            def __init__(self, name, data, file_id):
+                self.name, self._data, self.size = name, data, len(data)
+                self.file_id = file_id
+
+            def read(self):
+                return self._data
+
+        a, b = self._patient("Alice"), self._patient("Bob")
+        self.session.commit()
+        reports_dir = Path(tempfile.mkdtemp(prefix="bb_upload_delta_"))
+        try:
+            with patch.object(config, "REPORTS_DIR", str(reports_dir)):
+                key_a = f"_uploaded_pdfs_{a.id}"
+                st.session_state[key_a] = [_Upload("a.pdf", b"a", "a-1")]
+                _handle_file_upload(a.id, key_a)
+
+                key_b = f"_uploaded_pdfs_{b.id}"
+                st.session_state[key_b] = [_Upload("b.pdf", b"b", "b-1")]
+                _handle_file_upload(b.id, key_b)
+                # A retained file is not processed again on a later callback.
+                _handle_file_upload(b.id, key_b)
+        finally:
+            for k in list(st.session_state):
+                if k.startswith("_uploaded_pdfs") or k in ("_files_uploaded", "_pending_queued_count"):
+                    st.session_state.pop(k, None)
+
+        self.assertEqual(
+            [(p.filename, p.patient_id) for p in database.list_pending_uploads(self.session)],
+            [("a.pdf", a.id), ("b.pdf", b.id)],
+        )
 
     def test_process_new_pdfs_forces_selected_patient(self):
         """A patient-scoped run processes ONLY that patient's pending uploads and
@@ -8687,6 +8853,76 @@ class TestPatientIsolation(unittest.TestCase):
         self.assertEqual([p.filename for p in database.list_pending_uploads(self.session, b.id)], [f1])
         self.assertEqual(self.session.query(database.Report)
                          .filter(database.Report.patient_id == b.id).count(), 0)
+
+    def test_process_new_pdfs_refuses_missing_patient_without_folder_scan(self):
+        """A deleted patient must never fall back to the legacy folder scan."""
+        from extractor import process_new_pdfs
+
+        pdf_dir = _fixture_pdf_dir(1)
+        with patch("extractor.REPORTS_DIR", str(pdf_dir)), \
+             patch("extractor._build_client") as build_client:
+            processed, errors = process_new_pdfs(
+                self.session, patient_id=999999, dpi=100, batch_size=0)
+
+        self.assertEqual(processed, [])
+        self.assertEqual(len(errors), 1)
+        self.assertIn("does not exist", errors[0])
+        build_client.assert_not_called()
+        self.assertEqual(self.session.query(database.Report).count(), 0)
+
+    def test_duplicate_upload_conflict_is_not_silently_consumed(self):
+        from extractor import process_new_pdfs
+        from pdf_processor import file_hash
+
+        a, b = self._patient("Alice"), self._patient("Bob")
+        pdf_dir = _fixture_pdf_dir(1)
+        filename = "2024 - Fixture0 - Blutbild.pdf"
+        pdf_path = pdf_dir / filename
+        self._report(a, filename, file_hash(pdf_path))
+        database.add_pending_upload(self.session, filename, b.id)
+
+        with patch("extractor.REPORTS_DIR", str(pdf_dir)), \
+             patch("extractor._build_client", return_value=object()):
+            processed, errors = process_new_pdfs(
+                self.session, patient_id=b.id, dpi=100, batch_size=0)
+
+        self.assertEqual(processed, [])
+        self.assertEqual(len(errors), 1)
+        self.assertIn("another patient", errors[0])
+        self.assertEqual(
+            [p.filename for p in database.list_pending_uploads(self.session, b.id)],
+            [filename],
+        )
+
+    def test_explicit_reprocess_keeps_another_patients_pending_upload(self):
+        """Reprocessing Alice's existing report must not consume Bob's queued
+        upload merely because both storage names are identical."""
+        from extractor import process_new_pdfs
+        from schemas import ExtractedPage, NormalizationMapping
+
+        a, b = self._patient("Alice"), self._patient("Bob")
+        pdf_dir = _fixture_pdf_dir(1)
+        filename = "2024 - Fixture0 - Blutbild.pdf"
+        self._report(a, filename, "old_hash")
+        database.add_pending_upload(self.session, filename, b.id)
+        page = ExtractedPage(**MOCK_EXTRACTED_PAGE)
+
+        with patch("extractor.REPORTS_DIR", str(pdf_dir)), \
+             patch("extractor.extract_page", return_value=page), \
+             patch("extractor.extract_pages_batch",
+                   side_effect=lambda llm, pages, **kw: [page for _ in pages]), \
+             patch("extractor.normalize_names",
+                   return_value=NormalizationMapping(mappings=[])):
+            processed, errors = process_new_pdfs(
+                self.session, patient_id=a.id, force=True,
+                only_files={filename}, dpi=100, batch_size=0)
+
+        self.assertEqual(errors, [])
+        self.assertEqual(processed, [filename])
+        self.assertEqual(
+            [p.filename for p in database.list_pending_uploads(self.session, b.id)],
+            [filename],
+        )
 
     # ── Scoped analysis / backfill ───────────────────────────────────────────
 
@@ -8799,7 +9035,9 @@ class TestPatientIsolation(unittest.TestCase):
         conv = database.create_chat_conversation(self.session, a.id, "Q?")
         database.add_chat_message(self.session, conv.id, "user", "Q?")
         database.add_pending_upload(self.session, "queued.pdf", a.id)
-        database.create_llm_job(self.session, "backfill", "job", patient_id=a.id)
+        finished_job = database.create_llm_job(self.session, "backfill", "job", patient_id=a.id)
+        finished_job.status = "done"
+        self.session.commit()
         # Bob also has a data point under the shared report.
         self._dp(rb_shared, "CRP", 5.0, "mg/dl")
         self.session.commit()
@@ -8866,7 +9104,8 @@ class TestPatientIsolation(unittest.TestCase):
             patient_id=src.id, category="unit", target_type="registry",
             biomarker="CRP", report_id=rs.id, description="d"))
         database.add_pending_upload(self.session, "queued.pdf", src.id)
-        database.create_llm_job(self.session, "backfill", "job", patient_id=src.id)
+        finished_job = database.create_llm_job(self.session, "backfill", "job", patient_id=src.id)
+        finished_job.status = "done"
         self.session.commit()
         src_id = src.id
 
@@ -8941,6 +9180,58 @@ class TestPatientIsolation(unittest.TestCase):
         self.assertIsNone(database.delete_report(self.session, rb.id, a.id))
         self.assertIsNotNone(self.session.get(database.Report, rb.id))
 
+    def test_delete_report_removes_its_scoped_summaries_only(self):
+        """A report-scoped summary must not survive with a dangling report_id.
+        Patient-level history and another report's summary remain available."""
+        a = self._patient("Alice")
+        r1, r2 = self._report(a, "1.pdf", "h1"), self._report(a, "2.pdf", "h2")
+        scoped = database.PatientSummary(
+            patient_id=a.id, report_id=r1.id, summary_text="report summary",
+            created_at=datetime(2025, 1, 1))
+        other = database.PatientSummary(
+            patient_id=a.id, report_id=r2.id, summary_text="other report",
+            created_at=datetime(2025, 1, 2))
+        patient_level = database.PatientSummary(
+            patient_id=a.id, report_id=None, summary_text="patient history",
+            created_at=datetime(2025, 1, 3))
+        self.session.add_all([scoped, other, patient_level])
+        self.session.commit()
+        scoped_id, other_id, patient_level_id = scoped.id, other.id, patient_level.id
+
+        self.assertEqual(database.delete_report(self.session, r1.id, a.id), "1.pdf")
+
+        self.session.expire_all()
+        self.assertIsNone(self.session.get(database.PatientSummary, scoped_id))
+        self.assertIsNotNone(self.session.get(database.PatientSummary, other_id))
+        self.assertIsNotNone(self.session.get(database.PatientSummary, patient_level_id))
+        self.assertEqual(
+            database.get_latest_patient_summary(self.session, a.id).id,
+            patient_level_id,
+        )
+
+    def test_delete_patient_keeps_pdf_pending_for_another_patient(self):
+        """Deleting Alice's report must not delete a PDF Bob has queued for
+        extraction. The pending row is independent evidence that the file is
+        still needed, even when no Bob report references it yet."""
+        a, b = self._patient("Alice"), self._patient("Bob")
+        self._report(a, "shared.pdf", "h_shared")
+        database.add_pending_upload(self.session, "shared.pdf", b.id)
+        pdf_dir = Path(tempfile.mkdtemp(prefix="bb_pending_pdf_"))
+        pdf_path = pdf_dir / "shared.pdf"
+        pdf_path.write_bytes(b"pending for Bob")
+
+        with patch("config.REPORTS_DIR", str(pdf_dir)):
+            counts = database.delete_patient(self.session, a.id, delete_pdf_files=True)
+
+        self.assertTrue(counts.get("patient_deleted"))
+        self.assertTrue(pdf_path.exists())
+        self.assertEqual(counts["pdf_files_deleted"], 0)
+        self.assertEqual(counts["pdf_files_kept"], 1)
+        self.assertEqual(
+            [p.filename for p in database.list_pending_uploads(self.session, b.id)],
+            ["shared.pdf"],
+        )
+
     def test_stale_finding_cannot_touch_reused_data_point_id(self):
         """A finding left behind by an old delete (an existing DB) must not apply
         to the row that inherited its data-point id — here Bob's."""
@@ -8995,6 +9286,30 @@ class TestPatientIsolation(unittest.TestCase):
         self.assertIsNone(database.get_llm_job(self.session, ja_id))
         self.assertIsNone(database.get_llm_job(self.session, japp_id))  # app-level cleared too
         self.assertIsNotNone(database.get_llm_job(self.session, jb_id))
+
+    def test_app_only_job_scope_excludes_patient_jobs(self):
+        a, b = self._patient("Alice"), self._patient("Bob")
+        ja = database.create_llm_job(self.session, "backfill", "a job", patient_id=a.id)
+        jb = database.create_llm_job(self.session, "backfill", "b job", patient_id=b.id)
+        japp = database.create_llm_job(self.session, "test_connection", "app job")
+        for job in (ja, jb, japp):
+            job.status = "done"
+        self.session.commit()
+        ids = (ja.id, jb.id, japp.id)
+
+        self.assertEqual(
+            {j.id for j in database.list_llm_jobs(self.session, app_only=True)},
+            {ids[2]},
+        )
+        self.assertEqual(
+            {j.id for j in database.get_active_llm_jobs(self.session, app_only=True)},
+            set(),
+        )
+        database.clear_finished_llm_jobs(self.session, app_only=True)
+        self.session.expunge_all()
+        self.assertIsNotNone(database.get_llm_job(self.session, ids[0]))
+        self.assertIsNotNone(database.get_llm_job(self.session, ids[1]))
+        self.assertIsNone(database.get_llm_job(self.session, ids[2]))
 
     def test_kind_lock_is_per_patient(self):
         import llm_jobs

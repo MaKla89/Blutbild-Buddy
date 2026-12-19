@@ -254,8 +254,10 @@ def _run_job(job_id: int, kind_hint: str = "", patient_hint: int | None = None):
             job.status = "interrupted"
             job.result_text = t("job_aborted_note", lang=lang)
         else:
-            job.status = "done"
+            job.status = "error" if level == "error" else "done"
             job.result_text = text
+            if level == "error":
+                job.error = text
         job.finished_at = datetime.utcnow()
         session.commit()
     except Exception as e:
@@ -437,6 +439,8 @@ def _job_process_pdfs(session, cfg, lang, params):
         return "success", t("msg_processed", lang=lang, file_list=", ".join(processed), n=n_risks)
     if processed:
         return "warning", t("msg_partial_processing", lang=lang, count=len(processed), errors=len(errors))
+    if errors:
+        return "error", "\n".join(errors)
     return "info", t("msg_all_processed", lang=lang)
 
 
@@ -1174,11 +1178,13 @@ def _run_bulk(session, patient_id, llm, items, upsert_field, generate_one):
         if is_job_aborted():
             # User aborted: stop before the next LLM call; partial results kept.
             break
-        cname = item[0]
+        cname, unit = item
         try:
             text = generate_one(llm, item)
             if text:
-                upsert_biomarker_info(session, patient_id, cname, **{upsert_field: text})
+                upsert_biomarker_info(
+                    session, patient_id, cname, unit=unit, **{upsert_field: text}
+                )
                 ok += 1
         except Exception as e:
             errors.append(f"{cname}: {e}")
@@ -1329,7 +1335,7 @@ def _job_gen_description(session, cfg, lang, params):
     )
     if not text:
         return "error", t("error_summary_generation", lang=lang)
-    upsert_biomarker_info(session, patient_id, cname, description=text)
+    upsert_biomarker_info(session, patient_id, cname, unit=unit, description=text)
     return "success", t("msg_description_generated", lang=lang)
 
 
@@ -1375,7 +1381,7 @@ def _job_gen_interpretation(session, cfg, lang, params):
     )
     if not text:
         return "error", t("error_summary_generation", lang=lang)
-    upsert_biomarker_info(session, patient_id, cname, interpretation=text)
+    upsert_biomarker_info(session, patient_id, cname, unit=unit, interpretation=text)
     return "success", t("msg_interpretation_generated", lang=lang)
 
 

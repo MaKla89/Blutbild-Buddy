@@ -68,12 +68,13 @@ def render_llm_jobs_tab(session, patient=None):
     only app-level jobs (a connection test), which carry no patient data.
     """
     patient_id = patient.id if patient is not None else None
+    app_only = patient is None
     st.subheader(t("subheader_llm_jobs"))
     st.caption(t("caption_llm_jobs"))
 
     if st.button(t("btn_clear_finished_jobs"), key="clear_finished_jobs"):
         with get_session() as s:
-            n = clear_finished_llm_jobs(s, patient_id=patient_id)
+            n = clear_finished_llm_jobs(s, patient_id=patient_id, app_only=app_only)
         st.toast(t("msg_jobs_cleared", n=n))
 
     # Auto-poll only while a job is actually pending/running. An unconditional
@@ -86,19 +87,19 @@ def render_llm_jobs_tab(session, patient=None):
     # browser interval then resolves to an unknown fragment id and is dropped).
     # run_every must be decided at definition time, hence the two branches.
     with get_session() as s:
-        jobs_active = bool(get_active_llm_jobs(s, patient_id=patient_id))
+        jobs_active = bool(get_active_llm_jobs(s, patient_id=patient_id, app_only=app_only))
 
     if jobs_active:
         @st.fragment(run_every=2)
         def _jobs_poll():
-            _render_jobs(patient_id)
+            _render_jobs(patient_id, app_only=app_only)
 
         _jobs_poll()
     else:
-        _render_jobs(patient_id)
+        _render_jobs(patient_id, app_only=app_only)
 
 
-def _render_jobs(patient_id: int | None = None):
+def _render_jobs(patient_id: int | None = None, app_only: bool = False):
     """The job list itself, with transition detection (see render_llm_jobs_tab).
 
     ``patient_id`` filters the list — a poll must never surface another
@@ -107,7 +108,7 @@ def _render_jobs(patient_id: int | None = None):
     seen-status map.
     """
     with get_session() as s:
-        jobs = list_llm_jobs(s, limit=20, patient_id=patient_id)
+        jobs = list_llm_jobs(s, limit=20, patient_id=patient_id, app_only=app_only)
 
     if not jobs:
         st.info(t("msg_no_jobs_yet"))

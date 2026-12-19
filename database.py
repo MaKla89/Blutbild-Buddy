@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import datetime, timezone
 import difflib
 import json
 import logging
@@ -312,6 +312,8 @@ class BiomarkerInfo(Base):
     id = Column(Integer, primary_key=True)
     patient_id = Column(Integer, ForeignKey("patients.id"), nullable=False)
     canonical_name = Column(String(255), nullable=False, index=True)
+    # NULL preserves legacy marker-level text. New generated text is unit-scoped.
+    unit = Column(String(100), nullable=True, index=True)
     description = Column(Text, nullable=True)  # General biomarker explanation from LLM
     interpretation = Column(Text, nullable=True)  # Patient-specific interpretation from LLM
     created_at = Column(DateTime, default=datetime.utcnow)
@@ -544,6 +546,7 @@ def init_db():
     _migrate_data_point_result_columns(engine)
     _migrate_patient_scoped_jobs(engine)
     _migrate_data_point_corrected(engine)
+    _migrate_biomarker_info_unit(engine)
     # Invalidate the registry cache — init_db() may have pointed the engine
     # at a different DB file (tests create several temp DBs per process).
     _registry_cache_invalidate()
@@ -637,6 +640,16 @@ def _migrate_data_point_corrected(engine):
     if "is_corrected" not in columns:
         with engine.connect() as conn:
             conn.execute(text("ALTER TABLE data_points ADD COLUMN is_corrected BOOLEAN DEFAULT 0"))
+            conn.commit()
+
+
+def _migrate_biomarker_info_unit(engine):
+    """Add unit scope to generated biomarker text without changing legacy rows."""
+    inspector = inspect(engine)
+    columns = [c["name"] for c in inspector.get_columns("biomarker_infos")]
+    if "unit" not in columns:
+        with engine.connect() as conn:
+            conn.execute(text("ALTER TABLE biomarker_infos ADD COLUMN unit VARCHAR(100)"))
             conn.commit()
 
 
@@ -1964,6 +1977,20 @@ def rename_canonical_name(session: SASession, patient_id: int, old_name: str, ne
     return count
 
 
+def _active_job_count_for_patients(session: SASession, patient_ids: list[int]) -> int:
+    """Count pending/running jobs that could still touch these patients."""
+    if not patient_ids:
+        return 0
+    return (
+        session.query(LlmJob)
+        .filter(
+            LlmJob.patient_id.in_(patient_ids),
+            LlmJob.status.in_(["pending", "running"]),
+        )
+        .count()
+    )
+
+
 def merge_patients(session: SASession, source_patient_id: int, target_patient_id: int) -> dict:
     """Merge source patient into target patient.
 
@@ -1971,6 +1998,10 @@ def merge_patients(session: SASession, source_patient_id: int, target_patient_id
     re-points every other patient-keyed row (summaries, biomarker info, chats,
     pending uploads, data-quality findings, LLM jobs) onto the target, then
     deletes the source patient row.
+
+    Active jobs are refused because their workers retain the original patient
+    ID in ``params_json``; rebinding only the denormalized column would not make
+    an in-flight operation safe.
 
     Returns a dict with merge stats: { 'reports_moved': int, 'dps_moved': int,
     'flags_moved': int, 'summaries_moved': int, 'infos_moved': int,
@@ -1980,6 +2011,11 @@ def merge_patients(session: SASession, source_patient_id: int, target_patient_id
     target = session.query(Patient).filter(Patient.id == target_patient_id).first()
     if not source or not target:
         return {"error": "One or both patients not found"}
+    active_jobs = _active_job_count_for_patients(
+        session, [source_patient_id, target_patient_id]
+    )
+    if active_jobs:
+        return {"error": "active_jobs", "active_jobs": active_jobs}
 
     # Count data points and risk flags BEFORE moving reports
     dps_moved = (
@@ -2022,12 +2058,11 @@ def merge_patients(session: SASession, source_patient_id: int, target_patient_id
         .update({ChatConversation.patient_id: target_patient_id}, synchronize_session="fetch")
     )
 
-    # BiomarkerInfo is keyed by (patient_id, canonical_name). Where the target
-    # already has a row for the same biomarker, the target's row wins and the
-    # source row is dropped; otherwise the source row is re-pointed to target.
-    target_info_names = {
-        name
-        for (name,) in session.query(BiomarkerInfo.canonical_name)
+    # BiomarkerInfo is keyed by patient, marker, and unit. Where the target
+    # already has the same key, the target's row wins; otherwise move the row.
+    target_info_keys = {
+        (name, unit)
+        for name, unit in session.query(BiomarkerInfo.canonical_name, BiomarkerInfo.unit)
         .filter(BiomarkerInfo.patient_id == target_patient_id)
         .all()
     }
@@ -2037,7 +2072,7 @@ def merge_patients(session: SASession, source_patient_id: int, target_patient_id
         .filter(BiomarkerInfo.patient_id == source_patient_id)
         .all()
     ):
-        if info.canonical_name in target_info_names:
+        if (info.canonical_name, info.unit) in target_info_keys:
             session.delete(info)
         else:
             info.patient_id = target_patient_id
@@ -2110,6 +2145,9 @@ def delete_patient(session: SASession, patient_id: int, delete_pdf_files: bool =
     patient = session.query(Patient).filter(Patient.id == patient_id).first()
     if patient is None:
         return {"error": "patient not found"}
+    active_jobs = _active_job_count_for_patients(session, [patient_id])
+    if active_jobs:
+        return {"error": "active_jobs", "active_jobs": active_jobs}
 
     report_ids = [
         rid for (rid,) in session.query(Report.id).filter(Report.patient_id == patient_id).all()
@@ -2179,7 +2217,15 @@ def delete_patient(session: SASession, patient_id: int, delete_pdf_files: bool =
                 .filter(Report.filename == filename, Report.patient_id != patient_id)
                 .first()
             )
-            if still_used is not None:
+            pending_used = (
+                session.query(PendingUpload.id)
+                .filter(
+                    PendingUpload.filename == filename,
+                    PendingUpload.patient_id != patient_id,
+                )
+                .first()
+            )
+            if still_used is not None or pending_used is not None:
                 pdf_kept += 1
                 continue
             try:
@@ -2229,7 +2275,7 @@ def delete_report(session: SASession, report_id: int, patient_id: int) -> str | 
                 continue
             if dp_ids & {str(i) for i in ids}:
                 session.delete(f)
-    for model in (RiskFlag, DataPoint, ReportArtifact):
+    for model in (RiskFlag, DataPoint, ReportArtifact, PatientSummary):
         session.query(model).filter(model.report_id == report_id).delete(
             synchronize_session=False)
     session.query(Report).filter(Report.id == report_id).delete(synchronize_session=False)
@@ -2242,21 +2288,15 @@ def delete_report(session: SASession, report_id: int, patient_id: int) -> str | 
 def add_pending_upload(session: SASession, filename: str, patient_id: int) -> bool:
     """Record that ``filename`` was uploaded for ``patient_id``.
 
-    Returns False when the file is already pending for the same patient (a
-    re-upload of the same name is a no-op, not a duplicate row). A file pending
-    for a DIFFERENT patient is re-pointed: the upload that just happened is the
-    current intent, and the on-disk file is a single shared path anyway.
+    Returns False for an existing row. Pending filenames are never reassigned:
+    the uploader must choose a new storage name instead of stealing another
+    patient's queue entry.
     """
     existing = (
         session.query(PendingUpload).filter(PendingUpload.filename == filename).first()
     )
     if existing is not None:
-        if existing.patient_id == patient_id:
-            return False
-        existing.patient_id = patient_id
-        existing.created_at = datetime.utcnow()
-        session.commit()
-        return True
+        return False
     session.add(PendingUpload(filename=filename, patient_id=patient_id))
     session.commit()
     return True
@@ -2270,16 +2310,19 @@ def list_pending_uploads(session: SASession, patient_id: int | None = None) -> l
     return q.order_by(PendingUpload.created_at, PendingUpload.id).all()
 
 
-def remove_pending_upload(session: SASession, filename: str) -> bool:
-    """Drop the pending marker once a PDF has been extracted. True if a row went.
+def remove_pending_upload(session: SASession, filename: str,
+                          patient_id: int | None = None) -> bool:
+    """Drop a pending marker once its PDF has been extracted.
 
-    Commits on its own: the extractor calls it right after committing the report,
-    and without a commit here the delete would sit in a fresh transaction that
-    nothing closes when the last PDF of a run succeeds — the upload would reappear
-    in the list and be re-extracted (then rejected on the unique file_hash).
+    ``patient_id`` is required for patient-scoped extraction: filenames are
+    shared storage names, not ownership identities, and an explicit reprocess
+    must never consume another patient's queued upload. The optional unscoped
+    form remains for legacy/admin callers.
     """
-    went = bool(session.query(PendingUpload).filter(
-        PendingUpload.filename == filename).delete(synchronize_session=False))
+    query = session.query(PendingUpload).filter(PendingUpload.filename == filename)
+    if patient_id is not None:
+        query = query.filter(PendingUpload.patient_id == patient_id)
+    went = bool(query.delete(synchronize_session=False))
     if went:
         session.commit()
     return went
@@ -2468,6 +2511,16 @@ def create_llm_job(session: SASession, kind: str, label: str,
     patient-scoped job already carries it there, so forgetting to pass it
     separately cannot leak a job into another patient's list.
     """
+    if kind == "chat_answer" and isinstance(params, dict):
+        # A conversation id alone is not a stable identity: SQLite may reuse it
+        # after deletion. Bind new answer jobs to the conversation's creation
+        # timestamp so an old job can never be adopted into a replacement chat.
+        params = dict(params)
+        conversation_id = params.get("conversation_id")
+        if conversation_id is not None:
+            conversation = get_chat_conversation(session, conversation_id)
+            if conversation is not None and conversation.created_at is not None:
+                params["conversation_created_at"] = conversation.created_at.isoformat()
     if patient_id is None and isinstance(params, dict):
         patient_id = params.get("patient_id")
     job = LlmJob(kind=kind, label=label, status="pending", patient_id=patient_id,
@@ -2484,35 +2537,34 @@ def get_llm_job(session: SASession, job_id: int) -> LlmJob | None:
 
 
 def list_llm_jobs(session: SASession, limit: int = 20,
-                  patient_id: int | None = None) -> list[LlmJob]:
+                  patient_id: int | None = None, app_only: bool = False) -> list[LlmJob]:
     """Most recent jobs first (newest id = newest job).
 
-    ``patient_id`` restricts the list to one patient's jobs (plus app-level rows
-    with no patient, e.g. a connection test). Passing it is what keeps the
-    LLM-Jobs tab from showing another patient's report names and results.
+    ``patient_id`` restricts the list to one patient's jobs plus app-level rows.
+    ``app_only=True`` is the explicit no-patient scope: only rows whose
+    ``patient_id`` is NULL. The default remains unscoped for admin callers.
     """
     q = session.query(LlmJob)
-    if patient_id is not None:
+    if app_only:
+        q = q.filter(LlmJob.patient_id.is_(None))
+    elif patient_id is not None:
         q = q.filter((LlmJob.patient_id == patient_id) | (LlmJob.patient_id.is_(None)))
     return q.order_by(LlmJob.id.desc()).limit(limit).all()
 
 
 def get_active_llm_jobs(session: SASession,
-                        patient_id: int | None = None) -> list[LlmJob]:
-    """Jobs in 'pending' or 'running' state.
-
-    ``patient_id`` scopes the result the same way as :func:`list_llm_jobs` — the
-    polling fragment and the "job already running" button state must both be
-    patient-scoped, or one patient's running job renders a disabled button for
-    another patient.
-    """
+                        patient_id: int | None = None, app_only: bool = False) -> list[LlmJob]:
+    """Jobs in 'pending' or 'running' state with an explicit scope."""
     q = session.query(LlmJob).filter(LlmJob.status.in_(["pending", "running"]))
-    if patient_id is not None:
+    if app_only:
+        q = q.filter(LlmJob.patient_id.is_(None))
+    elif patient_id is not None:
         q = q.filter((LlmJob.patient_id == patient_id) | (LlmJob.patient_id.is_(None)))
     return q.order_by(LlmJob.id).all()
 
 
-def clear_finished_llm_jobs(session: SASession, patient_id: int | None = None) -> int:
+def clear_finished_llm_jobs(session: SASession, patient_id: int | None = None,
+                            app_only: bool = False) -> int:
     """Delete finished job rows (done/error/interrupted); returns the count.
 
     User action from the LLM-Jobs tab — keeps the list short. Pending/running
@@ -2529,7 +2581,9 @@ def clear_finished_llm_jobs(session: SASession, patient_id: int | None = None) -
         session.query(LlmJob)
         .filter(LlmJob.status.in_(["done", "error", "interrupted"]))
     )
-    if patient_id is not None:
+    if app_only:
+        finished = finished.filter(LlmJob.patient_id.is_(None))
+    elif patient_id is not None:
         finished = finished.filter(
             (LlmJob.patient_id == patient_id) | (LlmJob.patient_id.is_(None))
         )
@@ -2544,8 +2598,10 @@ def clear_finished_llm_jobs(session: SASession, patient_id: int | None = None) -
         conv_id = params.get("conversation_id")
         if conv_id is None:
             continue
-        if get_chat_conversation(session, conv_id) is None:
-            continue  # conversation deleted — nothing to adopt into
+        conversation = get_chat_conversation(session, conv_id)
+        if conversation is None or not chat_answer_job_matches_conversation(
+                session, conv_id, job, conversation=conversation):
+            continue  # deleted conversation, or a stale job after id reuse
         if any(m.job_id == job.id for m in get_chat_messages(session, conv_id)):
             continue
         add_chat_message(session, conv_id, "assistant", job.result_text, job_id=job.id)
@@ -2553,7 +2609,9 @@ def clear_finished_llm_jobs(session: SASession, patient_id: int | None = None) -
         session.query(LlmJob)
         .filter(LlmJob.status.in_(["done", "error", "interrupted"]))
     )
-    if patient_id is not None:
+    if app_only:
+        result = result.filter(LlmJob.patient_id.is_(None))
+    elif patient_id is not None:
         result = result.filter(
             (LlmJob.patient_id == patient_id) | (LlmJob.patient_id.is_(None))
         )
@@ -2585,6 +2643,54 @@ def get_chat_conversation(session: SASession, conversation_id: int) -> ChatConve
     return session.query(ChatConversation).filter(ChatConversation.id == conversation_id).first()
 
 
+def _naive_utc(value: datetime) -> datetime:
+    """Compare naive database timestamps and aware ISO tokens consistently."""
+    if value.tzinfo is not None:
+        return value.astimezone(timezone.utc).replace(tzinfo=None)
+    return value
+
+
+def chat_answer_job_matches_conversation(
+    session: SASession, conversation_id: int, job: LlmJob | None,
+    conversation: ChatConversation | None = None,
+) -> bool:
+    """Whether ``job`` belongs to this exact conversation instance.
+
+    New jobs carry ``conversation_created_at`` in their parameters. Legacy jobs
+    only have the id, so their creation time must not predate the conversation;
+    this rejects the common SQLite rowid-reuse case while retaining old jobs.
+    Invalid or missing identity evidence fails closed.
+    """
+    if job is None or job.kind != "chat_answer":
+        return False
+    conv = conversation or get_chat_conversation(session, conversation_id)
+    if conv is None:
+        return False
+    try:
+        params = json.loads(job.params_json) if job.params_json else {}
+    except (json.JSONDecodeError, TypeError):
+        return False
+    if not isinstance(params, dict) or params.get("conversation_id") != conversation_id:
+        return False
+
+    token = params.get("conversation_created_at")
+    if token is not None:
+        try:
+            token_time = datetime.fromisoformat(str(token).replace("Z", "+00:00"))
+        except (TypeError, ValueError):
+            return False
+        if conv.created_at is None:
+            return False
+        return _naive_utc(token_time) == _naive_utc(conv.created_at)
+
+    # Compatibility for jobs created before the token was introduced. A job
+    # created before this conversation cannot belong to it, even if SQLite
+    # reused the conversation's id.
+    if job.created_at is None or conv.created_at is None:
+        return False
+    return _naive_utc(job.created_at) >= _naive_utc(conv.created_at)
+
+
 def list_chat_conversations(session: SASession, patient_id: int) -> list[ChatConversation]:
     """A patient's conversations, most recently active first."""
     return (
@@ -2604,13 +2710,14 @@ def add_chat_message(session: SASession, conversation_id: int, role: str, conten
     IntegrityError — the caller (adopt_chat_answer) treats that as "someone
     else already wrote it".
     """
+    conv = get_chat_conversation(session, conversation_id)
+    if conv is None:
+        raise ValueError("chat conversation does not exist")
     msg = ChatMessage(conversation_id=conversation_id, role=role, content=content, job_id=job_id)
     session.add(msg)
-    conv = get_chat_conversation(session, conversation_id)
-    if conv is not None:
-        conv.updated_at = datetime.utcnow()
-        if role == "user" and not conv.title:
-            conv.title = content.strip()[:_CHAT_TITLE_MAX_LEN]
+    conv.updated_at = datetime.utcnow()
+    if role == "user" and not conv.title:
+        conv.title = content.strip()[:_CHAT_TITLE_MAX_LEN]
     session.commit()
     session.refresh(msg)
     return msg
@@ -2670,13 +2777,20 @@ def mark_stale_llm_jobs_interrupted(session: SASession, exclude_ids=None) -> int
 
 # ── BiomarkerInfo CRUD ────────────────────────────────────────────────────────
 
-def get_biomarker_info(session: SASession, patient_id: int, canonical_name: str):
-    """Get existing BiomarkerInfo for a patient+biomarker, or None."""
-    return (
-        session.query(BiomarkerInfo)
-        .filter_by(patient_id=patient_id, canonical_name=canonical_name)
-        .first()
+def get_biomarker_info(session: SASession, patient_id: int, canonical_name: str,
+                       unit: str | None = None):
+    """Get generated text for a patient/marker, optionally scoped by unit.
+
+    A unit-specific request never falls back to legacy marker-level text: that
+    could show an interpretation generated for a different unit. With no unit,
+    only legacy marker-level records are returned.
+    """
+    q = session.query(BiomarkerInfo).filter_by(
+        patient_id=patient_id, canonical_name=canonical_name
     )
+    if unit is not None:
+        return q.filter(BiomarkerInfo.unit == unit).first()
+    return q.filter(BiomarkerInfo.unit.is_(None)).first()
 
 
 def upsert_biomarker_info(
@@ -2685,13 +2799,19 @@ def upsert_biomarker_info(
     canonical_name: str,
     description: str | None = None,
     interpretation: str | None = None,
+    unit: str | None = None,
 ):
-    """Insert or update BiomarkerInfo for a patient+biomarker."""
-    info = get_biomarker_info(session, patient_id, canonical_name)
+    """Insert or update generated text for a patient/marker/unit."""
+    q = session.query(BiomarkerInfo).filter_by(
+        patient_id=patient_id, canonical_name=canonical_name
+    )
+    info = q.filter(BiomarkerInfo.unit == unit).first() if unit is not None \
+        else q.filter(BiomarkerInfo.unit.is_(None)).first()
     if info is None:
         info = BiomarkerInfo(
             patient_id=patient_id,
             canonical_name=canonical_name,
+            unit=unit,
         )
         session.add(info)
     if description is not None:
@@ -2702,9 +2822,14 @@ def upsert_biomarker_info(
     return info
 
 
-def delete_biomarker_info(session: SASession, patient_id: int, canonical_name: str):
-    """Delete BiomarkerInfo for a patient+biomarker."""
-    info = get_biomarker_info(session, patient_id, canonical_name)
+def delete_biomarker_info(session: SASession, patient_id: int, canonical_name: str,
+                          unit: str | None = None):
+    """Delete generated text for a patient/marker/unit."""
+    q = session.query(BiomarkerInfo).filter_by(
+        patient_id=patient_id, canonical_name=canonical_name
+    )
+    info = q.filter(BiomarkerInfo.unit == unit).first() if unit is not None \
+        else q.filter(BiomarkerInfo.unit.is_(None)).first()
     if info:
         session.delete(info)
         session.commit()

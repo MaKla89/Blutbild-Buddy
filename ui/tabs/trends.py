@@ -80,6 +80,9 @@ def render_trends_tab(session, patient, patient_reports, min_date, max_date, tim
 
     if patient_reports:
         all_entries = queries.biomarkers(patient.id)
+        if not all_entries:
+            st.info(t("info_no_biomarker_data"))
+            return
         # ── Two-level marker picker ──────────────────────────────────────────
         # One marker = one entry, not one per (name, unit) pair. A canonical name
         # that embeds its unit ('HbA1c (%)' vs 'HbA1c (mmol/mol)') is a VARIANT of
@@ -147,8 +150,10 @@ def render_trends_tab(session, patient, patient_reports, min_date, max_date, tim
             st.subheader(t("subheader_biomarker_description"))
             st.caption(t("caption_biomarker_description"))
 
-            # Load existing description from DB
-            existing_info = get_biomarker_info(session, patient.id, selected_cname)
+            # Load existing description from DB, scoped to the selected unit.
+            existing_info = get_biomarker_info(
+                session, patient.id, selected_cname, unit=selected_unit
+            )
             desc_text = existing_info.description if existing_info else None
 
             # --- Description generation (WP6-aligned) -----------------------

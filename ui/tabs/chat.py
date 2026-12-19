@@ -23,7 +23,6 @@ Data collection, context formatting, job lookup and answer adoption are plain
 functions (no Streamlit) so tests can verify them without a Streamlit runtime.
 """
 
-import json
 from datetime import datetime
 
 import streamlit as st
@@ -33,6 +32,7 @@ from database import (
     ChatMessage, collect_report_artifacts,
     create_chat_conversation, get_chat_conversation, list_chat_conversations,
     add_chat_message, get_chat_messages, delete_chat_conversation,
+    chat_answer_job_matches_conversation,
 )
 from llm_jobs import submit_job
 from translations import t
@@ -195,16 +195,16 @@ def latest_chat_answer_job(session, conversation_id: int,
     it would never be adopted — a cross-patient interference bug even though no
     data leaks (the conversation id still has to match).
     """
+    conversation = get_chat_conversation(session, conversation_id)
+    if conversation is None:
+        return None
     q = session.query(LlmJob).filter(LlmJob.kind == "chat_answer")
     if patient_id is not None:
         q = q.filter(LlmJob.patient_id == patient_id)
     jobs = q.order_by(LlmJob.id.desc()).limit(50).all()
     for j in jobs:
-        try:
-            params = json.loads(j.params_json) if j.params_json else {}
-        except (json.JSONDecodeError, TypeError):
-            continue
-        if params.get("conversation_id") == conversation_id:
+        if chat_answer_job_matches_conversation(
+                session, conversation_id, j, conversation=conversation):
             return j
     return None
 
@@ -217,6 +217,10 @@ def adopt_chat_answer(session, conversation_id: int, job: LlmJob) -> bool:
     Returns True when a message was written.
     """
     if job is None or job.status != "done" or not job.result_text:
+        return False
+    conversation = get_chat_conversation(session, conversation_id)
+    if conversation is None or not chat_answer_job_matches_conversation(
+            session, conversation_id, job, conversation=conversation):
         return False
     if any(m.job_id == job.id for m in get_chat_messages(session, conversation_id)):
         return False

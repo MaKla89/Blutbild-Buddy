@@ -140,7 +140,7 @@ def _patient_label(stats, patient):
     return patient.name
 
 
-def _render_job_strip(patient_id):
+def _render_job_strip(patient_id, app_only: bool = False):
     """One compact row per active job: label, live progress, abort button.
 
     Called from the global running-jobs strip (see main()). It re-queries the
@@ -151,7 +151,7 @@ def _render_job_strip(patient_id):
     would raise StreamlitDuplicateElementKey.
     """
     with get_session() as s:
-        jobs = get_active_llm_jobs(s, patient_id=patient_id)
+        jobs = get_active_llm_jobs(s, patient_id=patient_id, app_only=app_only)
     if not jobs:
         return
     st.markdown(f"**{t('strip_running_jobs')}**")
@@ -231,13 +231,16 @@ def main():
     # paths stable. (The tab bars are additionally keyed, see below.)
     _job_strip_slot = st.container()
     strip_patient_id = selected_patient.id if selected_patient is not None else None
+    strip_app_only = selected_patient is None
     with get_session() as s:
-        _strip_job_active = bool(get_active_llm_jobs(s, patient_id=strip_patient_id))
+        _strip_job_active = bool(get_active_llm_jobs(
+            s, patient_id=strip_patient_id, app_only=strip_app_only
+        ))
 
     if _strip_job_active:
         @st.fragment(run_every=2)
         def _job_strip_poll():
-            _render_job_strip(strip_patient_id)
+            _render_job_strip(strip_patient_id, app_only=strip_app_only)
 
         with _job_strip_slot:
             _job_strip_poll()

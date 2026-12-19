@@ -183,6 +183,7 @@ DE = {
     "label_confirm_patient_name": "Zum Bestätigen den Patientennamen eingeben",
     "btn_confirm_delete_patient": "🗑️ Endgültig löschen",
     "error_confirm_name_mismatch": "Der eingegebene Name stimmt nicht mit dem Patientennamen überein — es wurde nichts gelöscht.",
+    "error_patient_active_jobs": "Die Aktion wurde nicht ausgeführt: {n} laufende(r) oder ausstehende(r) Job(s) gehören zu diesem Patienten. Beenden oder abbrechen Sie die Jobs zuerst.",
     "msg_patient_deleted": "Patient '{name}' gelöscht: {reports} Bericht(e), {values} Messwert(e), {pdfs} PDF-Datei(en) entfernt.",
 
     # LLM Settings tab
@@ -733,6 +734,7 @@ EN = {
     "label_confirm_patient_name": "Type the patient name to confirm",
     "btn_confirm_delete_patient": "🗑️ Delete Permanently",
     "error_confirm_name_mismatch": "The typed name does not match the patient name — nothing was deleted.",
+    "error_patient_active_jobs": "The action was not performed: {n} pending or running job(s) belong to this patient. Finish or abort those jobs first.",
     "msg_patient_deleted": "Patient '{name}' deleted: {reports} report(s), {values} measurement(s), {pdfs} PDF file(s) removed.",
 
     # LLM Settings tab

@@ -11,7 +11,7 @@ from config import (
     resolve_unit_qualified_variant,
 )
 from database import (
-    Report, DataPoint, Patient, ReportArtifact, DataQualityFinding,
+    Report, DataPoint, Patient, ReportArtifact, DataQualityFinding, PendingUpload,
     get_or_create_patient, _canonical_base, get_registry,
     list_pending_uploads, remove_pending_upload,
 )
@@ -567,10 +567,20 @@ def process_new_pdfs(session: SASession, progress_callback=None, dpi: int | None
     Returns:
         (processed, errors) — processed is a list of filenames, errors a list
         of "filename: message" strings. Per-PDF failures never abort the rest.
+
+    A patient-scoped request must resolve its patient before any files are
+    selected. A deleted patient must never turn into the legacy folder scan or
+    PDF-name attribution path.
     """
-    llm = _build_client()
     processed = []
     errors = []
+    forced_patient = None
+    if patient_id is not None:
+        forced_patient = session.get(Patient, patient_id)
+        if forced_patient is None:
+            return processed, [f"Patient {patient_id} does not exist; extraction refused"]
+
+    llm = _build_client()
     # Active registry from the DB (honors accepted LLM proposals); falls back
     # to the config baseline for names not yet seeded.
     registry = get_registry(session)
@@ -589,9 +599,6 @@ def process_new_pdfs(session: SASession, progress_callback=None, dpi: int | None
     # Which PDFs this run may touch. A patient-scoped run reads exactly that
     # patient's pending uploads — never the shared folder — so processing can
     # neither see nor steal another patient's upload (see the docstring).
-    forced_patient = None
-    if patient_id is not None:
-        forced_patient = session.get(Patient, patient_id)
     if only_files is not None:
         pdf_files = [p for p in pdf_dir.glob("*.pdf") if p.name in only_files]
     elif forced_patient is not None:
@@ -619,8 +626,27 @@ def process_new_pdfs(session: SASession, progress_callback=None, dpi: int | None
             if not force:
                 existing = session.query(Report).filter(Report.file_hash == fhash).first()
                 if existing:
-                    if progress_callback:
-                        progress_callback(f"Skipping {pdf_path.name} (duplicate)", (idx + 1) / total * 0.85)
+                    pending = session.query(PendingUpload).filter(
+                        PendingUpload.filename == pdf_path.name
+                    ).first()
+                    if patient_id is not None and existing.patient_id != patient_id:
+                        errors.append(
+                            f"{pdf_path.name}: duplicate of another patient's report; "
+                            "upload conflict requires review"
+                        )
+                    elif pending is not None and pending.patient_id != existing.patient_id:
+                        errors.append(
+                            f"{pdf_path.name}: pending upload belongs to another patient; "
+                            "upload conflict requires review"
+                        )
+                    else:
+                        remove_pending_upload(
+                            session, pdf_path.name, patient_id=patient_id)
+                        if progress_callback:
+                            progress_callback(
+                                f"Skipping {pdf_path.name} (duplicate)",
+                                (idx + 1) / total * 0.85,
+                            )
                     continue
 
             if progress_callback:
@@ -881,9 +907,10 @@ def process_new_pdfs(session: SASession, progress_callback=None, dpi: int | None
             new_report_ids.append(report.id)
             processed.append(pdf_path.name)
             # The upload has become a report — its pending marker is spent.
-            # Only removed on success, so a failed extraction stays queued and
-            # is retried by the next run instead of silently vanishing.
-            remove_pending_upload(session, pdf_path.name)
+            # Only the extracting patient's row may be removed: an explicit
+            # reprocess can share a filename with another patient's upload.
+            # Failed extraction leaves the queue entry for retry.
+            remove_pending_upload(session, pdf_path.name, patient_id=patient_id)
 
         except Exception as exc:
             session.rollback()

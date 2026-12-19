@@ -20,7 +20,7 @@ from sqlalchemy import func
 
 import config
 from database import (
-    Patient, Report, DataPoint, RiskFlag, upsert_biomarker_info,
+    Patient, Report, DataPoint, RiskFlag, PendingUpload, upsert_biomarker_info,
     get_active_llm_jobs, add_pending_upload, get_session,
 )
 from llm_jobs import submit_job
@@ -32,17 +32,13 @@ from translations import t
 _MAX_FILE_SIZE = 50 * 1024 * 1024
 
 
-def _upload_dest_name(reports_dir: Path, name: str, data: bytes) -> str:
-    """The name under which an upload is stored in the shared ``reports_input/``.
+def _upload_dest_name(reports_dir: Path, name: str, data: bytes,
+                      patient_id: int | None = None) -> str:
+    """Choose a storage name without taking another patient's ownership.
 
-    ``reports_input/`` is shared by all patients and ``Report.filename`` is not
-    unique, so an upload must never overwrite a different file: a lab's generic
-    ``Befund.pdf`` uploaded by patient B used to replace patient A's file, and
-    A's next reprocess then re-extracted B's document into A. A name is reused
-    only when the file there has identical content (a re-upload — the existing
-    SHA-256 dedup then applies as before); otherwise the upload goes to the
-    first free ``name (2).pdf``, ``name (3).pdf``, … — "free" meaning no file on
-    disk and no report row of different content under that name.
+    Identical content may reuse a name only when no report or pending upload
+    owned by another patient uses that filename. Otherwise a free numbered name
+    is selected, preserving patient isolation even for identical PDFs.
     """
     digest = hashlib.sha256(data).hexdigest()
     stem, suffix = Path(name).stem, Path(name).suffix
@@ -51,64 +47,76 @@ def _upload_dest_name(reports_dir: Path, name: str, data: bytes) -> str:
         while True:
             candidate = name if n == 1 else f"{stem} ({n}){suffix}"
             path = reports_dir / candidate
+            report = s.query(Report).filter(Report.filename == candidate).first()
+            pending = s.query(PendingUpload).filter(
+                PendingUpload.filename == candidate
+            ).first()
+            if patient_id is not None and (
+                (report is not None and report.patient_id != patient_id)
+                or (pending is not None and pending.patient_id != patient_id)
+            ):
+                n += 1
+                continue
             if path.exists():
                 if file_hash(path) == digest:
                     return candidate
-            elif not s.query(Report).filter(
-                    Report.filename == candidate, Report.file_hash != digest).first():
+            elif report is None and pending is None:
+                return candidate
+            elif report is not None and report.file_hash == digest and pending is None:
                 return candidate
             n += 1
 
 
-def _handle_file_upload(patient_id: int | None = None):
-    """Save uploaded files to reports_input/ and queue them for ``patient_id``.
+def _handle_file_upload(patient_id: int | None = None, upload_key: str | None = None):
+    """Save newly added uploads and queue them for ``patient_id``.
 
-    ``patient_id`` is the patient whose Reports tab the upload happened on. It is
-    recorded in ``pending_uploads`` (see database.PendingUpload) and is what
-    decides both which patient's "pending" list shows the file and which patient
-    the extraction assigns the report to. Without it an upload would land in the
-    shared folder with no owner at all, and every patient's Reports tab would
-    list it — and "Alle PDFs verarbeiten" would hand it to whichever name the LLM
-    happened to read off the page. Uploading without a patient selected is
-    refused for exactly that reason.
+    The uploader key is patient-scoped. Streamlit's stable ``file_id`` identifies
+    newly added files; filename/content checks still protect the shared storage.
+    Existing pending uploads are never reassigned to another patient.
     """
-    uploaded_files = st.session_state.get("_uploaded_pdfs")
+    upload_key = upload_key or f"_uploaded_pdfs_{patient_id}"
+    uploaded_files = st.session_state.get(upload_key) or []
     if not uploaded_files:
         return
     if patient_id is None:
         st.session_state._upload_needs_patient = True
         return
+
+    previous_ids = set(st.session_state.get(f"{upload_key}_processed_ids", []))
+    current_ids = {getattr(f, "file_id", None) for f in uploaded_files}
+    new_files = [
+        f for f in uploaded_files
+        if getattr(f, "file_id", None) not in previous_ids
+    ]
+    # Files without a stable ID are processed once per callback invocation;
+    # they are never treated as an already-processed retained file.
+    if any(getattr(f, "file_id", None) is None for f in new_files):
+        new_files = [f for f in uploaded_files if getattr(f, "file_id", None) is None]
+    st.session_state[f"{upload_key}_processed_ids"] = sorted(
+        str(file_id) for file_id in current_ids if file_id is not None
+    )
+
     reports_dir = Path(config.REPORTS_DIR)
     reports_dir.mkdir(parents=True, exist_ok=True)
     saved = []
-    for f in uploaded_files:
-        # Sanitize filename to prevent path traversal
+    for f in new_files:
         safe_name = Path(f.name).name
-        # Validate file extension
-        if safe_name.lower().endswith(".pdf") is False:
+        if not safe_name.lower().endswith(".pdf"):
             st.warning(f"{t('warning_invalid_file')}: {f.name}")
             continue
-        # Enforce maximum file size
         if f.size > _MAX_FILE_SIZE:
             st.warning(f"{t('warning_file_too_large')}: {f.name} ({f.size / (1024*1024):.1f} MB > 50 MB)")
             continue
         data = f.read()
-        # Never overwrite a different file under the same name (see
-        # _upload_dest_name); the pending binding below uses the stored name.
-        stored_name = _upload_dest_name(reports_dir, safe_name, data)
+        stored_name = _upload_dest_name(reports_dir, safe_name, data, patient_id=patient_id)
         with open(reports_dir / stored_name, "wb") as dst:
             dst.write(data)
         saved.append(stored_name)
     if saved:
-        # Bind every saved file to the uploading patient before anything can
-        # process it, and count how many are newly queued so the Reports tab can
-        # say so (a re-upload of the same name is not counted again).
         with get_session() as s:
             queued = sum(
                 1 for name in saved if add_pending_upload(s, name, patient_id)
             )
-        # Only flag when something actually landed on disk — the Reports tab
-        # shows a "click Process All PDFs" hint based on this.
         st.session_state._files_uploaded = True
         if queued:
             st.session_state._pending_queued_count = queued
@@ -451,12 +459,14 @@ def _run_bulk_generation(session, p, llm, items, generate_one, upsert_field, lab
     ok_count = 0
     errors = []
     for idx, item in enumerate(items):
-        cname = item[0]
+        cname, unit = item
         try:
             status_placeholder.info(f"{t(label_key)} ({idx + 1}/{total}): {cname}")
             result = generate_one(llm, item)
             if result:
-                upsert_biomarker_info(session, p.id, cname, **{upsert_field: result})
+                upsert_biomarker_info(
+                    session, p.id, cname, unit=unit, **{upsert_field: result}
+                )
                 ok_count += 1
         except Exception as e:
             errors.append(f"{cname}: {e}")
