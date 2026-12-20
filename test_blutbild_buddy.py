@@ -8259,6 +8259,64 @@ class TestVerifyExtraction(unittest.TestCase):
         self.assertEqual(stored.status, "done")
         self.assertEqual(self._verify_findings(), [])
 
+    def test_verify_still_flags_row_with_acknowledge_finding(self):
+        # An acknowledge extraction finding (low confidence) has NO machine fix
+        # to duplicate — the auditor's independent image evidence must still
+        # surface. The old blanket skip suppressed the audit exactly on the
+        # rows the deterministic pass was least sure about.
+        ack = database.DataQualityFinding(
+            patient_id=self.patient.id, category="value",
+            target_type="data_point", biomarker="H\u00e4moglobin",
+            report_id=self.report.id, source_page=1,
+            data_point_ids=json.dumps([self.dp_hb.id]),
+            description="low conf", action="acknowledge",
+            params_json="{}", source="extraction", status="pending",
+        )
+        self.session.add(ack)
+        self.session.commit()
+        self._run_verify([{
+            "entry_index": 0, "problem": "value_from_reference_column",
+            "value": "15.5", "reference_range": "14-18",
+        }])
+        self.session.expire_all()
+        findings = self._verify_findings()
+        self.assertEqual(len(findings), 1)
+        self.assertEqual(findings[0].action, "swap_value_ref_range")
+        self.assertEqual(json.loads(findings[0].data_point_ids), [self.dp_hb.id])
+        # The extraction finding is untouched.
+        self.session.refresh(ack)
+        self.assertEqual(ack.status, "pending")
+
+    def test_verify_page_failure_keeps_previous_findings(self):
+        # Run 1 audits the page and records a finding. Run 2's audit call fails
+        # → the previous verify finding must SURVIVE (the old code deleted it
+        # up front, erasing evidence the failed run never replaced) and the job
+        # must report "error", not a green "done".
+        problems = [{"entry_index": 0, "problem": "value_from_reference_column",
+                     "value": "15.5", "reference_range": "14-18"}]
+        self._run_verify(problems)
+        self.assertEqual(len(self._verify_findings()), 1)
+
+        import llm_jobs
+        with patch.object(config, "REPORTS_DIR", str(self.pdf_dir)), \
+             patch("pdf_processor.pdf_to_base64_jpeg", return_value=["fake_b64"]), \
+             patch.object(llm_jobs, "verify_page_extraction",
+                          side_effect=RuntimeError("LLM down")), \
+             patch.object(llm_jobs, "_build_client", return_value=_MockLLM("{}")):
+            job = llm_jobs.submit_job(
+                "verify_extraction", "job_kind_verify_extraction",
+                params={"patient_id": self.patient.id},
+                runner=llm_jobs._run_job,
+            )
+        self.session.expire_all()
+        stored = database.get_llm_job(self.session, job.id)
+        # Any failed page makes the audit incomplete — honest error status.
+        self.assertEqual(stored.status, "error")
+        # The failed run must not have erased run 1's evidence.
+        kept = self._verify_findings()
+        self.assertEqual(len(kept), 1)
+        self.assertEqual(kept[0].action, "swap_value_ref_range")
+
 
 class TestUiBehaviourAppTest(unittest.TestCase):
     """Behavioural UI tests: run the real app.py with Streamlit's AppTest against

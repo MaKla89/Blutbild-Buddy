@@ -1796,9 +1796,18 @@ def _job_verify_extraction(session, cfg, lang, params):
     done_pages = 0
     new_findings: list[dict] = []
     errors: list[str] = []
+    # Per-scope audit bookkeeping: a report's previous verify findings may only
+    # be replaced by scopes that were ACTUALLY re-audited. A failed page (LLM
+    # error, render error, missing image) must never erase the findings a
+    # previous run made for it — the old code deleted every verify finding of
+    # every auditable report up front, so one failed page silently destroyed
+    # last run's evidence and the job still showed a green "done".
+    failed_report_ids: set[int] = set()
+    ok_pages_by_report: dict[int, set[int]] = {}
 
     for r, pages in auditable:
         if is_job_aborted():
+            # This report and every later one never ran — their findings stay.
             break
         # DataPoints in insertion order == the order the extractor wrote them
         # (per page, entry order). Empty-name entries produced no DataPoint, so
@@ -1808,9 +1817,13 @@ def _job_verify_extraction(session, cfg, lang, params):
             session.query(DataPoint).filter(DataPoint.report_id == r.id)
             .order_by(DataPoint.id).all()
         )
-        # Data points a DETERMINISTIC extraction finding already flags — skip
-        # re-flagging them (old verify findings are replaced below, so they are
-        # deliberately NOT in this set and get re-audited fresh).
+        # Data points whose PENDING extraction finding already proposes the SAME
+        # machine fix — the auditor's duplicate would pile a second button for
+        # one change onto the same row. An ``acknowledge`` finding (low
+        # confidence, malformed value, layout) has NO fix to duplicate: those
+        # rows are exactly the ones that most need the auditor's independent
+        # image evidence, so they stay open (the old blanket skip suppressed
+        # the audit precisely where it could add the most value).
         skip_dp_ids: set[int] = set()
         for f in (
             session.query(DataQualityFinding)
@@ -1819,6 +1832,8 @@ def _job_verify_extraction(session, cfg, lang, params):
                     DataQualityFinding.source == "extraction")
             .all()
         ):
+            if f.action == "acknowledge":
+                continue
             try:
                 skip_dp_ids.update(json.loads(f.data_point_ids) if f.data_point_ids else [])
             except (json.JSONDecodeError, TypeError):
@@ -1833,6 +1848,7 @@ def _job_verify_extraction(session, cfg, lang, params):
             b64_pages = pdf_to_base64_jpeg(pdf_dir / r.filename, dpi=dpi)
         except Exception as exc:
             errors.append(f"{r.filename}: {exc}")
+            failed_report_ids.add(r.id)  # whole report: keep its old verify findings
             done_pages += len(pages)
             continue
 
@@ -1860,7 +1876,10 @@ def _job_verify_extraction(session, cfg, lang, params):
                 result = verify_page_extraction(llm, b64_pages[page_idx], ep)
             except Exception as exc:
                 errors.append(f"{r.filename} p{page_idx + 1}: {exc}")
-                continue
+                continue  # this page's old verify findings must survive
+            # The page was genuinely re-audited — its previous verify findings
+            # may now be replaced (see the per-scope delete in the write phase).
+            ok_pages_by_report.setdefault(r.id, set()).add(page_idx)
             for prob in result.problems:
                 dp = pos_to_dp.get(prob.entry_index) if prob.entry_index is not None else None
                 fdef = _verify_problem_to_finding(prob, dp, registry, lang, r, skip_dp_ids,
@@ -1869,12 +1888,32 @@ def _job_verify_extraction(session, cfg, lang, params):
                     new_findings.append(fdef)
 
     # ── Write phase (after every LLM call) ──────────────────────────────────
+    # Replace the previous verify findings PER SCOPE, not per report: only
+    # pages that were actually re-audited lose their old findings (this run's
+    # results supersede them). A failed or never-reached page keeps last run's
+    # findings — the old blanket delete erased evidence for pages whose audit
+    # had just failed. Findings with a NULL source_page (none exist for new
+    # rows; every verify finding carries its page) go only when the WHOLE
+    # report was re-audited.
     audited_report_ids = [r.id for r, _ in auditable]
-    if audited_report_ids:
-        session.query(DataQualityFinding).filter(
-            DataQualityFinding.report_id.in_(audited_report_ids),
-            DataQualityFinding.source == "verify",
-        ).delete(synchronize_session=False)
+    for r, pages in auditable:
+        if r.id in failed_report_ids:
+            continue
+        ok = ok_pages_by_report.get(r.id)
+        if not ok:
+            continue  # no page of this report was audited — keep everything
+        whole = len(ok) == len(pages)
+        for f in (
+            session.query(DataQualityFinding)
+            .filter(DataQualityFinding.report_id == r.id,
+                    DataQualityFinding.source == "verify")
+            .all()
+        ):
+            if f.source_page is None:
+                if whole:
+                    session.delete(f)
+            elif (f.source_page - 1) in ok:
+                session.delete(f)
     for fdef in new_findings:
         session.add(DataQualityFinding(
             patient_id=patient_id,
@@ -1899,14 +1938,16 @@ def _job_verify_extraction(session, cfg, lang, params):
     if not errors:
         return "success", t("msg_verify_done", lang=lang,
                             n_reports=n_reports, n_pages=done_pages, n_findings=len(new_findings))
-    level = "warning" if new_findings else "error"
+    # Any failed page makes the audit incomplete — the job must show that
+    # honestly. The old "warning" level mapped to a green "done" in _run_job,
+    # so a run that lost half its pages looked identical to a clean one.
     text = t("msg_verify_partial", lang=lang, n_reports=n_reports,
              failed=len(errors), n_findings=len(new_findings))
     for err in errors[:5]:
         text += f"\n⚠️ {err}"
     for fn in missing_files[:5]:
         text += f"\n⚠️ {t('reprocess_missing_file', lang=lang, filename=fn)}"
-    return level, text
+    return "error", text
 
 
 _WORK_FNS = {
