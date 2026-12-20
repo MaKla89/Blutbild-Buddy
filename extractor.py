@@ -1,6 +1,7 @@
 from datetime import datetime
 import json
 from pathlib import Path
+import re
 
 import streamlit as st
 from sqlalchemy.orm import Session as SASession
@@ -264,6 +265,30 @@ def _column_findings(
                            "unit": units[pos]},
             })
             continue
+
+        # (M) Malformed value. The cell held something with digits in it that
+        # parsed to NOTHING ("13.18.5", "7,,5", "13,18 mg/l" glued together) and
+        # is not range-shaped (check (1) took those). Storing value=None silently
+        # loses the measurement — the cell visibly contained a number, so either
+        # the reading failed or the cell is not a number at all; only the user
+        # can tell. A purely alphabetic reading ("negativ", "unauffällig",
+        # "n.a.") has no digits and is a legitimate QUALITATIVE result — value
+        # None is correct for it and no finding fires. A semi-quantitative grade
+        # ("2+", "3+") is qualitative too — the digits are a scale step, not a
+        # measurement, so it stays silent.
+        if entry.value is None:
+            raw_val = (entry.value_raw or "").strip()
+            if raw_val and any(c.isdigit() for c in raw_val) \
+                    and not re.fullmatch(r"\d+\s*\++", raw_val):
+                findings.append({
+                    "category": "value",
+                    "entry_positions": [pos],
+                    "quarantine": "malformed_value",
+                    "description": t("dq_malformed_value", lang=lang,
+                                     name=name, raw=raw_val),
+                    "action": "acknowledge", "params": {},
+                })
+                continue
 
         # (2) The reference field holds a single bare number. Reference cells are
         # ranges, one-sided bounds or qualitative words — a lone number there is
@@ -946,8 +971,37 @@ def process_new_pdfs(session: SASession, progress_callback=None, dpi: int | None
                         pages_entries[page_idx], layout, entries, canonicals, units,
                         ref_pairs, from_pdf_ref, registry, lang,
                     )
-                except Exception:
-                    page_findings = []  # a broken check must never lose a report
+                except Exception as exc:
+                    # A broken check must never lose a report — but it must not
+                    # silently pretend the page WAS validated either. The old
+                    # behaviour (swallow, empty findings) let a validator bug hide
+                    # every real problem on that page. Instead: quarantine the
+                    # page's rows (nothing was checked), record a finding the
+                    # user sees in the Mapping tab (dismissing it lifts the
+                    # quarantine), and add to errors so the job reports the run
+                    # as partial instead of clean.
+                    page_findings = []
+                    ids_all = [dp.id for dp in dp_by_pos.values() if dp.id is not None]
+                    session.add(DataQualityFinding(
+                        patient_id=patient.id,
+                        category="validation_error",
+                        target_type="data_point" if ids_all else "report",
+                        biomarker=panel_type or pdf_path.name,
+                        report_id=report.id,
+                        data_point_ids=json.dumps(ids_all) if ids_all else None,
+                        source_page=page_idx + 1,
+                        description=t("dq_validator_error", lang=lang,
+                                      page=page_idx + 1, error=exc),
+                        action="acknowledge",
+                        params_json="{}",
+                        source="extraction",
+                        status="pending",
+                    ))
+                    for dp in dp_by_pos.values():
+                        dp.needs_review = True
+                        dp.review_reason = "validator_error"
+                    errors.append(
+                        f"{pdf_path.name}: page {page_idx + 1} validation failed: {exc}")
                 for fdef in page_findings:
                     ids = [dp_by_pos[p].id for p in fdef["entry_positions"]
                            if p in dp_by_pos and dp_by_pos[p].id is not None]

@@ -7760,6 +7760,146 @@ class TestMultiColumnValidation(unittest.TestCase):
                         "after review the values must reappear")
 
 
+class TestMalformedAndValidatorErrors(unittest.TestCase):
+    """Phase 2.2 — malformed values and validator failures must be surfaced.
+
+    Pins that a cell that looks numeric but fails to parse becomes a review
+    finding (quarantined) instead of a silent ``None``, that a genuinely
+    qualitative reading stays clean, and that a crash inside the deterministic
+    column checks no longer swallows the page's validation silently — it
+    quarantines the page, records a finding, and marks the run partial.
+    """
+
+    def setUp(self):
+        import streamlit as st
+        st.session_state.pdf_dpi = 100
+        st.session_state.pdf_batch_size = 0
+        self.session = _fresh_db(f"malformed_{self._testMethodName}.db")
+
+    def tearDown(self):
+        self.session.close()
+
+    def _extract(self, page_dict):
+        from schemas import ExtractedPage, NormalizationMapping
+        import extractor
+        with patch("extractor.REPORTS_DIR", str(_single_page_pdf_dir())), \
+             patch("extractor.pdf_to_base64_jpeg", return_value=["fake_b64"]), \
+             patch("extractor.extract_page", return_value=ExtractedPage(**page_dict)), \
+             patch("extractor.normalize_names",
+                   return_value=NormalizationMapping(mappings=[])):
+            return extractor.process_new_pdfs(self.session, lang="de")
+
+    def _findings(self):
+        return self.session.query(database.DataQualityFinding).filter(
+            database.DataQualityFinding.source == "extraction").all()
+
+    def _dps(self):
+        return self.session.query(database.DataPoint).order_by(
+            database.DataPoint.id).all()
+
+    # ── malformed value → finding + quarantine ─────────────────────────────
+    def test_malformed_numeric_value_flags_and_quarantines(self):
+        """'13.18.5' has digits but parses to nothing and is not a range — the
+        measurement was lost silently before; now it is quarantined for review."""
+        page = {
+            "patient_name": "Malformed", "report_date": "2024-05-01",
+            "panel_type": "Blutbild",
+            "entries": [
+                {"name": "CRP", "value": "13.18.5", "unit": "mg/l",
+                 "reference_range": "0-5"},
+            ],
+        }
+        processed, errors = self._extract(page)
+        self.assertEqual(errors, [])
+        findings = self._findings()
+        self.assertEqual(len(findings), 1)
+        self.assertEqual(findings[0].category, "value")
+        self.assertEqual(findings[0].action, "acknowledge")
+        dp = self._dps()[0]
+        self.assertIsNone(dp.value)  # the unparseable number is still not stored
+        self.assertTrue(dp.needs_review)
+        self.assertEqual(dp.review_reason, "malformed_value")
+
+    def test_qualitative_value_stays_clean(self):
+        """A purely alphabetic reading ('negativ') is a legitimate qualitative
+        result — value None is correct and no finding fires."""
+        page = {
+            "patient_name": "Malformed", "report_date": "2024-05-01",
+            "panel_type": "Blutbild",
+            "entries": [
+                {"name": "Urinkultur", "value": "negativ", "unit": None,
+                 "reference_range": None},
+            ],
+        }
+        processed, errors = self._extract(page)
+        self.assertEqual(errors, [])
+        self.assertEqual(self._findings(), [])
+        self.assertFalse(self._dps()[0].needs_review)
+
+    def test_semi_quantitative_grade_stays_clean(self):
+        """A dipstick grade ('2+') is qualitative — the digit is a scale step,
+        not a measurement, so it must not be flagged as malformed."""
+        page = {
+            "patient_name": "Malformed", "report_date": "2024-05-01",
+            "panel_type": "Blutbild",
+            "entries": [
+                {"name": "Glukose im Urin", "value": "2+", "unit": None,
+                 "reference_range": "negativ"},
+            ],
+        }
+        processed, errors = self._extract(page)
+        self.assertEqual(errors, [])
+        self.assertEqual(self._findings(), [])
+        self.assertFalse(self._dps()[0].needs_review)
+
+    # ── validator crash → finding + quarantine + partial run ───────────────
+    def test_validator_crash_records_finding_and_marks_partial(self):
+        """A crash inside the deterministic checks used to be swallowed with an
+        empty findings list — the page silently looked validated. Now it
+        quarantines the page's rows, records a validation_error finding, and
+        adds to errors so the job reports the run as partial."""
+        import extractor
+        page = {
+            "patient_name": "Malformed", "report_date": "2024-05-01",
+            "panel_type": "Blutbild",
+            "entries": [
+                {"name": "CRP", "value": 1.0, "unit": "mg/l", "reference_range": "0-5"},
+                {"name": "H\u00e4moglobin", "value": 15.0, "unit": "g/dl",
+                 "reference_range": "14-18"},
+            ],
+        }
+        with patch("extractor._column_findings",
+                   side_effect=RuntimeError("boom in check")):
+            processed, errors = self._extract(page)
+        # The report still commits (data is not lost) but the run is not clean.
+        self.assertEqual(len(processed), 1)
+        self.assertTrue(errors, "a validator crash must surface as an error")
+        findings = self._findings()
+        self.assertEqual(len(findings), 1)
+        self.assertEqual(findings[0].category, "validation_error")
+        self.assertEqual(findings[0].action, "acknowledge")
+        self.assertTrue(all(dp.needs_review for dp in self._dps()))
+        self.assertTrue(all(dp.review_reason == "validator_error" for dp in self._dps()))
+
+    def test_dismissing_validator_finding_lifts_quarantine(self):
+        import extractor
+        page = {
+            "patient_name": "Malformed", "report_date": "2024-05-01",
+            "panel_type": "Blutbild",
+            "entries": [
+                {"name": "CRP", "value": 1.0, "unit": "mg/l", "reference_range": "0-5"},
+            ],
+        }
+        with patch("extractor._column_findings",
+                   side_effect=RuntimeError("boom")):
+            self._extract(page)
+        f = self._findings()[0]
+        self.assertTrue(self._dps()[0].needs_review)
+        self.assertTrue(database.dismiss_data_quality_finding(self.session, f.id))
+        self.session.expire_all()
+        self.assertFalse(self._dps()[0].needs_review)
+
+
 class TestColumnFixActions(unittest.TestCase):
     """The DB fix actions the column guards / verify auditor rely on:
     ``set_value`` (value-only, keeps the range) and the relaxed
@@ -10405,6 +10545,7 @@ if __name__ == "__main__":
     suite.addTests(loader.loadTestsFromTestCase(TestSummaryCardRendering))
     suite.addTests(loader.loadTestsFromTestCase(TestColumnConfusion))
     suite.addTests(loader.loadTestsFromTestCase(TestMultiColumnValidation))
+    suite.addTests(loader.loadTestsFromTestCase(TestMalformedAndValidatorErrors))
     suite.addTests(loader.loadTestsFromTestCase(TestColumnFixActions))
     suite.addTests(loader.loadTestsFromTestCase(TestVerifyExtraction))
     suite.addTests(loader.loadTestsFromTestCase(TestUnitHygieneConfig))

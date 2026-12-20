@@ -1,10 +1,10 @@
 # Implementation plan — extraction safety and human review
 
-Status: **Phase 1 complete; Phase 2 in progress (2.1 done)**  
+Status: **Phase 1 complete; Phase 2 in progress (2.1-2.2 done)**  
 Baseline: `54dce3c`  
 Last updated: 2026-12-20  
 Phase 1 verification: **516 tests, 0 failures, 3 skipped** in both required orders.  
-Step 2.1 verification: **525 tests, 0 failures, 3 skipped** in both required orders.
+Step 2.2 verification: **530 tests, 0 failures, 3 skipped** in both required orders.
 
 This plan is the resumable source of truth. Update the phase/step status after each completed unit of work. Local commits are made at phase boundaries; do not commit unrelated user changes.
 
@@ -40,7 +40,7 @@ Status: **complete**
 
 ## Phase 2 — Fail-safe extraction validation
 
-Status: **in progress** (2.1 complete)
+Status: **in progress** (2.1-2.2 complete)
 
 - [x] **2.1 Multi-column validation**
   - Add stable extraction-entry identity.
@@ -48,7 +48,7 @@ Status: **in progress** (2.1 complete)
   - Require valid `column_index` for multiple result columns.
   - Handle missing layouts without silently losing series information.
   - Prevent matrix overwrites through unique series identity.
-- [ ] **2.2 Malformed values and validator failures**
+- [x] **2.2 Malformed values and validator failures**
   - Distinguish qualitative values from parse failures.
   - Create findings for malformed values instead of silently storing `None`.
   - Record validator exceptions and quarantine affected rows.
@@ -111,8 +111,9 @@ Status: **not started**
 
 ## Resume notes
 
-- Current phase: **Phase 2 — fail-safe extraction validation** (2.1 complete, committed locally).
-- Next action: step 2.2 — malformed values (finding + quarantine instead of silent `None`) and validator-exception recording (replace the `except Exception: page_findings = []` suppression in `extractor.process_new_pdfs`).
+- Current phase: **Phase 2 — fail-safe extraction validation** (2.1-2.2 complete, committed locally).
+- Next action: step 2.3 — persist confidence/raw reading/validation status on DataPoint; treat missing/unparseable confidence as unknown (not clean); remove contradictory `"confidence": 0.4` examples from both extraction prompts in llm_client.py; quarantine low-confidence rows (reason "low_confidence").
+- Step 2.2 delivered: extractor check (M) malformed value (digits in `value_raw`, unparseable, not range-shaped, not a semi-quantitative `\d+\+` grade) → category "value" / acknowledge / quarantine "malformed_value"; validator crash in `_column_findings` no longer swallowed — quarantines the page (reason "validator_error"), records a `validation_error` finding, and appends to `errors` so the job reports partial; `cat_validation_error` label; `TestMalformedAndValidatorErrors` (5 tests, registered).
 - Step 2.1 delivered: `DataPoint.entry_uid`/`needs_review`/`review_reason` (+ migration `_migrate_data_point_review`), extractor checks (8) duplicate (name,column_index), (9) missing column_index with ≥2 result cols, (10) undeclared layout with duplicate marker — each with a `quarantine` reason; quarantine plumbing in `database.py` (`_clear_review_for_data_points` on dismiss/apply/hand-edit), exclusion filters in `ui/queries.py`, `analyzer.py`, `ui/helpers.py`, `ui/tabs/chat.py`, `llm_jobs.py`; 🔍 badge in Mapping tab; `TestMultiColumnValidation` (9 tests, registered in the explicit suite).
 - Phase 1 commit: local phase-boundary commit; see `git log` for its hash.
 - Commit baseline: `54dce3c`.
