@@ -64,6 +64,7 @@ def collect_chat_measurements(session, patient_id, start_date=None, end_date=Non
             Report.patient_id == patient_id,
             DataPoint.value.isnot(None),
             DataPoint.is_disabled == False,  # noqa: E712
+            DataPoint.needs_review == False,  # noqa: E712
             Report.report_date.isnot(None),
         )
     )

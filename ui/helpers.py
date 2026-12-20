@@ -396,6 +396,7 @@ def _collect_historical_data(session, patient_id, cutoff):
             DataPoint.value.isnot(None),
             DataPoint.is_abnormal == True,  # noqa: E712
             DataPoint.is_disabled == False,  # noqa: E712
+            DataPoint.needs_review == False,  # noqa: E712
             Report.report_date >= cutoff,
         )
         .distinct()
@@ -412,6 +413,7 @@ def _collect_historical_data(session, patient_id, cutoff):
             DataPoint.value.isnot(None),
             DataPoint.is_abnormal == True,  # noqa: E712
             DataPoint.is_disabled == False,  # noqa: E712
+            DataPoint.needs_review == False,  # noqa: E712
             Report.report_date < cutoff,
         )
         .order_by(Report.report_date.desc())

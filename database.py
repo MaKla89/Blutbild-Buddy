@@ -221,6 +221,26 @@ class DataPoint(Base):
     # it, and the second-pass auditor stops proposing fixes for it. Without this
     # flag, a manual correction is silently destroyed by the next reprocess.
     is_corrected = Column(Boolean, default=False)
+    # Stable identity of the extraction entry this row came from, formatted
+    # ``{report_id}:{page_index}:{entry_position}``. The verify auditor and any
+    # future review pass map their per-entry results back to stored rows by
+    # THIS id instead of trusting insertion order (the positional slice the
+    # auditor used broke whenever an entry produced no row). Null for rows
+    # extracted before the column-aware pipeline stored entry identities.
+    entry_uid = Column(String(120), nullable=True, index=True)
+    # Quarantine flag: a deterministic extraction check (duplicate column
+    # assignment, unassignable series, malformed value, low confidence, a
+    # crashed validator) could not clear this row, so it is held OUT of every
+    # chart, risk analysis, summary, chat context and export until the user
+    # reviews it (accepting/dismissing the finding, or hand-editing the row,
+    # clears it). Distinct from ``is_disabled`` — that is the user's own
+    # exclusion toggle, this one is the pipeline's and always has a pending
+    # finding pointing at it.
+    needs_review = Column(Boolean, default=False, nullable=False)
+    # Short machine key naming WHY the row is quarantined ("duplicate_series",
+    # "missing_column_index", "undeclared_layout", "malformed_value",
+    # "low_confidence", "validator_error") — shown in the Mapping tab badge.
+    review_reason = Column(String(60), nullable=True)
 
     report = relationship("Report", back_populates="data_points")
     risk_flags = relationship("RiskFlag", back_populates="data_point", cascade="all, delete-orphan")
@@ -547,6 +567,7 @@ def init_db():
     _migrate_patient_scoped_jobs(engine)
     _migrate_data_point_corrected(engine)
     _migrate_biomarker_info_unit(engine)
+    _migrate_data_point_review(engine)
     # Invalidate the registry cache — init_db() may have pointed the engine
     # at a different DB file (tests create several temp DBs per process).
     _registry_cache_invalidate()
@@ -651,6 +672,36 @@ def _migrate_biomarker_info_unit(engine):
         with engine.connect() as conn:
             conn.execute(text("ALTER TABLE biomarker_infos ADD COLUMN unit VARCHAR(100)"))
             conn.commit()
+
+
+def _migrate_data_point_review(engine):
+    """Add the extraction-review fields to ``data_points`` (Phase 2).
+
+    ``entry_uid`` is the stable identity of the extraction entry a row came
+    from (``{report_id}:{page}:{position}``), so the verify auditor and the
+    review UI can address rows without positional guessing. ``needs_review``
+    quarantines a row a deterministic check could not clear, and
+    ``review_reason`` names the check. All three default to NULL/0, so every
+    pre-existing row reads as "clean, no identity" and behaves exactly as
+    before — legacy rows are never quarantined retroactively.
+
+    The index on ``entry_uid`` is created explicitly because ALTER TABLE ADD
+    COLUMN does not apply the ORM's ``index=True`` to an existing table.
+    """
+    inspector = inspect(engine)
+    columns = [c["name"] for c in inspector.get_columns("data_points")]
+    ddls = []
+    if "entry_uid" not in columns:
+        ddls.append("ALTER TABLE data_points ADD COLUMN entry_uid VARCHAR(120)")
+    if "needs_review" not in columns:
+        ddls.append("ALTER TABLE data_points ADD COLUMN needs_review BOOLEAN DEFAULT 0 NOT NULL")
+    if "review_reason" not in columns:
+        ddls.append("ALTER TABLE data_points ADD COLUMN review_reason VARCHAR(60)")
+    with engine.connect() as conn:
+        for ddl in ddls:
+            conn.execute(text(ddl))
+        conn.execute(text("CREATE INDEX IF NOT EXISTS ix_data_points_entry_uid ON data_points (entry_uid)"))
+        conn.commit()
 
 
 def _migrate_biomarker_registry(engine):
@@ -1319,6 +1370,10 @@ def _dismiss_findings_for_data_points(session: SASession, dp_ids: list[int]) -> 
     'dismissed' rather than being deleted, so the history still shows that the
     pipeline suspected this cell — and the Mapping tab's 'clear resolved'
     housekeeping removes it on the user's next explicit click.
+
+    A hand-edit is also a review verdict: the extraction quarantine
+    (``needs_review``) is lifted from every row that no OTHER pending finding
+    still targets (see :func:`_clear_review_for_data_points`).
     """
     if not dp_ids:
         return 0
@@ -1337,7 +1392,43 @@ def _dismiss_findings_for_data_points(session: SASession, dp_ids: list[int]) -> 
         if id_set & {str(i) for i in ids}:
             f.status = "dismissed"
             dismissed += 1
+    _clear_review_for_data_points(session, dp_ids)
     return dismissed
+
+
+def _clear_review_for_data_points(session: SASession, dp_ids: list[int]) -> int:
+    """Lift the extraction quarantine from rows no pending finding targets anymore.
+
+    A quarantined row (``needs_review``) is held out of every analysis while a
+    pending finding explains WHY. Once that finding is resolved — accepted,
+    dismissed, or superseded by a hand-edit — the verdict is in and the row
+    rejoins the analyses. A row several findings target stays quarantined until
+    the LAST one is resolved, so one dismiss cannot silently re-activate a row
+    another check still disputes. Caller commits.
+    """
+    if not dp_ids:
+        return 0
+    wanted = set(dp_ids)
+    still_pending: set[int] = set()
+    for f in (
+        session.query(DataQualityFinding)
+        .filter(DataQualityFinding.status == "pending",
+                DataQualityFinding.target_type == "data_point")
+        .all()
+    ):
+        try:
+            ids = json.loads(f.data_point_ids) if f.data_point_ids else []
+        except (json.JSONDecodeError, TypeError):
+            continue
+        still_pending.update(i for i in ids if i in wanted)
+    cleared = 0
+    for dp_id in wanted - still_pending:
+        dp = session.get(DataPoint, dp_id)
+        if dp is not None and dp.needs_review:
+            dp.needs_review = False
+            dp.review_reason = None
+            cleared += 1
+    return cleared
 
 
 def set_report_artifact_disabled(session, artifact_id: int, disabled: bool) -> ReportArtifact | None:
@@ -3284,11 +3375,22 @@ def clear_patient_data_quality_findings(session: SASession, patient_id: int, sou
 
 
 def dismiss_data_quality_finding(session: SASession, finding_id: int) -> bool:
-    """Mark a pending finding as dismissed (user rejected the suggested fix)."""
+    """Mark a pending finding as dismissed (user rejected the suggested fix).
+
+    Dismissing is a review verdict: the extraction quarantine on the finding's
+    data points is lifted once no other pending finding targets them (see
+    :func:`_clear_review_for_data_points`).
+    """
     f = session.get(DataQualityFinding, finding_id)
     if f is None or f.status != "pending":
         return False
     f.status = "dismissed"
+    if f.target_type == "data_point" and f.data_point_ids:
+        try:
+            ids = [i for i in json.loads(f.data_point_ids) if isinstance(i, int)]
+        except (json.JSONDecodeError, TypeError):
+            ids = []
+        _clear_review_for_data_points(session, ids)
     session.commit()
     return True
 
@@ -3807,5 +3909,14 @@ def apply_data_quality_finding(session: SASession, finding_id: int) -> dict:
     session.commit()
     _registry_cache_invalidate()
     f.status = "applied"
+    # Accepting the fix is the review verdict for a quarantined row: lift the
+    # quarantine once no other pending finding targets it (the status write
+    # above is staged and autoflushed by the query inside the helper).
+    if f.target_type == "data_point" and f.data_point_ids:
+        try:
+            _ids = [i for i in json.loads(f.data_point_ids) if isinstance(i, int)]
+        except (json.JSONDecodeError, TypeError):
+            _ids = []
+        _clear_review_for_data_points(session, _ids)
     session.commit()
     return {"status": "applied", "detail": detail}

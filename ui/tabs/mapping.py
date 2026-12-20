@@ -322,8 +322,10 @@ def render_mapping_tab(session, patient, patient_reports):
         c_value, c_unit, c_reference = t("col_value"), t("col_unit"), t("col_reference")
         c_registered = t("col_registered")
         c_corrected = t("col_corrected")
+        c_review = t("col_review")
         badge_unregistered = t("badge_unregistered")
         badge_corrected = t("badge_corrected")
+        badge_review = t("badge_review")
         unregistered_lower = {n.lower() for n in unregistered}
 
         def _ref_text(dp) -> str:
@@ -344,6 +346,11 @@ def render_mapping_tab(session, patient, patient_reports):
                 c_reference: _ref_text(dp),
                 c_registered: badge_unregistered if dp.canonical_name.lower() in unregistered_lower else "",
                 c_corrected: badge_corrected if dp.is_corrected else "",
+                # A quarantined row (a deterministic check could not clear it) is
+                # held out of every chart/analysis until reviewed — badge it here
+                # so the excluded value is not invisible (same idea as the
+                # disabled ⛔ in the Detail tab).
+                c_review: badge_review if dp.needs_review else "",
             })
         df_mapping = pd.DataFrame(mapping_rows)
 
@@ -396,6 +403,7 @@ def render_mapping_tab(session, patient, patient_reports):
                     c_reference, help=t("help_edit_reference")),
                 c_registered: st.column_config.TextColumn(disabled=True),
                 c_corrected: st.column_config.TextColumn(disabled=True),
+                c_review: st.column_config.TextColumn(disabled=True),
             },
         )
 

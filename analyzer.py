@@ -420,6 +420,7 @@ def _dedup_by_biomarker(flags: list[RiskFlag], session: SASession, max_flags: in
             .filter(
                 DataPoint.value.isnot(None),
                 DataPoint.is_disabled == False,  # noqa: E712
+                DataPoint.needs_review == False,  # noqa: E712
                 Report.patient_id == pid,
             )
             .order_by(_measured_at(), DataPoint.id)
@@ -598,6 +599,7 @@ def _get_biomarker_latest(session: SASession, patient_id: int, canonical_name: s
             func.lower(DataPoint.canonical_name) == name_lower,
             DataPoint.value.isnot(None),
             DataPoint.is_disabled == False,  # noqa: E712
+            DataPoint.needs_review == False,  # noqa: E712
             Report.patient_id == patient_id,
         )
         .order_by(_measured_at().desc(), DataPoint.id.desc())
@@ -678,6 +680,7 @@ def _detect_cross_biomarker_patterns(
             Report.patient_id == patient_id,
             DataPoint.value.isnot(None),
             DataPoint.is_disabled == False,  # noqa: E712
+            DataPoint.needs_review == False,  # noqa: E712
         )
         .all()
     ):
@@ -1002,6 +1005,7 @@ def _analyze_patient(session: SASession, patient: Patient) -> list[RiskFlag]:
             Report.patient_id == patient.id,
             DataPoint.value.isnot(None),
             DataPoint.is_disabled == False,  # noqa: E712
+            DataPoint.needs_review == False,  # noqa: E712
         )
         .distinct()
         .all()
@@ -1020,6 +1024,7 @@ def _analyze_patient(session: SASession, patient: Patient) -> list[RiskFlag]:
                 func.lower(DataPoint.unit) == lunit,
                 DataPoint.value.isnot(None),
                 DataPoint.is_disabled == False,  # noqa: E712
+                DataPoint.needs_review == False,  # noqa: E712
                 Report.patient_id == patient.id,
             )
             .order_by(_measured_at().asc(), DataPoint.id.asc())
@@ -1211,6 +1216,7 @@ def _build_findings_with_context(session: SASession, flags: list[RiskFlag]) -> l
             Report.patient_id.in_(patient_ids),
             DataPoint.canonical_name.in_(names),
             DataPoint.is_disabled.is_(False),
+            DataPoint.needs_review.is_(False),
             DataPoint.value.isnot(None),
         )
         .all()

@@ -344,6 +344,7 @@ def _gather_summary_data(session, patient):
             Report.patient_id == patient.id,
             DataPoint.value.isnot(None),
             DataPoint.is_disabled == False,  # noqa: E712
+            DataPoint.needs_review == False,  # noqa: E712
             Report.report_date >= cutoff,
         )
         .order_by(Report.report_date)
@@ -497,7 +498,9 @@ def _snapshot_reprocess(session, patient_id: int | None) -> dict:
                  "value": dp.value, "unit": dp.unit, "ref_low": dp.ref_low,
                  "ref_high": dp.ref_high, "is_abnormal": dp.is_abnormal,
                  "is_disabled": dp.is_disabled, "is_corrected": dp.is_corrected,
-                 "result_date": dp.result_date, "column_label": dp.column_label}
+                 "result_date": dp.result_date, "column_label": dp.column_label,
+                 "needs_review": dp.needs_review, "review_reason": dp.review_reason,
+                 "entry_uid": dp.entry_uid}
                 for dp in dps
             ],
             "artifacts": [
@@ -605,6 +608,8 @@ def _restore_reports(session, before: dict, hashes: list[str]) -> int:
                 is_abnormal=dp["is_abnormal"], is_disabled=dp["is_disabled"],
                 is_corrected=dp.get("is_corrected", False),
                 result_date=dp.get("result_date"), column_label=dp.get("column_label"),
+                needs_review=dp.get("needs_review", False),
+                review_reason=dp.get("review_reason"), entry_uid=dp.get("entry_uid"),
             )
             session.add(new_dp)
             session.flush()
@@ -1157,6 +1162,7 @@ def _patient_biomarkers(session, patient_id: int):
         .filter(
             Report.patient_id == patient_id,
             DataPoint.is_disabled == False,  # noqa: E712
+            DataPoint.needs_review == False,  # noqa: E712
         )
         .distinct()
         .order_by(DataPoint.canonical_name)
@@ -1248,6 +1254,7 @@ def _related_context_lines(session, patient_id: int, cname: str) -> list[str]:
             func.lower(DataPoint.canonical_name).in_([r.lower() for r in related]),
             DataPoint.value.isnot(None),
             DataPoint.is_disabled == False,  # noqa: E712
+            DataPoint.needs_review == False,  # noqa: E712
         )
         .order_by(Report.report_date.desc())
         .all()
@@ -1297,6 +1304,7 @@ def _job_bulk_interpretations(session, cfg, lang, params):
                 DataPoint.unit == unit,
                 DataPoint.value.isnot(None),
                 DataPoint.is_disabled == False,  # noqa: E712
+                DataPoint.needs_review == False,  # noqa: E712
                 Report.patient_id == patient_id,
             )
             .order_by(Report.report_date)
@@ -1362,6 +1370,7 @@ def _job_gen_interpretation(session, cfg, lang, params):
             DataPoint.value.isnot(None),
             DataPoint.unit == unit,
             DataPoint.is_disabled == False,  # noqa: E712
+            DataPoint.needs_review == False,  # noqa: E712
             Report.patient_id == patient_id,
         )
     )

@@ -7516,6 +7516,250 @@ class TestColumnConfusion(unittest.TestCase):
         self.assertEqual(self._findings(), [])
 
 
+class TestMultiColumnValidation(unittest.TestCase):
+    """Phase 2.1 — multi-column validation and stable extraction-entry identity.
+
+    Pins the three structural guards that stop a multi-result report from
+    silently collapsing two measurements onto one series (duplicate column
+    assignment, a missing ``column_index`` with several result columns, and a
+    duplicate marker with no declared layout), the ``entry_uid`` identity the
+    auditor/review UI address rows by, and the quarantine that holds an
+    ambiguous row out of every analysis until it is reviewed.
+    """
+
+    def setUp(self):
+        import streamlit as st
+        st.session_state.pdf_dpi = 100
+        st.session_state.pdf_batch_size = 0
+        self.session = _fresh_db(f"multicol_{self._testMethodName}.db")
+
+    def tearDown(self):
+        self.session.close()
+
+    def _extract(self, page_dict):
+        from schemas import ExtractedPage, NormalizationMapping
+        import extractor
+        with patch("extractor.REPORTS_DIR", str(_single_page_pdf_dir())), \
+             patch("extractor.pdf_to_base64_jpeg", return_value=["fake_b64"]), \
+             patch("extractor.extract_page", return_value=ExtractedPage(**page_dict)), \
+             patch("extractor.normalize_names",
+                   return_value=NormalizationMapping(mappings=[])):
+            return extractor.process_new_pdfs(self.session, lang="de")
+
+    def _findings(self):
+        return self.session.query(database.DataQualityFinding).filter(
+            database.DataQualityFinding.source == "extraction").all()
+
+    def _dps(self):
+        return self.session.query(database.DataPoint).order_by(
+            database.DataPoint.id).all()
+
+    # ── (8) duplicate (name, column_index) assignment ──────────────────────
+    def test_duplicate_column_assignment_flags_and_quarantines(self):
+        """Two CRP entries both claiming result column 1 cannot both be right;
+        without a guard they collapse onto one series and the matrix keeps only
+        the last. The finding quarantines BOTH rows."""
+        page = {
+            "patient_name": "ColConf", "report_date": "2024-05-01",
+            "panel_type": "Blutbild",
+            "columns": [
+                {"index": 0, "role": "name"},
+                {"index": 1, "role": "result", "header": "02.05.2024"},
+                {"index": 2, "role": "result", "header": "09.05.2024"},
+                {"index": 3, "role": "reference"},
+            ],
+            "entries": [
+                {"name": "CRP", "value": 1.0, "unit": "mg/l",
+                 "reference_range": "0-5", "column_index": 1},
+                {"name": "CRP", "value": 2.0, "unit": "mg/l",
+                 "reference_range": "0-5", "column_index": 1},
+            ],
+        }
+        processed, errors = self._extract(page)
+        self.assertEqual(errors, [])
+        findings = self._findings()
+        self.assertEqual(len(findings), 1)
+        f = findings[0]
+        self.assertEqual(f.category, "column_layout")
+        self.assertEqual(f.action, "acknowledge")
+        self.assertEqual(len(json.loads(f.data_point_ids)), 2)
+
+        dps = self._dps()
+        self.assertEqual(len(dps), 2)
+        self.assertTrue(all(dp.needs_review for dp in dps),
+                        "both colliding rows must be quarantined")
+        self.assertTrue(all(dp.review_reason == "duplicate_series" for dp in dps))
+
+    # ── (9) missing column_index with several result columns ───────────────
+    def test_missing_column_index_with_multiple_results_flags(self):
+        page = {
+            "patient_name": "ColConf", "report_date": "2024-05-01",
+            "panel_type": "Blutbild",
+            "columns": [
+                {"index": 0, "role": "name"},
+                {"index": 1, "role": "result", "header": "02.05.2024"},
+                {"index": 2, "role": "result", "header": "09.05.2024"},
+                {"index": 3, "role": "reference"},
+            ],
+            "entries": [
+                {"name": "CRP", "value": 1.0, "unit": "mg/l",
+                 "reference_range": "0-5", "column_index": 1},
+                # The second draw's value carries no column_index — it cannot be
+                # placed into a series and would collide with the first.
+                {"name": "CRP", "value": 2.0, "unit": "mg/l",
+                 "reference_range": "0-5"},
+            ],
+        }
+        processed, errors = self._extract(page)
+        self.assertEqual(errors, [])
+        findings = self._findings()
+        self.assertEqual(len(findings), 1)
+        self.assertEqual(findings[0].category, "column_layout")
+        ids = json.loads(findings[0].data_point_ids)
+        self.assertEqual(len(ids), 1)
+        dp = self.session.get(database.DataPoint, ids[0])
+        self.assertTrue(dp.needs_review)
+        self.assertEqual(dp.review_reason, "missing_column_index")
+
+    # ── (10) undeclared layout with a duplicate marker ─────────────────────
+    def test_undeclared_layout_duplicate_marker_flags(self):
+        page = {
+            "patient_name": "ColConf", "report_date": "2024-05-01",
+            "panel_type": "Blutbild",
+            "entries": [
+                {"name": "CRP", "value": 1.0, "unit": "mg/l", "reference_range": "0-5"},
+                {"name": "CRP", "value": 2.0, "unit": "mg/l", "reference_range": "0-5"},
+            ],
+        }
+        processed, errors = self._extract(page)
+        self.assertEqual(errors, [])
+        findings = self._findings()
+        self.assertEqual(len(findings), 1)
+        self.assertEqual(findings[0].category, "column_layout")
+        self.assertTrue(all(dp.needs_review for dp in self._dps()))
+
+    def test_undeclared_layout_single_marker_stays_clean(self):
+        """The ordinary degrade-to-flat case (one entry per marker, no layout)
+        must NOT fire — a weaker model still produces clean data."""
+        page = {
+            "patient_name": "ColConf", "report_date": "2024-05-01",
+            "panel_type": "Blutbild",
+            "entries": [
+                {"name": "CRP", "value": 1.0, "unit": "mg/l", "reference_range": "0-5"},
+                {"name": "H\u00e4moglobin", "value": 15.0, "unit": "g/dl",
+                 "reference_range": "14-18"},
+            ],
+        }
+        processed, errors = self._extract(page)
+        self.assertEqual(errors, [])
+        self.assertEqual(self._findings(), [])
+        self.assertFalse(any(dp.needs_review for dp in self._dps()))
+
+    # ── stable extraction-entry identity ───────────────────────────────────
+    def test_entry_uid_is_stable_and_unique(self):
+        page = {
+            "patient_name": "ColConf", "report_date": "2024-05-01",
+            "panel_type": "Blutbild",
+            "columns": [
+                {"index": 0, "role": "name"},
+                {"index": 1, "role": "result", "header": "02.05.2024"},
+                {"index": 2, "role": "result", "header": "09.05.2024"},
+                {"index": 3, "role": "reference"},
+            ],
+            "entries": [
+                {"name": "CRP", "value": 1.0, "unit": "mg/l",
+                 "reference_range": "0-5", "column_index": 1},
+                {"name": "CRP", "value": 2.0, "unit": "mg/l",
+                 "reference_range": "0-5", "column_index": 2},
+            ],
+        }
+        self._extract(page)
+        report = self.session.query(database.Report).first()
+        uids = [dp.entry_uid for dp in self._dps()]
+        self.assertEqual(uids, [f"{report.id}:0:0", f"{report.id}:0:1"])
+        self.assertEqual(len(set(uids)), len(uids), "entry_uids must be unique")
+
+    # ── quarantine clears on review ────────────────────────────────────────
+    def _quarantined_crp(self):
+        page = {
+            "patient_name": "ColConf", "report_date": "2024-05-01",
+            "panel_type": "Blutbild",
+            "columns": [
+                {"index": 0, "role": "name"},
+                {"index": 1, "role": "result", "header": "02.05.2024"},
+                {"index": 2, "role": "result", "header": "09.05.2024"},
+                {"index": 3, "role": "reference"},
+            ],
+            "entries": [
+                {"name": "CRP", "value": 1.0, "unit": "mg/l",
+                 "reference_range": "0-5", "column_index": 1},
+                {"name": "CRP", "value": 2.0, "unit": "mg/l",
+                 "reference_range": "0-5", "column_index": 1},
+            ],
+        }
+        self._extract(page)
+        return self._findings()[0]
+
+    def test_dismiss_finding_clears_quarantine(self):
+        f = self._quarantined_crp()
+        self.assertTrue(all(dp.needs_review for dp in self._dps()))
+        self.assertTrue(database.dismiss_data_quality_finding(self.session, f.id))
+        self.session.expire_all()
+        self.assertFalse(any(dp.needs_review for dp in self._dps()),
+                         "dismissing the only finding must lift the quarantine")
+
+    def test_hand_edit_clears_quarantine(self):
+        f = self._quarantined_crp()
+        dp = self._dps()[0]
+        res = database.update_data_point(self.session, dp.id,
+                                         self.session.query(database.Patient).first().id,
+                                         value="1.5")
+        self.assertEqual(res["status"], "applied")
+        self.session.expire_all()
+        self.assertFalse(self.session.get(database.DataPoint, dp.id).needs_review)
+
+    def test_quarantine_survives_while_another_finding_pending(self):
+        """A row two findings target stays quarantined until BOTH resolve."""
+        f = self._quarantined_crp()
+        ids = json.loads(f.data_point_ids)
+        # A second pending finding on the same rows (e.g. a manual check).
+        second = database.DataQualityFinding(
+            patient_id=f.patient_id, category="value", target_type="data_point",
+            biomarker="CRP", report_id=f.report_id,
+            data_point_ids=json.dumps(ids), description="second",
+            action="acknowledge", params_json="{}", source="check", status="pending",
+        )
+        self.session.add(second)
+        self.session.commit()
+        database.dismiss_data_quality_finding(self.session, f.id)
+        self.session.expire_all()
+        self.assertTrue(all(dp.needs_review for dp in self._dps()),
+                        "still quarantined while the second finding is pending")
+        database.dismiss_data_quality_finding(self.session, second.id)
+        self.session.expire_all()
+        self.assertFalse(any(dp.needs_review for dp in self._dps()))
+
+    # ── quarantined rows excluded from the matrix / export ─────────────────
+    def test_quarantined_rows_excluded_from_matrix(self):
+        from ui import queries
+        f = self._quarantined_crp()
+        report = self.session.query(database.Report).first()
+        self.assertIsNotNone(report.report_date,
+                             "fixture must produce a dated report — else the "
+                             "matrix would be empty even without quarantine")
+        patient = self.session.query(database.Patient).first()
+        lookup, _dis, _ref, columns, _labels = queries.measurement_matrix(patient.id)
+        self.assertEqual([k for k in lookup if k[0] == "CRP"], [],
+                         "quarantined values must not appear in the matrix (or its export)")
+        self.assertEqual(columns, [])
+        # Lifting the quarantine must bring the values back — proves the
+        # exclusion came from needs_review, not from a missing date.
+        database.dismiss_data_quality_finding(self.session, f.id)
+        lookup, _dis, _ref, columns, _labels = queries.measurement_matrix(patient.id)
+        self.assertTrue([k for k in lookup if k[0] == "CRP"],
+                        "after review the values must reappear")
+
+
 class TestColumnFixActions(unittest.TestCase):
     """The DB fix actions the column guards / verify auditor rely on:
     ``set_value`` (value-only, keeps the range) and the relaxed
@@ -10160,6 +10404,7 @@ if __name__ == "__main__":
     suite.addTests(loader.loadTestsFromTestCase(TestChatPersistence))
     suite.addTests(loader.loadTestsFromTestCase(TestSummaryCardRendering))
     suite.addTests(loader.loadTestsFromTestCase(TestColumnConfusion))
+    suite.addTests(loader.loadTestsFromTestCase(TestMultiColumnValidation))
     suite.addTests(loader.loadTestsFromTestCase(TestColumnFixActions))
     suite.addTests(loader.loadTestsFromTestCase(TestVerifyExtraction))
     suite.addTests(loader.loadTestsFromTestCase(TestUnitHygieneConfig))

@@ -1,9 +1,10 @@
 # Implementation plan — extraction safety and human review
 
-Status: **Phase 1 complete; Phase 2 not started**  
+Status: **Phase 1 complete; Phase 2 in progress (2.1 done)**  
 Baseline: `54dce3c`  
-Last updated: 2026-12-19  
-Phase 1 verification: **516 tests, 0 failures, 3 skipped** in both required orders.
+Last updated: 2026-12-20  
+Phase 1 verification: **516 tests, 0 failures, 3 skipped** in both required orders.  
+Step 2.1 verification: **525 tests, 0 failures, 3 skipped** in both required orders.
 
 This plan is the resumable source of truth. Update the phase/step status after each completed unit of work. Local commits are made at phase boundaries; do not commit unrelated user changes.
 
@@ -39,9 +40,9 @@ Status: **complete**
 
 ## Phase 2 — Fail-safe extraction validation
 
-Status: **not started**
+Status: **in progress** (2.1 complete)
 
-- [ ] **2.1 Multi-column validation**
+- [x] **2.1 Multi-column validation**
   - Add stable extraction-entry identity.
   - Reject/flag duplicate marker/result-column assignments.
   - Require valid `column_index` for multiple result columns.
@@ -110,7 +111,8 @@ Status: **not started**
 
 ## Resume notes
 
-- Current phase: **Phase 2 — fail-safe extraction validation** (not started).
-- Next action: implement stable extraction-entry identity and multi-column validation (step 2.1).
+- Current phase: **Phase 2 — fail-safe extraction validation** (2.1 complete, committed locally).
+- Next action: step 2.2 — malformed values (finding + quarantine instead of silent `None`) and validator-exception recording (replace the `except Exception: page_findings = []` suppression in `extractor.process_new_pdfs`).
+- Step 2.1 delivered: `DataPoint.entry_uid`/`needs_review`/`review_reason` (+ migration `_migrate_data_point_review`), extractor checks (8) duplicate (name,column_index), (9) missing column_index with ≥2 result cols, (10) undeclared layout with duplicate marker — each with a `quarantine` reason; quarantine plumbing in `database.py` (`_clear_review_for_data_points` on dismiss/apply/hand-edit), exclusion filters in `ui/queries.py`, `analyzer.py`, `ui/helpers.py`, `ui/tabs/chat.py`, `llm_jobs.py`; 🔍 badge in Mapping tab; `TestMultiColumnValidation` (9 tests, registered in the explicit suite).
 - Phase 1 commit: local phase-boundary commit; see `git log` for its hash.
 - Commit baseline: `54dce3c`.

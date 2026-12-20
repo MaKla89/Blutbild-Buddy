@@ -57,7 +57,7 @@ RiskRow = namedtuple(
 MappingRow = namedtuple(
     "MappingRow",
     "id report_date filename original_name canonical_name value unit ref_low ref_high "
-    "is_disabled is_corrected",
+    "is_disabled is_corrected needs_review review_reason",
 )
 # The measurements a data-point finding points at, for the Mapping tab's review
 # row: the user needs to SEE the current stored value beside the source-page
@@ -161,7 +161,8 @@ def _biomarkers(token, patient_id: int, include_disabled: bool):
             Report.patient_id == patient_id, DataPoint.value.isnot(None)
         )
         if not include_disabled:
-            q = q.filter(DataPoint.is_disabled == False)  # noqa: E712
+            q = q.filter(DataPoint.is_disabled == False,  # noqa: E712
+                         DataPoint.needs_review == False)  # noqa: E712
         return q.distinct().order_by(DataPoint.canonical_name).all()
 
 
@@ -180,6 +181,7 @@ def _out_of_range(token, patient_id: int, since):
                 Report.patient_id == patient_id,
                 DataPoint.value.isnot(None),
                 DataPoint.is_disabled == False,  # noqa: E712
+                DataPoint.needs_review == False,  # noqa: E712
                 ((DataPoint.ref_high.isnot(None)) & (DataPoint.value > DataPoint.ref_high))
                 | ((DataPoint.ref_low.isnot(None)) & (DataPoint.value < DataPoint.ref_low)),
             )
@@ -205,7 +207,9 @@ def _patient_values(token, patient_id: int):
                      dp.column_label, dp.result_date)
             for dp in s.query(DataPoint)
             .join(Report)
-            .filter(Report.patient_id == patient_id, DataPoint.is_disabled == False)  # noqa: E712
+            .filter(Report.patient_id == patient_id,
+                    DataPoint.is_disabled == False,  # noqa: E712
+                    DataPoint.needs_review == False)  # noqa: E712
             .all()
         ]
 
@@ -257,6 +261,7 @@ def _series(token, patient_id: int, cname, unit):
                 DataPoint.unit == unit,
                 DataPoint.value.isnot(None),
                 DataPoint.is_disabled == False,  # noqa: E712
+                DataPoint.needs_review == False,  # noqa: E712
             )
             .order_by(Report.report_date)
             .all()
@@ -293,7 +298,10 @@ def _matrix_rows(token, patient_id: int):
                     DataPoint.value, DataPoint.is_disabled,
                     DataPoint.ref_low, DataPoint.ref_high)
             .join(Report)
-            .filter(Report.patient_id == patient_id, DataPoint.value.isnot(None))
+            .filter(Report.patient_id == patient_id, DataPoint.value.isnot(None),
+                    # Quarantined rows stay out of the matrix AND its XLSX
+                    # export until reviewed (same rule as every analysis).
+                    DataPoint.needs_review == False)  # noqa: E712
             .order_by(Report.report_date, Report.id)
             .all()
         )
@@ -346,7 +354,8 @@ def _mapping_rows(token, patient_id: int, report_id):
             s.query(DataPoint.id, Report.report_date, Report.filename,
                     DataPoint.original_name, DataPoint.canonical_name, DataPoint.value,
                     DataPoint.unit, DataPoint.ref_low, DataPoint.ref_high,
-                    DataPoint.is_disabled, DataPoint.is_corrected)
+                    DataPoint.is_disabled, DataPoint.is_corrected,
+                    DataPoint.needs_review, DataPoint.review_reason)
             .join(Report, DataPoint.report_id == Report.id)
             .filter(Report.patient_id == patient_id)
         )

@@ -379,6 +379,79 @@ def _column_findings(
                     "action": "acknowledge", "params": {},
                 })
 
+    # (8) Duplicate (name, result column) assignment. Two entries of the SAME
+    # marker claiming the SAME result column cannot both be right — and both
+    # would be stored with one series identity, so the All-Values matrix (and
+    # every (marker, series) consumer) silently keeps only the last one. This
+    # is the exact collapse the series feature exists to prevent, so the rows
+    # are quarantined (needs_review) until the user says which one belongs
+    # where — a machine cannot pick.
+    if layout.get("declared"):
+        by_name_col: dict[tuple[str, int], list[int]] = {}
+        for pos, entry in enumerate(entries):
+            nm = (entry.name or "").strip().lower()
+            ci = entry.column_index
+            if not nm or ci is None or ci not in (layout.get("result_cols") or {}):
+                continue  # invalid indices are check (4)'s job
+            by_name_col.setdefault((nm, ci), []).append(pos)
+        for (nm, ci), positions in by_name_col.items():
+            if len(positions) > 1:
+                findings.append({
+                    "category": "column_layout",
+                    "entry_positions": positions,
+                    "quarantine": "duplicate_series",
+                    "description": t("dq_duplicate_column_assignment", lang=lang,
+                                     name=entries[positions[0]].name, column_index=ci,
+                                     count=len(positions)),
+                    "action": "acknowledge", "params": {},
+                })
+
+    # (9) Several result columns but an entry without column_index: the entry
+    # cannot be placed into a series (_entry_series leaves it unlabelled), so
+    # it collides with its siblings exactly like check (8). Require the tag
+    # whenever more than one result column is declared. Positions already
+    # flagged above (e.g. by check (5)) are skipped to avoid double findings.
+    if layout.get("declared") and n_result >= 2:
+        flagged9 = {p for f in findings for p in f["entry_positions"]}
+        for pos, entry in enumerate(entries):
+            if pos in flagged9 or not (entry.name or "").strip():
+                continue
+            if entry.column_index is None:
+                findings.append({
+                    "category": "column_layout",
+                    "entry_positions": [pos],
+                    "quarantine": "missing_column_index",
+                    "description": t("dq_missing_column_index", lang=lang,
+                                     name=entry.name,
+                                     valid=", ".join(str(i) for i in sorted(layout["result_cols"])) or "—"),
+                    "action": "acknowledge", "params": {},
+                })
+
+    # (10) No declared layout at all, but one marker appears several times:
+    # without a layout none of the entries can be assigned to a series, so the
+    # duplicates collapse onto each other. A weaker model still degrades to
+    # flat extraction (a single entry per marker stays clean — that is the
+    # ordinary case), but a COLLISION without layout is unverifiable and must
+    # not silently lose a measurement.
+    if not layout.get("declared"):
+        by_name10: dict[str, list[int]] = {}
+        for pos, entry in enumerate(entries):
+            nm = (entry.name or "").strip().lower()
+            if nm:
+                by_name10.setdefault(nm, []).append(pos)
+        for nm, positions in by_name10.items():
+            if len(positions) > 1:
+                findings.append({
+                    "category": "column_layout",
+                    "entry_positions": positions,
+                    "quarantine": "undeclared_layout",
+                    "description": t("dq_undeclared_layout", lang=lang,
+                                     name=entries[positions[0]].name,
+                                     count=len(positions)),
+                    "action": "acknowledge", "params": {},
+                })
+
+
     # (7) Systematic value == reference bound. The signature failure of a
     # low-resolution render: the model reads the REFERENCE cell's first number as
     # the measurement, so ``value`` equals the lower bound of its own stored range
@@ -835,6 +908,11 @@ def process_new_pdfs(session: SASession, progress_callback=None, dpi: int | None
                         is_abnormal=is_abnormal,
                         result_date=series_date,
                         column_label=series_label,
+                        # Stable identity of this extraction entry: the verify
+                        # auditor and the review UI address rows by this id
+                        # instead of positional order (which breaks whenever an
+                        # entry produced no row, e.g. an empty name).
+                        entry_uid=f"{report.id}:{page_idx}:{pos}",
                     )
                     session.add(dp)
                     dp_by_pos[pos] = dp
@@ -873,6 +951,19 @@ def process_new_pdfs(session: SASession, progress_callback=None, dpi: int | None
                 for fdef in page_findings:
                     ids = [dp_by_pos[p].id for p in fdef["entry_positions"]
                            if p in dp_by_pos and dp_by_pos[p].id is not None]
+                    # A finding carrying a "quarantine" reason marks the
+                    # affected rows as needing review: they stay OUT of every
+                    # chart, risk analysis, summary, chat and export until the
+                    # user resolves the finding (accept/dismiss) or hand-edits
+                    # the row — both clear the flag. The value itself is still
+                    # stored, so the Mapping tab can show and fix it.
+                    qreason = fdef.get("quarantine")
+                    if qreason:
+                        for p in fdef["entry_positions"]:
+                            dp = dp_by_pos.get(p)
+                            if dp is not None:
+                                dp.needs_review = True
+                                dp.review_reason = qreason
                     session.add(DataQualityFinding(
                         patient_id=patient.id,
                         category=fdef["category"],
