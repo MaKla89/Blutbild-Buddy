@@ -1062,10 +1062,9 @@ def _job_reprocess_pdfs(session, cfg, lang, params):
         # DB is exactly as it was — say so explicitly, because this is the
         # case that previously looked like "the LLM is unreachable" while the
         # real damage (all reports deleted) had already happened.
-        # Raise rather than return ("error", …): the level is not part of the
-        # job status, so a returned error would still render as a green
-        # "finished" row. Raising lands in LlmJob.error, which the LLM-Jobs tab
-        # shows in red.
+        # Raise rather than return ("error", …): the exception lands in
+        # LlmJob.error, which the LLM-Jobs tab shows in red — same status
+        # ("error"), but the message is guaranteed to be the error text.
         parts = [t("reprocess_failed_all", lang=lang, n=len(before["reports"]))]
         if restored_reports:
             parts.append(t("reprocess_restored", lang=lang, n=restored_reports))
