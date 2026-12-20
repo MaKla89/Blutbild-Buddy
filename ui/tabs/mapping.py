@@ -323,6 +323,7 @@ def render_mapping_tab(session, patient, patient_reports):
         c_registered = t("col_registered")
         c_corrected = t("col_corrected")
         c_review = t("col_review")
+        c_confidence = t("col_confidence")
         badge_unregistered = t("badge_unregistered")
         badge_corrected = t("badge_corrected")
         badge_review = t("badge_review")
@@ -351,6 +352,12 @@ def render_mapping_tab(session, patient, patient_reports):
                 # so the excluded value is not invisible (same idea as the
                 # disabled ⛔ in the Detail tab).
                 c_review: badge_review if dp.needs_review else "",
+                # The model's own doubt, verbatim: only cells it guessed at carry
+                # a confidence, so an empty cell means "not reported" (unknown),
+                # NOT "read cleanly". Shown as a percent so it reads at a glance
+                # beside the 🔍 badge a low value produced.
+                c_confidence: ("" if dp.confidence is None
+                               else f"{int(round(dp.confidence * 100))}%"),
             })
         df_mapping = pd.DataFrame(mapping_rows)
 
@@ -404,6 +411,7 @@ def render_mapping_tab(session, patient, patient_reports):
                 c_registered: st.column_config.TextColumn(disabled=True),
                 c_corrected: st.column_config.TextColumn(disabled=True),
                 c_review: st.column_config.TextColumn(disabled=True),
+                c_confidence: st.column_config.TextColumn(disabled=True),
             },
         )
 

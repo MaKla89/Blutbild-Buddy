@@ -500,7 +500,8 @@ def _snapshot_reprocess(session, patient_id: int | None) -> dict:
                  "is_disabled": dp.is_disabled, "is_corrected": dp.is_corrected,
                  "result_date": dp.result_date, "column_label": dp.column_label,
                  "needs_review": dp.needs_review, "review_reason": dp.review_reason,
-                 "entry_uid": dp.entry_uid}
+                 "entry_uid": dp.entry_uid,
+                 "confidence": dp.confidence, "value_raw": dp.value_raw}
                 for dp in dps
             ],
             "artifacts": [
@@ -610,6 +611,7 @@ def _restore_reports(session, before: dict, hashes: list[str]) -> int:
                 result_date=dp.get("result_date"), column_label=dp.get("column_label"),
                 needs_review=dp.get("needs_review", False),
                 review_reason=dp.get("review_reason"), entry_uid=dp.get("entry_uid"),
+                confidence=dp.get("confidence"), value_raw=dp.get("value_raw"),
             )
             session.add(new_dp)
             session.flush()

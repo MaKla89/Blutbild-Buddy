@@ -377,6 +377,7 @@ def _column_findings(
             findings.append({
                 "category": "value",
                 "entry_positions": [pos],
+                "quarantine": "low_confidence",
                 "description": t("dq_low_confidence", lang=lang,
                                  name=name, confidence=int(round(entry.confidence * 100)),
                                  reading=_fmt_reading(entry),
@@ -938,6 +939,13 @@ def process_new_pdfs(session: SASession, progress_callback=None, dpi: int | None
                         # instead of positional order (which breaks whenever an
                         # entry produced no row, e.g. an empty name).
                         entry_uid=f"{report.id}:{page_idx}:{pos}",
+                        # The model's own doubt and its verbatim reading, kept
+                        # on the row so the Mapping tab can show the number
+                        # beside the scan without re-parsing raw_text. None
+                        # confidence = the model did not rate this cell —
+                        # unknown, deliberately NOT treated as a clean read.
+                        confidence=entry.confidence,
+                        value_raw=(entry.value_raw or None),
                     )
                     session.add(dp)
                     dp_by_pos[pos] = dp

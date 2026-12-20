@@ -7900,6 +7900,130 @@ class TestMalformedAndValidatorErrors(unittest.TestCase):
         self.assertFalse(self._dps()[0].needs_review)
 
 
+class TestConfidencePersistence(unittest.TestCase):
+    """Phase 2.3 — confidence is persisted, quarantined, and never anchored.
+
+    Pins that a low-confidence reading quarantines its row (it was stored
+    active before, so an uncertain value could reach charts, risks, summaries
+    and chat before review), that the model's confidence and verbatim reading
+    survive on the DataPoint, that an unreported confidence stays NULL (unknown
+    — never treated as a clean read), and that the extraction prompts carry no
+    ``"confidence"`` example (the old ``0.4`` example anchored the model to
+    parrot it on every entry).
+    """
+
+    def setUp(self):
+        import streamlit as st
+        st.session_state.pdf_dpi = 100
+        st.session_state.pdf_batch_size = 0
+        self.session = _fresh_db(f"conf_{self._testMethodName}.db")
+
+    def tearDown(self):
+        self.session.close()
+
+    def _extract(self, page_dict):
+        from schemas import ExtractedPage, NormalizationMapping
+        import extractor
+        with patch("extractor.REPORTS_DIR", str(_single_page_pdf_dir())), \
+             patch("extractor.pdf_to_base64_jpeg", return_value=["fake_b64"]), \
+             patch("extractor.extract_page", return_value=ExtractedPage(**page_dict)), \
+             patch("extractor.normalize_names",
+                   return_value=NormalizationMapping(mappings=[])):
+            return extractor.process_new_pdfs(self.session, lang="de")
+
+    def _findings(self):
+        return self.session.query(database.DataQualityFinding).filter(
+            database.DataQualityFinding.source == "extraction").all()
+
+    def _dps(self):
+        return self.session.query(database.DataPoint).order_by(
+            database.DataPoint.id).all()
+
+    def _page(self, entries):
+        return {
+            "patient_name": "Conf", "report_date": "2024-05-01",
+            "panel_type": "Blutbild",
+            "columns": [
+                {"index": 0, "role": "name"},
+                {"index": 1, "role": "result", "header": "Messwert"},
+                {"index": 2, "role": "reference"},
+            ],
+            "entries": entries,
+        }
+
+    def test_low_confidence_quarantines_and_persists(self):
+        page = self._page([
+            {"name": "CRP", "value": "99,0", "unit": "mg/l",
+             "reference_range": "0-5", "column_index": 1, "confidence": 0.3},
+        ])
+        processed, errors = self._extract(page)
+        self.assertEqual(errors, [])
+        low = [f for f in self._findings()
+               if f.action == "acknowledge" and f.category == "value"]
+        self.assertEqual(len(low), 1)
+        dp = self._dps()[0]
+        self.assertTrue(dp.needs_review,
+                        "a guessed cell must not stay active in every analysis")
+        self.assertEqual(dp.review_reason, "low_confidence")
+        self.assertAlmostEqual(dp.confidence, 0.3)
+        self.assertEqual(dp.value_raw, "99,0")  # verbatim reading survives
+        self.assertAlmostEqual(dp.value, 99.0)  # parsed value kept beside it
+
+    def test_unreported_confidence_stays_unknown(self):
+        """No confidence field = the model did not rate the cell. That is
+        UNKNOWN, not clean — it must be NULL on the row (so a later review pass
+        can tell the two apart), and it must not quarantine on its own."""
+        page = self._page([
+            {"name": "CRP", "value": 1.0, "unit": "mg/l",
+             "reference_range": "0-5", "column_index": 1},
+        ])
+        processed, errors = self._extract(page)
+        self.assertEqual(errors, [])
+        self.assertEqual(self._findings(), [])
+        dp = self._dps()[0]
+        self.assertIsNone(dp.confidence)
+        self.assertFalse(dp.needs_review)
+
+    def test_high_confidence_not_quarantined(self):
+        page = self._page([
+            {"name": "CRP", "value": 1.0, "unit": "mg/l",
+             "reference_range": "0-5", "column_index": 1, "confidence": 0.9},
+        ])
+        processed, errors = self._extract(page)
+        self.assertEqual(errors, [])
+        self.assertEqual(self._findings(), [])
+        dp = self._dps()[0]
+        self.assertAlmostEqual(dp.confidence, 0.9)
+        self.assertFalse(dp.needs_review)
+
+    def test_dismiss_low_confidence_finding_lifts_quarantine(self):
+        page = self._page([
+            {"name": "CRP", "value": 99.0, "unit": "mg/l",
+             "reference_range": "0-5", "column_index": 1, "confidence": 0.3},
+        ])
+        self._extract(page)
+        f = [f for f in self._findings() if f.category == "value"][0]
+        self.assertTrue(database.dismiss_data_quality_finding(self.session, f.id))
+        self.session.expire_all()
+        self.assertFalse(self._dps()[0].needs_review)
+
+    def test_extraction_prompts_do_not_anchor_confidence(self):
+        """The JSON example in both extraction prompts used to carry
+        ``"confidence": 0.4`` — the model parroted it, turning an opt-in signal
+        into a constant. The example must show a CLEAN read (no confidence
+        field) while the prose keeps the honest-scale instruction."""
+        from llm_client import EXTRACTION_SYSTEM_PROMPT, EXTRACTION_SYSTEM_PROMPT_BATCH
+        for prompt in (EXTRACTION_SYSTEM_PROMPT, EXTRACTION_SYSTEM_PROMPT_BATCH):
+            json_lines = [ln for ln in prompt.splitlines()
+                          if ln.strip().startswith("{")]
+            self.assertTrue(json_lines, "prompt must still carry a JSON example")
+            for ln in json_lines:
+                self.assertNotIn('"confidence"', ln,
+                                 "the example must not anchor a confidence value")
+            self.assertIn("Use the whole scale honestly", prompt,
+                          "the honest-scale prose must stay")
+
+
 class TestColumnFixActions(unittest.TestCase):
     """The DB fix actions the column guards / verify auditor rely on:
     ``set_value`` (value-only, keeps the range) and the relaxed
@@ -10546,6 +10670,7 @@ if __name__ == "__main__":
     suite.addTests(loader.loadTestsFromTestCase(TestColumnConfusion))
     suite.addTests(loader.loadTestsFromTestCase(TestMultiColumnValidation))
     suite.addTests(loader.loadTestsFromTestCase(TestMalformedAndValidatorErrors))
+    suite.addTests(loader.loadTestsFromTestCase(TestConfidencePersistence))
     suite.addTests(loader.loadTestsFromTestCase(TestColumnFixActions))
     suite.addTests(loader.loadTestsFromTestCase(TestVerifyExtraction))
     suite.addTests(loader.loadTestsFromTestCase(TestUnitHygieneConfig))

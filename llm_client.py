@@ -121,6 +121,9 @@ STEP 2 — ROWS: read the table cell by cell, row by row. For each test provide:
   that THIS entry's value came from the correct cell. Add it ONLY for a cell you
   had to guess at (blurry, overlapping columns, an unclear digit). Omit it
   entirely for cells you read cleanly — do not pad every entry with 1.0.
+  Use the whole scale honestly: 0.9 = a small doubt, 0.7 = readable but not
+  certain, 0.4 = a real guess. Anything below 0.5 is shown to the user for
+  review, so never round a genuine guess up to avoid the review.
 
 THE REFERENCE COLUMN MUST NEVER BE MIXED UP WITH A RESULT COLUMN:
 - reference_range comes ONLY from the column whose role is "reference".
@@ -148,8 +151,8 @@ Also extract NON-NUMERIC findings from the report's WRITTEN TEXT (not the numeri
 - source_excerpt: a short verbatim snippet from the report the finding came from (null if none)
 Return an empty "artifacts" list if the report contains no such written-text findings.
 
-Return ONLY valid JSON matching this structure, no markdown or explanation:
-{"patient_name": "... or null", "report_date": "... or null", "panel_type": "... or null", "columns": [{"index": 0, "header": "...", "role": "name", "result_date": null}, {"index": 1, "header": "02.05.2024", "role": "result", "result_date": "2024-05-02"}, {"index": 2, "header": "Referenzbereich", "role": "reference", "result_date": null}], "entries": [{"name": "...", "value": number or null, "unit": "... or null", "reference_range": "... or null", "column_index": 1, "confidence": 0.4}], "artifacts": [{"category": "...", "text": "...", "source_excerpt": "... or null"}]}"""
+Return ONLY valid JSON matching this structure, no markdown or explanation — the example entry below is a CLEAN read, so it carries no "confidence" field (add one only for a guessed cell, as described above):
+{"patient_name": "... or null", "report_date": "... or null", "panel_type": "... or null", "columns": [{"index": 0, "header": "...", "role": "name", "result_date": null}, {"index": 1, "header": "02.05.2024", "role": "result", "result_date": "2024-05-02"}, {"index": 2, "header": "Referenzbereich", "role": "reference", "result_date": null}], "entries": [{"name": "...", "value": number or null, "unit": "... or null", "reference_range": "... or null", "column_index": 1}], "artifacts": [{"category": "...", "text": "...", "source_excerpt": "... or null"}]}"""
 
 EXTRACTION_SYSTEM_PROMPT_BATCH = """You are a medical data extraction assistant. Your task is to extract structured data from lab report PDF page images. You will receive multiple page images in a single request.
 
@@ -184,6 +187,9 @@ STEP 2 — ROWS: read that page's table cell by cell, row by row. For each test 
   that THIS entry's value came from the correct cell. Add it ONLY for a cell you
   had to guess at (blurry, overlapping columns, an unclear digit). Omit it
   entirely for cells you read cleanly — do not pad every entry with 1.0.
+  Use the whole scale honestly: 0.9 = a small doubt, 0.7 = readable but not
+  certain, 0.4 = a real guess. Anything below 0.5 is shown to the user for
+  review, so never round a genuine guess up to avoid the review.
 
 THE REFERENCE COLUMN MUST NEVER BE MIXED UP WITH A RESULT COLUMN:
 - reference_range comes ONLY from the column whose role is "reference".
@@ -212,8 +218,8 @@ Also extract NON-NUMERIC findings from each page's WRITTEN TEXT (not the numeric
 - source_excerpt: a short verbatim snippet from the report the finding came from (null if none)
 Return an empty "artifacts" list for a page with no such findings.
 
-Return ONLY valid JSON matching this structure, no markdown or explanation:
-{"pages": [{"page_index": 0, "patient_name": "... or null", "report_date": "... or null", "panel_type": "... or null", "columns": [{"index": 0, "header": "...", "role": "name", "result_date": null}, {"index": 1, "header": "02.05.2024", "role": "result", "result_date": "2024-05-02"}, {"index": 2, "header": "Referenzbereich", "role": "reference", "result_date": null}], "entries": [{"name": "...", "value": number or null, "unit": "... or null", "reference_range": "... or null", "column_index": 1, "confidence": 0.4}], "artifacts": [{"category": "...", "text": "...", "source_excerpt": "... or null"}]}]}"""
+Return ONLY valid JSON matching this structure, no markdown or explanation — the example entry below is a CLEAN read, so it carries no "confidence" field (add one only for a guessed cell, as described above):
+{"pages": [{"page_index": 0, "patient_name": "... or null", "report_date": "... or null", "panel_type": "... or null", "columns": [{"index": 0, "header": "...", "role": "name", "result_date": null}, {"index": 1, "header": "02.05.2024", "role": "result", "result_date": "2024-05-02"}, {"index": 2, "header": "Referenzbereich", "role": "reference", "result_date": null}], "entries": [{"name": "...", "value": number or null, "unit": "... or null", "reference_range": "... or null", "column_index": 1}], "artifacts": [{"category": "...", "text": "...", "source_excerpt": "... or null"}]}]}"""
 
 # Second pass over an already-extracted page: the model sees the page image
 # AGAIN plus its own previous output and only has to judge whether each value

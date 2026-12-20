@@ -241,6 +241,18 @@ class DataPoint(Base):
     # "missing_column_index", "undeclared_layout", "malformed_value",
     # "low_confidence", "validator_error") — shown in the Mapping tab badge.
     review_reason = Column(String(60), nullable=True)
+    # The model's self-reported confidence (0..1) that THIS value came from the
+    # right cell, kept verbatim from the extraction entry. NULL means the model
+    # did not report one — an honest "unknown", NOT a clean read: confidence is
+    # opt-in, so absence carries no information either way. Persisted so the
+    # Mapping tab can show the number beside the source page and a later review
+    # pass can rank rows without re-parsing Report.raw_text.
+    confidence = Column(Float, nullable=True)
+    # The value exactly as the model printed it, before numeric coercion
+    # ("13,18", "13.18.5", "negativ"). Kept so a review shows the SAME text the
+    # scan shows beside the parsed number — and so a malformed reading stays
+    # recoverable after the row is re-saved.
+    value_raw = Column(String(120), nullable=True)
 
     report = relationship("Report", back_populates="data_points")
     risk_flags = relationship("RiskFlag", back_populates="data_point", cascade="all, delete-orphan")
@@ -697,6 +709,10 @@ def _migrate_data_point_review(engine):
         ddls.append("ALTER TABLE data_points ADD COLUMN needs_review BOOLEAN DEFAULT 0 NOT NULL")
     if "review_reason" not in columns:
         ddls.append("ALTER TABLE data_points ADD COLUMN review_reason VARCHAR(60)")
+    if "confidence" not in columns:
+        ddls.append("ALTER TABLE data_points ADD COLUMN confidence FLOAT")
+    if "value_raw" not in columns:
+        ddls.append("ALTER TABLE data_points ADD COLUMN value_raw VARCHAR(120)")
     with engine.connect() as conn:
         for ddl in ddls:
             conn.execute(text(ddl))

@@ -1,10 +1,10 @@
 # Implementation plan — extraction safety and human review
 
-Status: **Phase 1 complete; Phase 2 in progress (2.1-2.2 done)**  
+Status: **Phase 1 complete; Phase 2 in progress (2.1-2.3 done)**  
 Baseline: `54dce3c`  
 Last updated: 2026-12-20  
 Phase 1 verification: **516 tests, 0 failures, 3 skipped** in both required orders.  
-Step 2.2 verification: **530 tests, 0 failures, 3 skipped** in both required orders.
+Step 2.3 verification: **535 tests, 0 failures, 3 skipped** in both required orders.
 
 This plan is the resumable source of truth. Update the phase/step status after each completed unit of work. Local commits are made at phase boundaries; do not commit unrelated user changes.
 
@@ -40,7 +40,7 @@ Status: **complete**
 
 ## Phase 2 — Fail-safe extraction validation
 
-Status: **in progress** (2.1-2.2 complete)
+Status: **in progress** (2.1-2.3 complete)
 
 - [x] **2.1 Multi-column validation**
   - Add stable extraction-entry identity.
@@ -52,7 +52,7 @@ Status: **in progress** (2.1-2.2 complete)
   - Distinguish qualitative values from parse failures.
   - Create findings for malformed values instead of silently storing `None`.
   - Record validator exceptions and quarantine affected rows.
-- [ ] **2.3 Confidence handling**
+- [x] **2.3 Confidence handling**
   - Persist confidence, raw reading, and validation/review status.
   - Treat missing/unparseable confidence as unknown, not clean.
   - Remove contradictory confidence examples from prompts.
@@ -111,8 +111,9 @@ Status: **not started**
 
 ## Resume notes
 
-- Current phase: **Phase 2 — fail-safe extraction validation** (2.1-2.2 complete, committed locally).
-- Next action: step 2.3 — persist confidence/raw reading/validation status on DataPoint; treat missing/unparseable confidence as unknown (not clean); remove contradictory `"confidence": 0.4` examples from both extraction prompts in llm_client.py; quarantine low-confidence rows (reason "low_confidence").
+- Current phase: **Phase 2 — fail-safe extraction validation** (2.1-2.3 complete, committed locally).
+- Next action: step 2.4 — second-pass audit (`llm_jobs._job_verify_extraction`): stop blanket `skip_dp_ids` for all pending extraction findings (allow independent audit evidence for acknowledge/low-confidence rows; skip only duplicate machine-fix proposals); delete/replace verify findings ONLY for successfully audited reports (preserve old findings for failed scopes); report failed audit coverage as error/partial, not done.
+- Step 2.3 delivered: `DataPoint.confidence`/`value_raw` (+ migration in `_migrate_data_point_review`); check (C) low confidence now quarantines (reason "low_confidence", threshold kept at 0.5); both extraction prompts: JSON example is a clean read WITHOUT `"confidence"` (the old `0.4` example anchored the model) + honest-scale prose (0.9/0.7/0.4, below 0.5 shown for review); unreported confidence stays NULL = unknown, never treated as clean; Mapping tab shows a Confidence % column; reprocess snapshot/restore carries both fields; `TestConfidencePersistence` (5 tests, registered). NOTE: memory note `confidence-threshold.md` described a 0.8 threshold + prompt fix that was never committed (lost work) — memory corrected; threshold deliberately kept at 0.5.
 - Step 2.2 delivered: extractor check (M) malformed value (digits in `value_raw`, unparseable, not range-shaped, not a semi-quantitative `\d+\+` grade) → category "value" / acknowledge / quarantine "malformed_value"; validator crash in `_column_findings` no longer swallowed — quarantines the page (reason "validator_error"), records a `validation_error` finding, and appends to `errors` so the job reports partial; `cat_validation_error` label; `TestMalformedAndValidatorErrors` (5 tests, registered).
 - Step 2.1 delivered: `DataPoint.entry_uid`/`needs_review`/`review_reason` (+ migration `_migrate_data_point_review`), extractor checks (8) duplicate (name,column_index), (9) missing column_index with ≥2 result cols, (10) undeclared layout with duplicate marker — each with a `quarantine` reason; quarantine plumbing in `database.py` (`_clear_review_for_data_points` on dismiss/apply/hand-edit), exclusion filters in `ui/queries.py`, `analyzer.py`, `ui/helpers.py`, `ui/tabs/chat.py`, `llm_jobs.py`; 🔍 badge in Mapping tab; `TestMultiColumnValidation` (9 tests, registered in the explicit suite).
 - Phase 1 commit: local phase-boundary commit; see `git log` for its hash.
