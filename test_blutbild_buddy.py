@@ -421,10 +421,13 @@ class TestTwoPhaseExtraction(unittest.TestCase):
         pdf_dir = _fixture_pdf_dir(1)
         with patch("extractor.REPORTS_DIR", str(pdf_dir)):
             processed, errors = process_new_pdfs(self.session)
-        # Extraction is committed regardless; a failed normalization chunk is
-        # swallowed and keeps the deterministic resolution.
+        # Extraction is committed regardless; a failed normalization chunk
+        # keeps the deterministic resolution — but it is SURFACED now (phase
+        # 2.5): the old code swallowed it and the run looked clean.
         self.assertEqual(len(processed), 1)
         self.assertTrue(self.session.query(database.DataPoint).all())
+        self.assertTrue(errors, "a failed normalization chunk must be reported")
+        self.assertIn("boom", errors[0])
 
     @patch("extractor.extract_page")
     @patch("extractor.normalize_names")
@@ -448,6 +451,93 @@ class TestTwoPhaseExtraction(unittest.TestCase):
         for dp in dps:
             self.assertEqual(dp.canonical_name, "eGFR (CKD-EPI)")
             self.assertEqual(dp.unit, "ml/min")  # cleaned at ingestion
+
+    @patch("extractor.extract_page")
+    @patch("extractor.normalize_names")
+    @patch("extractor.extract_pages_batch")
+    def test_batch_order_error_retries_page_by_page(self, mock_batch, mock_norm, mock_extract):
+        """Phase 2.5: a batch whose response can't be mapped back to the page
+        images (LLMBatchOrderError) is retried ONE PAGE PER CALL instead of
+        failing the report — a single-page call needs no index, so the page
+        data is still recoverable; only the batching is lost."""
+        from schemas import ExtractedPage, NormalizationMapping
+        from llm_client import LLMBatchOrderError
+        mock_batch.side_effect = LLMBatchOrderError("no page_index")
+        mock_extract.side_effect = lambda llm, img, **kw: ExtractedPage(
+            patient_name="Retry", report_date="2024-01-01", panel_type=None,
+            entries=[{"name": "Hämoglobin", "value": 15.0, "unit": "g/dl",
+                      "reference_range": "14-18"}])
+        mock_norm.return_value = NormalizationMapping(mappings=[])
+        from extractor import process_new_pdfs
+        pdf_dir = _fixture_pdf_dir(1)  # 2 pages per fixture PDF
+        with patch("extractor.REPORTS_DIR", str(pdf_dir)):
+            processed, errors = process_new_pdfs(self.session)
+        self.assertEqual(errors, [])
+        self.assertEqual(len(processed), 1)
+        # The batch failed once, then each of the 2 pages was extracted singly.
+        self.assertEqual(mock_batch.call_count, 1)
+        self.assertEqual(mock_extract.call_count, 2)
+        self.assertTrue(self.session.query(database.DataPoint).all())
+
+    @patch("extractor.extract_page")
+    @patch("extractor.normalize_names")
+    @patch("extractor.extract_pages_batch")
+    def test_unresolved_marker_surfaces_note(self, mock_batch, mock_norm, mock_extract):
+        """A marker the registry never resolves (no mapping) is reported as an
+        informational note, not an error — the Mapping tab is the recovery path."""
+        from schemas import ExtractedPage, NormalizationMapping
+        page = {"patient_name": "Unreg", "report_date": "2024-01-01", "panel_type": None,
+                "entries": [{"name": "ZzzExoticMarker", "value": 1.0, "unit": "x",
+                             "reference_range": None}]}
+        mock_batch.side_effect = lambda llm, pages, **kw: [ExtractedPage(**page) for _ in pages]
+        mock_norm.return_value = NormalizationMapping(mappings=[])
+        from extractor import process_new_pdfs
+        pdf_dir = _fixture_pdf_dir(1)
+        notes: list[str] = []
+        with patch("extractor.REPORTS_DIR", str(pdf_dir)):
+            processed, errors = process_new_pdfs(self.session, notes_out=notes)
+        self.assertEqual(errors, [])  # an unresolved marker is NOT an error
+        self.assertTrue(notes, "an unresolved marker must produce a note")
+        self.assertIn("ZzzExoticMarker", notes[0])
+
+    @patch("extractor.extract_page")
+    @patch("extractor.normalize_names")
+    @patch("extractor.extract_pages_batch")
+    def test_rename_exposing_unit_error_creates_set_unit_finding(self, mock_batch, mock_norm, mock_extract):
+        """Phase 2.5: a phase-2 rename can newly expose a unit category error.
+
+        Phase 1's unit guard stays silent on an UNREGISTERED name (no registry
+        units to contradict), so a row kept verbatim as 'FooEnzym' in 'mg/dl'
+        is never flagged. When the LLM then maps it onto 'ALT (GPT)' (an enzyme
+        measured in U/l), 'mg/dl' becomes a category error for the NEW name —
+        the pass must re-run the guard and record a set_unit finding."""
+        from schemas import ExtractedPage, NormalizationMapping
+        page = {"patient_name": "RenameUnit", "report_date": "2024-01-01", "panel_type": None,
+                "entries": [{"name": "FooEnzym", "value": 33.0, "unit": "mg/dl",
+                             "reference_range": None}]}
+        mock_batch.side_effect = lambda llm, pages, **kw: [ExtractedPage(**page) for _ in pages]
+        mock_norm.return_value = NormalizationMapping(mappings=[
+            {"original": "FooEnzym", "unit": "mg/dl", "canonical": "ALT (GPT)"}])
+        from extractor import process_new_pdfs
+        pdf_dir = _fixture_pdf_dir(1)
+        with patch("extractor.REPORTS_DIR", str(pdf_dir)):
+            processed, errors = process_new_pdfs(self.session, lang="de")
+        self.assertEqual(errors, [])
+        dps = self.session.query(database.DataPoint).all()
+        self.assertTrue(dps)
+        for dp in dps:
+            self.assertEqual(dp.canonical_name, "ALT (GPT)")  # renamed
+        findings = self.session.query(database.DataQualityFinding).filter(
+            database.DataQualityFinding.action == "set_unit").all()
+        # One finding per renamed row (the fixture PDF has 2 pages).
+        self.assertTrue(findings)
+        flagged_ids = set()
+        for finding in findings:
+            self.assertEqual(finding.category, "unit")
+            self.assertEqual(finding.source, "extraction")
+            self.assertEqual(json.loads(finding.params_json)["unit"], "U/l")
+            flagged_ids.update(json.loads(finding.data_point_ids))
+        self.assertEqual(flagged_ids, {dp.id for dp in dps})
 
 
 class TestAnalyzer(unittest.TestCase):
@@ -3180,12 +3270,24 @@ class TestBatchPageVerification(unittest.TestCase):
         results = extract_pages_batch(mock_llm, ["a", "b", "c"])
         self.assertEqual([p.page_index for p in results], [0, 1, 2])
 
-    def test_no_index_matching_count_ok(self):
-        """No page_index at all is tolerated when the count matches exactly."""
-        from llm_client import extract_pages_batch
+    def test_no_index_multi_page_raises(self):
+        """Phase 2.5: a MULTI-page response without page_index is rejected —
+        trusting positional order is exactly the silent page-swap this check
+        exists to prevent (a model that answers the images out of order is
+        indistinguishable from a correct answer). The caller retries
+        page-by-page, where order cannot lie."""
+        from llm_client import extract_pages_batch, LLMBatchOrderError
         mock_llm = _MockLLM(self._pages_json([0, 1], with_index=False))
-        results = extract_pages_batch(mock_llm, ["b64a", "b64b"])
-        self.assertEqual(len(results), 2)
+        with self.assertRaises(LLMBatchOrderError):
+            extract_pages_batch(mock_llm, ["b64a", "b64b"])
+
+    def test_no_index_single_page_ok(self):
+        """A single-page response needs no index — the mapping is trivially
+        safe, so it stays accepted (the page-by-page retry path relies on it)."""
+        from llm_client import extract_pages_batch
+        mock_llm = _MockLLM(self._pages_json([0], with_index=False))
+        results = extract_pages_batch(mock_llm, ["b64a"])
+        self.assertEqual(len(results), 1)
 
     def test_no_index_wrong_count_raises(self):
         from llm_client import extract_pages_batch, LLMResponseError
@@ -4201,6 +4303,34 @@ class TestLlmJobs(unittest.TestCase):
         stored = database.get_llm_job(self.session, job.id)
         self.assertEqual(stored.status, "error")
         self.assertIn("patient missing", stored.result_text or "")
+
+    def test_process_pdfs_partial_is_not_reported_as_done(self):
+        """Phase 2.5: a run that processed some PDFs but hit errors returns
+        level "warning" → job status "partial", NOT a green "done"."""
+        import llm_jobs
+        with patch.object(llm_jobs, "process_new_pdfs",
+                          return_value=(["ok.pdf"], ["bad.pdf: boom"])), \
+             patch.object(llm_jobs, "refresh_risk_flags", return_value=0), \
+             patch.object(llm_jobs, "_auto_summary"):
+            job = llm_jobs.submit_job(
+                "process_pdfs", "job_kind_process_pdfs",
+                params={"patient_id": self.patient.id}, runner=llm_jobs._run_job,
+            )
+        self.session.expire_all()
+        stored = database.get_llm_job(self.session, job.id)
+        self.assertEqual(stored.status, "partial")
+        self.assertIn("bad.pdf: boom", stored.result_text or "")
+
+    def test_partial_status_is_clearable_as_finished(self):
+        """A "partial" job is a finished state — clear_finished must remove it."""
+        j = database.create_llm_job(self.session, "process_pdfs", "partial job")
+        j.status = "partial"
+        self.session.commit()
+        jid = j.id
+        n = database.clear_finished_llm_jobs(self.session)
+        self.assertGreaterEqual(n, 1)
+        self.session.expire_all()
+        self.assertIsNone(database.get_llm_job(self.session, jid))
 
     def test_mark_stale_llm_jobs_interrupted(self):
         import llm_jobs
@@ -5880,9 +6010,10 @@ class TestDataQualityJob(unittest.TestCase):
             )
         self.session.expire_all()
         stored = database.get_llm_job(self.session, job.id)
-        # A partial failure still completes the job (status "done") but the
-        # result text carries the German partial message + the error line.
-        self.assertEqual(stored.status, "done")
+        # A partial failure completes the job but is NOT a clean success —
+        # status "partial" (the old mapping showed it as a green "done"),
+        # and the result text carries the German partial message + error line.
+        self.assertEqual(stored.status, "partial")
         self.assertIn("fehlgeschlagen", stored.result_text or "")
         self.assertIn("B: boom", stored.result_text or "")
         rows = database.get_data_quality_findings(self.session, self.patient.id)
@@ -6164,7 +6295,8 @@ class TestDataQualityDeterministicMerge(unittest.TestCase):
     def test_failed_duplicate_check_still_finds_duplicates(self):
         """A crashing LLM call must not hide a duplicate — only add an error line."""
         stored = self._run(duplicate_exc=RuntimeError("boom"))
-        self.assertEqual(stored.status, "done")
+        # Findings were produced, but a check failed → honest "partial", not "done".
+        self.assertEqual(stored.status, "partial")
         self.assertIn("Duplikat-Check: boom", stored.result_text or "")
         self.assertEqual(
             {f.biomarker for f in self._merge_findings()},

@@ -17,7 +17,10 @@ from database import (
     list_pending_uploads, remove_pending_upload,
 )
 from pdf_processor import pdf_to_base64_jpeg, file_hash
-from llm_client import _build_client, extract_page, extract_pages_batch, is_job_aborted, normalize_names
+from llm_client import (
+    _build_client, extract_page, extract_pages_batch, is_job_aborted,
+    normalize_names, LLMBatchOrderError,
+)
 from schemas import bare_number, looks_like_range, parse_range_parts
 from translations import t, _get_lang
 
@@ -521,6 +524,24 @@ def _column_findings(
 _NORMALIZE_CHUNK = 40  # deduplicated name entries per normalization LLM call
 
 
+def _unresolved_canonical_names(dps, registry: dict) -> list[str]:
+    """Canonical names among ``dps`` the registry does not know.
+
+    Mirrors the Mapping tab's ``_unregistered_markers`` tiers: a name counts
+    as registered when ``resolve_canonical`` matches it (exact canonical or
+    alias) OR its base name (unit suffix in parens stripped) matches a
+    canonical's base. Unregistered markers have no default ref range and are
+    invisible to risk detection, so the job result must name them.
+    """
+    bases = {_canonical_base(c).lower() for c in registry}
+    return sorted({
+        dp.canonical_name for dp in dps
+        if dp.canonical_name
+        and not resolve_canonical(dp.canonical_name, registry=registry)
+        and _canonical_base(dp.canonical_name).lower() not in bases
+    })
+
+
 def _extract_report_pages(llm, b64_pages: list[str], batch_size: int) -> list:
     """Extract every page of ONE report.
 
@@ -530,21 +551,35 @@ def _extract_report_pages(llm, b64_pages: list[str], batch_size: int) -> list:
     batching is both cheaper and faster, so it is the default.
     ``batch_size`` >= 1 → that many pages per call, for models that choke on
     many images at once. A one-page report always uses the single-page call.
+
+    A batch whose response cannot be mapped back to the page images
+    (``LLMBatchOrderError``: no page_index, or a short/duplicate/mismatched
+    set) is retried page-by-page instead of failing the report: a single-page
+    call needs no index, so the page data is still recoverable — only the
+    batching is. Every other error propagates unchanged.
     """
     if len(b64_pages) == 1:
         return [extract_page(llm, b64_pages[0])]
     if batch_size <= 0 or batch_size >= len(b64_pages):
-        return extract_pages_batch(llm, b64_pages)
+        try:
+            return extract_pages_batch(llm, b64_pages)
+        except LLMBatchOrderError:
+            return [extract_page(llm, b64) for b64 in b64_pages]
     results: list = []
     for i in range(0, len(b64_pages), batch_size):
-        results.extend(extract_pages_batch(llm, b64_pages[i:i + batch_size]))
+        chunk = b64_pages[i:i + batch_size]
+        try:
+            results.extend(extract_pages_batch(llm, chunk))
+        except LLMBatchOrderError:
+            results.extend(extract_page(llm, b64) for b64 in chunk)
     return results
 
 
 def _apply_global_normalization(
     session: SASession, llm, entries: list[dict], report_ids: list[int],
     registry: dict, canonical_names: list[str], progress_callback=None,
-) -> int:
+    lang: str | None = None,
+) -> tuple[int, list[str], list[str]]:
     """Map extracted names to canonical names in bounded GLOBAL LLM calls.
 
     Runs AFTER every report has been extracted and committed, so no single
@@ -554,11 +589,32 @@ def _apply_global_normalization(
     every entry of every report in one request, which grows unbounded with the
     number of PDFs and times out). Data points whose canonical name changes get
     a reference range that came from the registry default re-derived, and their
-    abnormality flag recomputed. Returns the number of updated data points.
+    abnormality flag recomputed.
+
+    Returns ``(changed, errors, unresolved)``:
+      * ``changed``  — number of data points renamed by the mapping pass.
+      * ``errors``   — one line per FAILED normalization chunk. A failed chunk
+        keeps that chunk's deterministic resolution (strictly better than
+        losing the whole run), but the caller must surface it: silently
+        swallowing it let a dead LLM masquerade as a clean run while every
+        name stayed unresolved.
+      * ``unresolved`` — canonical names still unknown to the registry after
+        the pass (no default ref range, invisible to risk detection). Not an
+        error — an informational note for the job result; the Mapping tab is
+        the recovery path.
+
+    A rename can newly expose a unit category error: the phase-1 guard ran
+    against the OLD name — often an unregistered verbatim name, where it stays
+    silent by design — so after the pass the unit guard is re-run on every
+    renamed row and a matching ``set_unit`` finding is recorded (the same
+    shape the extractor's check (U) produces).
     """
+    if lang is None:
+        lang = _get_lang()
     if not entries or not report_ids:
-        return 0
+        return 0, [], []
     mappings: list[dict] = []
+    norm_errors: list[str] = []
     n_chunks = (len(entries) + _NORMALIZE_CHUNK - 1) // _NORMALIZE_CHUNK
     for ci in range(0, len(entries), _NORMALIZE_CHUNK):
         if is_job_aborted():
@@ -574,15 +630,41 @@ def _apply_global_normalization(
                 llm, entries[ci:ci + _NORMALIZE_CHUNK], canonical_names, registry=registry
             )
             mappings.extend(norm.mappings)
-        except Exception:
+        except Exception as exc:
             # A failed chunk keeps that chunk's deterministic resolution —
-            # strictly better than losing the whole run.
-            continue
-    if not mappings:
-        return 0
+            # strictly better than losing the whole run. But it is NOT a
+            # success: record it so the job reports partial, not green.
+            norm_errors.append(f"chunk {chunk_no}/{n_chunks}: {exc}")
 
-    changed = 0
     dps = session.query(DataPoint).filter(DataPoint.report_id.in_(report_ids)).all()
+    # Names still unknown to the registry after the whole pass — the LLM
+    # mapping (if any) did not resolve them either. Informational: these rows
+    # have no default ref range and are invisible to risk detection until the
+    # user registers or renames them (Mapping tab). Computed even when the
+    # mapping produced nothing — a dead LLM is exactly when names stay stuck.
+    unresolved = _unresolved_canonical_names(dps, registry)
+    if not mappings:
+        return 0, norm_errors, unresolved
+    # Report → patient map for any finding this pass records.
+    patient_by_report = {
+        r.id: r.patient_id
+        for r in session.query(Report).filter(Report.id.in_(report_ids)).all()
+    }
+    # Rows a pending finding already targets with set_unit — no duplicates.
+    already_flagged: set[int] = set()
+    for f in (
+        session.query(DataQualityFinding)
+        .filter(DataQualityFinding.report_id.in_(report_ids),
+                DataQualityFinding.status == "pending",
+                DataQualityFinding.action == "set_unit")
+        .all()
+    ):
+        try:
+            already_flagged.update(json.loads(f.data_point_ids) if f.data_point_ids else [])
+        except (json.JSONDecodeError, TypeError):
+            pass
+    unit_findings: list[DataQualityFinding] = []
+    changed = 0
     for dp in dps:
         if not dp.original_name:
             continue
@@ -608,12 +690,39 @@ def _apply_global_normalization(
             dp.ref_low, dp.ref_high = n_low, n_high
         dp.is_abnormal = _is_value_abnormal(dp.value, dp.ref_low, dp.ref_high)
         changed += 1
-    if changed:
+        # Re-run the unit category guard against the NEW name. Phase 1 ran it
+        # against the old name — for an unregistered verbatim name it stays
+        # silent by design (no registry units to contradict), so a row the LLM
+        # has just mapped onto a real marker can carry a unit that is a
+        # category error for that marker and never got flagged. Same shape as
+        # the extractor's check (U); never applied silently.
+        if (dp.unit and dp.id not in already_flagged
+                and not unit_known_for_marker(new_canon, dp.unit, registry)):
+            reg_units = list((registry.get(new_canon) or {}).get("units") or [])
+            if reg_units:
+                unit_findings.append(DataQualityFinding(
+                    patient_id=patient_by_report.get(dp.report_id),
+                    category="unit", target_type="data_point",
+                    biomarker=new_canon, report_id=dp.report_id,
+                    data_point_ids=json.dumps([dp.id]),
+                    description=t("dq_unit_mismatch", lang=lang,
+                                  name=new_canon, unit=dp.unit,
+                                  expected=", ".join(reg_units)),
+                    action="set_unit",
+                    params_json=json.dumps({"unit": reg_units[0]}),
+                    source="extraction", status="pending",
+                ))
+                already_flagged.add(dp.id)
+    # Recompute after the rename loop (it mutates dp.canonical_name in place),
+    # so a name the LLM DID resolve no longer shows as unresolved.
+    unresolved = _unresolved_canonical_names(dps, registry)
+    if changed or unit_findings:
+        session.add_all(unit_findings)
         session.commit()
-    return changed
+    return changed, norm_errors, unresolved
 
 
-def process_new_pdfs(session: SASession, progress_callback=None, dpi: int | None = None, batch_size: int | None = None, force: bool = False, only_files: set[str] | None = None, lang: str | None = None, patient_id: int | None = None) -> tuple[list[str], list[str]]:
+def process_new_pdfs(session: SASession, progress_callback=None, dpi: int | None = None, batch_size: int | None = None, force: bool = False, only_files: set[str] | None = None, lang: str | None = None, patient_id: int | None = None, notes_out: list[str] | None = None) -> tuple[list[str], list[str]]:
     """Process the PDFs waiting for extraction.
 
     Two phases, so no single LLM request grows with the number of PDFs:
@@ -666,6 +775,10 @@ def process_new_pdfs(session: SASession, progress_callback=None, dpi: int | None
     Returns:
         (processed, errors) — processed is a list of filenames, errors a list
         of "filename: message" strings. Per-PDF failures never abort the rest.
+        A failed normalization chunk appears here too — the run is partial,
+        not clean. ``notes_out``: optional list the caller passes to receive
+        informational notes (e.g. markers still unregistered after
+        normalization) that belong in the job result text, not in ``errors``.
 
     A patient-scoped request must resolve its patient before any files are
     selected. A deleted patient must never turn into the legacy folder scan or
@@ -1075,10 +1188,19 @@ def process_new_pdfs(session: SASession, progress_callback=None, dpi: int | None
     # Phase 2 — global name normalization in bounded LLM calls (see helper).
     if new_report_ids and not is_job_aborted():
         try:
-            _apply_global_normalization(
+            _changed, norm_errors, unresolved = _apply_global_normalization(
                 session, llm, list(pending_entries.values()), new_report_ids,
                 registry, canonical_names, progress_callback=progress_callback,
+                lang=lang,
             )
+            # A failed normalization chunk is a real (partial) failure: the
+            # affected names keep their deterministic resolution, but the run
+            # must not look green. (The old code swallowed every chunk error.)
+            errors.extend(norm_errors)
+            if unresolved and notes_out is not None:
+                notes_out.append(t("msg_norm_unresolved", lang=lang,
+                                   names=", ".join(unresolved[:10]),
+                                   n=len(unresolved)))
         except Exception as exc:
             # Normalization is a refinement on top of already-committed data —
             # never fail the whole run for it.

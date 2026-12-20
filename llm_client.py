@@ -22,6 +22,16 @@ class LLMResponseError(ValueError):
     pass
 
 
+class LLMBatchOrderError(LLMResponseError):
+    """A multi-page batch response cannot be mapped back to the requested
+    page images (no page_index, or a short/duplicate/mismatched set).
+
+    Distinct from a plain response error so callers can recover by retrying
+    the same pages one per call — a single-page response needs no index.
+    """
+    pass
+
+
 # ── Job abort (user-initiated cancellation from the LLM-Jobs tab) ────────────
 # Per-job abort set: the UI calls request_job_abort(job_id); worker threads
 # check is_job_aborted() between steps, and _abort_timeout() cuts an in-flight
@@ -378,35 +388,44 @@ def extract_pages_batch(llm: OpenAI, page_images: list[Image.Image] | list[str],
     # we require the returned indices to be exactly 0..N-1 with no repeats.
     expected = list(range(len(page_images)))
     indices = [p.page_index for p in results]
+    if not results:
+        raise LLMResponseError(
+            f"Batch page extraction returned no pages at all "
+            f"(requested {len(page_images)})."
+        )
     if all(idx is None for idx in indices):
-        # No page_index at all: only accept when the count matches exactly,
-        # trusting positional order. Anything else is unverifiable → error.
-        if len(results) != len(page_images):
-            raise LLMResponseError(
-                f"Batch page extraction incomplete: requested {len(page_images)} pages, "
-                f"got {len(results)} (no page_index provided to verify). "
-                f"Refusing to continue with partial data — retry or use batch size 1."
+        # No page_index at all. For a SINGLE page the positional mapping is
+        # trivially safe; for a MULTI-page batch trusting order is exactly the
+        # silent page-swap failure this check exists to prevent (a model that
+        # answers the images in a different order, or drops one and pads with
+        # a duplicate, is indistinguishable from a correct answer here).
+        # Reject so the caller can retry page-by-page, where order cannot lie.
+        if len(page_images) > 1:
+            raise LLMBatchOrderError(
+                f"Batch page extraction returned no page_index for a "
+                f"{len(page_images)}-page request — the response cannot be "
+                f"mapped back to the page images. Refusing to trust "
+                f"positional order."
             )
         return results
     if any(idx is None for idx in indices):
         # Mixed list: some entries carry page_index, some don't — the response
         # cannot be verified positionally, and sorted() would raise TypeError
         # comparing None with int.
-        raise LLMResponseError(
+        raise LLMBatchOrderError(
             f"Batch page extraction returned page_index for only some pages "
-            f"({indices!r}). Refusing to continue with partial data — retry or "
-            f"use batch size 1."
+            f"({indices!r}). Refusing to continue with partial data."
         )
     if len(results) != len(page_images) or sorted(indices) != expected:
         returned = sorted(i for i in indices if i is not None)
         missing = sorted(set(expected) - set(returned))
         extra = sorted(set(returned) - set(expected))
         dupes = sorted({i for i in returned if returned.count(i) > 1})
-        raise LLMResponseError(
+        raise LLMBatchOrderError(
             f"Batch page extraction incomplete: requested {len(page_images)} pages, "
             f"got indices {returned} (missing: {missing}, unexpected: {extra}, "
             f"duplicated: {dupes}). "
-            f"Refusing to continue with partial data — retry or use batch size 1."
+            f"Refusing to continue with partial data."
         )
     # Correct order for downstream positional consumers (extractor maps results
     # back to pages by index).

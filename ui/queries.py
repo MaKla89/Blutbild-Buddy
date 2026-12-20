@@ -479,7 +479,10 @@ def _risk_flags_updated_at(token, patient_id: int):
             .filter(
                 LlmJob.patient_id == patient_id,
                 LlmJob.kind.in_(["refresh_risks", "process_pdfs", "reprocess_pdfs"]),
-                LlmJob.status == "done",
+                # A "partial" extraction job still refreshed the flags for
+                # everything it did process — as truthful a timestamp as a
+                # clean run (the result text names what failed).
+                LlmJob.status.in_(["done", "partial"]),
             )
             .scalar()
         )

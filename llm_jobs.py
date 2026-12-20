@@ -254,7 +254,18 @@ def _run_job(job_id: int, kind_hint: str = "", patient_hint: int | None = None):
             job.status = "interrupted"
             job.result_text = t("job_aborted_note", lang=lang)
         else:
-            job.status = "error" if level == "error" else "done"
+            # "warning" = the work ran but part of it failed (partial
+            # processing, a failed normalization chunk, an incomplete audit).
+            # That is NOT a green "done" — the user must see at a glance that
+            # the result is incomplete. Optional-enrichment kinds (bulk
+            # generation) deliberately return "success" with the partial text
+            # instead: a failed explanation is not a failed operation.
+            if level == "error":
+                job.status = "error"
+            elif level == "warning":
+                job.status = "partial"
+            else:
+                job.status = "done"
             job.result_text = text
             if level == "error":
                 job.error = text
@@ -413,10 +424,11 @@ def _job_process_pdfs(session, cfg, lang, params):
     # folder scan + name-derived attribution.
     patient_id = params.get("patient_id")
 
+    notes: list[str] = []
     processed, errors = process_new_pdfs(
         session, progress_callback=progress,
         dpi=cfg.get("dpi"), batch_size=cfg.get("batch_size"),
-        patient_id=patient_id,
+        patient_id=patient_id, notes_out=notes,
     )
     if is_job_aborted():
         # Partial results are already committed per PDF; skip the follow-up
@@ -437,9 +449,21 @@ def _job_process_pdfs(session, cfg, lang, params):
         _auto_summary(session, patient_id, lang, errors)
 
     if processed and not errors:
-        return "success", t("msg_processed", lang=lang, file_list=", ".join(processed), n=n_risks)
+        text = t("msg_processed", lang=lang, file_list=", ".join(processed), n=n_risks)
+        for note in notes:
+            text += f"\nℹ️ {note}"
+        return "success", text
     if processed:
-        return "warning", t("msg_partial_processing", lang=lang, count=len(processed), errors=len(errors))
+        text = t("msg_partial_processing", lang=lang, count=len(processed), errors=len(errors))
+        # The individual failures belong in the job detail, not just the count —
+        # same as the reprocess job's partial text.
+        for err in errors:
+            text += f"\n⚠️ {err}"
+        for note in notes:
+            text += f"\nℹ️ {note}"
+        # "warning" → job status "partial": some PDFs (or a normalization
+        # chunk) failed — the run is incomplete, not a clean success.
+        return "warning", text
     if errors:
         return "error", "\n".join(errors)
     return "info", t("msg_all_processed", lang=lang)
@@ -926,11 +950,13 @@ def _job_reprocess_pdfs(session, cfg, lang, params):
 
     processed: list[str] = []
     errors: list[str] = []
+    notes: list[str] = []
     try:
         processed, errors = process_new_pdfs(
             session, progress_callback=progress,
             dpi=cfg.get("dpi"), batch_size=cfg.get("batch_size"),
             force=True, only_files=set(target_by_name), patient_id=patient_id,
+            notes_out=notes,
         )
     except Exception as exc:
         # process_new_pdfs builds the LLM client and the registry BEFORE its
@@ -1084,11 +1110,15 @@ def _job_reprocess_pdfs(session, cfg, lang, params):
         parts.append(f"⚠️ {fn}")
     for err in errors[:5]:
         parts.append(f"⚠️ {err}")
+    for note in notes:
+        parts.append(f"ℹ️ {note}")
 
     if (processed and not errors and not diff["missing"] and not restored_reports
             and not missing_files and not changed_files):
         return "success", "\n".join(parts)
     if processed:
+        # "warning" → job status "partial": something failed (a PDF, a
+        # normalization chunk, a missing file) — not a clean run.
         return "warning", "\n".join(parts)
     return "error", "\n".join(parts)
 
@@ -1204,7 +1234,12 @@ def _run_bulk(session, patient_id, llm, items, upsert_field, generate_one):
 def _bulk_result(ok: int, total: int, errors: list[str], success_key: str, lang: str):
     if not errors:
         return "success", t(success_key, lang=lang)
-    level = "warning" if ok else "error"
+    # Deliberately "success" (job stays green "done"), not "warning"/partial:
+    # bulk explanations are optional enrichment, not required validation — a
+    # failed item is visible in the result text, and the operation itself
+    # completed. Required-validation kinds (process/reprocess/verify/check)
+    # return "warning"/"error" so _run_job can mark the job partial/error.
+    level = "success" if ok else "error"
     text = t("msg_bulk_partial", lang=lang, ok=ok, total=total, failed=len(errors))
     for err in errors[:5]:
         text += f"\n⚠️ {err}"

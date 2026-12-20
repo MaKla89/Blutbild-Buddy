@@ -1,6 +1,6 @@
 # Implementation plan — extraction safety and human review
 
-Status: **Phase 1 complete; Phase 2 in progress (2.1-2.4 done)**  
+Status: **Phase 1 complete; Phase 2 in progress (2.1-2.5 done)**  
 Baseline: `54dce3c`  
 Last updated: 2026-12-20  
 Phase 1 verification: **516 tests, 0 failures, 3 skipped** in both required orders.  
@@ -40,7 +40,7 @@ Status: **complete**
 
 ## Phase 2 — Fail-safe extraction validation
 
-Status: **in progress** (2.1-2.4 complete)
+Status: **in progress** (2.1-2.5 complete)
 
 - [x] **2.1 Multi-column validation**
   - Add stable extraction-entry identity.
@@ -62,11 +62,12 @@ Status: **in progress** (2.1-2.4 complete)
   - Preserve previous verify findings for failed pages.
   - Report failed audit coverage as error/partial, not done.
   - Verified: 537 tests, 0 failures, 3 skipped in both required orders.
-- [ ] **2.5 Batching, normalization, and job status**
+- [x] **2.5 Batching, normalization, and job status**
   - Require page indices for multi-page batches or retry page-by-page.
   - Surface normalization failures and unresolved markers.
   - Rerun relevant validation after canonical-name changes.
   - Use error/partial status for failed required validation.
+  - Verified: 543 tests, 0 failures, 3 skipped in both required orders.
 - [ ] **2.6 Phase 2 verification and commit**
   - Run focused and full tests in both orders.
   - Commit Phase 2 changes locally.
@@ -112,8 +113,9 @@ Status: **not started**
 
 ## Resume notes
 
-- Current phase: **Phase 2 — fail-safe extraction validation** (2.1-2.4 complete, committed locally).
-- Next action: step 2.5 — batching, normalization, job status: (a) `llm_client.extract_pages_batch` must reject the positional fallback for multi-page batches (require `page_index`, else retry page-by-page) — UPDATE the test pinning the old behavior (`test_no_index_matching_count_ok`, search for it); (b) `_apply_global_normalization` per-chunk failures are silently swallowed (`except Exception: continue`) — record/surface them; (c) job status "partial": `_run_job` (~line 255 maps level→status), `ui/tabs/llm_jobs.py` transition tuple `("done","error","interrupted")` (~line 132), `translations.py` `job_status_partial`, `database.py` `clear_finished_llm_jobs` status lists — CAREFUL: `test_bulk_job_per_item_isolation` asserts a bulk job with a failed item stays "done".
+- Current phase: **Phase 2 — fail-safe extraction validation** (2.1-2.5 complete, committed locally).
+- Next action: step 2.6 — Phase 2 verification: run both full-suite orders, inspect the final Phase 2 diff (`git log --oneline 54dce3c..HEAD`), consider a brief AGENTS.md note for the new "partial" job status (the Background LLM jobs section documents the `_run_job` level→status mapping), final plan-doc update (Phase 2 complete), commit.
+- Step 2.5 delivered: (a) `llm_client.LLMBatchOrderError(LLMResponseError)` — `extract_pages_batch` now raises when a multi-page batch returns no page indices, mixed indices, or a count/index mismatch (empty `pages` → plain `LLMResponseError`); `extractor._extract_report_pages` catches it on both the whole-report batch and per-chunk batches and retries page-by-page via `extract_page`. Tests: `test_no_index_matching_count_ok` replaced by `test_no_index_multi_page_raises` + `test_no_index_single_page_ok`; `test_batch_order_error_retries_page_by_page`. (b) `_apply_global_normalization` returns `(changed, norm_errors, unresolved)` — a failed normalize chunk is recorded (`chunk k/n: <err>`) and appended to the job's `errors` (→ partial), never swallowed; new `_unresolved_canonical_names` (mirrors the Mapping tab's `_unregistered_markers` tiers) feeds `msg_norm_unresolved` notes through the new `process_new_pdfs(notes_out=)` param → job text `ℹ️` lines (same for reprocess). (c) rename re-validation: after a canonical rename inside `_apply_global_normalization`, `unit_known_for_marker(new_canon, dp.unit, registry)` re-runs and a category error creates a pending `set_unit` finding (`source="extraction"`, deduped against existing pending findings via `already_flagged`) — test `test_rename_exposing_unit_error_creates_set_unit_finding`. (d) Job status "partial": `_run_job` maps work-fn level "warning"→`partial` (was: anything not error → done); `_job_process_pdfs`/`_job_reprocess_pdfs`/`_job_data_quality_check` return "warning" on partial failure (process_pdfs partial text now lists each error, not just the count); `_bulk_result` deliberately keeps "success" (optional enrichment, pinned by `test_bulk_job_per_item_isolation`). UI/plumbing: `job_status_partial` translations, `ui/tabs/llm_jobs.py` transition/flash/render tuples include "partial", `clear_finished_llm_jobs` + `_risk_flags_updated_at` treat it as finished. New tests: `test_process_pdfs_partial_is_not_reported_as_done`, `test_partial_status_is_clearable_as_finished` (TestLlmJobs), partial-status expectations in the two data-quality tests.
 - Step 2.4 delivered: `_job_verify_extraction` — (1) `skip_dp_ids` skips only pending extraction findings WITH a machine fix (`action != "acknowledge"`); acknowledge-flagged rows (low confidence, malformed) now get the auditor's independent evidence; (2) per-scope replacement: `failed_report_ids` + `ok_pages_by_report` track what was actually re-audited; the write phase deletes verify findings only per re-audited page (NULL-source_page findings only when the whole report was re-audited; a render-failed report is skipped entirely) — a failed page never erases last run's findings; (3) any failed page → job level "error" (was "warning" → green done). 2 new tests in `TestVerifyExtraction` (7 total).
 - Step 2.3 delivered: `DataPoint.confidence`/`value_raw` (+ migration in `_migrate_data_point_review`); check (C) low confidence now quarantines (reason "low_confidence", threshold kept at 0.5); both extraction prompts: JSON example is a clean read WITHOUT `"confidence"` (the old `0.4` example anchored the model) + honest-scale prose (0.9/0.7/0.4, below 0.5 shown for review); unreported confidence stays NULL = unknown, never treated as clean; Mapping tab shows a Confidence % column; reprocess snapshot/restore carries both fields; `TestConfidencePersistence` (5 tests, registered). NOTE: memory note `confidence-threshold.md` described a 0.8 threshold + prompt fix that was never committed (lost work) — memory corrected; threshold deliberately kept at 0.5.
 - Step 2.2 delivered: extractor check (M) malformed value (digits in `value_raw`, unparseable, not range-shaped, not a semi-quantitative `\d+\+` grade) → category "value" / acknowledge / quarantine "malformed_value"; validator crash in `_column_findings` no longer swallowed — quarantines the page (reason "validator_error"), records a `validation_error` finding, and appends to `errors` so the job reports partial; `cat_validation_error` label; `TestMalformedAndValidatorErrors` (5 tests, registered).

@@ -2672,7 +2672,7 @@ def get_active_llm_jobs(session: SASession,
 
 def clear_finished_llm_jobs(session: SASession, patient_id: int | None = None,
                             app_only: bool = False) -> int:
-    """Delete finished job rows (done/error/interrupted); returns the count.
+    """Delete finished job rows (done/partial/error/interrupted); returns the count.
 
     User action from the LLM-Jobs tab — keeps the list short. Pending/running
     jobs are never touched. ``patient_id`` restricts the cleanup to one patient's
@@ -2686,7 +2686,7 @@ def clear_finished_llm_jobs(session: SASession, patient_id: int | None = None,
     """
     finished = (
         session.query(LlmJob)
-        .filter(LlmJob.status.in_(["done", "error", "interrupted"]))
+        .filter(LlmJob.status.in_(["done", "partial", "error", "interrupted"]))
     )
     if app_only:
         finished = finished.filter(LlmJob.patient_id.is_(None))
@@ -2714,7 +2714,7 @@ def clear_finished_llm_jobs(session: SASession, patient_id: int | None = None,
         add_chat_message(session, conv_id, "assistant", job.result_text, job_id=job.id)
     result = (
         session.query(LlmJob)
-        .filter(LlmJob.status.in_(["done", "error", "interrupted"]))
+        .filter(LlmJob.status.in_(["done", "partial", "error", "interrupted"]))
     )
     if app_only:
         result = result.filter(LlmJob.patient_id.is_(None))

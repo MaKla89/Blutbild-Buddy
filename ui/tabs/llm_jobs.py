@@ -129,7 +129,7 @@ def _render_jobs(patient_id: int | None = None, app_only: bool = False):
             continue
         if (new_status != old_status
                 and old_status in ("pending", "running")
-                and new_status in ("done", "error", "interrupted")):
+                and new_status in ("done", "partial", "error", "interrupted")):
             job = next(j for j in jobs if j.id == jid)
             if job.kind in DATA_AFFECTING_KINDS or job.kind in _EXTRA_FLASH_KINDS:
                 just_finished.append(job)
@@ -144,10 +144,11 @@ def _render_jobs(patient_id: int | None = None, app_only: bool = False):
         # anything rendered in this run, hence _flash().
         for job in just_finished:
             st.toast(f"{job.label} — {t(f'job_status_{job.status}')}")
-            if job.status == "done":
+            if job.status in ("done", "partial"):
                 # info, not success: the worker's result text already
                 # carries its own nuance (partial failures included) and the
-                # toast above shows the ✅/❌ status.
+                # toast above shows the status icon. A "partial" job's result
+                # text names what failed — flashing it is the whole point.
                 for flash_key in _FINISH_FLASH_KEYS.get(job.kind, ()):
                     _flash(flash_key, "info", job.result_text or job.label)
             elif job.kind in _EXTRA_FLASH_KINDS:
@@ -183,7 +184,7 @@ def _render_job_row(job):
     if job.status in ("pending", "running"):
         pct = (job.progress_current or 0) / 100.0
         st.progress(pct, text=job.progress_message or "")
-    elif job.status == "done":
+    elif job.status in ("done", "partial"):
         if job.result_text:
             st.markdown(job.result_text)
     elif job.status == "error":
