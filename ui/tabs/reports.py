@@ -204,6 +204,9 @@ def render_reports_tab(session, patient):
     total_rows = len(db_reports) + len(unprocessed)
     _plural = "" if total_rows == 1 else ("e" if _get_lang() == "de" else "s")
     st.markdown(f"**{t('heading_reports_list', n=total_rows, plural=_plural)}**")
+    # The caption is the ACTIVE measurement total: data_point_count() excludes
+    # disabled and review-quarantined rows. The table below deliberately uses
+    # administrative all-row counts instead (see dp_counts/artifact_counts).
     caption = t("caption_stats", n=len(db_reports), m=data_point_count(session, patient.id))
     if unprocessed:
         caption += t("caption_stats_unprocessed", n=len(unprocessed))
@@ -219,6 +222,8 @@ def render_reports_tab(session, patient):
         # an unscoped GROUP BY scans the whole data_points table on every rerun
         # of the tab, for numbers only ever read back for these rows.
         _report_ids = [r.id for r in db_reports]
+        # Administrative table counts intentionally include disabled and
+        # needs_review rows; they are not the active total in the caption.
         dp_counts = dict(
             session.query(DataPoint.report_id, func.count(DataPoint.id))
             .filter(DataPoint.report_id.in_(_report_ids))
@@ -285,6 +290,7 @@ def render_reports_tab(session, patient):
                 "biomarker_count": st.column_config.NumberColumn(
                     t("col_biomarker_count"),
                     format="%d",
+                    help=t("help_col_biomarker_count"),
                 ),
                 "artifact_count": st.column_config.NumberColumn(
                     t("col_artifact_count"),
