@@ -124,6 +124,20 @@ def submit_job(kind: str, label_key: str, params: dict | None = None, runner=Non
     """
     if patient_id is None and isinstance(params, dict):
         patient_id = params.get("patient_id")
+    if patient_id is None and kind == "chat_answer" and isinstance(params, dict):
+        # Resolve the same ownership that create_llm_job() uses for the row.
+        # Otherwise the lock is reserved as (chat_answer, None), while the
+        # worker releases (chat_answer, conversation.patient_id), leaking the
+        # original slot after the first answer.
+        conversation_id = params.get("conversation_id")
+        if conversation_id is not None:
+            session = get_session()
+            try:
+                conversation = get_chat_conversation(session, conversation_id)
+                if conversation is not None:
+                    patient_id = conversation.patient_id
+            finally:
+                session.close()
     lock_key = (kind, patient_id)
     with _kind_lock:
         if lock_key in _active_kinds:

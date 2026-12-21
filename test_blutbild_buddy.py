@@ -7324,6 +7324,14 @@ class TestChatPersistence(unittest.TestCase):
         self.assertFalse(database.delete_chat_conversation(self.session, anon.id))
 
     def test_patient_delete_and_merge_handle_conversations(self):
+        # Earlier tests in this shared-database class deliberately leave
+        # pending jobs behind. Finish those fixtures so this test exercises
+        # conversation reassignment, not the separate fail-closed guard for
+        # unresolved legacy jobs (covered by TestPatientIsolation).
+        self.session.query(database.LlmJob).filter(
+            database.LlmJob.status.in_(["pending", "running"])
+        ).update({"status": "interrupted"}, synchronize_session=False)
+        self.session.commit()
         src = database.get_or_create_patient(self.session, "Chat Src")
         tgt = database.get_or_create_patient(self.session, "Chat Tgt")
         conv = database.create_chat_conversation(self.session, src.id, title="src chat")
@@ -10388,6 +10396,16 @@ class TestPatientIsolation(unittest.TestCase):
         self.session.commit()
         return dp
 
+    def _legacy_job(self, kind, status, params=None):
+        """Insert a pre-denormalisation row without create_llm_job's binding."""
+        job = database.LlmJob(
+            kind=kind, label=f"legacy {kind}", status=status, patient_id=None,
+            params_json=json.dumps(params) if params is not None else None,
+        )
+        self.session.add(job)
+        self.session.commit()
+        return job
+
     # ── Pending uploads ──────────────────────────────────────────────────────
 
     def test_pending_upload_binding_and_scoping(self):
@@ -10419,6 +10437,97 @@ class TestPatientIsolation(unittest.TestCase):
         self.assertEqual(delete_result["error"], "active_jobs")
         self.assertIsNotNone(self.session.get(database.Patient, a.id))
         self.assertIsNotNone(self.session.get(database.Patient, b.id))
+
+    def test_active_legacy_job_owner_backfill_is_explicit_only(self):
+        a, _b = self._patient("Alice"), self._patient("Bob")
+        owned = self._legacy_job("process_pdfs", "running", {"patient_id": a.id})
+        missing_patient = self._legacy_job(
+            "process_pdfs", "pending", {"patient_id": 999999})
+        ambiguous = self._legacy_job("process_pdfs", "running", {})
+        finished = self._legacy_job("process_pdfs", "done", {"patient_id": a.id})
+        app_level = self._legacy_job(
+            "test_connection", "running", {"patient_id": a.id})
+
+        self.assertEqual(database.backfill_legacy_job_owners(self.session), 1)
+        self.session.expire_all()
+        self.assertEqual(owned.patient_id, a.id)
+        self.assertIsNone(missing_patient.patient_id)
+        self.assertIsNone(ambiguous.patient_id)
+        # Finished history is not reattributed, and an app-level kind stays
+        # app-level even if its old params happen to contain a patient id.
+        self.assertIsNone(finished.patient_id)
+        self.assertIsNone(app_level.patient_id)
+        self.assertEqual(database.backfill_legacy_job_owners(self.session), 0)
+
+    def test_unresolved_active_legacy_job_blocks_patient_lifecycle(self):
+        a, b = self._patient("Alice"), self._patient("Bob")
+        legacy = self._legacy_job("process_pdfs", "running", {})
+        app_level = self._legacy_job("test_connection", "running")
+
+        # Neither the patient view nor the no-patient view may adopt this
+        # unresolved row as their own; the app-level row remains visible.
+        self.assertEqual(
+            {j.id for j in database.get_active_llm_jobs(self.session, patient_id=a.id)},
+            {app_level.id},
+        )
+        self.assertEqual(
+            {j.id for j in database.get_active_llm_jobs(self.session, app_only=True)},
+            {app_level.id},
+        )
+        self.assertEqual(
+            database._active_job_count_for_patients(self.session, [a.id]), 1)
+        merge_result = database.merge_patients(self.session, a.id, b.id)
+        delete_result = database.delete_patient(self.session, a.id)
+        self.assertEqual(merge_result["error"], "active_jobs")
+        self.assertEqual(delete_result["error"], "active_jobs")
+        self.assertIsNotNone(self.session.get(database.Patient, a.id))
+        self.assertIsNotNone(self.session.get(database.Patient, b.id))
+
+        # A genuine app-level active job does not block patient operations;
+        # the unresolved patient job is no longer active after this change.
+        legacy.status = "done"
+        self.session.commit()
+        self.assertEqual(
+            database._active_job_count_for_patients(self.session, [a.id]), 0)
+
+    def test_legacy_null_jobs_are_hidden_and_not_cleared_by_patient_scope(self):
+        a, b = self._patient("Alice"), self._patient("Bob")
+        own = database.create_llm_job(
+            self.session, "backfill", "own", patient_id=a.id)
+        other = database.create_llm_job(
+            self.session, "backfill", "other", patient_id=b.id)
+        app_level = database.create_llm_job(
+            self.session, "test_connection", "app")
+        legacy = self._legacy_job("process_pdfs", "done", {"patient_id": a.id})
+        ambiguous = self._legacy_job("refresh_risks", "done", {})
+        for job in (own, other, app_level):
+            job.status = "done"
+        self.session.commit()
+        own_id, other_id, app_id = own.id, other.id, app_level.id
+        legacy_id, ambiguous_id = legacy.id, ambiguous.id
+
+        self.assertEqual(
+            {j.id for j in database.list_llm_jobs(self.session, patient_id=a.id)},
+            {own_id, app_id},
+        )
+        self.assertEqual(
+            {j.id for j in database.list_llm_jobs(self.session, app_only=True)},
+            {app_id},
+        )
+        self.assertEqual(
+            database.clear_finished_llm_jobs(self.session, patient_id=a.id), 2)
+        self.session.expire_all()
+        self.assertIsNone(database.get_llm_job(self.session, own_id))
+        self.assertIsNone(database.get_llm_job(self.session, app_id))
+        self.assertIsNotNone(database.get_llm_job(self.session, other_id))
+        # Even a legacy row with explicit params is not finished history that
+        # one patient may disclose to or delete on behalf of another patient.
+        self.assertIsNotNone(database.get_llm_job(self.session, legacy_id))
+        self.assertIsNotNone(database.get_llm_job(self.session, ambiguous_id))
+        self.assertEqual(
+            {j.id for j in database.list_llm_jobs(self.session)},
+            {other_id, legacy_id, ambiguous_id},
+        )
 
     # ── Explicit patient creation (the only UI entry point) ─────────────────
 

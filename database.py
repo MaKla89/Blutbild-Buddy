@@ -383,6 +383,12 @@ class BiomarkerRegistry(Base):
         return f"<BiomarkerRegistry {self.canonical_name}>"
 
 
+# A NULL patient_id is safe to share only for kinds that genuinely operate
+# without patient data. All other NULL rows are legacy/unresolved: they must
+# not be shown to, or cleared by, an arbitrary patient's UI.
+APP_LEVEL_JOB_KINDS = frozenset({"test_connection"})
+
+
 class LlmJob(Base):
     """A background LLM job (see llm_jobs.py).
 
@@ -668,6 +674,7 @@ def init_db():
     _migrate_report_artifacts(engine)
     _migrate_data_point_result_columns(engine)
     _migrate_patient_scoped_jobs(engine)
+    _migrate_legacy_job_ownership(engine)
     _migrate_data_point_corrected(engine)
     _migrate_biomarker_info_unit(engine)
     _migrate_data_point_review(engine)
@@ -1299,11 +1306,11 @@ def _migrate_patient_scoped_jobs(engine):
     carries its patient so the pending-file list is scoped and extraction never
     has to guess an owner from the PDF text.
 
-    Existing job rows are left with ``patient_id`` NULL rather than back-filled
-    from ``params_json``: they are finished history, and a wrong guess would
-    show a job under the wrong patient — which is exactly the leak this closes.
-    NULL rows are treated as app-level and stay visible to nobody but the
-    patient list (they simply never match a patient filter).
+    Existing rows deliberately start with ``patient_id`` NULL. A NULL value is
+    not automatically app-level: only kinds in ``APP_LEVEL_JOB_KINDS`` may be
+    shared by patient-scoped views. The follow-up migration backfills an active
+    row only when ``params_json`` contains an explicit, valid patient id;
+    finished or ambiguous rows stay unscoped instead of being guessed.
     """
     inspector = inspect(engine)
     job_columns = [c["name"] for c in inspector.get_columns("llm_jobs")]
@@ -1313,6 +1320,56 @@ def _migrate_patient_scoped_jobs(engine):
             conn.commit()
     if "pending_uploads" not in inspector.get_table_names():
         PendingUpload.__table__.create(engine)
+
+
+def backfill_legacy_job_owners(session: SASession) -> int:
+    """Backfill ownership only for active legacy jobs with explicit evidence.
+
+    Older rows can have ``patient_id IS NULL`` while their ``params_json`` still
+    contains the patient id used by the worker. That is sufficient evidence for
+    an *active* job, because rebinding the row does not change the worker's
+    parameters and the patient still exists. Finished history is not changed:
+    reattributing it could expose one patient's old result to another patient.
+
+    Invalid JSON, missing/non-integer ids, deleted patients, and app-level kinds
+    are left NULL. Such rows are unresolved, not app-level; callers must fail
+    closed rather than assigning them to a patient. Returns the number changed.
+    """
+    jobs = (
+        session.query(LlmJob)
+        .filter(
+            LlmJob.patient_id.is_(None),
+            LlmJob.status.in_(["pending", "running"]),
+            ~LlmJob.kind.in_(APP_LEVEL_JOB_KINDS),
+        )
+        .all()
+    )
+    changed = 0
+    for job in jobs:
+        try:
+            params = json.loads(job.params_json) if job.params_json else {}
+        except (json.JSONDecodeError, TypeError):
+            continue
+        if not isinstance(params, dict):
+            continue
+        owner = params.get("patient_id")
+        # bool is an int subclass in Python; it is not a patient identifier.
+        if type(owner) is not int or session.get(Patient, owner) is None:
+            continue
+        job.patient_id = owner
+        changed += 1
+    if changed:
+        session.commit()
+    return changed
+
+
+def _migrate_legacy_job_ownership(_engine):
+    """Run the conservative active-legacy-job ownership backfill at startup."""
+    session = _get_session_local()()
+    try:
+        backfill_legacy_job_owners(session)
+    finally:
+        session.close()
 
 
 # ── Registry loader (cached) ─────────────────────────────────────────────────
@@ -2610,10 +2667,18 @@ def rename_canonical_name(session: SASession, patient_id: int, old_name: str, ne
 
 
 def _active_job_count_for_patients(session: SASession, patient_ids: list[int]) -> int:
-    """Count pending/running jobs that could still touch these patients."""
+    """Count active jobs that could still touch these patients.
+
+    Owned jobs are counted normally. An active NULL row outside
+    ``APP_LEVEL_JOB_KINDS`` is unresolved legacy state: even if its params look
+    like they name another patient, its worker may still use an unscoped
+    folder/patient path. It therefore blocks every patient merge/delete rather
+    than allowing an ownership guess to make a destructive action look safe.
+    Genuine app-level connection tests do not block patient operations.
+    """
     if not patient_ids:
         return 0
-    return (
+    owned = (
         session.query(LlmJob)
         .filter(
             LlmJob.patient_id.in_(patient_ids),
@@ -2621,6 +2686,16 @@ def _active_job_count_for_patients(session: SASession, patient_ids: list[int]) -
         )
         .count()
     )
+    unresolved = (
+        session.query(LlmJob)
+        .filter(
+            LlmJob.patient_id.is_(None),
+            LlmJob.status.in_(["pending", "running"]),
+            ~LlmJob.kind.in_(APP_LEVEL_JOB_KINDS),
+        )
+        .count()
+    )
+    return owned + unresolved
 
 
 def merge_patients(session: SASession, source_patient_id: int, target_patient_id: int) -> dict:
@@ -3160,6 +3235,7 @@ def create_llm_job(session: SASession, kind: str, label: str,
     patient-scoped job already carries it there, so forgetting to pass it
     separately cannot leak a job into another patient's list.
     """
+    conversation = None
     if kind == "chat_answer" and isinstance(params, dict):
         # A conversation id alone is not a stable identity: SQLite may reuse it
         # after deletion. Bind new answer jobs to the conversation's creation
@@ -3172,6 +3248,11 @@ def create_llm_job(session: SASession, kind: str, label: str,
                 params["conversation_created_at"] = conversation.created_at.isoformat()
     if patient_id is None and isinstance(params, dict):
         patient_id = params.get("patient_id")
+    if patient_id is None and conversation is not None:
+        # The conversation is the authoritative owner for new chat jobs. This
+        # also keeps direct callers (and older callers that omit patient_id)
+        # from creating ambiguous active rows that block patient merges.
+        patient_id = conversation.patient_id
     job = LlmJob(kind=kind, label=label, status="pending", patient_id=patient_id,
                  config_json=json.dumps(config) if config else None,
                  params_json=json.dumps(params) if params else None)
@@ -3185,30 +3266,51 @@ def get_llm_job(session: SASession, job_id: int) -> LlmJob | None:
     return session.query(LlmJob).filter(LlmJob.id == job_id).first()
 
 
+def _scope_llm_jobs(q, patient_id: int | None, app_only: bool):
+    """Apply the same patient/app scope to list, active, and clear queries.
+
+    A patient sees their own rows and genuine app-level rows. A NULL row of any
+    other kind is legacy/unresolved and is deliberately excluded: showing or
+    clearing it could disclose or destroy another patient's history. With no
+    scope at all, the query remains unscoped for explicit admin callers.
+    """
+    if app_only:
+        return q.filter(
+            LlmJob.patient_id.is_(None),
+            LlmJob.kind.in_(APP_LEVEL_JOB_KINDS),
+        )
+    if patient_id is not None:
+        return q.filter(
+            (LlmJob.patient_id == patient_id)
+            | (
+                LlmJob.patient_id.is_(None)
+                & LlmJob.kind.in_(APP_LEVEL_JOB_KINDS)
+            )
+        )
+    return q
+
+
 def list_llm_jobs(session: SASession, limit: int = 20,
                   patient_id: int | None = None, app_only: bool = False) -> list[LlmJob]:
     """Most recent jobs first (newest id = newest job).
 
-    ``patient_id`` restricts the list to one patient's jobs plus app-level rows.
-    ``app_only=True`` is the explicit no-patient scope: only rows whose
-    ``patient_id`` is NULL. The default remains unscoped for admin callers.
+    ``patient_id`` restricts the list to one patient's jobs plus genuine
+    app-level rows. ``app_only=True`` is the explicit no-patient scope and also
+    includes only genuine app-level kinds. Unresolved legacy NULL rows are not
+    shared with either view. The default remains unscoped for admin callers.
     """
-    q = session.query(LlmJob)
-    if app_only:
-        q = q.filter(LlmJob.patient_id.is_(None))
-    elif patient_id is not None:
-        q = q.filter((LlmJob.patient_id == patient_id) | (LlmJob.patient_id.is_(None)))
+    q = _scope_llm_jobs(session.query(LlmJob), patient_id, app_only)
     return q.order_by(LlmJob.id.desc()).limit(limit).all()
 
 
 def get_active_llm_jobs(session: SASession,
                         patient_id: int | None = None, app_only: bool = False) -> list[LlmJob]:
     """Jobs in 'pending' or 'running' state with an explicit scope."""
-    q = session.query(LlmJob).filter(LlmJob.status.in_(["pending", "running"]))
-    if app_only:
-        q = q.filter(LlmJob.patient_id.is_(None))
-    elif patient_id is not None:
-        q = q.filter((LlmJob.patient_id == patient_id) | (LlmJob.patient_id.is_(None)))
+    q = _scope_llm_jobs(
+        session.query(LlmJob).filter(LlmJob.status.in_(["pending", "running"])),
+        patient_id,
+        app_only,
+    )
     return q.order_by(LlmJob.id).all()
 
 
@@ -3218,24 +3320,23 @@ def clear_finished_llm_jobs(session: SASession, patient_id: int | None = None,
 
     User action from the LLM-Jobs tab — keeps the list short. Pending/running
     jobs are never touched. ``patient_id`` restricts the cleanup to one patient's
-    rows (plus app-level rows), so clearing the list can never destroy another
-    patient's job history.
+    rows (plus genuine app-level rows), so clearing the list can never destroy
+    another patient's job history. Unresolved legacy NULL rows are excluded
+    from both patient and app-only cleanup; an unscoped admin call remains the
+    explicit way to remove them.
 
     A finished ``chat_answer`` job whose answer has not been adopted into its
     conversation yet is adopted FIRST (the chat tab's poll may not have run
     since the answer landed): the answer text is the only copy, so clearing
     the job row without this would silently discard it.
     """
-    finished = (
-        session.query(LlmJob)
-        .filter(LlmJob.status.in_(["done", "partial", "error", "interrupted"]))
+    finished = _scope_llm_jobs(
+        session.query(LlmJob).filter(
+            LlmJob.status.in_(["done", "partial", "error", "interrupted"])
+        ),
+        patient_id,
+        app_only,
     )
-    if app_only:
-        finished = finished.filter(LlmJob.patient_id.is_(None))
-    elif patient_id is not None:
-        finished = finished.filter(
-            (LlmJob.patient_id == patient_id) | (LlmJob.patient_id.is_(None))
-        )
     finished = finished.all()
     for job in finished:
         if job.kind != "chat_answer" or job.status != "done" or not job.result_text:
@@ -3254,16 +3355,13 @@ def clear_finished_llm_jobs(session: SASession, patient_id: int | None = None,
         if any(m.job_id == job.id for m in get_chat_messages(session, conv_id)):
             continue
         add_chat_message(session, conv_id, "assistant", job.result_text, job_id=job.id)
-    result = (
-        session.query(LlmJob)
-        .filter(LlmJob.status.in_(["done", "partial", "error", "interrupted"]))
+    result = _scope_llm_jobs(
+        session.query(LlmJob).filter(
+            LlmJob.status.in_(["done", "partial", "error", "interrupted"])
+        ),
+        patient_id,
+        app_only,
     )
-    if app_only:
-        result = result.filter(LlmJob.patient_id.is_(None))
-    elif patient_id is not None:
-        result = result.filter(
-            (LlmJob.patient_id == patient_id) | (LlmJob.patient_id.is_(None))
-        )
     result = result.delete(synchronize_session=False)
     session.commit()
     return result
