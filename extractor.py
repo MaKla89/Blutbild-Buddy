@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session as SASession
 from config import (
     REPORTS_DIR, resolve_canonical, get_default_ref_range,
     sanitize_unit, canonicalize_unit, unit_known_for_marker,
-    resolve_unit_qualified_variant,
+    resolve_unit_qualified_variant, STRUCTURAL_REVIEW_REASONS,
 )
 from database import (
     Report, DataPoint, Patient, ReportArtifact, DataQualityFinding, PendingUpload,
@@ -122,6 +122,12 @@ _MIN_BOUND_FRACTION = 0.3
 # of the scale — a model that merely felt "pretty good" (0.7) stays silent.
 _LOW_CONFIDENCE_THRESHOLD = 0.5
 
+# Structural column errors are not ordinary review hints: dismissing their
+# finding must never make an unreviewed value visible in charts, risks,
+# summaries, chat or exports again. The row stays disabled and quarantined
+# until the staged review API explicitly confirms/corrects it.
+_DISABLED_QUARANTINE_REASONS = STRUCTURAL_REVIEW_REASONS
+
 
 def _fmt_reading(entry) -> str:
     """The value exactly as the reader produced it, for a finding description.
@@ -167,24 +173,51 @@ def _page_layout(page) -> dict:
     """Normalise the layout the LLM declared for one page.
 
     Returns ``{"declared": bool, "result_cols": {index: (result_date, label)},
-    "ref_indexes": [int], "has_ref": bool}``. ``declared`` is False when the
-    model returned no layout at all — every check below then degrades to the old
-    flat behaviour instead of failing, so a weaker model still produces data.
+    "ref_indexes": [int], "has_ref": bool, "index_repairs": [...],
+    "duplicate_result_indexes": [...]}``. ``declared`` is False when the model
+    returned no layout at all — every check below then degrades to the old flat
+    behaviour instead of failing, so a weaker model still produces data.
 
-    Result columns are keyed by their declared index; a missing/duplicated index
-    is filled positionally so a sloppy layout declaration still yields usable
-    series identity.
+    Result columns are keyed by a unique index. If the model repeats an index
+    (or omits one and collides with an earlier declaration), the later column is
+    assigned the first free positional index instead of overwriting the earlier
+    series. The repair is recorded and _column_findings quarantines the page's
+    entries: positional recovery preserves both values, but the ambiguous
+    declaration still requires human review.
     """
     cols = list(getattr(page, "columns", None) or [])
     if not cols:
-        return {"declared": False, "result_cols": {}, "ref_indexes": [], "has_ref": False}
+        return {"declared": False, "result_cols": {}, "ref_indexes": [],
+                "has_ref": False, "index_repairs": [],
+                "duplicate_result_indexes": []}
 
+    # Include name/reference indices in the occupied set: a repaired result
+    # column must not be assigned the same index as another declared column.
+    declared_indices = [col.index if isinstance(col.index, int) else pos
+                        for pos, col in enumerate(cols)]
+    occupied = set(declared_indices)
     result_cols: dict[int, tuple[datetime | None, str | None]] = {}
     ref_indexes: list[int] = []
+    index_repairs: list[dict] = []
+    duplicate_result_indexes: set[int] = set()
     for pos, col in enumerate(cols):
-        idx = col.index if isinstance(col.index, int) else pos
+        idx = declared_indices[pos]
         header = (col.header or "").strip() or None
         if col.role == "result":
+            if idx in result_cols:
+                duplicate_result_indexes.add(idx)
+                candidate = pos
+                if candidate in occupied:
+                    candidate = 0
+                    while candidate in occupied:
+                        candidate += 1
+                index_repairs.append({
+                    "position": pos,
+                    "declared_index": idx,
+                    "assigned_index": candidate,
+                })
+                idx = candidate
+                occupied.add(idx)
             rdate = _parse_result_date(col.result_date) or _parse_result_date(header)
             result_cols[idx] = (rdate, header)
         elif col.role == "reference":
@@ -194,6 +227,8 @@ def _page_layout(page) -> dict:
         "result_cols": result_cols,
         "ref_indexes": ref_indexes,
         "has_ref": bool(ref_indexes),
+        "index_repairs": index_repairs,
+        "duplicate_result_indexes": sorted(duplicate_result_indexes),
     }
 
 
@@ -229,6 +264,26 @@ def _column_findings(
     """
     findings: list[dict] = []
     n_result = len(layout.get("result_cols") or {})
+
+    # (D) Duplicate result-column declarations. _page_layout preserves every
+    # declaration by assigning a free positional index, but the LLM's original
+    # mapping was ambiguous. Quarantine every named entry on the page rather
+    # than silently trusting the repair; the distinct series identities keep a
+    # later review from collapsing the values again.
+    if layout.get("index_repairs"):
+        positions = [pos for pos, entry in enumerate(entries)
+                     if (entry.name or "").strip()]
+        first_name = next(((entry.name or "").strip() for entry in entries
+                           if (entry.name or "").strip()), "—")
+        findings.append({
+            "category": "column_layout",
+            "entry_positions": positions,
+            "quarantine": "duplicate_result_column",
+            "description": t("dq_duplicate_result_columns", lang=lang,
+                             name=first_name,
+                             indexes=", ".join(str(i) for i in layout["duplicate_result_indexes"])),
+            "action": "acknowledge", "params": {},
+        })
 
     # (6) A table has at most one reference column. Two of them means the model
     # mislabelled a result column as the reference — every range on the page is
@@ -336,6 +391,7 @@ def _column_findings(
             findings.append({
                 "category": "column_swap",
                 "entry_positions": [pos],
+                "quarantine": "invalid_column_index",
                 "description": t("dq_column_index_invalid", lang=lang,
                                  name=name, column_index=entry.column_index,
                                  valid=", ".join(str(i) for i in sorted(layout["result_cols"])) or "—"),
@@ -1227,16 +1283,29 @@ def process_new_pdfs(session: SASession, progress_callback=None, dpi: int | None
                     # A finding carrying a "quarantine" reason marks the
                     # affected rows as needing review: they stay OUT of every
                     # chart, risk analysis, summary, chat and export until the
-                    # user resolves the finding (accept/dismiss) or hand-edits
-                    # the row — both clear the flag. The value itself is still
-                    # stored, so the Mapping tab can show and fix it.
+                    # user resolves the finding. Ordinary findings may be
+                    # dismissed or hand-edited; structural column errors keep
+                    # the flag until an explicit staged-review verdict. The
+                    # value itself is still stored for Mapping/review display.
                     qreason = fdef.get("quarantine")
                     if qreason:
                         for p in fdef["entry_positions"]:
                             dp = dp_by_pos.get(p)
                             if dp is not None:
                                 dp.needs_review = True
-                                dp.review_reason = qreason
+                                # Keep the structural reason sticky when another
+                                # check on the same page adds a finding later;
+                                # otherwise dismissal could forget why the row
+                                # must remain fail-closed.
+                                if qreason in _DISABLED_QUARANTINE_REASONS \
+                                        or dp.review_reason not in _DISABLED_QUARANTINE_REASONS:
+                                    dp.review_reason = qreason
+                                if qreason in _DISABLED_QUARANTINE_REASONS:
+                                    # A dismissed finding is not proof that the
+                                    # value belongs to the declared column.
+                                    # Keep it out of every analysis until the
+                                    # explicit staged-review verdict reactivates it.
+                                    dp.is_disabled = True
                     session.add(DataQualityFinding(
                         patient_id=patient.id,
                         category=fdef["category"],

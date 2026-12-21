@@ -7962,6 +7962,117 @@ class TestMultiColumnValidation(unittest.TestCase):
                         "both colliding rows must be quarantined")
         self.assertTrue(all(dp.review_reason == "duplicate_series" for dp in dps))
 
+    def test_invalid_column_index_stays_disabled_until_explicit_review(self):
+        """A reference-column index is a structural error, not a hint that can
+        be dismissed into reactivating the stored value."""
+        page = {
+            "patient_name": "ColConf", "report_date": "2024-05-01",
+            "panel_type": "Blutbild",
+            "columns": [
+                {"index": 0, "role": "name"},
+                {"index": 1, "role": "result", "header": "Messwert"},
+                {"index": 2, "role": "reference"},
+            ],
+            "entries": [
+                {"name": "CRP", "value": 1.0, "unit": "mg/l",
+                 "reference_range": "0-5", "column_index": 2},
+            ],
+        }
+        processed, errors = self._extract(page)
+        self.assertEqual(errors, [])
+        findings = self._findings()
+        self.assertEqual(len(findings), 1)
+        self.assertEqual(findings[0].action, "disable_value")
+        dp = self._dps()[0]
+        self.assertTrue(dp.needs_review)
+        self.assertEqual(dp.review_reason, "invalid_column_index")
+        self.assertTrue(dp.is_disabled)
+
+        patient = self.session.query(database.Patient).first()
+        from ui import queries
+        lookup, _dis, _ref, columns, _labels = queries.measurement_matrix(patient.id)
+        self.assertNotIn("CRP", [k[0] for k in lookup])
+
+        # Dismissing the machine finding must not silently make the value active.
+        self.assertTrue(database.dismiss_data_quality_finding(self.session, findings[0].id))
+        self.session.expire_all()
+        dp = self._dps()[0]
+        self.assertTrue(dp.needs_review)
+        self.assertEqual(dp.review_reason, "invalid_column_index")
+        self.assertTrue(dp.is_disabled)
+        lookup, _dis, _ref, columns, _labels = queries.measurement_matrix(patient.id)
+        self.assertNotIn("CRP", [k[0] for k in lookup])
+
+        # The staged review verdict is the explicit way back into the analyses.
+        database.backfill_extraction_entries(self.session, patient.id)
+        entry = self.session.query(database.ExtractionEntry).one()
+        self.assertEqual(entry.review_status, "pending")
+        result = database.review_extraction_entry(
+            self.session, entry.id, patient.id, "confirm")
+        self.assertEqual(result["status"], "applied")
+        self.session.expire_all()
+        dp = self._dps()[0]
+        self.assertFalse(dp.is_disabled)
+        self.assertFalse(dp.needs_review)
+
+    def test_duplicate_result_column_index_preserves_series_and_requires_review(self):
+        """Two declarations with index 1 must not overwrite one series. The
+        positional repair keeps both values, while the ambiguous declaration
+        keeps them out of analyses until both review entries are confirmed."""
+        page = {
+            "patient_name": "ColConf", "report_date": "2024-05-01",
+            "panel_type": "Blutbild",
+            "columns": [
+                {"index": 0, "role": "name"},
+                {"index": 1, "role": "result", "header": "02.05.2024"},
+                {"index": 1, "role": "result", "header": "09.05.2024"},
+                {"index": 3, "role": "reference"},
+            ],
+            "entries": [
+                {"name": "CRP", "value": 1.0, "unit": "mg/l",
+                 "reference_range": "0-5", "column_index": 1},
+                {"name": "CRP", "value": 2.0, "unit": "mg/l",
+                 "reference_range": "0-5", "column_index": 2},
+            ],
+        }
+        processed, errors = self._extract(page)
+        self.assertEqual(errors, [])
+        findings = self._findings()
+        self.assertEqual(len(findings), 1)
+        self.assertEqual(findings[0].action, "acknowledge")
+        dps = self._dps()
+        self.assertEqual([dp.value for dp in dps], [1.0, 2.0])
+        self.assertEqual(len({dp.result_date for dp in dps}), 2)
+        self.assertEqual(len({dp.column_label for dp in dps}), 2)
+        self.assertTrue(all(dp.needs_review and dp.is_disabled for dp in dps))
+        self.assertTrue(all(dp.review_reason == "duplicate_result_column" for dp in dps))
+
+        patient = self.session.query(database.Patient).first()
+        from ui import queries
+        lookup, _dis, _ref, columns, _labels = queries.measurement_matrix(patient.id)
+        self.assertNotIn("CRP", [k[0] for k in lookup])
+
+        # Even after dismissal the structural disable remains fail-closed.
+        self.assertTrue(database.dismiss_data_quality_finding(self.session, findings[0].id))
+        self.session.expire_all()
+        self.assertTrue(all(dp.is_disabled and dp.needs_review for dp in self._dps()))
+        lookup, _dis, _ref, columns, _labels = queries.measurement_matrix(patient.id)
+        self.assertNotIn("CRP", [k[0] for k in lookup])
+
+        database.backfill_extraction_entries(self.session, patient.id)
+        entries = self.session.query(database.ExtractionEntry).order_by(
+            database.ExtractionEntry.position).all()
+        self.assertEqual(len(entries), 2)
+        for entry in entries:
+            result = database.review_extraction_entry(
+                self.session, entry.id, patient.id, "confirm")
+            self.assertEqual(result["status"], "applied")
+        self.session.expire_all()
+        self.assertTrue(all(not dp.is_disabled and not dp.needs_review
+                            for dp in self._dps()))
+        lookup, _dis, _ref, columns, _labels = queries.measurement_matrix(patient.id)
+        self.assertEqual(len([k for k in lookup if k[0] == "CRP"]), 2)
+
     # ── (9) missing column_index with several result columns ───────────────
     def test_missing_column_index_with_multiple_results_flags(self):
         page = {

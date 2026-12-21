@@ -1655,7 +1655,9 @@ def _clear_review_for_data_points(session: SASession, dp_ids: list[int]) -> int:
     dismissed, or superseded by a hand-edit — the verdict is in and the row
     rejoins the analyses. A row several findings target stays quarantined until
     the LAST one is resolved, so one dismiss cannot silently re-activate a row
-    another check still disputes. Caller commits.
+    another check still disputes. Structural column errors are the exception:
+    they require an explicit staged-review verdict because dismissing their
+    finding does not establish a trustworthy series identity. Caller commits.
     """
     if not dp_ids:
         return 0
@@ -1676,6 +1678,11 @@ def _clear_review_for_data_points(session: SASession, dp_ids: list[int]) -> int:
     for dp_id in wanted - still_pending:
         dp = session.get(DataPoint, dp_id)
         if dp is not None and dp.needs_review:
+            # Structural column errors need an explicit staged-review verdict,
+            # not merely dismissal of the machine finding. Otherwise a dismiss
+            # could reactivate a value whose series identity is untrustworthy.
+            if dp.is_disabled and dp.review_reason in _config.STRUCTURAL_REVIEW_REASONS:
+                continue
             dp.needs_review = False
             dp.review_reason = None
             cleared += 1

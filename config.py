@@ -14,6 +14,13 @@ _DEFAULT_UNSLOTH_MODEL = "unsloth/Qwen3.6-35B-A3B-MTP-GGUF"
 _DEFAULT_UNSLOTH_API_KEY = ""
 _DEFAULT_LLM_TIMEOUT = "300"
 
+# Extraction errors that make the stored series identity untrustworthy. A
+# dismissed finding is not a human review verdict for these rows: they remain
+# quarantined until the staged review API explicitly confirms/corrects them.
+STRUCTURAL_REVIEW_REASONS = frozenset({
+    "invalid_column_index", "duplicate_result_column",
+})
+
 
 def get_unsloth_base_url() -> str:
     """Lazily read LLM_BASE_URL so env changes after import are picked up."""
