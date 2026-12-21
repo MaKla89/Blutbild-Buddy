@@ -13,7 +13,7 @@ from config import (
 )
 from database import (
     Report, DataPoint, Patient, ReportArtifact, DataQualityFinding, PendingUpload,
-    get_or_create_patient, _canonical_base, get_registry,
+    ExtractionEntry, get_or_create_patient, _canonical_base, get_registry,
     list_pending_uploads, remove_pending_upload, backfill_extraction_entries,
 )
 from pdf_processor import pdf_to_base64_jpeg, file_hash
@@ -578,7 +578,7 @@ def _extract_report_pages(llm, b64_pages: list[str], batch_size: int) -> list:
 def _apply_global_normalization(
     session: SASession, llm, entries: list[dict], report_ids: list[int],
     registry: dict, canonical_names: list[str], progress_callback=None,
-    lang: str | None = None,
+    lang: str | None = None, staged: bool = False,
 ) -> tuple[int, list[str], list[str]]:
     """Map extracted names to canonical names in bounded GLOBAL LLM calls.
 
@@ -636,7 +636,11 @@ def _apply_global_normalization(
             # success: record it so the job reports partial, not green.
             norm_errors.append(f"chunk {chunk_no}/{n_chunks}: {exc}")
 
-    dps = session.query(DataPoint).filter(DataPoint.report_id.in_(report_ids)).all()
+    if staged:
+        dps = session.query(ExtractionEntry).filter(
+            ExtractionEntry.report_id.in_(report_ids)).all()
+    else:
+        dps = session.query(DataPoint).filter(DataPoint.report_id.in_(report_ids)).all()
     # Names still unknown to the registry after the whole pass — the LLM
     # mapping (if any) did not resolve them either. Informational: these rows
     # have no default ref range and are invisible to risk detection until the
@@ -659,6 +663,10 @@ def _apply_global_normalization(
                 DataQualityFinding.action == "set_unit")
         .all()
     ):
+        if staged:
+            if f.extraction_entry_id is not None:
+                already_flagged.add(f.extraction_entry_id)
+            continue
         try:
             already_flagged.update(json.loads(f.data_point_ids) if f.data_point_ids else [])
         except (json.JSONDecodeError, TypeError):
@@ -688,7 +696,8 @@ def _apply_global_normalization(
         if (dp.ref_low, dp.ref_high) == (d_low, d_high):
             n_low, n_high, _nu = get_default_ref_range(new_canon, dp.unit, registry=registry)
             dp.ref_low, dp.ref_high = n_low, n_high
-        dp.is_abnormal = _is_value_abnormal(dp.value, dp.ref_low, dp.ref_high)
+        if not staged:
+            dp.is_abnormal = _is_value_abnormal(dp.value, dp.ref_low, dp.ref_high)
         changed += 1
         # Re-run the unit category guard against the NEW name. Phase 1 ran it
         # against the old name — for an unregistered verbatim name it stays
@@ -702,9 +711,11 @@ def _apply_global_normalization(
             if reg_units:
                 unit_findings.append(DataQualityFinding(
                     patient_id=patient_by_report.get(dp.report_id),
-                    category="unit", target_type="data_point",
+                    category="unit",
+                    target_type="extraction_entry" if staged else "data_point",
                     biomarker=new_canon, report_id=dp.report_id,
-                    data_point_ids=json.dumps([dp.id]),
+                    data_point_ids=None if staged else json.dumps([dp.id]),
+                    extraction_entry_id=dp.id if staged else None,
                     description=t("dq_unit_mismatch", lang=lang,
                                   name=new_canon, unit=dp.unit,
                                   expected=", ".join(reg_units)),
@@ -722,7 +733,7 @@ def _apply_global_normalization(
     return changed, norm_errors, unresolved
 
 
-def process_new_pdfs(session: SASession, progress_callback=None, dpi: int | None = None, batch_size: int | None = None, force: bool = False, only_files: set[str] | None = None, lang: str | None = None, patient_id: int | None = None, notes_out: list[str] | None = None) -> tuple[list[str], list[str]]:
+def process_new_pdfs(session: SASession, progress_callback=None, dpi: int | None = None, batch_size: int | None = None, force: bool = False, only_files: set[str] | None = None, lang: str | None = None, patient_id: int | None = None, notes_out: list[str] | None = None, staged: bool = False) -> tuple[list[str], list[str]]:
     """Process the PDFs waiting for extraction.
 
     Two phases, so no single LLM request grows with the number of PDFs:
@@ -756,6 +767,9 @@ def process_new_pdfs(session: SASession, progress_callback=None, dpi: int | None
             Background workers MUST pass it (from their config snapshot) —
             they run outside the Streamlit script context, where reading
             session state is not safe.
+        staged: when True, write ExtractionEntry review records instead of
+            active DataPoint rows. Deterministic findings link to those entries;
+            activation happens only through the patient-scoped review API.
         patient_id: the patient whose uploads this run processes. This is the
             normal path and it changes two things structurally:
               * **Which files are read** — the patient's rows in
@@ -1036,32 +1050,55 @@ def process_new_pdfs(session: SASession, progress_callback=None, dpi: int | None
                     # on the (marker, unit, report_date) key.
                     series_date, series_label = _entry_series(layout, entry.column_index)
 
-                    dp = DataPoint(
-                        report_id=report.id,
-                        canonical_name=canonical,
-                        original_name=entry.name,
-                        value=entry.value,
-                        unit=unit,
-                        ref_low=ref_low,
-                        ref_high=ref_high,
-                        is_abnormal=is_abnormal,
-                        result_date=series_date,
-                        column_label=series_label,
-                        # Stable identity of this extraction entry: the verify
-                        # auditor and the review UI address rows by this id
-                        # instead of positional order (which breaks whenever an
-                        # entry produced no row, e.g. an empty name).
-                        entry_uid=f"{report.id}:{page_idx}:{pos}",
-                        # The model's own doubt and its verbatim reading, kept
-                        # on the row so the Mapping tab can show the number
-                        # beside the scan without re-parsing raw_text. None
-                        # confidence = the model did not rate this cell —
-                        # unknown, deliberately NOT treated as a clean read.
-                        confidence=entry.confidence,
-                        value_raw=(entry.value_raw or None),
-                    )
-                    session.add(dp)
-                    dp_by_pos[pos] = dp
+                    if staged:
+                        review_entry = ExtractionEntry(
+                            patient_id=patient.id,
+                            report_id=report.id,
+                            entry_uid=f"{report.id}:{page_idx}:{pos}",
+                            page_idx=page_idx,
+                            position=pos,
+                            column_index=entry.column_index,
+                            result_date=series_date,
+                            column_label=series_label,
+                            original_name=entry.name,
+                            canonical_name=canonical,
+                            value_raw=(entry.value_raw or None),
+                            value=entry.value,
+                            unit=unit,
+                            ref_low=ref_low,
+                            ref_high=ref_high,
+                            confidence=entry.confidence,
+                            review_status="pending",
+                        )
+                        session.add(review_entry)
+                        dp_by_pos[pos] = review_entry
+                    else:
+                        dp = DataPoint(
+                            report_id=report.id,
+                            canonical_name=canonical,
+                            original_name=entry.name,
+                            value=entry.value,
+                            unit=unit,
+                            ref_low=ref_low,
+                            ref_high=ref_high,
+                            is_abnormal=is_abnormal,
+                            result_date=series_date,
+                            column_label=series_label,
+                            # Stable identity of this extraction entry: the verify
+                            # auditor and the review UI address rows by this id
+                            # instead of positional order (which breaks whenever an
+                            # entry produced no row, e.g. an empty name).
+                            entry_uid=f"{report.id}:{page_idx}:{pos}",
+                            # The model's own doubt and its verbatim reading, kept
+                            # on the row so the Mapping tab can show the number
+                            # beside the scan without re-parsing raw_text. None
+                            # confidence = the model did not rate this cell —
+                            # unknown, deliberately NOT treated as a clean read.
+                            confidence=entry.confidence,
+                            value_raw=(entry.value_raw or None),
+                        )
+                        session.add(dp)
+                        dp_by_pos[pos] = dp
 
                     canonicals.append(canonical)
                     units.append(unit)
@@ -1102,28 +1139,89 @@ def process_new_pdfs(session: SASession, progress_callback=None, dpi: int | None
                     # quarantine), and add to errors so the job reports the run
                     # as partial instead of clean.
                     page_findings = []
-                    ids_all = [dp.id for dp in dp_by_pos.values() if dp.id is not None]
-                    session.add(DataQualityFinding(
-                        patient_id=patient.id,
-                        category="validation_error",
-                        target_type="data_point" if ids_all else "report",
-                        biomarker=panel_type or pdf_path.name,
-                        report_id=report.id,
-                        data_point_ids=json.dumps(ids_all) if ids_all else None,
-                        source_page=page_idx + 1,
-                        description=t("dq_validator_error", lang=lang,
-                                      page=page_idx + 1, error=exc),
-                        action="acknowledge",
-                        params_json="{}",
-                        source="extraction",
-                        status="pending",
-                    ))
-                    for dp in dp_by_pos.values():
-                        dp.needs_review = True
-                        dp.review_reason = "validator_error"
+                    description = t("dq_validator_error", lang=lang,
+                                    page=page_idx + 1, error=exc)
+                    if staged:
+                        for row in dp_by_pos.values():
+                            row.review_reason = "validator_error"
+                            session.add(DataQualityFinding(
+                                patient_id=patient.id,
+                                category="validation_error",
+                                target_type="extraction_entry",
+                                biomarker=panel_type or pdf_path.name,
+                                report_id=report.id,
+                                extraction_entry_id=row.id,
+                                source_page=page_idx + 1,
+                                description=description,
+                                action="acknowledge",
+                                params_json="{}",
+                                source="extraction",
+                                status="pending",
+                            ))
+                    else:
+                        ids_all = [dp.id for dp in dp_by_pos.values() if dp.id is not None]
+                        session.add(DataQualityFinding(
+                            patient_id=patient.id,
+                            category="validation_error",
+                            target_type="data_point" if ids_all else "report",
+                            biomarker=panel_type or pdf_path.name,
+                            report_id=report.id,
+                            data_point_ids=json.dumps(ids_all) if ids_all else None,
+                            source_page=page_idx + 1,
+                            description=description,
+                            action="acknowledge",
+                            params_json="{}",
+                            source="extraction",
+                            status="pending",
+                        ))
+                        for dp in dp_by_pos.values():
+                            dp.needs_review = True
+                            dp.review_reason = "validator_error"
                     errors.append(
                         f"{pdf_path.name}: page {page_idx + 1} validation failed: {exc}")
                 for fdef in page_findings:
+                    if staged:
+                        rows = [dp_by_pos[p] for p in fdef["entry_positions"]
+                                if p in dp_by_pos and dp_by_pos[p].id is not None]
+                        qreason = fdef.get("quarantine")
+                        biomarker = (entries[fdef["entry_positions"][0]].name
+                                     if fdef["entry_positions"]
+                                     else (panel_type or pdf_path.name))
+                        # One entry-linked finding per affected row keeps each
+                        # review decision independent of its siblings.
+                        if rows:
+                            for row in rows:
+                                if not row.review_reason:
+                                    row.review_reason = qreason or fdef["category"]
+                                session.add(DataQualityFinding(
+                                    patient_id=patient.id,
+                                    category=fdef["category"],
+                                    target_type="extraction_entry",
+                                    biomarker=biomarker,
+                                    report_id=report.id,
+                                    extraction_entry_id=row.id,
+                                    source_page=page_idx + 1,
+                                    description=fdef["description"],
+                                    action=fdef["action"],
+                                    params_json=json.dumps(fdef["params"]),
+                                    source="extraction",
+                                    status="pending",
+                                ))
+                        else:
+                            session.add(DataQualityFinding(
+                                patient_id=patient.id,
+                                category=fdef["category"],
+                                target_type="report",
+                                biomarker=biomarker,
+                                report_id=report.id,
+                                source_page=page_idx + 1,
+                                description=fdef["description"],
+                                action=fdef["action"],
+                                params_json=json.dumps(fdef["params"]),
+                                source="extraction",
+                                status="pending",
+                            ))
+                        continue
                     ids = [dp_by_pos[p].id for p in fdef["entry_positions"]
                            if p in dp_by_pos and dp_by_pos[p].id is not None]
                     # A finding carrying a "quarantine" reason marks the
@@ -1191,7 +1289,7 @@ def process_new_pdfs(session: SASession, progress_callback=None, dpi: int | None
             _changed, norm_errors, unresolved = _apply_global_normalization(
                 session, llm, list(pending_entries.values()), new_report_ids,
                 registry, canonical_names, progress_callback=progress_callback,
-                lang=lang,
+                lang=lang, staged=staged,
             )
             # A failed normalization chunk is a real (partial) failure: the
             # affected names keep their deterministic resolution, but the run
@@ -1211,7 +1309,7 @@ def process_new_pdfs(session: SASession, progress_callback=None, dpi: int | None
     # not have one yet (idempotent). Step 3.2 replaces this direct-to-active
     # write with staging entries; until then every extraction keeps the
     # review-record projection complete.
-    if patient_id is not None:
+    if patient_id is not None and not staged:
         backfill_extraction_entries(session, patient_id=patient_id)
         session.commit()
 

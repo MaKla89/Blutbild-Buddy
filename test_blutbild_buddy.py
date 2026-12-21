@@ -8647,6 +8647,218 @@ class TestExtractionEntryStaging(unittest.TestCase):
         self.assertEqual(self.session.query(database.ExtractionEntry).count(), 0)
 
 
+class TestStagedReviewWorkflow(unittest.TestCase):
+    """Phase 3.2 — staged extraction and human activation decisions."""
+
+    def setUp(self):
+        self.session = _fresh_db(f"staged_review_{self._testMethodName}.db")
+        self.pdf_dir = _fixture_pdf_dir(1)
+        from schemas import ExtractedPage, NormalizationMapping
+        self.page = ExtractedPage(
+            patient_name="Staged_Patient", report_date="2024-01-01",
+            panel_type="Blutbild",
+            entries=[
+                {"name": "Hämoglobin", "value": 20.0, "unit": "g/dl",
+                 "reference_range": "14-18", "value_raw": "20,0"},
+                {"name": "CRP", "value": 5.0, "unit": "mg/l",
+                 "reference_range": "<5.0", "confidence": 0.2,
+                 "value_raw": "5,0"},
+            ],
+        )
+        self.normalization = NormalizationMapping(mappings=[])
+
+    def tearDown(self):
+        self.session.close()
+        shutil.rmtree(self.pdf_dir, ignore_errors=True)
+
+    def _extract_staged(self):
+        from extractor import process_new_pdfs
+        with patch("extractor.REPORTS_DIR", str(self.pdf_dir)), \
+             patch("extractor._build_client", return_value=_MockLLM("{}")), \
+             patch("extractor.extract_pages_batch",
+                   side_effect=lambda _llm, pages, **_kw: [self.page for _ in pages]), \
+             patch("extractor.normalize_names", return_value=self.normalization):
+            return process_new_pdfs(
+                self.session, dpi=100, batch_size=0, staged=True, lang="de")
+
+    def test_staged_extraction_writes_entries_not_measurements(self):
+        processed, errors = self._extract_staged()
+        self.assertEqual(errors, [])
+        self.assertEqual(len(processed), 1)
+        self.assertEqual(self.session.query(database.DataPoint).count(), 0)
+        entries = self.session.query(database.ExtractionEntry).all()
+        self.assertEqual(len(entries), 4)  # two fixture pages × two entries
+        self.assertTrue(all(e.review_status == "pending" for e in entries))
+        self.assertTrue(all(e.activated_data_point_id is None for e in entries))
+        findings = self.session.query(database.DataQualityFinding).all()
+        self.assertEqual(len(findings), 2)  # low-confidence CRP on each page
+        self.assertTrue(all(f.target_type == "extraction_entry" for f in findings))
+        self.assertTrue(all(f.extraction_entry_id is not None for f in findings))
+        self.assertTrue(all(f.data_point_ids is None for f in findings))
+
+    def test_staged_audit_links_findings_to_entries(self):
+        self._extract_staged()
+        report = self.session.query(database.Report).one()
+        entries = self.session.query(database.ExtractionEntry).order_by(
+            database.ExtractionEntry.id).all()
+        crp_entries = {e.id for e in entries if e.canonical_name == "CRP"}
+        # Release the read transaction before submit_job opens its own session;
+        # otherwise SQLite's reader transaction can block job creation.
+        self.session.rollback()
+
+        import llm_jobs
+        from schemas import VerifyPageResult, VerifyProblem
+        audited = VerifyPageResult(problems=[VerifyProblem(
+            entry_index=1, problem="value_from_reference_column",
+            value="6.0", reference_range="4-8", evidence="CRP 6,0")])
+        with patch.object(config, "REPORTS_DIR", str(self.pdf_dir)), \
+             patch("pdf_processor.pdf_to_base64_jpeg",
+                   return_value=["fake_b64", "fake_b64"]), \
+             patch.object(llm_jobs, "verify_page_extraction", return_value=audited), \
+             patch.object(llm_jobs, "_build_client", return_value=_MockLLM("{}")):
+            job = llm_jobs.submit_job(
+                "verify_extraction", "job_kind_verify_extraction",
+                params={"patient_id": report.patient_id},
+                runner=llm_jobs._run_job,
+            )
+
+        self.session.expire_all()
+        stored = database.get_llm_job(self.session, job.id)
+        self.assertEqual(stored.status, "done")
+        findings = self.session.query(database.DataQualityFinding).filter(
+            database.DataQualityFinding.source == "verify").all()
+        # The low-confidence extraction finding is acknowledge-only, so it must
+        # not suppress the independent audit. Each page maps by (page, position)
+        # to its staged entry rather than to a not-yet-created DataPoint.
+        self.assertEqual(len(findings), 2)
+        self.assertEqual({f.extraction_entry_id for f in findings}, crp_entries)
+        self.assertTrue(all(f.target_type == "extraction_entry" for f in findings))
+        self.assertTrue(all(f.data_point_ids is None for f in findings))
+
+    def test_staged_job_skips_risks_and_summary_until_activation(self):
+        import llm_jobs
+        patient = database.get_or_create_patient(self.session, "StagedJob")
+        self.session.commit()
+        with patch.object(llm_jobs, "process_new_pdfs",
+                          return_value=(["staged.pdf"], [])) as process, \
+             patch.object(llm_jobs, "refresh_risk_flags") as risks, \
+             patch.object(llm_jobs, "_auto_summary") as summary:
+            level, _text = llm_jobs._job_process_pdfs(
+                self.session, {"staged_review": True}, "de",
+                {"patient_id": patient.id})
+        self.assertEqual(level, "success")
+        self.assertTrue(process.call_args.kwargs["staged"])
+        risks.assert_not_called()
+        summary.assert_not_called()
+
+    def test_confirm_correct_reject_and_bulk_activate(self):
+        self._extract_staged()
+        report = self.session.query(database.Report).one()
+        entries = self.session.query(database.ExtractionEntry).order_by(
+            database.ExtractionEntry.id).all()
+        patient_id = report.patient_id
+
+        confirmed = database.review_extraction_entry(
+            self.session, entries[0].id, patient_id, "confirm")
+        self.assertEqual(confirmed["status"], "applied")
+        corrected = database.review_extraction_entry(
+            self.session, entries[1].id, patient_id, "correct",
+            value="6,5", ref_range="4-8")
+        self.assertEqual(corrected["status"], "applied")
+        rejected = database.review_extraction_entry(
+            self.session, entries[2].id, patient_id, "reject")
+        self.assertEqual(rejected["status"], "applied")
+        bulk = database.bulk_review_extraction_entries(
+            self.session, [entries[3].id], patient_id, action="confirm")
+        self.assertEqual(bulk["applied"], 1)
+
+        self.session.expire_all()
+        statuses = [e.review_status for e in self.session.query(
+            database.ExtractionEntry).order_by(database.ExtractionEntry.id)]
+        self.assertEqual(statuses, ["confirmed", "corrected", "rejected", "confirmed"])
+        dps = self.session.query(database.DataPoint).order_by(database.DataPoint.id).all()
+        self.assertEqual(len(dps), 3)  # rejected entry has no active measurement
+        self.assertTrue(dps[0].is_abnormal)  # 20 > 18, recomputed on activation
+        self.assertEqual(dps[1].value, 6.5)
+        self.assertFalse(dps[1].is_abnormal)
+        self.assertTrue(dps[1].is_corrected)
+        self.assertIsNone(self.session.get(
+            database.ExtractionEntry, entries[2].id).activated_data_point_id)
+        self.assertTrue(all(f.status == "dismissed" for f in self.session.query(
+            database.DataQualityFinding).all()))
+
+    def test_review_is_patient_scoped(self):
+        self._extract_staged()
+        report = self.session.query(database.Report).one()
+        entry = self.session.query(database.ExtractionEntry).first()
+        other = database.get_or_create_patient(self.session, "OtherStaged")
+        result = database.review_extraction_entry(
+            self.session, entry.id, other.id, "confirm")
+        self.assertEqual(result["status"], "not_found")
+        self.assertEqual(self.session.query(database.DataPoint).count(), 0)
+        result = database.review_extraction_entry(
+            self.session, entry.id, report.patient_id, "confirm")
+        self.assertEqual(result["status"], "applied")
+
+    def test_backfilled_pending_entry_reuses_its_data_point(self):
+        patient = database.get_or_create_patient(self.session, "BackfillReview")
+        report = database.Report(
+            patient_id=patient.id, filename="backfill-review.pdf",
+            file_hash="backfill-review-hash", report_date=datetime(2024, 1, 1))
+        self.session.add(report)
+        self.session.flush()
+        dp = database.DataPoint(
+            report_id=report.id, canonical_name="CRP", original_name="CRP",
+            value=5.0, unit="mg/l", ref_low=None, ref_high=5.0,
+            needs_review=True, review_reason="low_confidence")
+        self.session.add(dp)
+        self.session.commit()
+        database.backfill_extraction_entries(self.session, patient_id=patient.id)
+        self.session.commit()
+        entry = self.session.query(database.ExtractionEntry).one()
+        original_dp_id = dp.id
+
+        result = database.review_extraction_entry(
+            self.session, entry.id, patient.id, "confirm")
+        self.assertEqual(result["status"], "applied")
+        self.assertEqual(result["data_point_id"], original_dp_id)
+        self.assertEqual(self.session.query(database.DataPoint).count(), 1)
+        self.assertFalse(dp.needs_review)
+
+        database.review_extraction_entry(self.session, entry.id, patient.id, "reject")
+        self.assertTrue(dp.is_disabled)
+        self.assertIsNone(entry.activated_data_point_id)
+        database.review_extraction_entry(self.session, entry.id, patient.id, "confirm")
+        self.assertEqual(self.session.query(database.DataPoint).count(), 1)
+        self.assertFalse(dp.is_disabled)
+        self.assertEqual(entry.activated_data_point_id, original_dp_id)
+
+    def test_delete_report_removes_entry_linked_findings(self):
+        patient = database.get_or_create_patient(self.session, "DeleteReview")
+        report = database.Report(
+            patient_id=patient.id, filename="delete-review.pdf",
+            file_hash="delete-review-hash")
+        self.session.add(report)
+        self.session.flush()
+        entry = database.ExtractionEntry(
+            patient_id=patient.id, report_id=report.id, entry_uid=f"{report.id}:0:0",
+            page_idx=0, position=0, original_name="CRP", canonical_name="CRP",
+            review_status="pending")
+        self.session.add(entry)
+        self.session.flush()
+        finding = database.DataQualityFinding(
+            patient_id=patient.id, category="value", target_type="extraction_entry",
+            biomarker="CRP", report_id=report.id, extraction_entry_id=entry.id,
+            description="suspect", status="pending")
+        self.session.add(finding)
+        self.session.commit()
+
+        self.assertEqual(database.delete_report(
+            self.session, report.id, patient.id), "delete-review.pdf")
+        self.assertEqual(self.session.query(database.ExtractionEntry).count(), 0)
+        self.assertEqual(self.session.query(database.DataQualityFinding).count(), 0)
+
+
 class TestUiBehaviourAppTest(unittest.TestCase):
     """Behavioural UI tests: run the real app.py with Streamlit's AppTest against
     a temp DB and assert the rendered element tree. These cover the responsiveness
@@ -11061,6 +11273,7 @@ if __name__ == "__main__":
     suite.addTests(loader.loadTestsFromTestCase(TestColumnFixActions))
     suite.addTests(loader.loadTestsFromTestCase(TestVerifyExtraction))
     suite.addTests(loader.loadTestsFromTestCase(TestExtractionEntryStaging))
+    suite.addTests(loader.loadTestsFromTestCase(TestStagedReviewWorkflow))
     suite.addTests(loader.loadTestsFromTestCase(TestUnitHygieneConfig))
     suite.addTests(loader.loadTestsFromTestCase(TestUnitQualifiedVariant))
     suite.addTests(loader.loadTestsFromTestCase(TestUnitQualifiedVariantExtraction))

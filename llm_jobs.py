@@ -37,7 +37,7 @@ from openai import APIConnectionError, APITimeoutError
 from sqlalchemy import func
 from database import (
     Patient, Report, DataPoint, RiskFlag, PatientSummary, BiomarkerInfo,
-    get_session, create_llm_job, get_llm_job,
+    ExtractionEntry, get_session, create_llm_job, get_llm_job,
     upsert_biomarker_info, backfill_reference_ranges, create_patient_summary,
     get_registry, patient_age_years, collect_report_artifacts,
     DataQualityFinding, clear_patient_data_quality_findings,
@@ -103,6 +103,7 @@ def _capture_config_snapshot() -> dict:
         "timeout": st.session_state.get("llm_timeout"),
         "dpi": st.session_state.get("pdf_dpi", 200),
         "batch_size": st.session_state.get("pdf_batch_size", 0),
+        "staged_review": st.session_state.get("staged_review", False),
         "lang": _get_lang(),
     }
 
@@ -425,29 +426,36 @@ def _job_process_pdfs(session, cfg, lang, params):
     patient_id = params.get("patient_id")
 
     notes: list[str] = []
+    staged = bool(cfg.get("staged_review", False))
     processed, errors = process_new_pdfs(
         session, progress_callback=progress,
         dpi=cfg.get("dpi"), batch_size=cfg.get("batch_size"),
-        patient_id=patient_id, notes_out=notes,
+        patient_id=patient_id, notes_out=notes, staged=staged,
     )
     if is_job_aborted():
         # Partial results are already committed per PDF; skip the follow-up
         # LLM steps (risk refresh, summary) — _run_job marks it interrupted.
         return "info", t("job_aborted_note", lang=lang)
     n_risks = 0
-    if processed:
+    if processed and not staged:
         try:
             # Scoped to the patient whose uploads were just processed: refreshing
             # globally here would delete and rebuild every other patient's flags.
+            # Staged values are not measurements yet, so they must not trigger
+            # risk analysis until the user activates them.
             n_risks = refresh_risk_flags(session, _build_client(), lang=lang,
                                          patient_id=patient_id)
         except Exception as e:
             errors.append(f"{t('error_risk_flags', lang=lang)}: {e}")
 
     # Auto-generate the health summary for the patient selected at submit time.
-    if processed and patient_id is not None:
+    # As with risks, summaries wait until staged values have been reviewed.
+    if processed and patient_id is not None and not staged:
         _auto_summary(session, patient_id, lang, errors)
 
+    if processed and staged and not errors:
+        return "success", t("msg_staged_processed", lang=lang,
+                            file_list=", ".join(processed), n=len(processed))
     if processed and not errors:
         text = t("msg_processed", lang=lang, file_list=", ".join(processed), n=n_risks)
         for note in notes:
@@ -969,7 +977,7 @@ def _job_reprocess_pdfs(session, cfg, lang, params):
             session, progress_callback=progress,
             dpi=cfg.get("dpi"), batch_size=cfg.get("batch_size"),
             force=True, only_files=set(target_by_name), patient_id=patient_id,
-            notes_out=notes,
+            notes_out=notes, staged=bool(cfg.get("staged_review", False)),
         )
     except Exception as exc:
         # process_new_pdfs builds the LLM client and the registry BEFORE its
@@ -1744,13 +1752,17 @@ def _verify_problem_to_finding(prob, dp, registry, lang, report, skip_dp_ids, so
     evidence = (prob.evidence or "").strip()
 
     def finding(category, action, params, *, target_dp=None):
+        target_entry = isinstance(target_dp, ExtractionEntry)
         return {
             "category": category,
-            "target_type": "data_point" if target_dp is not None else "report",
+            "target_type": ("extraction_entry" if target_entry else
+                            ("data_point" if target_dp is not None else "report")),
             "biomarker": name,
             "report_id": report.id,
             "source_page": source_page,
-            "data_point_ids": [target_dp.id] if target_dp is not None else None,
+            "data_point_ids": ([target_dp.id] if target_dp is not None and not target_entry
+                               else None),
+            "extraction_entry_id": target_dp.id if target_entry else None,
             "description": t(desc_key, lang=lang, name=name, evidence=evidence or "—"),
             "action": action,
             "params": params,
@@ -1871,6 +1883,19 @@ def _job_verify_extraction(session, cfg, lang, params):
             session.query(DataPoint).filter(DataPoint.report_id == r.id)
             .order_by(DataPoint.id).all()
         )
+        all_entries = (
+            session.query(ExtractionEntry).filter(ExtractionEntry.report_id == r.id)
+            .order_by(ExtractionEntry.id).all()
+        )
+        entry_by_pos = {
+            (e.page_idx, e.position): e for e in all_entries
+            if e.page_idx is not None and e.position is not None
+        }
+        entry_by_dp_id = {
+            e.activated_data_point_id: e.id for e in all_entries
+            if e.activated_data_point_id is not None
+        }
+        use_entries = bool(entry_by_pos)
         # Data points whose PENDING extraction finding already proposes the SAME
         # machine fix — the auditor's duplicate would pile a second button for
         # one change onto the same row. An ``acknowledge`` finding (low
@@ -1878,6 +1903,8 @@ def _job_verify_extraction(session, cfg, lang, params):
         # rows are exactly the ones that most need the auditor's independent
         # image evidence, so they stay open (the old blanket skip suppressed
         # the audit precisely where it could add the most value).
+        # The set contains both DataPoint ids and ExtractionEntry ids: direct
+        # reports may have backfilled entries, staged reports have only entries.
         skip_dp_ids: set[int] = set()
         for f in (
             session.query(DataQualityFinding)
@@ -1888,8 +1915,13 @@ def _job_verify_extraction(session, cfg, lang, params):
         ):
             if f.action == "acknowledge":
                 continue
+            if f.extraction_entry_id is not None:
+                skip_dp_ids.add(f.extraction_entry_id)
             try:
-                skip_dp_ids.update(json.loads(f.data_point_ids) if f.data_point_ids else [])
+                ids = json.loads(f.data_point_ids) if f.data_point_ids else []
+                skip_dp_ids.update(ids)
+                skip_dp_ids.update(
+                    entry_by_dp_id[i] for i in ids if i in entry_by_dp_id)
             except (json.JSONDecodeError, TypeError):
                 pass
         # Rows the user hand-corrected: the auditor must not propose overwriting
@@ -1897,6 +1929,10 @@ def _job_verify_extraction(session, cfg, lang, params):
         # corrected row is sent with the page), only its disagreements are
         # dropped — same skip channel as the extraction findings above.
         skip_dp_ids.update(dp.id for dp in all_dps if dp.is_corrected)
+        skip_dp_ids.update(
+            entry_by_dp_id[dp.id] for dp in all_dps
+            if dp.is_corrected and dp.id in entry_by_dp_id)
+        skip_dp_ids.update(e.id for e in all_entries if e.review_status == "corrected")
 
         try:
             b64_pages = pdf_to_base64_jpeg(pdf_dir / r.filename, dpi=dpi)
@@ -1919,9 +1955,15 @@ def _job_verify_extraction(session, cfg, lang, params):
             entries = page.get("entries") or []
             cols = page.get("columns") or []
             positions = [i for i, e in enumerate(entries) if (e.get("name") or "").strip()]
-            page_dps = all_dps[cursor:cursor + len(positions)]
-            cursor += len(positions)
-            pos_to_dp = dict(zip(positions, page_dps))
+            if use_entries:
+                pos_to_dp = {
+                    pos: entry_by_pos[(page_idx, pos)] for pos in positions
+                    if (page_idx, pos) in entry_by_pos
+                }
+            else:
+                page_dps = all_dps[cursor:cursor + len(positions)]
+                cursor += len(positions)
+                pos_to_dp = dict(zip(positions, page_dps))
             try:
                 ep = ExtractedPage(
                     columns=[TableColumn(**c) for c in cols if isinstance(c, dict)],
@@ -1977,6 +2019,7 @@ def _job_verify_extraction(session, cfg, lang, params):
             report_id=fdef["report_id"],
             source_page=fdef.get("source_page"),
             data_point_ids=json.dumps(fdef["data_point_ids"]) if fdef["data_point_ids"] else None,
+            extraction_entry_id=fdef.get("extraction_entry_id"),
             description=fdef["description"],
             action=fdef["action"],
             params_json=json.dumps(fdef["params"]),

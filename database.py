@@ -1682,6 +1682,275 @@ def _clear_review_for_data_points(session: SASession, dp_ids: list[int]) -> int:
     return cleared
 
 
+def _owned_extraction_entry(session: SASession, entry_id: int, patient_id: int):
+    """Return an entry only when BOTH its denormalised owner and its report
+    belong to ``patient_id``.  The report check matters for imported or manually
+    repaired rows whose patient_id and report.patient_id have drifted apart.
+    """
+    return (
+        session.query(ExtractionEntry)
+        .join(Report, ExtractionEntry.report_id == Report.id)
+        .filter(
+            ExtractionEntry.id == entry_id,
+            ExtractionEntry.patient_id == patient_id,
+            Report.patient_id == patient_id,
+        )
+        .first()
+    )
+
+
+def _entry_data_point(session: SASession, entry: ExtractionEntry):
+    """Find the measurement activated by an entry, including rows projected by
+    the Phase 3.1 backfill.  A rejected entry deliberately has a NULL link; its
+    disabled DataPoint is then recovered by the stable (report, entry_uid) key.
+    """
+    dp = None
+    if entry.activated_data_point_id is not None:
+        candidate = session.get(DataPoint, entry.activated_data_point_id)
+        if candidate is not None and candidate.report_id == entry.report_id:
+            dp = candidate
+    if dp is None and entry.entry_uid:
+        dp = (
+            session.query(DataPoint)
+            .filter(DataPoint.report_id == entry.report_id,
+                    DataPoint.entry_uid == entry.entry_uid)
+            .first()
+        )
+    if dp is None and entry.entry_uid:
+        # Phase 3.1 synthetic ids are ``{report_id}:dp:{data_point_id}``.
+        # A rejected backfilled row has its activated link cleared, so use the
+        # id embedded in that synthetic identity to recover the disabled row.
+        prefix = f"{entry.report_id}:dp:"
+        if entry.entry_uid.startswith(prefix):
+            try:
+                candidate = session.get(DataPoint, int(entry.entry_uid[len(prefix):]))
+            except ValueError:
+                candidate = None
+            if candidate is not None and candidate.report_id == entry.report_id:
+                dp = candidate
+    return dp
+
+
+def _dismiss_entry_findings(session: SASession, entry: ExtractionEntry, dp) -> int:
+    """Resolve the machine suggestions superseded by a human review verdict."""
+    dismissed = (
+        session.query(DataQualityFinding)
+        .filter(DataQualityFinding.status == "pending",
+                DataQualityFinding.extraction_entry_id == entry.id)
+        .update({"status": "dismissed"}, synchronize_session=False)
+    )
+    if dp is not None:
+        dismissed += _dismiss_findings_for_data_points(session, [dp.id])
+    return dismissed
+
+
+def _review_corrected_values(session: SASession, entry: ExtractionEntry,
+                             value, unit, ref_range):
+    """Validate a review correction with the same parsers as the Mapping editor.
+
+    A transient DataPoint lets unit changes use ``_set_dp_unit`` (including the
+    relabel-versus-convert rule) without mutating the entry or an active row
+    before every field has passed validation.  Returns ((value, unit, low, high),
+    error); on error nothing on the entry is touched.
+    """
+    probe = DataPoint(
+        canonical_name=entry.canonical_name or entry.original_name or "",
+        value=entry.value,
+        unit=entry.unit,
+        ref_low=entry.ref_low,
+        ref_high=entry.ref_high,
+    )
+
+    new_unit = _UNSET
+    if unit is not _UNSET:
+        raw_unit = "" if unit is None else str(unit)
+        if raw_unit.strip():
+            cleaned = _config.sanitize_unit(raw_unit)
+            if cleaned is None:
+                return None, f"'{raw_unit.strip()}' is not a unit"
+            new_unit = _config.canonicalize_unit(
+                probe.canonical_name, cleaned, registry=get_registry(session))
+        else:
+            new_unit = None
+
+    if new_unit is not _UNSET:
+        if new_unit is not None and new_unit != (clean_unit(probe.unit) or ""):
+            if not _set_dp_unit(probe, new_unit):
+                return None, f"cannot convert to '{new_unit}'"
+        elif new_unit is None and probe.unit:
+            probe.unit = None
+        elif new_unit is not None:
+            probe.unit = new_unit
+
+    new_range = _UNSET
+    if ref_range is not _UNSET:
+        low = high = None
+        if isinstance(ref_range, (tuple, list)):
+            low, high = (list(ref_range) + [None, None])[:2]
+        else:
+            raw = "" if ref_range is None else str(ref_range)
+            if raw.strip():
+                low, high, _ru = _parse_ref_range(raw, probe.unit)
+                if low is None and high is None:
+                    return None, f"could not read a range from '{raw.strip()}'"
+        new_range = (low, high)
+
+    new_value = _UNSET
+    if value is not _UNSET:
+        parsed, err = _parse_single_value(value, probe.unit)
+        if err:
+            return None, ("a range belongs in the reference field, not the value"
+                          if err == "range_not_a_value" else "value is not a number")
+        new_value = parsed
+
+    if new_value is not _UNSET:
+        probe.value = new_value
+    if new_range is not _UNSET:
+        probe.ref_low = float(new_range[0]) if new_range[0] is not None else None
+        probe.ref_high = float(new_range[1]) if new_range[1] is not None else None
+    return (probe.value, probe.unit, probe.ref_low, probe.ref_high), None
+
+
+def _apply_review_decision(session: SASession, entry_id: int, patient_id: int,
+                           action: str, value=_UNSET, unit=_UNSET,
+                           ref_range=_UNSET) -> dict:
+    """Apply one review verdict without committing (shared by single + bulk)."""
+    entry = _owned_extraction_entry(session, entry_id, patient_id)
+    if entry is None:
+        return {"status": "not_found", "detail": "extraction entry not found",
+                "entry_id": entry_id, "data_point_id": None}
+    if action not in {"confirm", "correct", "reject"}:
+        return {"status": "skipped", "detail": "unknown review action",
+                "entry_id": entry.id, "data_point_id": None}
+    if action == "confirm" and entry.review_status == "confirmed":
+        return {"status": "unchanged", "detail": "already confirmed",
+                "entry_id": entry.id,
+                "data_point_id": entry.activated_data_point_id}
+    if action == "confirm" and entry.review_reason == "malformed_value" \
+            and entry.value is None:
+        return {"status": "skipped",
+                "detail": "correct the malformed value before confirming",
+                "entry_id": entry.id, "data_point_id": None}
+
+    corrected_values = None
+    if action == "correct":
+        corrected_values, error = _review_corrected_values(
+            session, entry, value, unit, ref_range)
+        if error:
+            return {"status": "skipped", "detail": error,
+                    "entry_id": entry.id, "data_point_id": None}
+
+    dp = _entry_data_point(session, entry)
+    now = datetime.utcnow()
+
+    if action == "reject":
+        # Resolve suggestions first: _dismiss_findings_for_data_points lifts
+        # needs_review, but a rejected legacy row must remain excluded.
+        _dismiss_entry_findings(session, entry, dp)
+        if dp is not None:
+            dp.is_disabled = True
+            dp.needs_review = True
+            dp.review_reason = entry.review_reason or "rejected"
+        entry.review_status = "rejected"
+        entry.review_reason = None
+        entry.reviewed_at = now
+        entry.activated_data_point_id = None
+        return {"status": "applied", "detail": "rejected",
+                "entry_id": entry.id,
+                "data_point_id": dp.id if dp is not None else None}
+
+    if corrected_values is not None:
+        entry.value, entry.unit, entry.ref_low, entry.ref_high = corrected_values
+        if value is not _UNSET:
+            entry.value_raw = None if value is None else str(value)
+
+    if dp is None:
+        dp = DataPoint(
+            report_id=entry.report_id,
+            canonical_name=entry.canonical_name or entry.original_name or "",
+            original_name=entry.original_name,
+            value=entry.value,
+            unit=entry.unit,
+            ref_low=entry.ref_low,
+            ref_high=entry.ref_high,
+            result_date=entry.result_date,
+            column_label=entry.column_label,
+            entry_uid=entry.entry_uid,
+            confidence=entry.confidence,
+            value_raw=entry.value_raw,
+            is_corrected=(action == "correct"),
+        )
+        session.add(dp)
+        session.flush()  # activated_data_point_id needs the real id
+    else:
+        # Synchronise a backfilled/previously rejected row with the reviewed
+        # entry.  This also reactivates a row disabled by an earlier Reject.
+        dp.canonical_name = entry.canonical_name or dp.canonical_name
+        dp.original_name = entry.original_name
+        dp.value = entry.value
+        dp.unit = entry.unit
+        dp.ref_low = entry.ref_low
+        dp.ref_high = entry.ref_high
+        dp.result_date = entry.result_date
+        dp.column_label = entry.column_label
+        dp.confidence = entry.confidence
+        dp.value_raw = entry.value_raw
+        dp.is_disabled = False
+        dp.needs_review = False
+        dp.review_reason = None
+        if action == "correct":
+            dp.is_corrected = True
+
+    _recompute_abnormal(dp)
+    _dismiss_entry_findings(session, entry, dp)
+    entry.review_status = "corrected" if action == "correct" else "confirmed"
+    entry.review_reason = None
+    entry.reviewed_at = now
+    entry.activated_data_point_id = dp.id
+    return {"status": "applied",
+            "detail": "corrected and activated" if action == "correct" else "confirmed and activated",
+            "entry_id": entry.id, "data_point_id": dp.id}
+
+
+def review_extraction_entry(session: SASession, entry_id: int, patient_id: int,
+                            action: str, *, value=_UNSET, unit=_UNSET,
+                            ref_range=_UNSET) -> dict:
+    """Confirm, correct or reject one patient-owned staging entry.
+
+    Confirmation creates (or reactivates) exactly one DataPoint, recomputes its
+    abnormality and resolves the findings superseded by the verdict.  The write
+    is patient-scoped and committed only when a change was applied.
+    """
+    result = _apply_review_decision(
+        session, entry_id, patient_id, action,
+        value=value, unit=unit, ref_range=ref_range)
+    if result["status"] == "applied":
+        session.commit()
+    return result
+
+
+def bulk_review_extraction_entries(session: SASession, entry_ids: list[int],
+                                   patient_id: int, action: str = "confirm") -> dict:
+    """Apply several review verdicts in ONE transaction.
+
+    Invalid entries are reported as skipped without blocking valid siblings;
+    an unexpected exception rolls back the whole bulk operation.
+    """
+    results = []
+    applied = 0
+    try:
+        for entry_id in entry_ids:
+            result = _apply_review_decision(session, entry_id, patient_id, action)
+            results.append(result)
+            applied += result["status"] == "applied"
+        if applied:
+            session.commit()
+    except Exception:
+        session.rollback()
+        raise
+    return {"applied": applied, "results": results}
+
+
 def set_report_artifact_disabled(session, artifact_id: int, disabled: bool) -> ReportArtifact | None:
     """Enable/disable a single report artifact.
 
@@ -2623,9 +2892,20 @@ def delete_report(session: SASession, report_id: int, patient_id: int) -> str | 
                 continue
             if dp_ids & {str(i) for i in ids}:
                 session.delete(f)
+    entry_ids = {i for (i,) in session.query(ExtractionEntry.id)
+                 .filter(ExtractionEntry.report_id == report_id).all()}
+    if entry_ids:
+        # Findings can outlive their report through the on-demand check path.
+        # Remove entry-linked findings before deleting the entries they point at;
+        # otherwise SQLite would leave dangling ids that can be reused later.
+        session.query(DataQualityFinding).filter(
+            DataQualityFinding.extraction_entry_id.in_(entry_ids)).delete(
+                synchronize_session=False)
     for model in (RiskFlag, DataPoint, ReportArtifact, PatientSummary):
         session.query(model).filter(model.report_id == report_id).delete(
             synchronize_session=False)
+    session.query(ExtractionEntry).filter(
+        ExtractionEntry.report_id == report_id).delete(synchronize_session=False)
     session.query(Report).filter(Report.id == report_id).delete(synchronize_session=False)
     session.commit()
     return filename
