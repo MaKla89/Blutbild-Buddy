@@ -316,46 +316,125 @@ def marker_label(cname: str, unit: str | None) -> str:
     return cname
 
 
-def _time_range_slider(min_date, max_date, value_key, slider_key, label):
-    """Robust date-range slider shared by the Overview and Trends tabs.
+def _normalize_time_range(value, min_date, max_date):
+    """Return a valid ``[start, end]`` list for the current report bounds.
 
-    Returns a (start_date, end_date) tuple, or (None, None) when no slider can
-    be shown. Guards against two StreamlitAPIException cases:
-      - min_date == max_date (patient with exactly one report): st.slider
-        requires min_value < max_value, so we skip the slider and use the
-        single date as both bounds.
-      - stale session state from a previous run (e.g. reports deleted since):
-        the stored value is clamped into [min_date, max_date].
+    The widget's ``value=`` argument is only an initialization hint once a
+    keyed slider exists, so malformed or stale state must also be written back
+    to the widget key by ``_time_range_slider``.  Keeping normalization pure
+    makes the edge cases testable without a Streamlit runtime.
     """
     if not min_date or not max_date:
+        return None
+    if min_date >= max_date:
+        return [min_date, max_date]
+    if not isinstance(value, (list, tuple)) or len(value) != 2:
+        return [min_date, max_date]
+    start, end = value
+    try:
+        start = min(max(start, min_date), max_date)
+        end = min(max(end, min_date), max_date)
+    except (TypeError, ValueError):
+        return [min_date, max_date]
+    if start > end:
+        start, end = end, start
+    return [start, end]
+
+
+def _reset_time_range_state(value_key, slider_keys, value=None):
+    """Clear canonical and keyed widget state when no slider can be shown."""
+    st.session_state[value_key] = value
+    for slider_key in slider_keys:
+        st.session_state.pop(slider_key, None)
+        st.session_state.pop(f"_time_range_last_{slider_key}", None)
+
+
+def _time_range_value_changed(value, previous):
+    """Whether a widget value differs from its last rendered snapshot.
+
+    Comparing the raw values (rather than clamped values) is important when
+    report bounds change: an unchanged old widget value must not be mistaken
+    for a fresh user edit.
+    """
+    if not isinstance(value, (list, tuple)) or len(value) != 2:
+        return True
+    if not isinstance(previous, (list, tuple)) or len(previous) != 2:
+        return False
+    return list(value) != list(previous)
+
+
+def _time_range_slider(min_date, max_date, value_key, slider_key, label):
+    """Render a date range with canonical state and synchronized widget keys.
+
+    Overview and Trends intentionally share ``value_key`` but have different
+    slider keys.  All tab bodies render on every rerun, so writing the returned
+    value unconditionally would let the later Trends slider overwrite an
+    Overview edit.  A last-rendered snapshot distinguishes a real widget edit
+    from the callback caused by programmatically synchronizing another slider.
+    Chat uses a different canonical key and remains independent.
+
+    Returns a (start_date, end_date) tuple, or (None, None) when no slider can
+    be shown.  Both the canonical value and the actual keyed widget state are
+    normalized/clamped, including after reports are deleted.
+    """
+    if not min_date or not max_date:
+        _reset_time_range_state(value_key, [slider_key])
         return None, None
 
     if min_date >= max_date:
-        # Single report (or all reports on one day): nothing to slide.
+        # Single report (or all reports on one day): nothing to slide.  Clear
+        # an old widget key so a later multi-date range cannot resurrect it.
+        _reset_time_range_state(value_key, [slider_key], [min_date, max_date])
         return min_date, max_date
 
-    value = st.session_state.get(value_key)
-    if not (isinstance(value, (list, tuple)) and len(value) == 2):
-        value = [min_date, max_date]
-    else:
-        start, end = value
-        # Clamp into the current range so deleted reports can't break the slider.
-        start = min(max(start, min_date), max_date)
-        end = min(max(end, min_date), max_date)
-        if start > end:
-            start, end = end, start
-        value = [start, end]
+    last_key = f"_time_range_last_{slider_key}"
+    canonical = _normalize_time_range(
+        st.session_state.get(value_key), min_date, max_date)
+    current_exists = slider_key in st.session_state
+    current = st.session_state.get(slider_key)
+    previous = st.session_state.get(last_key)
+    # Callbacks run before the script and can already have updated canonical
+    # from a genuine edit.  This body check also covers AppTest/frontend reruns
+    # where the callback is not delivered.
+    if current_exists and _time_range_value_changed(current, previous):
+        canonical = _normalize_time_range(current, min_date, max_date)
+
+    # Write BOTH the widget key and its last-rendered snapshot before creating
+    # the widget.  The snapshot makes a synchronization-induced callback a
+    # no-op on the next run instead of letting it overwrite the canonical value.
+    # On first creation, let `value=` initialize the key; afterwards, setting
+    # both `value=` and the key would only produce Streamlit's warning.
+    st.session_state[value_key] = canonical
+    if current_exists:
+        st.session_state[slider_key] = canonical
+    st.session_state[last_key] = canonical
+
+    def _range_changed():
+        current_value = st.session_state.get(slider_key)
+        previous_value = st.session_state.get(last_key)
+        if previous_value is None or not _time_range_value_changed(
+                current_value, previous_value):
+            return
+        st.session_state[value_key] = _normalize_time_range(
+            current_value, min_date, max_date)
 
     time_range = st.slider(
         label,
         min_value=min_date,
         max_value=max_date,
-        value=value,
         format="DD.MM.YYYY",
         key=slider_key,
+        on_change=_range_changed,
+        **({} if current_exists else {"value": canonical}),
     )
-    st.session_state[value_key] = time_range
-    return time_range[0], time_range[1]
+    normalized_time_range = _normalize_time_range(
+        time_range, min_date, max_date)
+    # Cover a changed return value that was not visible to the callback/body
+    # snapshot.  Do not write the widget key after it has rendered.
+    if normalized_time_range != canonical:
+        st.session_state[value_key] = normalized_time_range
+        st.session_state[last_key] = normalized_time_range
+    return normalized_time_range[0], normalized_time_range[1]
 
 
 def load_data(session, patient_id: int | None = None):

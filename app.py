@@ -24,6 +24,7 @@ from ui.helpers import (  # noqa: F401
     _flash,
     _job_button,
     _show_flash,
+    _reset_time_range_state,
 )
 
 # Management tabs moved to ui/tabs/ (WP2). Re-exported under their old names so
@@ -346,8 +347,22 @@ def main():
     min_date, max_date = queries.patient_date_range(patient.id)
 
     time_range_key = f"time_range_{patient.id}"
-    if time_range_key not in st.session_state:
-        st.session_state[time_range_key] = [min_date, max_date] if min_date and max_date else None
+    chat_time_range_key = f"chat_time_range_{patient.id}"
+    if not min_date or not max_date:
+        # Overview and Trends skip their slider when there are no reports, so
+        # the app must clear their shared state as well as Chat's state.
+        _reset_time_range_state(
+            time_range_key,
+            [f"slider_{patient.id}", f"slider_trends_{patient.id}"],
+        )
+        _reset_time_range_state(
+            chat_time_range_key, [f"slider_chat_{patient.id}"],
+        )
+    else:
+        if time_range_key not in st.session_state:
+            st.session_state[time_range_key] = [min_date, max_date]
+        if chat_time_range_key not in st.session_state:
+            st.session_state[chat_time_range_key] = [min_date, max_date]
 
     # --- TAB: Overview ---
     with data_tab_overview:
@@ -377,7 +392,7 @@ def main():
     # --- TAB: Chat mit Daten ("chat with your data") ---
     with data_tab_chat:
         render_chat_tab(session, patient, lang, min_date, max_date,
-                        f"chat_time_range_{patient.id}")
+                        chat_time_range_key)
 
     # --- TAB: Datenqualität (per-patient measurements review; management sub-tab) ---
     with mgmt_subtabs[3]:

@@ -144,10 +144,11 @@ Status: **planned** (verification and planning only; no application code changed
 
 ### 5.3 High finding 3 and related finding 4 — correct date-range state
 
-- [ ] Normalize both the canonical `value_key` and the actual `slider_key` before calling `st.slider`. A keyed widget can retain its old state and ignore `value=` on later runs; clamping only a local/canonical value is insufficient.
-- [ ] Define one normalization path for invalid types, missing values, dates outside the current bounds, reversed start/end, empty ranges, and single-date ranges. Clamp valid dates into `[min_date, max_date]`, order the endpoints, and fall back to the current full range for malformed state. Preserve `(None, None)` when no dates exist and the existing single-date behavior when the bounds coincide.
-- [ ] Resolve the Overview/Trends synchronization explicitly. Preserve their intended shared per-patient range with one canonical value and slider `on_change` callbacks, while retaining separate widget keys. Synchronize each widget from the canonical value before rendering; do not let the later-rendered tab's returned value overwrite a user's change. Keep Chat's range independent through its existing chat-scoped canonical key.
-- [ ] Add regression tests for stale keyed state after report deletion, moving Overview and then Trends (and vice versa), Chat remaining independent, patient switching, malformed/reversed state, and empty/single-date ranges. Assert both the returned range and the keyed widget state stay valid and synchronized.
+- [x] Normalize both the canonical `value_key` and the actual `slider_key` before calling `st.slider`. A keyed widget can retain its old state and ignore `value=` on later runs; clamping only a local/canonical value is insufficient.
+- [x] Define one normalization path for invalid types, missing values, dates outside the current bounds, reversed start/end, empty ranges, and single-date ranges. Clamp valid dates into `[min_date, max_date]`, order the endpoints, and fall back to the current full range for malformed state. Preserve `(None, None)` when no dates exist and the existing single-date behavior when the bounds coincide.
+- [x] Resolve the Overview/Trends synchronization explicitly. Preserve their intended shared per-patient range with one canonical value and slider `on_change` callbacks, while retaining separate widget keys. Synchronize each widget from the canonical value before rendering; do not let the later-rendered tab's returned value overwrite a user's change. Keep Chat's range independent through its existing chat-scoped canonical key.
+- [x] Add regression tests for stale keyed state after report deletion, moving Overview and then Trends (and vice versa), Chat remaining independent, patient switching, malformed/reversed state, and empty/single-date ranges. Assert both the returned range and the keyed widget state stay valid and synchronized.
+- Verification: six focused slider regressions pass; the full `TestUiBehaviourAppTest` class passed 59/59 before the final patient-switch test was added, and chat tests passed 23/23.
 
 ### 5.4 Medium finding 5 — explicit LLM/PDF settings save
 

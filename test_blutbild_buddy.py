@@ -10205,6 +10205,147 @@ class TestUiBehaviourAppTest(unittest.TestCase):
         self.assertIn(_t("info_no_processed_reports"),
                       [element.value for element in at.info])
 
+    def test_time_range_sliders_synchronize_overview_and_trends_only(self):
+        """Overview and Trends share a range without overwriting each other;
+        Chat deliberately keeps its own independent window."""
+        patient = self._seed_patient(reports=3)
+        at = self._run_app()
+        self._assert_clean(at)
+        overview_key = f"slider_{patient.id}"
+        trends_key = f"slider_trends_{patient.id}"
+        chat_key = f"slider_chat_{patient.id}"
+        full = [datetime(2023, 1, 1), datetime(2023, 6, 30)]
+        self.assertEqual(list(at.slider(key=overview_key).value), full)
+        self.assertEqual(list(at.slider(key=chat_key).value), full)
+
+        narrow = [datetime(2023, 1, 1), datetime(2023, 4, 1)]
+        at.slider(key=overview_key).set_value(narrow)
+        at.run()
+        self._assert_clean(at)
+        self.assertEqual(list(at.slider(key=overview_key).value), narrow)
+        self.assertEqual(list(at.slider(key=trends_key).value), narrow)
+        self.assertEqual(list(at.slider(key=chat_key).value), full)
+        self.assertEqual(list(at.session_state[f"time_range_{patient.id}"]), narrow)
+
+        later = [datetime(2023, 4, 1), datetime(2023, 6, 30)]
+        at.slider(key=trends_key).set_value(later)
+        at.run()
+        self._assert_clean(at)
+        self.assertEqual(list(at.slider(key=overview_key).value), later)
+        self.assertEqual(list(at.slider(key=trends_key).value), later)
+        self.assertEqual(list(at.slider(key=chat_key).value), full)
+        self.assertEqual(list(at.session_state[f"time_range_{patient.id}"]), later)
+
+    def test_time_range_state_is_patient_scoped(self):
+        """A patient switch must initialize that patient's range independently
+        and preserve the previous patient's range when switching back."""
+        a = self._seed_patient(name="Alice, Test", reports=3)
+        b = self._seed_patient(name="Bob, Test", reports=2)
+        at = self._run_app()
+        self._assert_clean(at)
+        a_slider = f"slider_{a.id}"
+        later = [datetime(2023, 4, 1), datetime(2023, 6, 30)]
+        at.slider(key=a_slider).set_value(later)
+        at.run()
+        self._assert_clean(at)
+
+        at.session_state["_selected_patient"] = b
+        at.run()
+        self._assert_clean(at)
+        b_full = [datetime(2023, 1, 1), datetime(2023, 4, 1)]
+        self.assertEqual(list(at.slider(key=f"slider_{b.id}").value), b_full)
+        self.assertEqual(
+            list(at.session_state[f"time_range_{b.id}"]), b_full)
+
+        at.session_state["_selected_patient"] = a
+        at.run()
+        self._assert_clean(at)
+        self.assertEqual(list(at.slider(key=a_slider).value), later)
+        self.assertEqual(
+            list(at.slider(key=f"slider_trends_{a.id}").value), later)
+        self.assertEqual(
+            list(at.session_state[f"time_range_{a.id}"]), later)
+
+    def test_time_range_sliders_clamp_after_report_deletion(self):
+        """Bounds normalization must update both canonical and keyed slider
+        state when the newest report disappears."""
+        patient = self._seed_patient(reports=3)
+        at = self._run_app()
+        self._assert_clean(at)
+        latest = self.session.query(database.Report).filter(
+            database.Report.patient_id == patient.id).order_by(
+                database.Report.report_date.desc()).first()
+        self.assertIsNotNone(database.delete_report(
+            self.session, latest.id, patient.id))
+
+        at.run()
+        self._assert_clean(at)
+        expected = [datetime(2023, 1, 1), datetime(2023, 4, 1)]
+        for key in (f"slider_{patient.id}", f"slider_trends_{patient.id}",
+                    f"slider_chat_{patient.id}"):
+            self.assertEqual(list(at.slider(key=key).value), expected, key)
+        self.assertEqual(
+            list(at.session_state[f"time_range_{patient.id}"]), expected)
+        self.assertEqual(
+            list(at.session_state[f"chat_time_range_{patient.id}"]), expected)
+
+    def test_time_range_normalization_edge_cases(self):
+        """Malformed, reversed, out-of-bounds, empty and single-date state all
+        have deterministic fallbacks without requiring a Streamlit runtime."""
+        from ui.helpers import _normalize_time_range
+        low = datetime(2024, 1, 1)
+        high = datetime(2024, 1, 31)
+        self.assertEqual(_normalize_time_range(
+            [datetime(2023, 1, 1), datetime(2024, 2, 1)], low, high), [low, high])
+        self.assertEqual(_normalize_time_range([high, low], low, high), [low, high])
+        self.assertEqual(_normalize_time_range("invalid", low, high), [low, high])
+        self.assertEqual(_normalize_time_range([None, high], low, high), [low, high])
+        self.assertIsNone(_normalize_time_range(None, None, high))
+        self.assertEqual(_normalize_time_range(None, low, low), [low, low])
+
+    def test_time_range_slider_repairs_stale_widget_state(self):
+        """A stale keyed widget value is normalized in the widget state too,
+        not merely clamped in the separate canonical session-state key."""
+        patient = self._seed_patient(reports=3)
+        at = self._run_app()
+        self._assert_clean(at)
+        slider_key = f"slider_{patient.id}"
+        at.session_state[slider_key] = [
+            datetime(2022, 1, 1), datetime(2022, 12, 31)]
+        at.run()
+        self._assert_clean(at)
+        value = at.slider(key=slider_key).value
+        self.assertGreaterEqual(value[0], datetime(2023, 1, 1))
+        self.assertLessEqual(value[1], datetime(2023, 6, 30))
+        self.assertEqual(
+            list(at.session_state[f"time_range_{patient.id}"]), list(value))
+
+    def test_time_range_slider_handles_empty_and_single_date_ranges(self):
+        """No slider is created for one date or no dates, and stale widget and
+        canonical state are cleared when the last report is removed."""
+        patient = self._seed_patient(reports=1)
+        at = self._run_app()
+        self._assert_clean(at)
+        slider_keys = {f"slider_{patient.id}", f"slider_trends_{patient.id}",
+                       f"slider_chat_{patient.id}"}
+        self.assertFalse(slider_keys & {slider.key for slider in at.slider})
+        single_date = datetime(2023, 1, 1)
+        self.assertEqual(
+            at.session_state[f"time_range_{patient.id}"], [single_date, single_date])
+        self.assertEqual(
+            at.session_state[f"chat_time_range_{patient.id}"],
+            [single_date, single_date])
+
+        report = self.session.query(database.Report).filter(
+            database.Report.patient_id == patient.id).one()
+        self.assertIsNotNone(database.delete_report(
+            self.session, report.id, patient.id))
+        at.run()
+        self._assert_clean(at)
+        self.assertFalse(slider_keys & {slider.key for slider in at.slider})
+        self.assertIsNone(at.session_state[f"time_range_{patient.id}"])
+        self.assertIsNone(at.session_state[f"chat_time_range_{patient.id}"])
+
     def test_biomarker_selection_survives_a_rerun(self):
         """Picking a biomarker in Trends must still be selected after a later
         interaction re-runs the app (the old `[t[1] for t in ...][0]` lookup also
