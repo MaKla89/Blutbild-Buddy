@@ -2192,26 +2192,29 @@ def _job_verify_extraction(session, cfg, lang, params):
     dpi = params.get("dpi") or cfg.get("dpi") or 200
 
     # Only reports extracted with the column-aware pipeline (JSON raw_text) and
-    # whose PDF is still on disk can be audited.
+    # whose PDF is still on disk can be audited. Missing PDFs are failed audit
+    # coverage too: a green run must not hide a report that could not be checked.
     auditable = []
     missing_files: list[str] = []
+    errors: list[str] = []
+    failed_pages = 0
+    total_pages = 0
     for r in reports:
         pages = _parse_raw_pages(r.raw_text)
         if not pages:
             continue  # pre-column report — nothing to audit
+        total_pages += len(pages)
         if not (pdf_dir / r.filename).exists():
             missing_files.append(r.filename)
+            failed_pages += len(pages)
+            errors.append(f"{r.filename}: {t('reprocess_missing_file', lang=lang, filename=r.filename)}")
             continue
         auditable.append((r, pages))
-    if not auditable:
-        if missing_files:
-            return "info", t("verify_missing_files", lang=lang, n=len(missing_files))
+    if not auditable and not missing_files:
         return "info", t("verify_no_auditable_reports", lang=lang)
 
-    total_pages = sum(len(pages) for _r, pages in auditable)
     done_pages = 0
     new_findings: list[dict] = []
-    errors: list[str] = []
     # Per-scope audit bookkeeping: a report's previous verify findings may only
     # be replaced by scopes that were ACTUALLY re-audited. A failed page (LLM
     # error, render error, missing image) must never erase the findings a
@@ -2289,19 +2292,26 @@ def _job_verify_extraction(session, cfg, lang, params):
         except Exception as exc:
             errors.append(f"{r.filename}: {exc}")
             failed_report_ids.add(r.id)  # whole report: keep its old verify findings
-            done_pages += len(pages)
+            failed_pages += len(pages)
             continue
 
+        # A renderer may return fewer images than declared pages (or None).
+        # Normalise that to an empty list so the per-page check below reports a
+        # real coverage error instead of crashing or silently skipping it.
+        b64_pages = b64_pages or []
         cursor = 0
         for page_idx, page in enumerate(pages):
             if is_job_aborted():
                 break
-            done_pages += 1
             _update_progress(session, getattr(_current_job_id_var, "job_id", None),
                              f"{r.filename} — {t('verify_progress_page', lang=lang, page=page_idx + 1, pages=len(pages))}",
                              done_pages / total_pages)
             if page_idx >= len(b64_pages):
-                break  # image/page count mismatch — stop this report, keep what we have
+                failed_pages += len(pages) - page_idx
+                errors.append(
+                    f"{r.filename} p{page_idx + 1}: rendered image missing "
+                    f"({len(b64_pages)} image(s) for {len(pages)} page(s))")
+                break  # later pages cannot be audited either; keep their old findings
             entries = page.get("entries") or []
             cols = page.get("columns") or []
             positions = [i for i, e in enumerate(entries) if (e.get("name") or "").strip()]
@@ -2322,10 +2332,15 @@ def _job_verify_extraction(session, cfg, lang, params):
                 result = verify_page_extraction(llm, b64_pages[page_idx], ep)
             except Exception as exc:
                 errors.append(f"{r.filename} p{page_idx + 1}: {exc}")
+                failed_pages += 1
                 continue  # this page's old verify findings must survive
             # The page was genuinely re-audited — its previous verify findings
             # may now be replaced (see the per-scope delete in the write phase).
             ok_pages_by_report.setdefault(r.id, set()).add(page_idx)
+            done_pages += 1
+            _update_progress(session, getattr(_current_job_id_var, "job_id", None),
+                             f"{r.filename} — {t('verify_progress_page', lang=lang, page=page_idx + 1, pages=len(pages))}",
+                             done_pages / total_pages)
             for prob in result.problems:
                 dp = pos_to_dp.get(prob.entry_index) if prob.entry_index is not None else None
                 fdef = _verify_problem_to_finding(prob, dp, registry, lang, r, skip_dp_ids,
@@ -2341,7 +2356,6 @@ def _job_verify_extraction(session, cfg, lang, params):
     # had just failed. Findings with a NULL source_page (none exist for new
     # rows; every verify finding carries its page) go only when the WHOLE
     # report was re-audited.
-    audited_report_ids = [r.id for r, _ in auditable]
     for r, pages in auditable:
         if r.id in failed_report_ids:
             continue
@@ -2381,7 +2395,8 @@ def _job_verify_extraction(session, cfg, lang, params):
     if is_job_aborted():
         return "info", t("job_aborted_note", lang=lang)
 
-    n_reports = len(audited_report_ids)
+    # Count reports/pages that were ACTUALLY audited, not merely declared.
+    n_reports = sum(1 for r, _pages in auditable if ok_pages_by_report.get(r.id))
     if not errors:
         return "success", t("msg_verify_done", lang=lang,
                             n_reports=n_reports, n_pages=done_pages, n_findings=len(new_findings))
@@ -2389,11 +2404,9 @@ def _job_verify_extraction(session, cfg, lang, params):
     # honestly. The old "warning" level mapped to a green "done" in _run_job,
     # so a run that lost half its pages looked identical to a clean one.
     text = t("msg_verify_partial", lang=lang, n_reports=n_reports,
-             failed=len(errors), n_findings=len(new_findings))
+             failed=failed_pages, n_findings=len(new_findings))
     for err in errors[:5]:
         text += f"\n⚠️ {err}"
-    for fn in missing_files[:5]:
-        text += f"\n⚠️ {t('reprocess_missing_file', lang=lang, filename=fn)}"
     return "error", text
 
 

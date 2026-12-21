@@ -8800,6 +8800,61 @@ class TestVerifyExtraction(unittest.TestCase):
         self.assertEqual(len(kept), 1)
         self.assertEqual(kept[0].action, "swap_value_ref_range")
 
+    def test_verify_short_render_is_error_and_preserves_missing_page_findings(self):
+        """Two declared pages with one rendered image is incomplete coverage,
+        not a successful two-page audit. The unaudited page keeps its evidence."""
+        import llm_jobs
+        from schemas import VerifyPageResult
+
+        first_page = json.loads(self.report.raw_text)["pages"][0]
+        second_page = {"columns": first_page["columns"], "entries": []}
+        self.report.raw_text = json.dumps({"pages": [first_page, second_page]})
+        old_finding = database.DataQualityFinding(
+            patient_id=self.patient.id, category="column_swap",
+            target_type="data_point", biomarker="CRP",
+            report_id=self.report.id, source_page=2,
+            data_point_ids=json.dumps([self.dp_crp.id]),
+            description="previous page-2 evidence", action="acknowledge",
+            params_json="{}", source="verify", status="pending",
+        )
+        self.session.add(old_finding)
+        self.session.commit()
+
+        progress: list[float] = []
+        with patch.object(config, "REPORTS_DIR", str(self.pdf_dir)), \
+             patch("pdf_processor.pdf_to_base64_jpeg", return_value=["fake_b64"]), \
+             patch.object(llm_jobs, "verify_page_extraction",
+                          return_value=VerifyPageResult(problems=[])) as verify_mock, \
+             patch.object(llm_jobs, "_build_client", return_value=_MockLLM("{}")), \
+             patch.object(llm_jobs, "_update_progress",
+                          side_effect=lambda _s, _j, _m, pct: progress.append(pct)):
+            job = llm_jobs.submit_job(
+                "verify_extraction", "job_kind_verify_extraction",
+                params={"patient_id": self.patient.id},
+                runner=llm_jobs._run_job,
+            )
+        self.session.expire_all()
+        stored = database.get_llm_job(self.session, job.id)
+        self.assertEqual(stored.status, "error")
+        self.assertEqual(verify_mock.call_count, 1,
+                         "the page without an image must not be sent to the LLM")
+        self.assertEqual(max(progress), 0.5,
+                         "only the successfully audited page may count as done")
+        kept = self.session.get(database.DataQualityFinding, old_finding.id)
+        self.assertIsNotNone(kept)
+        self.assertEqual(kept.source_page, 2)
+
+    def test_verify_missing_pdf_is_error_not_done(self):
+        """A report whose PDF is gone cannot be silently skipped while another
+        report is audited; incomplete coverage must not end as a green job."""
+        self.report.filename = "missing.pdf"
+        self.session.commit()
+        job = self._run_verify([])
+        self.session.expire_all()
+        stored = database.get_llm_job(self.session, job.id)
+        self.assertEqual(stored.status, "error")
+        self.assertIn("missing.pdf", stored.result_text)
+
 
 class TestExtractionEntryStaging(unittest.TestCase):
     """Phase 3.1 — the extraction_entries staging/review data model.
