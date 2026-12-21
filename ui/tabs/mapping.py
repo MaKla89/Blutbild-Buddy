@@ -289,6 +289,15 @@ def _review_entry_is_ambiguous(entry, ambiguous_ids) -> bool:
     )
 
 
+def _review_reason_label(reason) -> str:
+    """Translate the stored machine key without hiding unknown future reasons."""
+    if not reason:
+        return ""
+    key = f"review_reason_{reason}"
+    label = t(key)
+    return reason if label == key else label
+
+
 @st.fragment
 def _render_review_source(entry_id: int, report_id: int, filename: str, page_idx: int):
     """Render one entry's optional source page in an isolated rerun.
@@ -307,22 +316,378 @@ def _render_review_source(entry_id: int, report_id: int, filename: str, page_idx
             st.caption(t("caption_finding_source_missing", page=page_idx + 1))
 
 
-def _render_review_queue(session, patient, selected_report_id):
-    """Review staged entries before they become active measurements.
+def _build_review_components(entries, findings, dp_results):
+    """Group review rows that refer to the same measurement or finding.
 
-    The queue is deliberately separate from the normal DataPoint editor: a
-    pending entry has no activated measurement yet, and its findings must be
-    resolved by the patient-scoped review API rather than by the old
-    data-point fix buttons. All rows are ORM-free cached query results.
+    A pending extraction entry and an older DataPoint finding can both point at
+    one activated DataPoint.  Treat entries, findings and DataPoints as a small
+    graph and render one connected component once.  This is important for
+    multi-value findings: showing the entry queue and the old finding table
+    separately would present the same measurement twice.
     """
-    st.subheader(t("subheader_review_queue"))
-    st.caption(t("caption_review_queue"))
-    _show_flash("review_decision")
+    entry_by_id = {entry.id: entry for entry in entries}
+    finding_by_id = {finding.id: finding for finding in findings}
+    dp_by_id = {dp.id: dp for dp in dp_results}
+    parent = {}
 
+    def add(node):
+        parent.setdefault(node, node)
+
+    def find(node):
+        add(node)
+        while parent[node] != node:
+            parent[node] = parent[parent[node]]
+            node = parent[node]
+        return node
+
+    def union(left, right):
+        left_root, right_root = find(left), find(right)
+        if left_root != right_root:
+            parent[right_root] = left_root
+
+    for entry in entries:
+        entry_node = ("entry", entry.id)
+        add(entry_node)
+        if entry.activated_data_point_id is not None:
+            dp_node = ("dp", entry.activated_data_point_id)
+            add(dp_node)
+            union(entry_node, dp_node)
+
+    for finding in findings:
+        finding_node = ("finding", finding.id)
+        add(finding_node)
+        if finding.extraction_entry_id in entry_by_id:
+            union(finding_node, ("entry", finding.extraction_entry_id))
+        if finding.target_type != "data_point":
+            continue
+        # Use the ownership-checked query here as well as for rendering: stale
+        # JSON ids must never connect two patients' review items.
+        for dp in queries.finding_data_points(finding.id):
+            if dp.id not in dp_by_id:
+                continue
+            dp_node = ("dp", dp.id)
+            add(dp_node)
+            union(finding_node, dp_node)
+
+    grouped = {}
+    for node in list(parent):
+        root = find(node)
+        component = grouped.setdefault(
+            root, {"entries": [], "findings": [], "dp_ids": set()})
+        kind, identifier = node
+        if kind == "entry":
+            component["entries"].append(entry_by_id[identifier])
+        elif kind == "finding":
+            component["findings"].append(finding_by_id[identifier])
+        else:
+            component["dp_ids"].add(identifier)
+
+    components = []
+    for component in grouped.values():
+        component["entries"].sort(key=lambda entry: entry.id)
+        component["findings"].sort(key=lambda finding: finding.id)
+        component["data_points"] = [
+            dp_by_id[dp_id] for dp_id in sorted(component["dp_ids"])
+            if dp_id in dp_by_id
+        ]
+        if component["entries"] or component["findings"]:
+            components.append(component)
+    return components
+
+
+def _review_value_reason(value, findings) -> str:
+    """Readable reason for either a staged entry or an active DataPoint."""
+    reason = getattr(value, "review_reason", None)
+    if reason:
+        return _review_reason_label(reason)
+    if findings:
+        return t(f"cat_{findings[0].category}")
+    return ""
+
+
+def _render_review_entry_fields(entry, findings, apply_decision):
+    """Render one staged value using the review queue's detailed design."""
+    if entry.original_name and entry.original_name != entry.canonical_name:
+        st.caption(t("caption_finding_original", original=entry.original_name))
+    page = entry.page_idx + 1 if entry.page_idx is not None else "?"
+    meta = st.columns(3)
+    meta[0].caption(t("caption_review_source",
+                      page=page, filename=entry.filename))
+    meta[1].caption(t("caption_review_series",
+                      series=_series_caption(entry) or "—"))
+    confidence = ("—" if entry.confidence is None
+                  else f"{int(round(entry.confidence * 100))}%")
+    meta[2].caption(t("caption_review_confidence", confidence=confidence))
+    reason = _review_value_reason(entry, findings)
+    if reason:
+        st.caption(t("caption_review_reason", reason=reason))
+
+    # Keep the model's verbatim reading visible next to the parsed value. The
+    # editable fields start from the parsed reading; Confirm activates the
+    # extraction and Correct saves the edit through the review API.
+    current_value = "" if entry.value is None else _fmt_num(entry.value)
+    current_unit = entry.unit or ""
+    current_ref = _ref_bounds(entry.ref_low, entry.ref_high)
+    widths = [1.5, 1.0, 1.0, 1.3]
+    headers = st.columns(widths)
+    for column, label_text in zip(headers, (
+        t("label_review_raw_and_parsed"), t("col_value"),
+        t("col_unit"), t("col_reference"),
+    )):
+        column.markdown(f"**{label_text}**")
+    raw_col, value_col, unit_col, ref_col = st.columns(widths)
+    raw_col.markdown(entry.value_raw or "—")
+    raw_col.caption(t("label_review_parsed",
+                      value=current_value or "—", unit=current_unit or "—"))
+    new_value = value_col.text_input(
+        t("col_value"), value=current_value,
+        key=f"review_value_{entry.id}", label_visibility="collapsed",
+        help=t("help_edit_value"))
+    new_unit = unit_col.text_input(
+        t("col_unit"), value=current_unit,
+        key=f"review_unit_{entry.id}", label_visibility="collapsed",
+        help=t("help_edit_unit"))
+    new_ref = ref_col.text_input(
+        t("col_reference"), value=current_ref,
+        key=f"review_ref_{entry.id}", label_visibility="collapsed",
+        help=t("help_edit_reference"))
+
+    confirm_col, correct_col, reject_col = st.columns(3)
+    if confirm_col.button(
+        t("btn_review_confirm"), key=f"review_confirm_{entry.id}",
+        type="primary"):
+        apply_decision(entry, "confirm")
+    if correct_col.button(
+        t("btn_review_correct"), key=f"review_correct_{entry.id}"):
+        apply_decision(entry, "correct", value=new_value,
+                       unit=new_unit, ref_range=new_ref)
+    if reject_col.button(
+        t("btn_review_reject"), key=f"review_reject_{entry.id}"):
+        apply_decision(entry, "reject")
+
+
+def _render_review_dp_fields(session, patient, dp, findings, single_dp) -> bool:
+    """Render an active measurement once, with its manual correction form."""
+    name = dp.canonical_name or dp.original_name or "—"
+    if dp.original_name and dp.original_name != dp.canonical_name:
+        st.caption(t("caption_finding_original", original=dp.original_name))
+    first_finding = findings[0] if findings else None
+    page = (first_finding.source_page
+            if first_finding and first_finding.source_page else "?")
+    meta = st.columns(3)
+    meta[0].caption(t("caption_review_source", page=page, filename=dp.filename))
+    meta[1].caption(t("caption_review_series",
+                      series=_series_caption(dp) or "—"))
+    confidence = ("—" if dp.confidence is None
+                  else f"{int(round(dp.confidence * 100))}%")
+    meta[2].caption(t("caption_review_confidence", confidence=confidence))
+    reason = _review_value_reason(dp, findings)
+    if reason:
+        st.caption(t("caption_review_reason", reason=reason))
+
+    current_value = "" if dp.value is None else _fmt_num(dp.value)
+    current_unit = dp.unit or ""
+    current_ref = _ref_bounds(dp.ref_low, dp.ref_high)
+    widths = [1.5, 1.0, 1.0, 1.3]
+    headers = st.columns(widths)
+    for column, label_text in zip(headers, (
+        t("label_review_raw_and_parsed"), t("col_value"),
+        t("col_unit"), t("col_reference"),
+    )):
+        column.markdown(f"**{label_text}**")
+    raw_col, value_col, unit_col, ref_col = st.columns(widths)
+    raw_col.markdown(dp.value_raw or "—")
+    raw_col.caption(t("label_review_parsed",
+                      value=current_value or "—", unit=current_unit or "—"))
+
+    # Keep the established keys for the common one-finding/one-value case;
+    # grouped items get a DataPoint suffix so no widget key is shared.
+    if first_finding is not None:
+        value_key = f"fix_val_{first_finding.id}_{dp.id}"
+        unit_key = f"fix_unit_{first_finding.id}_{dp.id}"
+        ref_key = f"fix_ref_{first_finding.id}_{dp.id}"
+        save_key = (f"fix_save_{first_finding.id}" if single_dp
+                    else f"fix_save_{first_finding.id}_{dp.id}")
+    else:
+        value_key = f"review_dp_value_{dp.id}"
+        unit_key = f"review_dp_unit_{dp.id}"
+        ref_key = f"review_dp_ref_{dp.id}"
+        save_key = f"review_dp_save_{dp.id}"
+    new_value = value_col.text_input(
+        t("col_value"), value=current_value, key=value_key,
+        label_visibility="collapsed", help=t("help_edit_value"))
+    new_unit = unit_col.text_input(
+        t("col_unit"), value=current_unit, key=unit_key,
+        label_visibility="collapsed", help=t("help_edit_unit"))
+    new_ref = ref_col.text_input(
+        t("col_reference"), value=current_ref, key=ref_key,
+        label_visibility="collapsed", help=t("help_edit_reference"))
+
+    if not st.button(t("btn_save_finding_correction"), key=save_key):
+        return False
+    kwargs = {}
+    if new_value.strip() != current_value:
+        kwargs["value"] = new_value
+    if new_unit.strip() != current_unit:
+        kwargs["unit"] = new_unit
+    if new_ref.strip() != current_ref:
+        kwargs["ref_range"] = new_ref
+    if not kwargs:
+        st.info(t("msg_finding_correction_nothing"))
+        return False
+    outcome = update_data_point(session, dp.id, patient.id, **kwargs)
+    if outcome["status"] == "applied":
+        refresh_patient_risk_flags(session, patient.id)
+        _flash("finding_result", "success",
+               t("msg_finding_corrections_applied", count=1, plural=""))
+        return True
+    if outcome["status"] == "unchanged":
+        st.info(t("msg_finding_correction_nothing"))
+    else:
+        st.warning(t("msg_edit_rejected", name=name,
+                     detail=outcome.get("detail", "")))
+    return False
+
+
+def _finding_ids(finding) -> set[int]:
+    try:
+        ids = json.loads(finding.data_point_ids) if finding.data_point_ids else []
+    except (json.JSONDecodeError, TypeError):
+        return set()
+    return {i for i in ids if isinstance(i, int)}
+
+
+def _render_review_component(session, patient, component, filename_by_report,
+                             apply_decision) -> bool:
+    """Render one connected review item, including all of its evidence."""
+    entries = component["entries"]
+    findings = component["findings"]
+    entry_dp_ids = {
+        entry.activated_data_point_id for entry in entries
+        if entry.activated_data_point_id is not None
+    }
+    active_dps = [dp for dp in component["data_points"]
+                  if dp.id not in entry_dp_ids]
+    primary_entry = entries[0] if entries else None
+    primary_dp = active_dps[0] if active_dps else None
+    if primary_entry is not None:
+        name = primary_entry.canonical_name or primary_entry.original_name or "—"
+        filename = primary_entry.filename
+        page = (primary_entry.page_idx + 1
+                if primary_entry.page_idx is not None else "?")
+        label = t("label_review_entry", name=name, filename=filename, page=page)
+        expanded = bool(findings or any(e.review_reason for e in entries))
+    elif primary_dp is not None:
+        name = primary_dp.canonical_name or primary_dp.original_name or "—"
+        filename = primary_dp.filename
+        page = (findings[0].source_page
+                if findings and findings[0].source_page else "?")
+        label = t("label_review_entry", name=name, filename=filename, page=page)
+        expanded = True
+    else:
+        finding = findings[0]
+        name = finding.biomarker or "—"
+        filename = filename_by_report.get(finding.report_id, "—")
+        page = finding.source_page or "?"
+        label = t("label_review_entry", name=name, filename=filename, page=page)
+        expanded = True
+
+    changed = False
+    with st.expander(label, expanded=expanded):
+        for entry in entries:
+            _render_review_entry_fields(entry, findings, apply_decision)
+            if len(entries) > 1:
+                st.divider()
+        for dp in active_dps:
+            if _render_review_dp_fields(
+                    session, patient, dp, findings, len(active_dps) == 1):
+                changed = True
+            if len(active_dps) > 1:
+                st.divider()
+
+        entry_ids = {entry.id for entry in entries}
+        for finding in findings:
+            st.markdown(
+                f"**{t(f'cat_{finding.category}')}**: {finding.description}")
+            if finding.action and finding.action != "acknowledge":
+                st.caption(_finding_proposal(finding))
+
+            # A finding wholly owned by pending entries is resolved by their
+            # Confirm/Correct/Reject controls.  Findings on active rows (or on
+            # an additional target) retain the old accept/dismiss workflow.
+            if finding.target_type == "data_point":
+                ids = _finding_ids(finding)
+                independent = bool(ids - entry_dp_ids) or not ids
+                if finding.extraction_entry_id in entry_ids and not ids:
+                    independent = False
+            else:
+                independent = finding.extraction_entry_id not in entry_ids
+            if not independent:
+                continue
+            accept_col, dismiss_col = st.columns(2)
+            if (finding.action != "acknowledge"
+                    and accept_col.button(t("btn_accept_finding"),
+                                          key=f"accept_finding_{finding.id}")):
+                outcome = apply_data_quality_finding(session, finding.id)
+                if outcome["status"] == "applied":
+                    _flash("finding_result", "success",
+                           t("msg_finding_applied",
+                             detail=outcome.get("detail", "")))
+                else:
+                    _flash("finding_result", "warning",
+                           t("msg_finding_skipped",
+                             detail=outcome.get("detail", "")))
+                changed = True
+            if dismiss_col.button(t("btn_dismiss_finding"),
+                                  key=f"dismiss_finding_{finding.id}"):
+                dismiss_data_quality_finding(session, finding.id)
+                changed = True
+
+        # Each source page is offered once per component, even when several
+        # values or findings refer to it.  The fragment keeps image loading
+        # isolated from the rest of the review list.
+        source_pages = {}
+        for entry in entries:
+            if entry.page_idx is not None and entry.filename:
+                source_pages.setdefault(
+                    (entry.report_id, entry.page_idx + 1, entry.filename),
+                    ("entry", entry.id))
+        for finding in findings:
+            if finding.report_id and finding.source_page:
+                filename = filename_by_report.get(finding.report_id)
+                if filename:
+                    source_pages.setdefault(
+                        (finding.report_id, finding.source_page, filename),
+                        ("finding", finding.id))
+        for (report_id, page, filename), (kind, identifier) in source_pages.items():
+            if len(source_pages) == 1 and len(entries) == 1 and kind == "entry":
+                source_key = entries[0].id
+            else:
+                source_key = f"{kind}_{identifier}_{report_id}_{page}"
+            if len(source_pages) > 1:
+                st.caption(t("caption_finding_source_page",
+                             page=page, filename=filename))
+            _render_review_source(source_key, report_id, filename, page - 1)
+    return changed
+
+
+def _render_review_queue(session, patient, selected_report_id, patient_reports,
+                         dp_results, findings):
+    """Render ONE deduplicated list of manual review items."""
+    _show_flash("review_decision")
+    _show_flash("finding_result")
     entries = queries.review_entries(patient.id, selected_report_id)
-    if not entries:
+    components = _build_review_components(entries, findings, dp_results)
+    review_dp_ids = {
+        dp.id for component in components for dp in component["data_points"]
+    }
+    review_dp_ids.update(
+        entry.activated_data_point_id for entry in entries
+        if entry.activated_data_point_id is not None
+    )
+    if not components:
         st.caption(t("caption_no_review_entries"))
-        return
+        return review_dp_ids
 
     filter_key = f"mapping_review_filters_{patient.id}_{selected_report_id}"
     if filter_key not in st.session_state:
@@ -332,69 +697,104 @@ def _render_review_queue(session, patient, selected_report_id):
         format_func=lambda value: t(f"review_filter_{value}"), key=filter_key,
     )
 
-    # Duplicate marker/series assignments and layout findings are ambiguous;
-    # low confidence and audit findings remain independent filter dimensions.
+    # Build duplicate-series detection across both representations of a value.
+    # An entry and its activated DataPoint are one identity, not two values.
+    represented_dp_ids = {
+        entry.activated_data_point_id for entry in entries
+        if entry.activated_data_point_id is not None
+    }
+    active_values = [
+        dp for component in components for dp in component["data_points"]
+        if dp.id not in represented_dp_ids
+    ]
+    all_values = list(entries) + active_values
+
+    def series_key(value):
+        return (getattr(value, "filename", None)
+                or getattr(value, "report_id", None),
+                value.canonical_name, value.result_date, value.column_label)
+
     series_counts = {}
-    for entry in entries:
-        key = (entry.report_id, entry.canonical_name, entry.result_date,
-               entry.column_label)
+    for value in all_values:
+        key = series_key(value)
         series_counts[key] = series_counts.get(key, 0) + 1
-    ambiguous_ids = {
-        entry.id for entry in entries
-        if series_counts[(entry.report_id, entry.canonical_name,
-                          entry.result_date, entry.column_label)] > 1
+    ambiguous_entry_ids = {
+        entry.id for entry in entries if series_counts[series_key(entry)] > 1
+    }
+    ambiguous_dp_ids = {
+        dp.id for dp in active_values if series_counts[series_key(dp)] > 1
     }
 
-    def matches(entry) -> bool:
+    def component_values(component):
+        entry_dp_ids = {
+            entry.activated_data_point_id for entry in component["entries"]
+            if entry.activated_data_point_id is not None
+        }
+        return component["entries"] + [
+            dp for dp in component["data_points"] if dp.id not in entry_dp_ids
+        ]
+
+    def matches(component) -> bool:
         if not selected_filters:
             return True
+        values = component_values(component)
+        confidences = [value.confidence for value in values]
+        flagged = bool(component["findings"]) or any(
+            getattr(value, "review_reason", None) for value in values)
+        ambiguous = (
+            any(finding.category in _REVIEW_AMBIGUOUS_CATEGORIES
+                for finding in component["findings"])
+            or any(entry.id in ambiguous_entry_ids
+                   for entry in component["entries"])
+            or any(dp.id in ambiguous_dp_ids
+                   for dp in component["data_points"])
+        )
         return any((
-            "flagged" in selected_filters
-            and (bool(entry.findings) or bool(entry.review_reason)),
+            "flagged" in selected_filters and flagged,
             "low_confidence" in selected_filters
-            and entry.confidence is not None and entry.confidence < 0.5,
+            and any(confidence is not None and confidence < 0.5
+                    for confidence in confidences),
             "confidence_gt_90" in selected_filters
-            and entry.confidence is not None and entry.confidence > 0.9,
+            and any(confidence is not None and confidence > 0.9
+                    for confidence in confidences),
             "confidence_gt_80" in selected_filters
-            and entry.confidence is not None and entry.confidence > 0.8,
-            "ambiguous" in selected_filters
-            and _review_entry_is_ambiguous(entry, ambiguous_ids),
+            and any(confidence is not None and confidence > 0.8
+                    for confidence in confidences),
+            "ambiguous" in selected_filters and ambiguous,
             "audit" in selected_filters
-            and any(finding.source == "verify" for finding in entry.findings),
+            and any(finding.source == "verify"
+                    for finding in component["findings"]),
         ))
 
-    visible = [entry for entry in entries if matches(entry)]
+    visible = [component for component in components if matches(component)]
     if not visible:
         st.info(t("info_no_review_matches"))
-        return
+        return review_dp_ids
 
-    # Bulk confirmation is limited to the currently visible, evidence-free
-    # rows with an explicitly high confidence. Missing confidence is UNKNOWN
-    # (not clean), and low-confidence/ambiguous rows always need an explicit
-    # individual decision.
     clean_entries = [
-        entry for entry in visible
-        if not entry.findings and not entry.review_reason
-        and not _review_entry_is_ambiguous(entry, ambiguous_ids)
+        entry for component in visible for entry in component["entries"]
+        if not component["findings"] and not entry.review_reason
+        and entry.id not in ambiguous_entry_ids
         and entry.confidence is not None and entry.confidence >= 0.5
     ]
-    if st.button(
-        t("btn_review_confirm_clean", count=len(clean_entries)),
-        key=f"review_confirm_clean_{patient.id}_{selected_report_id}",
-        type="secondary", disabled=not clean_entries,
-    ):
-        result = bulk_review_extraction_entries(
-            session, [entry.id for entry in clean_entries], patient.id,
-            action="confirm",
-        )
-        if result["applied"]:
-            refresh_patient_risk_flags(session, patient.id)
-            _flash("review_decision", "success",
-                   t("msg_review_bulk_applied", count=result["applied"]))
-        else:
-            _flash("review_decision", "warning",
-                   t("msg_review_bulk_skipped"))
-        st.session_state._rerun_requested = True
+    if any(component["entries"] for component in visible):
+        if st.button(
+            t("btn_review_confirm_clean", count=len(clean_entries)),
+            key=f"review_confirm_clean_{patient.id}_{selected_report_id}",
+            type="secondary", disabled=not clean_entries,
+        ):
+            result = bulk_review_extraction_entries(
+                session, [entry.id for entry in clean_entries], patient.id,
+                action="confirm",
+            )
+            if result["applied"]:
+                refresh_patient_risk_flags(session, patient.id)
+                _flash("review_decision", "success",
+                       t("msg_review_bulk_applied", count=result["applied"]))
+            else:
+                _flash("review_decision", "warning",
+                       t("msg_review_bulk_skipped"))
+            st.session_state._rerun_requested = True
 
     def apply_decision(entry, action, **kwargs):
         outcome = review_extraction_entry(
@@ -417,79 +817,68 @@ def _render_review_queue(session, patient, selected_report_id):
                          name=entry.canonical_name or entry.original_name or "—",
                          detail=outcome.get("detail", "")))
 
-    for entry in visible:
-        name = entry.canonical_name or entry.original_name or "—"
-        page = entry.page_idx + 1 if entry.page_idx is not None else "?"
-        label = t("label_review_entry", name=name,
-                  filename=entry.filename, page=page)
-        with st.expander(label, expanded=bool(entry.findings or entry.review_reason)):
-            if entry.original_name and entry.original_name != entry.canonical_name:
-                st.caption(t("caption_finding_original", original=entry.original_name))
-            meta = st.columns(3)
-            meta[0].caption(t("caption_review_source",
-                              page=page, filename=entry.filename))
-            meta[1].caption(t("caption_review_series",
-                              series=_series_caption(entry) or "—"))
-            confidence = ("—" if entry.confidence is None
-                          else f"{int(round(entry.confidence * 100))}%")
-            meta[2].caption(t("caption_review_confidence", confidence=confidence))
-            if entry.review_reason:
-                st.caption(t("caption_review_reason", reason=entry.review_reason))
+    # Accept-all never bypasses a pending staged-entry decision.
+    actionable = [
+        finding for component in visible if not component["entries"]
+        for finding in component["findings"]
+    ]
+    if actionable and st.button(t("btn_accept_all_findings"), type="secondary"):
+        applied = skipped = 0
+        for finding in actionable:
+            if finding.action == "acknowledge":
+                continue
+            outcome = apply_data_quality_finding(session, finding.id)
+            if outcome["status"] == "applied":
+                applied += 1
+            else:
+                skipped += 1
+        _flash("findings_accept_all",
+               "success" if skipped == 0 else "info",
+               t("msg_accept_all_findings", applied=applied, skipped=skipped))
+        st.session_state._rerun_requested = True
 
-            # Keep the model's verbatim reading visible next to the parsed
-            # value. The editable fields below start from the parsed reading,
-            # so Confirm activates the extraction and Correct saves an edit.
-            current_value = "" if entry.value is None else _fmt_num(entry.value)
-            current_unit = entry.unit or ""
-            current_ref = _ref_bounds(entry.ref_low, entry.ref_high)
-            widths = [1.5, 1.0, 1.0, 1.3]
-            headers = st.columns(widths)
-            for column, label_text in zip(headers, (
-                t("label_review_raw_and_parsed"), t("col_value"),
-                t("col_unit"), t("col_reference"),
-            )):
-                column.markdown(f"**{label_text}**")
-            raw_col, value_col, unit_col, ref_col = st.columns(widths)
-            raw_col.markdown(entry.value_raw or "—")
-            raw_col.caption(t("label_review_parsed",
-                              value=current_value or "—", unit=current_unit or "—"))
-            new_value = value_col.text_input(
-                t("col_value"), value=current_value,
-                key=f"review_value_{entry.id}", label_visibility="collapsed",
-                help=t("help_edit_value"))
-            new_unit = unit_col.text_input(
-                t("col_unit"), value=current_unit,
-                key=f"review_unit_{entry.id}", label_visibility="collapsed",
-                help=t("help_edit_unit"))
-            new_ref = ref_col.text_input(
-                t("col_reference"), value=current_ref,
-                key=f"review_ref_{entry.id}", label_visibility="collapsed",
-                help=t("help_edit_reference"))
+    filename_by_report = {report.id: report.filename for report in patient_reports}
+    any_changed = False
+    for component in visible:
+        if _render_review_component(
+                session, patient, component, filename_by_report, apply_decision):
+            any_changed = True
+    if any_changed:
+        st.session_state._rerun_requested = True
+    return review_dp_ids
 
-            for finding in entry.findings:
-                st.markdown(f"**{t(f'cat_{finding.category}')}**: {finding.description}")
-                if finding.action and finding.action != "acknowledge":
-                    st.caption(_finding_proposal(finding))
 
-            # Show the source page only when requested; rendering every page
-            # for every queued row would make a large report queue expensive.
-            # The fragment keeps this interaction cheap even with a large queue.
-            if entry.page_idx is not None and entry.filename:
-                _render_review_source(
-                    entry.id, entry.report_id, entry.filename, entry.page_idx)
+def _render_data_quality_review(session, patient):
+    """Render review-run controls, never a second list of review items."""
+    _show_flash("data_quality_check")
+    _job_button(
+        session,
+        label_key="btn_data_quality_check", kind="data_quality_check",
+        job_label_key="job_kind_data_quality_check", key="btn_data_quality_check",
+        params={"patient_id": patient.id},
+        flash_key="data_quality_check",
+    )
+    st.caption(t("caption_data_quality"))
 
-            confirm_col, correct_col, reject_col = st.columns(3)
-            if confirm_col.button(
-                t("btn_review_confirm"), key=f"review_confirm_{entry.id}",
-                type="primary"):
-                apply_decision(entry, "confirm")
-            if correct_col.button(
-                t("btn_review_correct"), key=f"review_correct_{entry.id}"):
-                apply_decision(entry, "correct", value=new_value,
-                               unit=new_unit, ref_range=new_ref)
-            if reject_col.button(
-                t("btn_review_reject"), key=f"review_reject_{entry.id}"):
-                apply_decision(entry, "reject")
+    # Second-pass column audit: re-send each page image and ask only whether
+    # values came from the right column. Disagreements become findings in the
+    # single review list below and are never applied automatically.
+    _show_flash("verify_extraction")
+    _job_button(
+        session,
+        label_key="btn_verify_extraction", kind="verify_extraction",
+        job_label_key="job_kind_verify_extraction", key="btn_verify_extraction",
+        params={"patient_id": patient.id},
+        flash_key="verify_extraction", button_type="secondary",
+    )
+    st.caption(t("caption_verify"))
+
+    _show_flash("findings_accept_all")
+    _show_flash("finding_result")
+    if st.button(t("btn_clear_resolved_findings"), key="btn_clear_resolved_findings"):
+        n = clear_resolved_data_quality_findings(session, patient.id)
+        _flash("findings_accept_all", "info", t("msg_findings_cleared", n=n))
+        st.session_state._rerun_requested = True
 
 
 def render_mapping_tab(session, patient, patient_reports):
@@ -506,13 +895,34 @@ def render_mapping_tab(session, patient, patient_reports):
                                          key="mapping_report_filter")
     selected_report_id = report_options[selected_report_label]
 
-    _render_review_queue(session, patient, selected_report_id)
-
+    # One review workspace and ONE list. Pending staged entries and older
+    # DataPoint findings are grouped by their shared measurement identity in
+    # _render_review_queue; the controls above do not render another list.
     dp_results = queries.mapping_rows(patient.id, selected_report_id)
+    all_findings = get_data_quality_findings(session, patient.id, status="pending")
+    review_findings = [
+        finding for finding in all_findings
+        if selected_report_id is None
+        or finding.report_id is None
+        or finding.report_id == selected_report_id
+    ]
+    st.subheader(t("subheader_review_queue"))
+    st.caption(t("caption_review_queue"))
+    _render_data_quality_review(session, patient)
+    review_dp_ids = _render_review_queue(
+        session, patient, selected_report_id, patient_reports,
+        dp_results, review_findings,
+    )
 
-    if dp_results:
+    # The general editor is only for values that do not already have a review
+    # item above. This prevents the same measurement appearing in two places;
+    # rename/backfill still use all of the patient's DataPoints.
+    all_dp_results = dp_results
+    dp_results = [dp for dp in dp_results if dp.id not in review_dp_ids]
+
+    if all_dp_results:
         # Build unique canonical names list first (needed for rename dropdown)
-        unique_canonicals = sorted({row.canonical_name for row in dp_results})
+        unique_canonicals = sorted({row.canonical_name for row in all_dp_results})
 
         # Names the extraction pipeline could not map to the registry (it keeps
         # unknown names verbatim). Such markers get no default reference range
@@ -786,175 +1196,3 @@ def render_mapping_tab(session, patient, patient_reports):
             flash_key="backfill_mapping",
             button_type="secondary",
         )
-
-        # --- Data quality check (registry + actual measurements) -----------
-        # Feeds the LLM the patient's real data points, so it can flag
-        # per-value reference ranges, unit mismatches and implausible values.
-        # Findings are stored in their own table (not per-patient
-        # BiomarkerInfo) and each carries a machine-applicable fix that is
-        # applied on accept.
-
-        st.divider()
-        st.subheader(t("subheader_data_quality"))
-        st.caption(t("caption_data_quality"))
-
-        _show_flash("data_quality_check")
-        _job_button(
-            session,
-            label_key="btn_data_quality_check", kind="data_quality_check",
-            job_label_key="job_kind_data_quality_check", key="btn_data_quality_check",
-            params={"patient_id": patient.id},
-            flash_key="data_quality_check",
-        )
-
-        # --- Second-pass column audit --------------------------------------
-        # The column-first extraction prompt makes the model declare the table
-        # layout before reading any row, but a model can still read a value from
-        # the wrong column. This pass re-sends each page image and asks the LLM
-        # ONLY whether every stored value came from the right column — a narrow,
-        # cheap audit whose disagreements become reviewable findings (never
-        # auto-applied). It complements the deterministic checks the extractor
-        # already ran at ingestion (those need no LLM and catch the shapes that
-        # cannot occur in a correctly read table).
-        st.markdown(f"**{t('subheader_verify')}**")
-        st.caption(t("caption_verify"))
-        _show_flash("verify_extraction")
-        _job_button(
-            session,
-            label_key="btn_verify_extraction", kind="verify_extraction",
-            job_label_key="job_kind_verify_extraction", key="btn_verify_extraction",
-            params={"patient_id": patient.id},
-            flash_key="verify_extraction", button_type="secondary",
-        )
-
-        # Render results queued on the previous run. Placed here, OUTSIDE the
-        # findings block, so they still show when a finding was just resolved
-        # and the pending list is now empty (the _rerun_requested rerun below
-        # would otherwise discard messages rendered in the click-run).
-        _show_flash("findings_accept_all")
-        _show_flash("finding_result")
-
-        all_findings = get_data_quality_findings(session, patient.id, status="pending")
-        # Entry-linked findings are rendered by the staged review queue above;
-        # the legacy data-point findings UI must not offer a second, incompatible
-        # fix path for a row that has no activated DataPoint yet.
-        entry_finding_count = sum(
-            f.extraction_entry_id is not None for f in all_findings)
-        findings = [f for f in all_findings if f.extraction_entry_id is None]
-        if entry_finding_count:
-            st.caption(t("caption_entry_findings_in_review", n=entry_finding_count))
-        if findings:
-            st.markdown(t("subheader_findings"))
-
-            # Accept-all: apply every pending finding in one click. The summary
-            # is queued via _flash() because the _rerun_requested below aborts
-            # this run and would discard any message rendered here directly.
-            if st.button(t("btn_accept_all_findings"), type="secondary"):
-                applied = skipped = 0
-                for f in findings:
-                    # 'acknowledge' findings have no machine fix — accepting them
-                    # would only ever skip. They are corrected with the inline
-                    # form below, so don't inflate the skipped count with them.
-                    if f.action == "acknowledge":
-                        continue
-                    outcome = apply_data_quality_finding(session, f.id)
-                    if outcome["status"] == "applied":
-                        applied += 1
-                    else:
-                        skipped += 1
-                _flash(
-                    "findings_accept_all",
-                    "success" if skipped == 0 else "info",
-                    t("msg_accept_all_findings", applied=applied, skipped=skipped),
-                )
-                st.session_state._rerun_requested = True
-
-            col_widths = [1.0, 1.2, 0.9, 3.0, 2.6, 1.0, 1.0]
-            header_cols = st.columns(col_widths)
-            for hc, label in zip(header_cols, (
-                t("col_category"), t("col_biomarker"), t("col_target"),
-                t("col_description"), t("col_proposal"), "", "",
-            )):
-                if label:
-                    hc.markdown(f"**{label}**")
-
-            any_changed = False
-            # report_id → filename, so a finding can name the PDF its source page
-            # came from (the image helper needs the filename, not just the id).
-            filename_by_report = {r.id: r.filename for r in patient_reports}
-            for idx, f in enumerate(findings):
-                c_cat, c_bio, c_target, c_desc, c_prop, c_accept, c_dismiss = st.columns(col_widths)
-                c_cat.markdown(t(f"cat_{f.category}"))
-                c_bio.markdown(f.biomarker or "—")
-                c_target.markdown(
-                    t("target_registry") if f.target_type == "registry" else t("target_data_point")
-                )
-                c_desc.markdown(f.description)
-                c_prop.markdown(_finding_proposal(f))
-                # 'acknowledge' findings carry no machine-applicable fix — the
-                # pipeline saw something suspicious but cannot decide the right
-                # value from stored data. Showing 'Korrigieren' there is a dead
-                # button that always skips; the real recovery is the inline
-                # correction form rendered under the source page below.
-                is_ack = f.action == "acknowledge"
-                if not is_ack and c_accept.button(t("btn_accept_finding"), key=f"accept_finding_{f.id}"):
-                    outcome = apply_data_quality_finding(session, f.id)
-                    # Queue via _flash: the rerun triggered by any_changed
-                    # below discards anything rendered in this run.
-                    if outcome["status"] == "applied":
-                        _flash("finding_result", "success",
-                               t("msg_finding_applied", detail=outcome.get("detail", "")))
-                    else:
-                        _flash("finding_result", "warning",
-                               t("msg_finding_skipped", detail=outcome.get("detail", "")))
-                    any_changed = True
-                if c_dismiss.button(t("btn_dismiss_finding"), key=f"dismiss_finding_{f.id}"):
-                    dismiss_data_quality_finding(session, f.id)
-                    any_changed = True
-
-                # Show the exact source cell the finding is about: the report
-                # page it came from, rendered next to the finding. The user
-                # eyeballs the real table instead of guessing which column the
-                # model misread. Only extraction/verify findings carry a page;
-                # the on-demand check reasons over stored data and has none.
-                if f.report_id and getattr(f, "source_page", None):
-                    fname = filename_by_report.get(f.report_id)
-                    if fname:
-                        with st.expander(
-                            t("caption_finding_source_page", page=f.source_page, filename=fname)
-                        ):
-                            img = queries.report_page_image(f.report_id, fname, f.source_page)
-                            if img:
-                                st.image(f"data:image/jpeg;base64,{img}", use_container_width=True)
-                            else:
-                                st.caption(t("caption_finding_source_missing", page=f.source_page))
-
-                # Manual recovery for a measurement-level finding. Shown for
-                # EVERY data_point finding, not only 'acknowledge': an
-                # 'acknowledge' finding has no machine fix at all, and a
-                # machine-applicable one (set_unit / set_ref_range / …) can still
-                # fail to apply — e.g. a stale proposal left over from a rename
-                # (the Testosteron frei case: the marker was renamed after the
-                # finding, so the proposed unit no longer fits and the auto-fix
-                # skips). Either way the user needs somewhere to act on the
-                # evidence, so the suspect stored value is shown beside the page
-                # image and corrected in place. Placed after the image so the
-                # value sits right under the scan it should be checked against.
-                if f.target_type == "data_point":
-                    if _render_finding_correction(session, f, patient):
-                        any_changed = True
-                if idx < len(findings) - 1:
-                    st.divider()
-
-            if any_changed:
-                st.session_state._rerun_requested = True
-
-            # Housekeeping: drop applied/dismissed findings for this patient.
-            if st.button(t("btn_clear_resolved_findings"), key="btn_clear_resolved_findings"):
-                n = clear_resolved_data_quality_findings(session, patient.id)
-                # Queued via _flash: the rerun below discards this run's output.
-                _flash("findings_accept_all", "info", t("msg_findings_cleared", n=n))
-                st.session_state._rerun_requested = True
-        else:
-            if not entry_finding_count:
-                st.caption(t("caption_no_findings"))

@@ -37,7 +37,16 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 #### Low-confidence findings show the actual reading
 - The description of a low-confidence finding now quotes the exact reading from the scan (preferring the verbatim `value_raw`, e.g. `13,18`) plus its reference range — previously it named only the marker and a confidence percentage, making the source-page image useless for comparison.
 
+#### Staged extraction and unified data-quality review
+- Added patient-scoped staged extraction entries and review activation, with review decisions preserved across reprocess; pending reviews continue to gate risk flags and automatic summaries.
+- Replaced the separate staged-entry and findings lists with one deduplicated review queue. Linked entries, findings, and activated measurements are rendered together, including shared findings and multiple values without duplicate cards.
+- Rows already represented in the review queue are excluded from the general measurement editor; rename/backfill still operate on the full measurement set.
+- Added German and English review-reason captions, including `duplicate_series`; the stored machine key is unchanged.
+
 ### Fixed
+
+#### Reports tab reprocess action
+- `_op_reprocess_pdfs()` now checks for processed reports and pending uploads before offering re-extraction, avoiding a misleading “no reports to reprocess” state when the queue contains only unprocessed uploads.
 
 #### Merged PRs #1–#6 (risk-refresh crash fix, ref-range/alias corrections, German number parsing, patient isolation, reprocess/upload isolation, trend-alarm fixes)
 
@@ -78,6 +87,7 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 
 - New regression coverage: tab-bar position stability on job start, acknowledge-finding correction form (renders form, not fix button; applies and dismisses; rejects a range typed into a value cell), machine findings showing both action paths, stale post-rename `set_unit` reporting, unit-qualified variant extraction in both phases, and the two-level Trends picker (multi-variant grouping, no sub-picker for single-variant markers).
 - New UI-audit regression coverage: rename field follows the picker, stale favorite dropped from the widget, both `_rerun_requested` checks close the session, chat delete dialog owns its session, patient-scoped report counts, translated All-Values ref labels, cache-token-keyed Detail editor, token-based `cache_token()` (no ORM session, still invalidates on writes), and the dead-code removals.
+- Added regression coverage for deduplicating linked review entries/findings/data points and grouping multiple values sharing one finding. Full verification: **592 tests, 0 failures, 3 skipped** in both test orders.
 - The merged PRs #1–#6 brought ~626 lines of new test coverage (German number parsing, trend-alarm rule, risk dedup ordering, reprocess hash keying, merge re-homing, upload collision handling, finding ownership).
 
 ---

@@ -112,8 +112,25 @@ def render_reports_tab(session, patient):
         with get_session() as _chk_session:
             _reprocess_job = _active_job_for(_chk_session, "reprocess_pdfs",
                                              patient_id=patient.id)
+            # Processed (DB) reports vs. pending uploads decides whether the
+            # re-extract button is even meaningful. With uploads that were never
+            # processed (e.g. after a failed run) there is no Report row to
+            # re-extract, and offering the button only produces the confusing
+            # "nothing to re-extract" result while those reports are visibly
+            # listed in the table below.
+            _report_count = _chk_session.query(Report).filter(
+                Report.patient_id == patient.id).count()
+            _pending_count = len(list_pending_uploads(_chk_session, patient.id))
         if _reprocess_job is not None:
             _render_job_state("btn_reprocess_pdfs", _reprocess_job)
+        elif _report_count == 0:
+            # Nothing processed yet — there is no Report row to re-extract, so
+            # don't offer a button that can only report "nothing to re-extract".
+            # Point at the process action instead.
+            if _pending_count:
+                st.info(t("info_reprocess_needs_process", n=_pending_count))
+            else:
+                st.info(t("info_no_reports"))
         elif st.button(t("btn_reprocess_pdfs"), type="primary",
                        key="btn_reprocess_pdfs_action", width='stretch'):
             # Scoped to this patient — the blast radius the dialog shows and the

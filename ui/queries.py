@@ -57,7 +57,8 @@ RiskRow = namedtuple(
 MappingRow = namedtuple(
     "MappingRow",
     "id report_date filename original_name canonical_name value unit ref_low ref_high "
-    "is_disabled is_corrected needs_review review_reason confidence value_raw",
+    "is_disabled is_corrected needs_review review_reason confidence value_raw "
+    "result_date column_label",
 )
 # The measurements a data-point finding points at, for the Mapping tab's review
 # row: the user needs to SEE the current stored value beside the source-page
@@ -367,7 +368,8 @@ def _mapping_rows(token, patient_id: int, report_id):
                     DataPoint.unit, DataPoint.ref_low, DataPoint.ref_high,
                     DataPoint.is_disabled, DataPoint.is_corrected,
                     DataPoint.needs_review, DataPoint.review_reason,
-                    DataPoint.confidence, DataPoint.value_raw)
+                    DataPoint.confidence, DataPoint.value_raw,
+                    DataPoint.result_date, DataPoint.column_label)
             .join(Report, DataPoint.report_id == Report.id)
             .filter(Report.patient_id == patient_id)
         )

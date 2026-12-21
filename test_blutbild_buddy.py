@@ -9646,6 +9646,87 @@ class TestUiBehaviourAppTest(unittest.TestCase):
         self.assertIn("staged_review", {cb.key for cb in at.checkbox})
         self.assertFalse(next(cb for cb in at.checkbox if cb.key == "staged_review").value)
 
+    def test_review_queue_deduplicates_linked_entry_finding_and_data_point(self):
+        """The live duplicate representation is one review item, not an entry
+        plus an older finding and another editable DataPoint for the same value."""
+        p, report, entry, entry_finding = self._seed_staged_entry()
+        dp = database.DataPoint(
+            report_id=report.id, canonical_name="CRP", original_name="CRP",
+            value=5.0, unit="mg/l", ref_low=0.0, ref_high=5.0,
+            value_raw="5,0", confidence=0.2, needs_review=True,
+            review_reason="duplicate_series",
+        )
+        self.session.add(dp)
+        self.session.flush()
+        entry.activated_data_point_id = dp.id
+        entry.review_reason = "duplicate_series"
+        old_finding = database.DataQualityFinding(
+            patient_id=p.id, category="column_layout", target_type="data_point",
+            biomarker="CRP", report_id=report.id,
+            data_point_ids=json.dumps([dp.id]), source_page=1,
+            description="Ältere Prüfung desselben Messwerts",
+            action="acknowledge", params_json="{}", source="check", status="pending",
+        )
+        self.session.add(old_finding)
+        self.session.commit()
+
+        at = self._run_app()
+        self._assert_clean(at)
+        value_keys = [ti.key for ti in at.text_input]
+        self.assertEqual(value_keys.count(f"review_value_{entry.id}"), 1)
+        self.assertNotIn(f"fix_val_{old_finding.id}_{dp.id}", value_keys)
+        self.assertNotIn(f"review_dp_value_{dp.id}", value_keys)
+        captions = " || ".join(str(c.value) for c in at.caption)
+        self.assertIn("Doppelte Messreihen-Zuordnung", captions)
+        self.assertNotIn("Prüfgrund: duplicate_series", captions)
+        self.assertIn("Konfidenz des Modells: 20%", captions)
+        self.assertIn(f"review_show_source_{entry.id}", {cb.key for cb in at.checkbox})
+        markdowns = [m.value for m in at.markdown]
+        self.assertEqual(sum(old_finding.description in value for value in markdowns), 1)
+        self.assertEqual(sum(entry_finding.description in value for value in markdowns), 1)
+        self.assertEqual(sum(
+            s.value == "🧾 Werte zur manuellen Prüfung" for s in at.subheader), 1)
+
+    def test_review_queue_groups_multiple_values_sharing_one_finding(self):
+        """Several DataPoints connected to one finding share one expander and
+        render the finding and its source page only once."""
+        p = self._seed_patient(reports=1)
+        dps = (
+            self.session.query(database.DataPoint)
+            .join(database.Report, database.DataPoint.report_id == database.Report.id)
+            .filter(database.Report.patient_id == p.id)
+            .order_by(database.DataPoint.id)
+            .limit(2)
+            .all()
+        )
+        finding = database.DataQualityFinding(
+            patient_id=p.id, category="column_swap", target_type="data_point",
+            biomarker=dps[0].canonical_name, report_id=dps[0].report_id,
+            data_point_ids=json.dumps([dp.id for dp in dps]), source_page=1,
+            description="Ein Befund für mehrere Messwerte",
+            action="acknowledge", params_json="{}", source="extraction", status="pending",
+        )
+        self.session.add(finding)
+        self.session.commit()
+
+        at = self._run_app()
+        self._assert_clean(at)
+        buttons = {b.key for b in at.button}
+        text_keys = {ti.key for ti in at.text_input}
+        for dp in dps:
+            self.assertIn(f"fix_val_{finding.id}_{dp.id}", text_keys)
+            self.assertIn(f"fix_save_{finding.id}_{dp.id}", buttons)
+        self.assertNotIn(f"fix_save_{finding.id}", buttons)
+        self.assertEqual(sum(
+            finding.description in m.value for m in at.markdown), 1)
+        self.assertEqual(sum(
+            b.key == f"dismiss_finding_{finding.id}" for b in at.button), 1)
+        source_keys = [
+            cb.key for cb in at.checkbox
+            if cb.key.startswith("review_show_source_")
+        ]
+        self.assertEqual(len(source_keys), 1)
+
     def test_review_confirm_activates_exactly_one_measurement(self):
         """Confirming a staged entry activates its measurement, links the row,
         and dismisses the finding that asked for review."""
