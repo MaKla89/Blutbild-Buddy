@@ -37,7 +37,7 @@ from sqlalchemy import func
 
 import config
 from database import (
-    DataPoint, DataQualityFinding, LlmJob, Report, RiskFlag,
+    DataPoint, DataQualityFinding, ExtractionEntry, LlmJob, Report, RiskFlag,
     _finding_data_points_owned, commit_version, data_version, get_session,
 )
 
@@ -66,6 +66,17 @@ MappingRow = namedtuple(
 FindingValueRow = namedtuple(
     "FindingValueRow",
     "id canonical_name original_name value unit ref_low ref_high result_date column_label",
+)
+ReviewFindingRow = namedtuple(
+    "ReviewFindingRow",
+    "id category action source source_page description params_json biomarker",
+)
+ReviewEntryRow = namedtuple(
+    "ReviewEntryRow",
+    "id report_id filename report_date panel_type entry_uid page_idx position "
+    "column_index result_date column_label original_name canonical_name value_raw "
+    "value unit ref_low ref_high confidence review_status review_reason "
+    "activated_data_point_id findings",
 )
 
 
@@ -372,6 +383,76 @@ def _mapping_rows(token, patient_id: int, report_id):
 def mapping_rows(patient_id: int, report_id=None) -> list:
     """Rows of the Mapping tab (all reports, or one when `report_id` is given)."""
     return _mapping_rows(cache_token(), patient_id, report_id)
+
+
+# ── Pending staged-extraction review queue (Mapping tab) ─────────────────────
+
+@st.cache_data(max_entries=32, show_spinner=False)
+def _review_entries(token, patient_id: int, report_id, status):
+    """Pending extraction entries plus their pending, entry-linked findings.
+
+    Both ownership columns are checked: a drifted denormalised patient id must
+    not make a report readable through the wrong patient. The returned rows and
+    nested finding rows are plain namedtuples, safe for ``st.cache_data``.
+    """
+    with get_session() as s:
+        q = (
+            s.query(ExtractionEntry, Report.filename, Report.report_date, Report.panel_type)
+            .join(Report, ExtractionEntry.report_id == Report.id)
+            .filter(
+                ExtractionEntry.patient_id == patient_id,
+                Report.patient_id == patient_id,
+            )
+        )
+        if report_id is not None:
+            q = q.filter(ExtractionEntry.report_id == report_id)
+        if status is not None:
+            q = q.filter(ExtractionEntry.review_status == status)
+        entries = q.order_by(
+            Report.report_date, Report.id, ExtractionEntry.page_idx,
+            ExtractionEntry.position, ExtractionEntry.id,
+        ).all()
+        if not entries:
+            return []
+        entry_ids = [entry.id for entry, _filename, _date, _panel in entries]
+        finding_rows = (
+            s.query(DataQualityFinding)
+            .filter(
+                DataQualityFinding.patient_id == patient_id,
+                # Legacy backfill can link a data_point finding to its entry
+                # without changing target_type; include both representations.
+                DataQualityFinding.extraction_entry_id.in_(entry_ids),
+                DataQualityFinding.status == "pending",
+            )
+            .order_by(DataQualityFinding.id)
+            .all()
+        )
+        findings_by_entry = {}
+        for finding in finding_rows:
+            findings_by_entry.setdefault(finding.extraction_entry_id, []).append(
+                ReviewFindingRow(
+                    finding.id, finding.category, finding.action, finding.source,
+                    finding.source_page, finding.description, finding.params_json,
+                    finding.biomarker,
+                )
+            )
+        rows = []
+        for entry, filename, report_date, panel_type in entries:
+            rows.append(ReviewEntryRow(
+                entry.id, entry.report_id, filename, report_date, panel_type,
+                entry.entry_uid, entry.page_idx, entry.position, entry.column_index,
+                entry.result_date, entry.column_label, entry.original_name,
+                entry.canonical_name, entry.value_raw, entry.value, entry.unit,
+                entry.ref_low, entry.ref_high, entry.confidence, entry.review_status,
+                entry.review_reason, entry.activated_data_point_id,
+                tuple(findings_by_entry.get(entry.id, [])),
+            ))
+        return rows
+
+
+def review_entries(patient_id: int, report_id=None, status="pending") -> list:
+    """ORM-free staged entries for one patient, optionally by report/status."""
+    return _review_entries(cache_token(), patient_id, report_id, status)
 
 
 # ── Measurements behind a data-quality finding (Mapping tab review) ──────────

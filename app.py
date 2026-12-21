@@ -76,6 +76,8 @@ if "pdf_dpi" not in st.session_state:
     st.session_state.pdf_dpi = 200
 if "pdf_batch_size" not in st.session_state:
     st.session_state.pdf_batch_size = 0
+if "staged_review" not in st.session_state:
+    st.session_state.staged_review = False
 
 
 def _render_health_summary(session, patient, t):

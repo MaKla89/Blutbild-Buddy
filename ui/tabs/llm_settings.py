@@ -57,6 +57,10 @@ def render_llm_settings_tab(session, patient=None):
                                else str(x)),
         key="pdf_batch_size",
     )
+    st.checkbox(
+        t("label_staged_review"), key="staged_review",
+        help=t("caption_staged_review"),
+    )
 
     # Settings are applied live (session state is read on every run) — no save needed.
     st.caption(t("caption_settings_live"))

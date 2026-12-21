@@ -4250,6 +4250,18 @@ class TestLlmJobs(unittest.TestCase):
         st.session_state.pdf_batch_size = 1
         st.session_state._bb_lang = "de"
 
+    def test_staged_review_setting_is_captured_in_job_snapshot(self):
+        """The review gate is a worker setting, so it must be captured on the
+        main thread rather than read from session state in the worker."""
+        import llm_jobs
+        import streamlit as st
+        previous = st.session_state.get("staged_review", False)
+        try:
+            st.session_state.staged_review = True
+            self.assertTrue(llm_jobs._capture_config_snapshot()["staged_review"])
+        finally:
+            st.session_state.staged_review = previous
+
     def test_submit_and_run_synchronously(self):
         import llm_jobs
         job = llm_jobs.submit_job(
@@ -8912,6 +8924,45 @@ class TestUiBehaviourAppTest(unittest.TestCase):
         self.session.commit()
         return p
 
+    def _seed_staged_entry(self, *, patient=None, clean=False, with_finding=True,
+                           suffix=""):
+        """Seed one pending staged-extraction row and its report for review tests."""
+        if patient is None:
+            patient = self._seed_patient(reports=0)
+        report = database.Report(
+            patient_id=patient.id, filename=f"staged{suffix}.pdf",
+            file_hash=f"staged_{patient.id}_{suffix}", report_date=datetime(2024, 1, 1),
+            panel_type="Kleines Blutbild",
+        )
+        self.session.add(report)
+        self.session.flush()
+        entry = database.ExtractionEntry(
+            patient_id=patient.id, report_id=report.id,
+            entry_uid=f"{report.id}:0:0", page_idx=0, position=0,
+            original_name="CRP", canonical_name="CRP",
+            value_raw=None if clean else "5,0",
+            value=None if clean else 5.0, unit="mg/l",
+            ref_low=0.0, ref_high=5.0,
+            confidence=0.9 if clean else 0.2,
+            review_status="pending",
+            review_reason=None if clean else "low_confidence",
+        )
+        self.session.add(entry)
+        self.session.flush()
+        finding = None
+        if with_finding and not clean:
+            finding = database.DataQualityFinding(
+                patient_id=patient.id, category="value",
+                target_type="extraction_entry", extraction_entry_id=entry.id,
+                biomarker="CRP", report_id=report.id, source_page=1,
+                description="Unsicher gelesen: 5,0 (Referenz 0,0–5,0)",
+                action="acknowledge", params_json="{}", source="extraction",
+                status="pending",
+            )
+            self.session.add(finding)
+        self.session.commit()
+        return patient, report, entry, finding
+
     def _run_app(self):
         from streamlit.testing.v1 import AppTest
         at = AppTest.from_file("app.py", default_timeout=120)
@@ -8922,6 +8973,165 @@ class TestUiBehaviourAppTest(unittest.TestCase):
         if at.exception:
             detail = "; ".join(f"{type(e.value).__name__}: {e.value}" for e in at.exception)
             self.fail(f"app view raised during render: {detail}")
+
+    # ── staged extraction review (Phase 3.3) ─────────────────────────────────
+
+    def test_review_query_is_patient_scoped_and_orm_free(self):
+        """The cached review query must return plain rows, only the acting
+        patient's pending entries, and the findings attached to those entries."""
+        from ui import queries
+        p1, report1, entry1, finding1 = self._seed_staged_entry()
+        p2, _, entry2, _ = self._seed_staged_entry()
+        # Phase 3.1 backfill links legacy data_point findings to entries without
+        # rewriting target_type; the review query must include that representation.
+        legacy_finding = database.DataQualityFinding(
+            patient_id=p1.id, category="unit", target_type="data_point",
+            extraction_entry_id=entry1.id, biomarker="CRP", report_id=report1.id,
+            description="Legacy linked finding", action="acknowledge",
+            params_json="{}", source="check", status="pending",
+        )
+        self.session.add(legacy_finding)
+        self.session.commit()
+        rows = queries.review_entries(patient_id=p1.id)
+        self.assertEqual([row.id for row in rows], [entry1.id])
+        self.assertNotEqual([row.id for row in rows], [entry2.id])
+        self.assertIsInstance(rows[0], tuple, "cached query returned an ORM object")
+        self.assertEqual({f.id for f in rows[0].findings},
+                         {finding1.id, legacy_finding.id})
+        self.assertEqual(queries.review_entries(patient_id=p1.id, report_id=report1.id)[0].id,
+                         entry1.id)
+        self.assertEqual(queries.review_entries(patient_id=p1.id, status="confirmed"), [])
+        self.assertEqual([row.id for row in queries.review_entries(patient_id=p2.id)],
+                         [entry2.id])
+
+    def test_review_queue_renders_decision_controls_and_settings_switch(self):
+        """A flagged staged row must expose its review controls in the Mapping
+        tab, and the staged-review setting must be initialized off by default."""
+        _, _, entry, _ = self._seed_staged_entry()
+        at = self._run_app()
+        self._assert_clean(at)
+        button_keys = {b.key for b in at.button}
+        self.assertIn(f"review_confirm_{entry.id}", button_keys)
+        self.assertIn(f"review_correct_{entry.id}", button_keys)
+        self.assertIn(f"review_reject_{entry.id}", button_keys)
+        self.assertIn(f"review_value_{entry.id}", {ti.key for ti in at.text_input})
+        self.assertIn(f"review_show_source_{entry.id}", {cb.key for cb in at.checkbox})
+        self.assertIn("staged_review", {cb.key for cb in at.checkbox})
+        self.assertFalse(next(cb for cb in at.checkbox if cb.key == "staged_review").value)
+
+    def test_review_confirm_activates_exactly_one_measurement(self):
+        """Confirming a staged entry activates its measurement, links the row,
+        and dismisses the finding that asked for review."""
+        p, _, entry, finding = self._seed_staged_entry()
+        at = self._run_app()
+        self._assert_clean(at)
+        at.button(key=f"review_confirm_{entry.id}").click()
+        at.run()
+        self._assert_clean(at)
+        self.session.expire_all()
+        entry = self.session.get(database.ExtractionEntry, entry.id)
+        self.assertEqual(entry.review_status, "confirmed")
+        dp = self.session.query(database.DataPoint).filter(
+            database.DataPoint.report_id == entry.report_id).one()
+        self.assertEqual(dp.id, entry.activated_data_point_id)
+        self.assertAlmostEqual(dp.value, 5.0)
+        self.assertEqual(dp.canonical_name, "CRP")
+        self.assertEqual(self.session.get(database.DataQualityFinding, finding.id).status,
+                         "dismissed")
+        self.assertEqual(self.session.query(database.DataPoint).filter(
+            database.DataPoint.report_id == entry.report_id).count(), 1)
+
+    def test_review_correct_applies_edited_value_and_reference(self):
+        """Correct must use the existing value/reference validation path and
+        activate the corrected reading rather than the model's original value."""
+        p, _, entry, finding = self._seed_staged_entry()
+        at = self._run_app()
+        self._assert_clean(at)
+        at.text_input(key=f"review_value_{entry.id}").set_value("6,5")
+        at.text_input(key=f"review_ref_{entry.id}").set_value("0,0–7,0")
+        at.button(key=f"review_correct_{entry.id}").click()
+        at.run()
+        self._assert_clean(at)
+        self.session.expire_all()
+        entry = self.session.get(database.ExtractionEntry, entry.id)
+        self.assertEqual(entry.review_status, "corrected")
+        dp = self.session.query(database.DataPoint).filter(
+            database.DataPoint.report_id == entry.report_id).one()
+        self.assertAlmostEqual(dp.value, 6.5)
+        self.assertAlmostEqual(dp.ref_high, 7.0)
+        self.assertEqual(self.session.get(database.DataQualityFinding, finding.id).status,
+                         "dismissed")
+
+    def test_review_reject_does_not_activate_measurement(self):
+        """Reject must quarantine the staged row without creating an active
+        DataPoint, while closing its review finding."""
+        p, _, entry, finding = self._seed_staged_entry()
+        at = self._run_app()
+        self._assert_clean(at)
+        at.button(key=f"review_reject_{entry.id}").click()
+        at.run()
+        self._assert_clean(at)
+        self.session.expire_all()
+        entry = self.session.get(database.ExtractionEntry, entry.id)
+        self.assertEqual(entry.review_status, "rejected")
+        self.assertIsNone(entry.activated_data_point_id)
+        self.assertEqual(self.session.query(database.DataPoint).filter(
+            database.DataPoint.report_id == entry.report_id).count(), 0)
+        self.assertEqual(self.session.get(database.DataQualityFinding, finding.id).status,
+                         "dismissed")
+
+    def test_bulk_confirm_only_activates_clean_entries(self):
+        """Bulk confirmation is restricted to visible entries with no review
+        evidence; a flagged sibling must remain pending for individual review."""
+        p, _, clean_entry, _ = self._seed_staged_entry(clean=True, with_finding=False,
+                                                       suffix="_clean")
+        _, _, unknown_entry, _ = self._seed_staged_entry(
+            patient=p, with_finding=False, suffix="_unknown")
+        unknown_entry.confidence = None
+        unknown_entry.review_reason = None
+        unknown_entry.value_raw = "5,0"
+        unknown_entry.value = 5.0
+        self.session.commit()
+        _, _, flagged_entry, _ = self._seed_staged_entry(patient=p, suffix="_flagged")
+        at = self._run_app()
+        self._assert_clean(at)
+        bulk = next(b for b in at.button if b.key.startswith("review_confirm_clean_"))
+        bulk.click()
+        at.run()
+        self._assert_clean(at)
+        self.session.expire_all()
+        self.assertEqual(self.session.get(database.ExtractionEntry, clean_entry.id).review_status,
+                         "confirmed")
+        self.assertEqual(self.session.get(database.ExtractionEntry, unknown_entry.id).review_status,
+                         "pending")
+        self.assertEqual(self.session.get(database.ExtractionEntry, flagged_entry.id).review_status,
+                         "pending")
+        self.assertEqual(self.session.query(database.DataPoint).filter(
+            database.DataPoint.report_id == clean_entry.report_id).count(), 1)
+        self.assertEqual(self.session.query(database.DataPoint).filter(
+            database.DataPoint.report_id == unknown_entry.report_id).count(), 0)
+        self.assertEqual(self.session.query(database.DataPoint).filter(
+            database.DataPoint.report_id == flagged_entry.report_id).count(), 0)
+
+    def test_review_filters_and_source_page_toggle(self):
+        """Filtering must hide unrelated staged rows, and the source-page
+        checkbox must render a missing image as a caption rather than crash."""
+        p, _, flagged, _ = self._seed_staged_entry(suffix="_flagged")
+        _, _, clean, _ = self._seed_staged_entry(
+            patient=p, clean=True, with_finding=False, suffix="_clean")
+        at = self._run_app()
+        self._assert_clean(at)
+        filters = next(m for m in at.multiselect
+                       if m.key.startswith("mapping_review_filters_"))
+        filters.set_value(["low_confidence"])
+        at.run()
+        self._assert_clean(at)
+        button_keys = {b.key for b in at.button}
+        self.assertIn(f"review_confirm_{flagged.id}", button_keys)
+        self.assertNotIn(f"review_confirm_{clean.id}", button_keys)
+        at.checkbox(key=f"review_show_source_{flagged.id}").set_value(True)
+        at.run()
+        self._assert_clean(at)
 
     # ── crash regressions ────────────────────────────────────────────────────
 

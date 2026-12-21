@@ -1,12 +1,13 @@
 # Implementation plan — extraction safety and human review
 
-Status: **Phase 1 + Phase 2 complete; Phase 3 in progress (3.1 + 3.2 done)**
+Status: **Phase 1 + Phase 2 complete; Phase 3 in progress (3.1 + 3.2 + 3.3 done)**
 Baseline: `54dce3c`
 Last updated: 2026-12-21
 Phase 1 verification: **516 tests, 0 failures, 3 skipped** in both required orders.
 Phase 2 verification: **543 tests, 0 failures, 3 skipped** in both required orders.
 Phase 3.1 verification: **551 tests, 0 failures, 3 skipped** in both required orders.
 Phase 3.2 verification: **558 tests, 0 failures, 3 skipped** in both required orders.
+Phase 3.3 verification: **566 tests, 0 failures, 3 skipped** in both required orders.
 
 This plan is the resumable source of truth. Update the phase/step status after each completed unit of work. Local commits are made at phase boundaries; do not commit unrelated user changes.
 
@@ -77,7 +78,7 @@ Status: **complete**
 
 ## Phase 3 — Staged human review gate and UI
 
-Status: **in progress (3.1 + 3.2 done; 3.3 pending)**
+Status: **in progress (3.1 + 3.2 + 3.3 done; 3.4 pending)**
 
 - [x] **3.1 Staging data model**
   - Keep report metadata/raw extraction JSON.
@@ -92,11 +93,12 @@ Status: **in progress (3.1 + 3.2 done; 3.3 pending)**
   - Activate confirmed values in one transaction; recompute abnormality before risks/summaries.
   - Exclude pending values from all analysis and exports.
   - Delivered: opt-in `staged=True` extraction writes pending `ExtractionEntry` rows and entry-linked findings; deterministic and second-pass audit findings map by `(page_idx, position)`; patient-scoped `review_extraction_entry()` and `bulk_review_extraction_entries()` implement Confirm/Correct/Reject, abnormality recomputation, corrected flags, finding dismissal, and backfilled-row reuse. Staged jobs skip risk refresh and summary generation until activation; report deletion removes entry-linked findings and entries. `acknowledge` findings no longer suppress independent audit evidence. The Mapping review queue is delivered in 3.3. Verified: 558 tests, 0 failures, 3 skipped in both required orders.
-- [ ] **3.3 Review UI**
+- [x] **3.3 Review UI**
   - Add a review queue to Mapping with flagged/low-confidence/ambiguous/audit filters.
   - Show source page/crop beside raw and parsed values, unit, range, column/date, confidence, and reasons.
   - Provide Confirm, Correct, Reject, and Bulk confirm clean actions.
   - Use highlights only for flagged values; treat model boxes as hints.
+  - Delivered: cached ORM-free `review_entries()` queries enforce patient ownership on both entry and report; the Mapping queue shows source/series/raw/parsed/readings, confidence, reasons and lazily rendered source pages. Confirm/Correct/Reject use the patient-scoped review API, while bulk confirmation only activates visible, evidence-free entries with explicit confidence >= 0.5 (missing confidence remains unknown). Entry-linked findings no longer appear through the incompatible legacy DataPoint fix path. Settings now includes the opt-in `staged_review` switch (default off), captured in background-job snapshots. Added eight focused regression tests; verified 566 tests, 0 failures, 3 skipped in both required orders.
 - [ ] **3.4 Phase 3 verification and commit**
   - Test confirm/correct/reject activation and reprocess decision preservation.
   - Run focused and full tests in both orders.
@@ -118,8 +120,8 @@ Status: **not started**
 
 ## Resume notes
 
-- Current phase: **Phase 3 in progress** (3.1 + 3.2 implemented and validated; 3.1 committed locally, 3.2 ready to commit; Phase 1 + Phase 2 fully committed — `git log --oneline 54dce3c..HEAD`).
-- Next action: **Phase 3, step 3.3 — Review UI**: add ORM-free cached review-entry queries and a Mapping review queue with flagged/low-confidence/ambiguous/audit filters, source-page evidence, and Confirm/Correct/Reject plus bulk-confirm actions. Step 3.2 now writes real staging entries, so `backfill_extraction_entries()` only fills gaps for legacy/direct-to-active rows.
+- Current phase: **Phase 3 in progress** (3.1 + 3.2 + 3.3 implemented and validated; Phase 1 + Phase 2 fully committed — `git log --oneline 54dce3c..HEAD`).
+- Next action: **Phase 3, step 3.4 — Phase 3 verification and commit**: preserve pending/confirmed/corrected/rejected review decisions across reprocess delete/re-extract/restore, run focused and full tests in both orders, and commit Phase 3 locally. Step 3.3 is implemented and validated with 566 tests, 0 failures, 3 skipped in both orders.
 - Step 2.5 delivered: (a) `llm_client.LLMBatchOrderError(LLMResponseError)` — `extract_pages_batch` now raises when a multi-page batch returns no page indices, mixed indices, or a count/index mismatch (empty `pages` → plain `LLMResponseError`); `extractor._extract_report_pages` catches it on both the whole-report batch and per-chunk batches and retries page-by-page via `extract_page`. Tests: `test_no_index_matching_count_ok` replaced by `test_no_index_multi_page_raises` + `test_no_index_single_page_ok`; `test_batch_order_error_retries_page_by_page`. (b) `_apply_global_normalization` returns `(changed, norm_errors, unresolved)` — a failed normalize chunk is recorded (`chunk k/n: <err>`) and appended to the job's `errors` (→ partial), never swallowed; new `_unresolved_canonical_names` (mirrors the Mapping tab's `_unregistered_markers` tiers) feeds `msg_norm_unresolved` notes through the new `process_new_pdfs(notes_out=)` param → job text `ℹ️` lines (same for reprocess). (c) rename re-validation: after a canonical rename inside `_apply_global_normalization`, `unit_known_for_marker(new_canon, dp.unit, registry)` re-runs and a category error creates a pending `set_unit` finding (`source="extraction"`, deduped against existing pending findings via `already_flagged`) — test `test_rename_exposing_unit_error_creates_set_unit_finding`. (d) Job status "partial": `_run_job` maps work-fn level "warning"→`partial` (was: anything not error → done); `_job_process_pdfs`/`_job_reprocess_pdfs`/`_job_data_quality_check` return "warning" on partial failure (process_pdfs partial text now lists each error, not just the count); `_bulk_result` deliberately keeps "success" (optional enrichment, pinned by `test_bulk_job_per_item_isolation`). UI/plumbing: `job_status_partial` translations, `ui/tabs/llm_jobs.py` transition/flash/render tuples include "partial", `clear_finished_llm_jobs` + `_risk_flags_updated_at` treat it as finished. New tests: `test_process_pdfs_partial_is_not_reported_as_done`, `test_partial_status_is_clearable_as_finished` (TestLlmJobs), partial-status expectations in the two data-quality tests.
 - Step 2.4 delivered: `_job_verify_extraction` — (1) `skip_dp_ids` skips only pending extraction findings WITH a machine fix (`action != "acknowledge"`); acknowledge-flagged rows (low confidence, malformed) now get the auditor's independent evidence; (2) per-scope replacement: `failed_report_ids` + `ok_pages_by_report` track what was actually re-audited; the write phase deletes verify findings only per re-audited page (NULL-source_page findings only when the whole report was re-audited; a render-failed report is skipped entirely) — a failed page never erases last run's findings; (3) any failed page → job level "error" (was "warning" → green done). 2 new tests in `TestVerifyExtraction` (7 total).
 - Step 2.3 delivered: `DataPoint.confidence`/`value_raw` (+ migration in `_migrate_data_point_review`); check (C) low confidence now quarantines (reason "low_confidence", threshold kept at 0.5); both extraction prompts: JSON example is a clean read WITHOUT `"confidence"` (the old `0.4` example anchored the model) + honest-scale prose (0.9/0.7/0.4, below 0.5 shown for review); unreported confidence stays NULL = unknown, never treated as clean; Mapping tab shows a Confidence % column; reprocess snapshot/restore carries both fields; `TestConfidencePersistence` (5 tests, registered). NOTE: memory note `confidence-threshold.md` described a 0.8 threshold + prompt fix that was never committed (lost work) — memory corrected; threshold deliberately kept at 0.5.
