@@ -930,7 +930,7 @@ def _detect_missing_markers(
 
 
 def _detect_report_artifacts(session: SASession, patient_id: int) -> list[RiskFlag]:
-    """Turn each ENABLED report artifact into a candidate risk flag.
+    """Turn each ACTIVE report artifact into a candidate risk flag.
 
     Artifacts are the qualitative / narrative findings pulled from a report's
     written text (see ReportArtifact). They carry no numeric value, so the
@@ -938,11 +938,12 @@ def _detect_report_artifacts(session: SASession, patient_id: int) -> list[RiskFl
     ranking so the LLM can weigh e.g. "patient reports persistent fatigue"
     alongside the numbers.
 
-    Disabled artifacts are excluded (same rule as disabled values), so toggling
-    one off in the Detail tab removes its flag on the next refresh. The flag
-    keeps its source report_id (so per-patient refresh can clear it) and points
-    at no data point. The description embeds the verbatim source excerpt and
-    page so the user can trace the flag back to the report wording.
+    Disabled and review-pending artifacts are excluded (same rule as disabled
+    or quarantined values), so toggling one on in the Detail tab is the explicit
+    activation step. The flag keeps its source report_id (so per-patient refresh
+    can clear it) and points at no data point. The description embeds the
+    verbatim source excerpt and page so the user can trace the flag back to the
+    report wording.
     """
     flags = []
     rows = (
@@ -951,6 +952,7 @@ def _detect_report_artifacts(session: SASession, patient_id: int) -> list[RiskFl
         .filter(
             Report.patient_id == patient_id,
             ReportArtifact.is_disabled == False,  # noqa: E712
+            ReportArtifact.needs_review == False,  # noqa: E712
         )
         .order_by(Report.report_date.asc(), ReportArtifact.id.asc())
         .all()

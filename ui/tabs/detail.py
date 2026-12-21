@@ -198,9 +198,10 @@ def render_detail_tab(session, patient, patient_reports):
         # ── Report artifacts: qualitative / narrative findings from the text ──
         # A bullet list, one checkbox per artifact. Disabling an artifact
         # excludes it from every LLM analysis (summary, risk, chat) — the same
-        # rule as disabling a measurement. The checkbox's own widget state is
-        # the source of truth for the toggle; a mismatch against the DB row
-        # means the user flipped it this run.
+        # rule as disabling a measurement. A staged artifact is also excluded
+        # until this checkbox explicitly activates it. The checkbox's own widget
+        # state is the source of truth for the toggle; a mismatch against the
+        # effective DB state means the user flipped it this run.
         st.divider()
         st.markdown(f"**{t('subheader_report_artifacts')}**")
         st.caption(t("caption_report_artifacts"))
@@ -215,8 +216,9 @@ def render_detail_tab(session, patient, patient_reports):
             changed_artifacts = False
             for art in artifacts_detail:
                 col_cb, col_txt = st.columns([1, 12])
+                is_active = not art.is_disabled and not art.needs_review
                 now_enabled = col_cb.checkbox(
-                    t("col_active"), value=not art.is_disabled,
+                    t("col_active"), value=is_active,
                     key=f"art_active_{art.id}", label_visibility="collapsed",
                 )
                 label = _artifact_category_label(art.category, de)
@@ -231,9 +233,12 @@ def render_detail_tab(session, patient, patient_reports):
                     body += f"\n\n:grey[{' · '.join(prov)}]"
                 if art.is_disabled:
                     body = f"⛔ {body}"
+                elif art.needs_review:
+                    body = f"⏳ {body} — {t('artifact_review_pending')}"
                 col_txt.markdown(body)
-                if now_enabled == art.is_disabled:
-                    # Checkbox disagrees with the stored state → user toggled it.
+                if now_enabled != is_active:
+                    # Checkbox disagrees with the effective stored state → user
+                    # toggled it. Enabling also clears a staged review quarantine.
                     updated = set_report_artifact_disabled(session, art.id, not now_enabled)
                     if updated is not None:
                         refresh_patient_risk_flags(session, patient.id)

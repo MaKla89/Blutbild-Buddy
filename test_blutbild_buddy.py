@@ -3803,6 +3803,26 @@ class TestDisabledMeasurements(unittest.TestCase):
         database.set_data_point_disabled(self.session, dp.id, False)
         self.assertEqual(app.data_point_count(self.session), before)
 
+    def test_count_excludes_enabled_rows_waiting_for_review(self):
+        import app
+        dp = (
+            self.session.query(database.DataPoint)
+            .filter(database.DataPoint.value == 2.8)
+            .one()
+        )
+        before = app.data_point_count(self.session)
+        dp.is_disabled = False
+        dp.needs_review = True
+        self.session.commit()
+        try:
+            # An enabled row can still be quarantined (for example a
+            # low-confidence reading). It is not an active value yet.
+            self.assertEqual(app.data_point_count(self.session), before - 1)
+        finally:
+            dp.needs_review = False
+            self.session.commit()
+        self.assertEqual(app.data_point_count(self.session), before)
+
 
 class TestToggleRefreshesPatientFlags(unittest.TestCase):
     """Disabling a value must remove risk flags that _dedup_by_biomarker
@@ -4722,9 +4742,18 @@ class TestReprocessPdfs(unittest.TestCase):
         # Fresh fixture: one report with one data point (tests are self-contained).
         # "gone.pdf" / "other.pdf" are created by the scope/missing-file tests and
         # must not leak into the next one (file_hash has a unique constraint).
-        for r in self.session.query(database.Report).filter(
-                database.Report.filename.in_(
-                    ["reproc.pdf", "gone.pdf", "other.pdf"])).all():
+        old_reports = self.session.query(database.Report).filter(
+            database.Report.filename.in_(
+                ["reproc.pdf", "gone.pdf", "other.pdf"])).all()
+        old_report_ids = [r.id for r in old_reports]
+        if old_report_ids:
+            # PatientSummary has no ORM relationship/cascade. A successful
+            # reprocess can leave a generated summary behind; remove it before
+            # deleting the report so this shared fixture stays order-independent.
+            self.session.query(database.PatientSummary).filter(
+                database.PatientSummary.report_id.in_(old_report_ids)
+            ).delete(synchronize_session=False)
+        for r in old_reports:
             self.session.delete(r)  # cascade removes data points + risk flags
         for stray in ("other.pdf",):
             p = self.pdf_dir / stray
@@ -4747,18 +4776,20 @@ class TestReprocessPdfs(unittest.TestCase):
         self.session.commit()
 
     def _run_reprocess(self, patient_name="ReprocPatient", mappings=None,
-                       patient_id=None, extract_error=None):
+                       patient_id=None, extract_error=None, artifacts=None):
         """Run the reprocess job synchronously with a mocked extraction.
 
         ``extract_error`` makes the extraction call raise, simulating an LLM
-        that is unreachable (or returns junk) for every PDF.
+        that is unreachable (or returns junk) for every PDF. ``artifacts``
+        optionally supplies the narrative findings returned by that extraction.
         """
         import llm_jobs
         from schemas import ExtractedPage
         page = {"patient_name": patient_name, "report_date": "15.03.2022",
                 "panel_type": None,
                 "entries": [{"name": "A", "value": 1.0, "unit": "mg/l",
-                             "reference_range": None}]}
+                             "reference_range": None}],
+                "artifacts": artifacts or []}
         extract = (lambda *a, **kw: (_ for _ in ()).throw(extract_error)) \
             if extract_error else (lambda *a, **kw: ExtractedPage(**page))
         with patch("extractor.REPORTS_DIR", str(self.pdf_dir)), \
@@ -5349,6 +5380,56 @@ class TestReprocessPdfs(unittest.TestCase):
             database.PatientSummary.report_id == r.id).all()
         self.assertEqual(len(sums), 1)
         self.assertEqual(sums[0].summary_text, "alte Zusammenfassung")
+
+    def test_reprocess_direct_mode_does_not_inherit_staged_artifact_quarantine(self):
+        report = self.session.query(database.Report).filter(
+            database.Report.filename == "reproc.pdf").one()
+        self.session.add_all([
+            database.ReportArtifact(
+                report_id=report.id, category="clinical_observation",
+                text="Staged note", needs_review=True,
+            ),
+            database.ReportArtifact(
+                report_id=report.id, category="clinical_observation",
+                text="Manually disabled note", is_disabled=True,
+            ),
+        ])
+        self.session.commit()
+        artifacts = [
+            {"category": "clinical_observation", "text": "Staged note"},
+            {"category": "clinical_observation", "text": "Manually disabled note"},
+        ]
+        job = self._run_reprocess(
+            patient_id=self.patient.id, artifacts=artifacts)
+        self.session.expire_all()
+        self.assertEqual(database.get_llm_job(self.session, job.id).status, "done")
+        restored = self.session.query(database.ReportArtifact).filter(
+            database.ReportArtifact.report_id == report.id).all()
+        by_text = {a.text: a for a in restored}
+        # A direct re-extraction starts clean; only the explicit manual disable
+        # is carried forward. The old staged quarantine is not a user choice.
+        self.assertFalse(by_text["Staged note"].needs_review)
+        self.assertFalse(by_text["Staged note"].is_disabled)
+        self.assertFalse(by_text["Manually disabled note"].needs_review)
+        self.assertTrue(by_text["Manually disabled note"].is_disabled)
+
+    def test_reprocess_failure_restores_artifact_review_state(self):
+        report = self.session.query(database.Report).filter(
+            database.Report.filename == "reproc.pdf").one()
+        self.session.add(database.ReportArtifact(
+            report_id=report.id, category="clinical_observation",
+            text="Staged note", needs_review=True,
+        ))
+        self.session.commit()
+        job = self._run_reprocess(
+            patient_id=self.patient.id, extract_error=RuntimeError("LLM down"))
+        self.session.expire_all()
+        self.assertEqual(
+            database.get_llm_job(self.session, job.id).status, "error")
+        restored = self.session.query(database.ReportArtifact).filter(
+            database.ReportArtifact.report_id == report.id).one()
+        self.assertTrue(restored.needs_review)
+        self.assertFalse(restored.is_disabled)
 
     def test_reprocess_missing_pdf_file_is_not_deleted(self):
         """A report whose PDF is gone can never be replaced, so it must stay."""
@@ -9208,6 +9289,51 @@ class TestStagedReviewWorkflow(unittest.TestCase):
         self.assertTrue(all(f.target_type == "extraction_entry" for f in findings))
         self.assertTrue(all(f.extraction_entry_id is not None for f in findings))
         self.assertTrue(all(f.data_point_ids is None for f in findings))
+
+    def test_staged_artifact_only_report_requires_explicit_activation(self):
+        from schemas import ArtifactEntry
+        from database import collect_report_artifacts
+        from analyzer import _detect_report_artifacts
+
+        # No numeric entries: the artifacts must not become active merely
+        # because there is no pending ExtractionEntry to review.
+        self.page.entries = []
+        self.page.artifacts = [
+            ArtifactEntry(
+                category="clinical_observation",
+                text="Persistent fatigue noted",
+                source_excerpt="persistent fatigue",
+            ),
+            ArtifactEntry(
+                category="clinical_observation",
+                text="No acute symptoms",
+                source_excerpt="no acute symptoms",
+            ),
+        ]
+        processed, errors = self._extract_staged()
+        self.assertEqual(errors, [])
+        self.assertEqual(len(processed), 1)
+        report = self.session.query(database.Report).one()
+        artifacts = self.session.query(database.ReportArtifact).order_by(
+            database.ReportArtifact.id).all()
+        self.assertEqual(len(artifacts), 2)
+        self.assertEqual(collect_report_artifacts(
+            self.session, report.patient_id), [])
+        self.assertEqual(_detect_report_artifacts(
+            self.session, report.patient_id), [])
+        self.assertTrue(all(a.needs_review for a in artifacts))
+        self.assertFalse(any(a.is_disabled for a in artifacts))
+
+        # The existing Detail-tab toggle is the explicit human activation:
+        # enabling one artifact clears its review quarantine, while its
+        # sibling remains excluded.
+        database.set_report_artifact_disabled(self.session, artifacts[0].id, False)
+        rows = collect_report_artifacts(self.session, report.patient_id)
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0][2], "Persistent fatigue noted")
+        self.assertTrue(artifacts[1].needs_review)
+        self.assertEqual(len(_detect_report_artifacts(
+            self.session, report.patient_id)), 1)
 
     def test_staged_audit_links_findings_to_entries(self):
         self._extract_staged()

@@ -371,14 +371,17 @@ def load_data(session, patient_id: int | None = None):
 
 
 def data_point_count(session, patient_id: int | None = None) -> int:
-    """Enabled data points for one patient (all patients when ``patient_id`` is None).
+    """Active data points for one patient (all patients when ``patient_id`` is None).
 
-    A cheap COUNT, not rows. Scoped so a patient's Reports tab never shows a
+    A cheap COUNT, not rows. Disabled and review-quarantined rows are both
+    excluded: an enabled flag alone must not make an unreviewed extraction look
+    like a usable measurement. Scoped so a patient's Reports tab never shows a
     total that includes other patients' measurements.
     """
     q = (
         session.query(func.count(DataPoint.id))
         .filter(DataPoint.is_disabled == False)  # noqa: E712
+        .filter(DataPoint.needs_review == False)  # noqa: E712
     )
     if patient_id is not None:
         q = q.join(Report, DataPoint.report_id == Report.id).filter(

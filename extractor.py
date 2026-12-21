@@ -1327,6 +1327,10 @@ def process_new_pdfs(session: SASession, progress_callback=None, dpi: int | None
                     ))
 
             # Store the deduplicated written-text findings for this report.
+            # Staged extraction applies the same fail-closed review rule to
+            # narrative findings as to numeric entries: they stay visible in
+            # the administrative Detail tab, but cannot enter risk, summary,
+            # or chat context until a person explicitly enables them.
             for category, text_val, excerpt, page_no in artifact_by_key.values():
                 session.add(ReportArtifact(
                     report_id=report.id,
@@ -1334,6 +1338,7 @@ def process_new_pdfs(session: SASession, progress_callback=None, dpi: int | None
                     text=text_val,
                     source_excerpt=excerpt,
                     source_page=page_no,
+                    needs_review=bool(staged),
                 ))
 
             session.commit()

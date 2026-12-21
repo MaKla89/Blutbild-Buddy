@@ -313,6 +313,10 @@ class ReportArtifact(Base):
     # Disabled artifacts are excluded from all LLM analyses (same rule as
     # DataPoint.is_disabled for measurements).
     is_disabled = Column(Boolean, default=False, nullable=False)
+    # Staged extraction quarantines narrative findings until a person enables
+    # them. This is deliberately separate from the manual disable toggle:
+    # reprocessing must not turn an old staged quarantine into a user choice.
+    needs_review = Column(Boolean, default=False, nullable=False)
     created_at = Column(DateTime, default=datetime.utcnow)
 
     report = relationship("Report", back_populates="artifacts")
@@ -1259,15 +1263,25 @@ def _migrate_chat_conversations(engine):
 
 
 def _migrate_report_artifacts(engine):
-    """Create the report_artifacts table (qualitative / narrative findings).
+    """Create/migrate report_artifacts (qualitative / narrative findings).
 
-    Same explicit-create pattern as the chat tables: fresh DBs get it from
-    ``Base.metadata.create_all``; existing DBs (created before the feature)
-    need the table added here.
+    Fresh DBs get the table from ``Base.metadata.create_all``; existing DBs
+    created before the feature need the table added here. The review flag is
+    added separately because ``create_all`` does not alter an existing table.
+    Existing artifacts start with ``needs_review=False``: they were extracted
+    before staged review existed and must retain their previous visibility.
     """
     inspector = inspect(engine)
     if "report_artifacts" not in inspector.get_table_names():
         ReportArtifact.__table__.create(engine)
+    columns = [c["name"] for c in inspect(engine).get_columns("report_artifacts")]
+    if "needs_review" not in columns:
+        with engine.connect() as conn:
+            conn.execute(text(
+                "ALTER TABLE report_artifacts "
+                "ADD COLUMN needs_review BOOLEAN DEFAULT 0 NOT NULL"
+            ))
+            conn.commit()
 
 
 def _migrate_data_point_result_columns(engine):
@@ -2033,14 +2047,18 @@ def set_report_artifact_disabled(session, artifact_id: int, disabled: bool) -> R
     """Enable/disable a single report artifact.
 
     Disabled artifacts are excluded from every LLM analysis (summary, risk
-    assessment, chat) — the same rule as disabled measurements. Any
-    artifact-derived risk flag is removed immediately so the Risks tab reflects
-    the change without waiting for a full refresh.
+    assessment, chat) — the same rule as disabled measurements. Enabling is
+    also the explicit review verdict for a staged artifact: it clears the
+    pipeline's review quarantine. Any artifact-derived risk flag is removed
+    immediately so the Risks tab reflects the change without waiting for a full
+    refresh.
     """
     art = session.get(ReportArtifact, artifact_id)
     if art is None:
         return None
     art.is_disabled = bool(disabled)
+    if not disabled:
+        art.needs_review = False
     if disabled:
         # Drop the flag this artifact produced (category report_artifact, tied
         # to the same report). Match by report + category since artifact flags
@@ -3185,15 +3203,15 @@ def collect_report_artifacts(
     session: SASession, patient_id: int,
     start_date=None, end_date=None,
 ) -> list[tuple]:
-    """Enabled report artifacts of a patient, as (date, category, text, excerpt, page).
+    """Active report artifacts of a patient, as (date, category, text, excerpt, page).
 
     The shared source for every LLM analysis (health summary, risk assessment,
-    chat). Mirrors the disabled-value rule used everywhere else: a disabled
-    artifact is excluded from all analyses. When a date window is given, only
-    artifacts whose REPORT date falls inside it are returned — an artifact's
-    date is its report's date (artifacts have no date of their own), and an
-    artifact on an undated report is excluded whenever a window is applied
-    (there is no timestamp to place it). Ordered oldest-first.
+    chat). Mirrors the review-value rule used everywhere else: disabled and
+    review-pending artifacts are excluded from all analyses. When a date window
+    is given, only artifacts whose REPORT date falls inside it are returned —
+    an artifact's date is its report's date (artifacts have no date of their
+    own), and an artifact on an undated report is excluded whenever a window is
+    applied (there is no timestamp to place it). Ordered oldest-first.
 
     Returns ``(report_date, category, text, source_excerpt, source_page)``
     tuples — the shape every prompt builder consumes.
@@ -3204,6 +3222,7 @@ def collect_report_artifacts(
         .filter(
             Report.patient_id == patient_id,
             ReportArtifact.is_disabled == False,  # noqa: E712
+            ReportArtifact.needs_review == False,  # noqa: E712
         )
     )
     if start_date is not None:

@@ -602,7 +602,8 @@ def _snapshot_reprocess(session, patient_id: int | None) -> dict:
             "artifacts": [
                 {"category": art.category, "text": art.text,
                  "source_excerpt": art.source_excerpt, "source_page": art.source_page,
-                 "is_disabled": art.is_disabled}
+                 "is_disabled": art.is_disabled,
+                 "needs_review": art.needs_review}
                 for art in session.query(ReportArtifact)
                 .filter(ReportArtifact.report_id == r.id).all()
             ],
@@ -846,6 +847,7 @@ def _restore_reports(session, before: dict, hashes: list[str]) -> int:
                 report_id=r.id, category=art["category"], text=art["text"],
                 source_excerpt=art["source_excerpt"], source_page=art["source_page"],
                 is_disabled=art["is_disabled"],
+                needs_review=art.get("needs_review", False),
             ))
         for rf in info["risk_flags"]:
             key = rf["dp_key"]
@@ -1227,7 +1229,10 @@ def _restore_disabled_artifacts(session, disabled: dict) -> int:
 
     Matches (file_hash, category, text); a re-extraction that reproduces the
     same finding keeps the user's disabled state. Findings the new extraction
-    no longer produces simply disappear (nothing to restore).
+    no longer produces simply disappear (nothing to restore). This deliberately
+    does not restore ``needs_review``: that is pipeline state, not a manual
+    choice, so a direct-mode re-extraction must not inherit an old staged
+    quarantine. Failed-report restores preserve it in the snapshot instead.
     """
     if not disabled:
         return 0
