@@ -4972,6 +4972,89 @@ class TestReprocessPdfs(unittest.TestCase):
         self.assertIn("Prüfung", database.get_llm_job(
             self.session, job.id).result_text or "")
 
+    def test_reprocess_restored_pending_report_gates_analysis(self):
+        """One successful re-extract must not hide a pending entry restored for
+        a sibling report whose extraction failed."""
+        import llm_jobs
+        from schemas import ExtractedPage
+        from fpdf import FPDF
+
+        other_path = self.pdf_dir / "other.pdf"
+        doc = FPDF(unit="pt", format="A4")
+        doc.add_page()
+        doc.set_font("Helvetica", size=12)
+        doc.cell(text="other")
+        doc.output(str(other_path))
+        other = database.Report(
+            patient_id=self.patient.id, filename="other.pdf",
+            file_hash=file_hash(other_path), report_date=datetime(2024, 1, 1),
+        )
+        self.session.add(other)
+        self.session.flush()
+        other_dp = database.DataPoint(
+            report_id=other.id, canonical_name="A", original_name="A",
+            value=3.0, unit="mg/l", ref_low=0.5, ref_high=2.0,
+            entry_uid=f"{other.id}:0:0", needs_review=True,
+            review_reason="low_confidence",
+        )
+        self.session.add(other_dp)
+        self.session.flush()
+        self.session.add(database.ExtractionEntry(
+            patient_id=self.patient.id, report_id=other.id,
+            entry_uid=other_dp.entry_uid, page_idx=0, position=0,
+            original_name="A", canonical_name="A", value_raw="3.0", value=3.0,
+            unit="mg/l", ref_low=0.5, ref_high=2.0, confidence=0.4,
+            review_status="pending", review_reason="low_confidence",
+            activated_data_point_id=other_dp.id,
+        ))
+        self.session.commit()
+
+        page = {"patient_name": "ReprocPatient", "report_date": "15.03.2022",
+                "panel_type": None,
+                "entries": [{"name": "A", "value": 1.0, "unit": "mg/l",
+                             "reference_range": None}]}
+
+        def render(path, dpi=None):
+            return [f"fake:{Path(path).name}"]
+
+        def extract(_llm, b64):
+            if b64 == "fake:other.pdf":
+                raise RuntimeError("other extraction failed")
+            return ExtractedPage(**page)
+
+        with patch("extractor.REPORTS_DIR", str(self.pdf_dir)), \
+             patch.object(config, "REPORTS_DIR", str(self.pdf_dir)), \
+             patch("extractor.pdf_to_base64_jpeg", side_effect=render), \
+             patch("extractor.extract_page", side_effect=extract), \
+             patch("extractor.normalize_names",
+                   return_value=type("NM", (), {"mappings": []})()), \
+             patch.object(llm_jobs, "_build_client", return_value=_MockLLM("{}")), \
+             patch.object(llm_jobs, "refresh_risk_flags") as risks, \
+             patch.object(llm_jobs, "_auto_summary") as summary:
+            job = llm_jobs.submit_job(
+                "reprocess_pdfs", "job_kind_reprocess_pdfs",
+                params={"patient_id": self.patient.id},
+                runner=llm_jobs._run_job,
+            )
+        self.session.expire_all()
+        stored = database.get_llm_job(self.session, job.id)
+        self.assertEqual(stored.status, "partial")
+        risks.assert_not_called()
+        summary.assert_not_called()
+
+        restored = self.session.query(database.Report).filter(
+            database.Report.filename == "other.pdf").one()
+        restored_entry = self.session.query(database.ExtractionEntry).filter(
+            database.ExtractionEntry.report_id == restored.id).one()
+        self.assertEqual(restored_entry.review_status, "pending")
+        # The successful sibling is clean in direct mode; it must not be the
+        # thing masking this regression.
+        successful = self.session.query(database.Report).filter(
+            database.Report.filename == "reproc.pdf").one()
+        successful_entries = self.session.query(database.ExtractionEntry).filter(
+            database.ExtractionEntry.report_id == successful.id).all()
+        self.assertFalse(any(e.review_status == "pending" for e in successful_entries))
+
     def test_reprocess_unmatched_review_decision_is_reported(self):
         """A verdict that the new extraction cannot identify is not silently lost."""
         import llm_jobs

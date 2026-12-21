@@ -1365,7 +1365,10 @@ def _job_reprocess_pdfs(session, cfg, lang, params):
     if processed_hashes:
         review_reapplied, review_lost = _reapply_review_decisions(
             session, before, processed_hashes)
-    pending_review = _has_pending_review_entries(session, processed_hashes)
+    # Check EVERY target, not only successfully re-extracted hashes. A failed
+    # target was restored from the snapshot and may still carry a pending review
+    # entry; excluding it here would regenerate risks/summaries despite the gate.
+    pending_review = _has_pending_review_entries(session, targets)
 
     # Restore the user's manual disabling (matched by file hash+name+unit).
     disabled_restored = _restore_disabled(session, before["disabled"])
