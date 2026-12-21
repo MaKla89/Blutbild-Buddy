@@ -9760,6 +9760,64 @@ class TestUiBehaviourAppTest(unittest.TestCase):
         at.run()
         self._assert_clean(at)
 
+    def test_review_confidence_filters_are_strict_and_exclude_unknown(self):
+        """The high-confidence filters use strict thresholds and never treat
+        missing confidence as a clean/high-confidence measurement."""
+        p = self._seed_patient(reports=0)
+        entries = {}
+        for suffix, confidence in (
+            ("91", 0.91), ("90", 0.90), ("81", 0.81),
+            ("80", 0.80), ("unknown", None),
+        ):
+            _, _, entry, _ = self._seed_staged_entry(
+                patient=p, clean=True, with_finding=False, suffix=f"_{suffix}")
+            entry.confidence = confidence
+            entries[suffix] = entry
+        self.session.commit()
+
+        at = self._run_app()
+        self._assert_clean(at)
+        filters = next(m for m in at.multiselect
+                       if m.key.startswith("mapping_review_filters_"))
+        self.assertTrue(any("90%" in str(option) for option in filters.options))
+        self.assertTrue(any("80%" in str(option) for option in filters.options))
+
+        filters.set_value(["confidence_gt_90"])
+        at.run()
+        self._assert_clean(at)
+        visible = {
+            int(b.key.rsplit("_", 1)[1]) for b in at.button
+            if re.fullmatch(r"review_confirm_\d+", b.key)
+        }
+        self.assertEqual(visible, {entries["91"].id})
+
+        filters = next(m for m in at.multiselect
+                       if m.key.startswith("mapping_review_filters_"))
+        filters.set_value(["confidence_gt_80"])
+        at.run()
+        self._assert_clean(at)
+        visible = {
+            int(b.key.rsplit("_", 1)[1]) for b in at.button
+            if re.fullmatch(r"review_confirm_\d+", b.key)
+        }
+        self.assertEqual(visible, {
+            entries["91"].id, entries["90"].id, entries["81"].id,
+        })
+
+    def test_review_source_page_renders_actual_image(self):
+        """The source toggle must emit an image element, not merely avoid an
+        exception when the PDF renderer returns data."""
+        _, report, entry, _ = self._seed_staged_entry()
+        at = self._run_app()
+        self._assert_clean(at)
+        with patch("ui.tabs.mapping.queries.report_page_image",
+                   return_value="jpeg-data") as render:
+            at.checkbox(key=f"review_show_source_{entry.id}").set_value(True)
+            at.run()
+            self._assert_clean(at)
+            render.assert_called_once_with(report.id, report.filename, 1)
+            self.assertEqual(len(at.get("imgs")), 1)
+
     # ── crash regressions ────────────────────────────────────────────────────
 
     def test_stale_favorite_does_not_kill_app_view(self):

@@ -271,7 +271,10 @@ def _finding_proposal(f) -> str:
     return t("proposal_unknown")
 
 
-_REVIEW_FILTERS = ("flagged", "low_confidence", "ambiguous", "audit")
+_REVIEW_FILTERS = (
+    "flagged", "low_confidence", "ambiguous", "audit",
+    "confidence_gt_90", "confidence_gt_80",
+)
 _REVIEW_AMBIGUOUS_CATEGORIES = {
     "column_swap", "column_layout", "duplicate_column", "missing_column",
     "undeclared_layout", "missing_result_column", "wrong_result_column",
@@ -284,6 +287,24 @@ def _review_entry_is_ambiguous(entry, ambiguous_ids) -> bool:
         finding.category in _REVIEW_AMBIGUOUS_CATEGORIES
         for finding in entry.findings
     )
+
+
+@st.fragment
+def _render_review_source(entry_id: int, report_id: int, filename: str, page_idx: int):
+    """Render one entry's optional source page in an isolated rerun.
+
+    The review queue can contain hundreds of entries, and every tab is rendered
+    by Streamlit on a full rerun. Without this fragment, checking one source
+    page rebuilds every review row and delays the relatively large image delta.
+    A fragment reruns only this checkbox/image section while the expander and
+    the rest of the queue stay mounted.
+    """
+    if st.checkbox(t("label_show_source"), key=f"review_show_source_{entry_id}"):
+        image = queries.report_page_image(report_id, filename, page_idx + 1)
+        if image:
+            st.image(f"data:image/jpeg;base64,{image}", use_container_width=True)
+        else:
+            st.caption(t("caption_finding_source_missing", page=page_idx + 1))
 
 
 def _render_review_queue(session, patient, selected_report_id):
@@ -332,6 +353,10 @@ def _render_review_queue(session, patient, selected_report_id):
             and (bool(entry.findings) or bool(entry.review_reason)),
             "low_confidence" in selected_filters
             and entry.confidence is not None and entry.confidence < 0.5,
+            "confidence_gt_90" in selected_filters
+            and entry.confidence is not None and entry.confidence > 0.9,
+            "confidence_gt_80" in selected_filters
+            and entry.confidence is not None and entry.confidence > 0.8,
             "ambiguous" in selected_filters
             and _review_entry_is_ambiguous(entry, ambiguous_ids),
             "audit" in selected_filters
@@ -448,16 +473,10 @@ def _render_review_queue(session, patient, selected_report_id):
 
             # Show the source page only when requested; rendering every page
             # for every queued row would make a large report queue expensive.
+            # The fragment keeps this interaction cheap even with a large queue.
             if entry.page_idx is not None and entry.filename:
-                show_source_key = f"review_show_source_{entry.id}"
-                if st.checkbox(t("label_show_source"), key=show_source_key):
-                    image = queries.report_page_image(
-                        entry.report_id, entry.filename, entry.page_idx + 1)
-                    if image:
-                        st.image(f"data:image/jpeg;base64,{image}",
-                                 use_container_width=True)
-                    else:
-                        st.caption(t("caption_finding_source_missing", page=page))
+                _render_review_source(
+                    entry.id, entry.report_id, entry.filename, entry.page_idx)
 
             confirm_col, correct_col, reject_col = st.columns(3)
             if confirm_col.button(
