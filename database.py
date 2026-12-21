@@ -12,6 +12,7 @@ from sqlalchemy import (
 from sqlalchemy.orm import (
     declarative_base, relationship, sessionmaker, Session as SASession,
 )
+from sqlalchemy.exc import IntegrityError
 
 import config as _config
 from schemas import parse_number, parse_range_parts
@@ -634,6 +635,12 @@ class ChatMessage(Base):
     # The LlmJob that produced this answer — lets the tab detect an answer that
     # arrived while the user was on another tab and adopt it into this row.
     job_id = Column(Integer, nullable=True)
+    # Regeneration keeps the old row for audit/idempotence but hides it once a
+    # replacement answer is adopted.  replaces_job_id also suppresses a stale
+    # old job even when that old answer was never adopted before regeneration.
+    superseded_at = Column(DateTime, nullable=True)
+    superseded_by_job_id = Column(Integer, nullable=True)
+    replaces_job_id = Column(Integer, nullable=True)
     created_at = Column(DateTime, default=datetime.utcnow)
 
     conversation = relationship("ChatConversation", back_populates="messages")
@@ -675,6 +682,7 @@ def init_db():
     _migrate_clean_unit_whitespace(engine)
     _migrate_unit_notation_cleanup(engine)
     _migrate_chat_conversations(engine)
+    _migrate_chat_message_supersession(engine)
     _migrate_report_artifacts(engine)
     _migrate_data_point_result_columns(engine)
     _migrate_patient_scoped_jobs(engine)
@@ -1260,6 +1268,22 @@ def _migrate_chat_conversations(engine):
         ChatConversation.__table__.create(engine)
     if "chat_messages" not in tables:
         ChatMessage.__table__.create(engine)
+
+
+def _migrate_chat_message_supersession(engine):
+    """Add regeneration/supersession metadata to existing chat databases."""
+    inspector = inspect(engine)
+    if "chat_messages" not in inspector.get_table_names():
+        return
+    columns = {c["name"] for c in inspector.get_columns("chat_messages")}
+    with engine.connect() as conn:
+        if "superseded_at" not in columns:
+            conn.execute(text("ALTER TABLE chat_messages ADD COLUMN superseded_at DATETIME"))
+        if "superseded_by_job_id" not in columns:
+            conn.execute(text("ALTER TABLE chat_messages ADD COLUMN superseded_by_job_id INTEGER"))
+        if "replaces_job_id" not in columns:
+            conn.execute(text("ALTER TABLE chat_messages ADD COLUMN replaces_job_id INTEGER"))
+        conn.commit()
 
 
 def _migrate_report_artifacts(engine):
@@ -3356,7 +3380,10 @@ def clear_finished_llm_jobs(session: SASession, patient_id: int | None = None,
         patient_id,
         app_only,
     )
-    finished = finished.all()
+    # Adoption is ordered so an older answer is visible before a replacement
+    # that targets it.  The replacement links also make the reverse order safe,
+    # but deterministic ordering keeps the audit trail predictable.
+    finished = finished.order_by(LlmJob.id).all()
     for job in finished:
         if job.kind != "chat_answer" or job.status != "done" or not job.result_text:
             continue
@@ -3367,13 +3394,9 @@ def clear_finished_llm_jobs(session: SASession, patient_id: int | None = None,
         conv_id = params.get("conversation_id")
         if conv_id is None:
             continue
-        conversation = get_chat_conversation(session, conv_id)
-        if conversation is None or not chat_answer_job_matches_conversation(
-                session, conv_id, job, conversation=conversation):
-            continue  # deleted conversation, or a stale job after id reuse
-        if any(m.job_id == job.id for m in get_chat_messages(session, conv_id)):
-            continue
-        add_chat_message(session, conv_id, "assistant", job.result_text, job_id=job.id)
+        # Use the same replacement-aware adoption as the chat tab.  In
+        # particular, an old job must not append after a regenerated answer.
+        adopt_chat_answer_message(session, conv_id, job)
     result = _scope_llm_jobs(
         session.query(LlmJob).filter(
             LlmJob.status.in_(["done", "partial", "error", "interrupted"])
@@ -3432,6 +3455,8 @@ def chat_answer_job_matches_conversation(
     conv = conversation or get_chat_conversation(session, conversation_id)
     if conv is None:
         return False
+    if job.patient_id is not None and job.patient_id != conv.patient_id:
+        return False
     try:
         params = json.loads(job.params_json) if job.params_json else {}
     except (json.JSONDecodeError, TypeError):
@@ -3468,7 +3493,8 @@ def list_chat_conversations(session: SASession, patient_id: int) -> list[ChatCon
 
 
 def add_chat_message(session: SASession, conversation_id: int, role: str, content: str,
-                     job_id: int | None = None) -> ChatMessage:
+                     job_id: int | None = None,
+                     replaces_job_id: int | None = None) -> ChatMessage:
     """Append one turn and bump the conversation's updated_at (list order).
 
     Concurrent adoption of the SAME answer job (two browser sessions polling)
@@ -3479,7 +3505,10 @@ def add_chat_message(session: SASession, conversation_id: int, role: str, conten
     conv = get_chat_conversation(session, conversation_id)
     if conv is None:
         raise ValueError("chat conversation does not exist")
-    msg = ChatMessage(conversation_id=conversation_id, role=role, content=content, job_id=job_id)
+    msg = ChatMessage(
+        conversation_id=conversation_id, role=role, content=content, job_id=job_id,
+        replaces_job_id=replaces_job_id,
+    )
     session.add(msg)
     conv.updated_at = datetime.utcnow()
     if role == "user" and not conv.title:
@@ -3497,6 +3526,80 @@ def get_chat_messages(session: SASession, conversation_id: int) -> list[ChatMess
         .order_by(ChatMessage.id)
         .all()
     )
+
+
+def adopt_chat_answer_message(session: SASession, conversation_id: int,
+                              job: LlmJob) -> bool:
+    """Adopt a finished answer, including safe regeneration replacement.
+
+    The optional ``replace_message_id``/``replace_job_id`` job params identify
+    the answer being regenerated.  A successful replacement marks that old
+    assistant row superseded and writes the new row with ``replaces_job_id``.
+    The persistent link also prevents an older, previously unadopted job from
+    appending later.  All adoption paths share this function so cleanup cannot
+    bypass replacement semantics.
+    """
+    if job is None or job.status != "done" or not job.result_text:
+        return False
+    conversation = get_chat_conversation(session, conversation_id)
+    if conversation is None or not chat_answer_job_matches_conversation(
+            session, conversation_id, job, conversation=conversation):
+        return False
+    messages = get_chat_messages(session, conversation_id)
+    if any(m.job_id == job.id for m in messages):
+        return False
+    # A newer adopted answer (possibly itself later superseded) replaces this
+    # job.  Check all rows, not only visible ones, to preserve the whole chain.
+    if any(getattr(m, "replaces_job_id", None) == job.id for m in messages):
+        return False
+    try:
+        params = json.loads(job.params_json) if job.params_json else {}
+    except (json.JSONDecodeError, TypeError):
+        return False
+    if not isinstance(params, dict):
+        return False
+    replace_message_id = params.get("replace_message_id")
+    replace_job_id = params.get("replace_job_id")
+    visible = [m for m in messages if m.superseded_at is None]
+    target = None
+    if replace_message_id is not None:
+        target = session.get(ChatMessage, replace_message_id)
+        # An explicit target is part of the replacement contract.  A deleted
+        # or otherwise missing row must fail closed, never turn into a second
+        # visible answer.
+        if target is None:
+            return False
+    elif replace_job_id is not None:
+        # Older callers may identify only the old job.  Resolve its message
+        # when it was already adopted.  If the old answer was never adopted,
+        # a trailing user row is the only safe case: this replacement can be
+        # the first visible answer to that question.  Never append after an
+        # unrelated visible assistant answer.
+        target = next((m for m in messages if m.job_id == replace_job_id), None)
+        if target is None and (not visible or visible[-1].role != "user"):
+            return False
+    if target is not None:
+        if target.conversation_id != conversation_id or target.role != "assistant":
+            return False
+        if replace_job_id is not None and target.job_id != replace_job_id:
+            return False
+        if target.superseded_at is not None:
+            return False
+        if not visible or visible[-1].id != target.id:
+            return False
+        target.superseded_at = datetime.utcnow()
+        target.superseded_by_job_id = job.id
+    try:
+        add_chat_message(
+            session, conversation_id, "assistant", job.result_text,
+            job_id=job.id, replaces_job_id=replace_job_id,
+        )
+    except IntegrityError:
+        # Another poller adopted the same job concurrently.  Roll back any
+        # target supersession from this attempt and treat it as idempotent.
+        session.rollback()
+        return False
+    return True
 
 
 def delete_chat_conversation(session: SASession, conversation_id: int) -> bool:

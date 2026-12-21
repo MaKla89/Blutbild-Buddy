@@ -24,6 +24,7 @@ functions (no Streamlit) so tests can verify them without a Streamlit runtime.
 """
 
 from datetime import datetime
+import json
 
 import streamlit as st
 
@@ -32,7 +33,7 @@ from database import (
     ChatMessage, collect_report_artifacts,
     create_chat_conversation, get_chat_conversation, list_chat_conversations,
     add_chat_message, get_chat_messages, delete_chat_conversation,
-    chat_answer_job_matches_conversation,
+    chat_answer_job_matches_conversation, adopt_chat_answer_message,
 )
 from llm_jobs import submit_job
 from translations import t
@@ -211,22 +212,8 @@ def latest_chat_answer_job(session, conversation_id: int,
 
 
 def adopt_chat_answer(session, conversation_id: int, job: LlmJob) -> bool:
-    """Persist a finished chat_answer job's result as an assistant message.
-
-    Idempotent via the message's ``job_id`` back-reference: whichever session
-    (or poll) sees the finished job first writes the row, later callers no-op.
-    Returns True when a message was written.
-    """
-    if job is None or job.status != "done" or not job.result_text:
-        return False
-    conversation = get_chat_conversation(session, conversation_id)
-    if conversation is None or not chat_answer_job_matches_conversation(
-            session, conversation_id, job, conversation=conversation):
-        return False
-    if any(m.job_id == job.id for m in get_chat_messages(session, conversation_id)):
-        return False
-    add_chat_message(session, conversation_id, "assistant", job.result_text, job_id=job.id)
-    return True
+    """Persist a finished answer through the shared replacement-safe path."""
+    return adopt_chat_answer_message(session, conversation_id, job)
 
 
 def build_llm_messages(messages) -> list[dict]:
@@ -238,6 +225,7 @@ def build_llm_messages(messages) -> list[dict]:
     keeps the history coherent (no dangling question the model would try to
     answer again) while the UI still shows the failed turn to the user.
     """
+    messages = [m for m in messages if getattr(m, "superseded_at", None) is None]
     out = []
     last_i = len(messages) - 1
     for i, m in enumerate(messages):
@@ -247,6 +235,42 @@ def build_llm_messages(messages) -> list[dict]:
                 continue
         out.append({"role": m.role, "content": m.content})
     return out
+
+
+def _prepare_chat_regeneration(session, patient, conversation_id: int):
+    """Return ``(llm_messages, replacement_params)`` for the last visible turn.
+
+    A trailing assistant answer is regenerated from its preceding question;
+    a trailing unanswered user question is resent without adding another user
+    row.  A finished but unadopted answer is adopted first, so the user never
+    loses it while preparing a replacement.
+    """
+    conversation = get_chat_conversation(session, conversation_id)
+    if conversation is None or conversation.patient_id != patient.id:
+        return None
+    job = latest_chat_answer_job(session, conversation_id, patient.id)
+    if job is not None and job.status in ("pending", "running"):
+        return None
+    messages = get_chat_messages(session, conversation_id)
+    if job is not None and job.status == "done" and not any(
+            m.job_id == job.id for m in messages):
+        if not adopt_chat_answer(session, conversation_id, job):
+            return None
+        messages = get_chat_messages(session, conversation_id)
+    visible = [m for m in messages if m.superseded_at is None]
+    if not visible:
+        return None
+    last = visible[-1]
+    if last.role == "assistant":
+        if len(visible) < 2 or visible[-2].role != "user":
+            return None
+        return build_llm_messages(visible[:-1]), {
+            "replace_message_id": last.id,
+            "replace_job_id": last.job_id,
+        }
+    if last.role == "user":
+        return build_llm_messages(visible), {}
+    return None
 
 
 def render_chat_tab(session, patient, lang, min_date, max_date, time_range_key):
@@ -288,6 +312,15 @@ def render_chat_tab(session, patient, lang, min_date, max_date, time_range_key):
         ))
     if artifacts:
         st.caption(t("chat_artifacts_context_info", n=len(artifacts)))
+
+    def _current_data_context():
+        range_label = (
+            f"{start_date.strftime('%d.%m.%Y')} – {end_date.strftime('%d.%m.%Y')}"
+            if start_date and end_date else ""
+        )
+        return format_chat_data_context(
+            patient, measurements, lang, range_label=range_label, artifacts=artifacts,
+        )
 
     # ── Conversation picker (history list, most recently active first) ─────
     patient_id = patient.id
@@ -358,22 +391,36 @@ def render_chat_tab(session, patient, lang, min_date, max_date, time_range_key):
         st.caption(t("chat_no_conversation_hint"))
 
     messages = get_chat_messages(session, conv.id) if conv else []
+    visible_messages = [m for m in messages if m.superseded_at is None]
     job = latest_chat_answer_job(session, conv.id, patient.id) if conv else None
     pending = job is not None and job.status in ("pending", "running")
 
     # Transcript (rendered before the input is processed — st.chat_input
     # renders as a fixed bar at the bottom of the page regardless of script
-    # position, so the visual order stays natural).
-    for msg in messages:
+    # position, so the visual order stays natural).  Superseded rows remain in
+    # the DB for audit/idempotence but are not visible or sent to the LLM.
+    for msg in visible_messages:
         with st.chat_message(msg.role):
             st.markdown(msg.content)
 
-    # A question whose answer never arrived (LLM error / abort) stays visible
-    # as an unanswered turn — surfaced persistently, across reruns and F5.
-    if messages and messages[-1].role == "user" and job is not None \
-            and job.status in ("error", "interrupted"):
-        st.warning(t("chat_unanswered_note",
-                     error=job.error or t(f"job_status_{job.status}")))
+    # Failed questions and failed replacements remain visible with an
+    # actionable warning; a failed regeneration never erases the old answer.
+    if job is not None and job.status in ("error", "interrupted"):
+        try:
+            job_params = json.loads(job.params_json) if job.params_json else {}
+        except (json.JSONDecodeError, TypeError):
+            job_params = {}
+        if not isinstance(job_params, dict):
+            job_params = {}
+        is_replacement = (
+            job_params.get("replace_message_id") is not None
+            or job_params.get("replace_job_id") is not None
+        )
+        error_detail = job.error or t(f"job_status_{job.status}")
+        if is_replacement:
+            st.warning(t("chat_regenerate_failed", error=error_detail))
+        elif visible_messages and visible_messages[-1].role == "user":
+            st.warning(t("chat_unanswered_note", error=error_detail))
 
     # Live "answer is generating" state + adoption of finished answers. The
     # fragment polls every 2s even while the user sits on another tab (all tab
@@ -394,6 +441,41 @@ def render_chat_tab(session, patient, lang, min_date, max_date, time_range_key):
         else:
             _poll_chat_answer(conv.id, patient.id)
 
+    regenerate_clicked = False
+    if conv is not None:
+        last_visible = visible_messages[-1] if visible_messages else None
+        can_regenerate = not pending and last_visible is not None and (
+            last_visible.role == "user"
+            or (last_visible.role == "assistant" and len(visible_messages) >= 2
+                and visible_messages[-2].role == "user")
+        )
+        regenerate_clicked = st.button(
+            t("btn_chat_regenerate"),
+            key=f"chat_regenerate_{patient.id}_{conv.id}",
+            disabled=not can_regenerate,
+        )
+        if regenerate_clicked:
+            payload = _prepare_chat_regeneration(session, patient, conv.id)
+            if payload is None:
+                st.warning(t("chat_regenerate_unavailable"))
+            else:
+                llm_messages, replacement = payload
+                submitted = submit_job(
+                    "chat_answer", "job_kind_chat_answer",
+                    params={
+                        "conversation_id": conv.id,
+                        "messages": llm_messages,
+                        "data_context": _current_data_context(),
+                        "patient_id": patient.id,
+                        **replacement,
+                    },
+                )
+                if submitted is None:
+                    st.info(t("msg_job_already_running"))
+                else:
+                    session.close()
+                    st.rerun()
+
     user_msg = st.chat_input(
         t("chat_input_placeholder"), key=f"chat_input_{patient.id}", disabled=pending,
     )
@@ -406,13 +488,7 @@ def render_chat_tab(session, patient, lang, min_date, max_date, time_range_key):
         # finish while this script run is still going, and the adoption then
         # appends the answer after this row (correct transcript order).
         user_row = add_chat_message(session, conv.id, "user", user_msg)
-        range_label = (
-            f"{start_date.strftime('%d.%m.%Y')} – {end_date.strftime('%d.%m.%Y')}"
-            if start_date and end_date else ""
-        )
-        context = format_chat_data_context(
-            patient, measurements, lang, range_label=range_label, artifacts=artifacts,
-        )
+        context = _current_data_context()
         submitted = submit_job(
             "chat_answer", "job_kind_chat_answer",
             params={

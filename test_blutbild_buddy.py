@@ -7477,10 +7477,11 @@ class TestChatWithData(unittest.TestCase):
         for key in ("tab_chat", "subheader_chat", "caption_chat", "chat_data_context_info",
                     "chat_input_placeholder", "chat_thinking", "chat_no_data",
                     "chat_disclaimer", "chat_conversation_label", "chat_untitled",
-                    "btn_new_chat", "btn_delete_chat", "chat_no_conversation_hint",
-                    "chat_unanswered_note", "dialog_confirm_delete_chat_title",
-                    "dialog_confirm_delete_chat_text", "job_kind_chat_answer",
-                    "error_chat_no_question", "error_chat_empty_answer"):
+                    "btn_new_chat", "btn_delete_chat", "btn_chat_regenerate",
+                    "chat_regenerate_failed", "chat_regenerate_unavailable",
+                    "chat_no_conversation_hint", "chat_unanswered_note",
+                    "dialog_confirm_delete_chat_title", "dialog_confirm_delete_chat_text",
+                    "job_kind_chat_answer", "error_chat_no_question", "error_chat_empty_answer"):
             self.assertIn(key, DE)
             self.assertIn(key, EN)
             self.assertNotEqual(DE[key], EN[key])
@@ -7504,6 +7505,34 @@ class TestChatPersistence(unittest.TestCase):
     @classmethod
     def tearDownClass(cls):
         cls.session.close()
+
+    def _answer_fixture(self, name, *, adopt=True):
+        """Create one user question and one finished, optionally adopted answer."""
+        patient = database.get_or_create_patient(self.session, name)
+        conv = database.create_chat_conversation(self.session, patient.id, title="Frage?")
+        database.add_chat_message(self.session, conv.id, "user", "Frage?")
+        job = database.create_llm_job(
+            self.session, "chat_answer", "old answer",
+            params={"conversation_id": conv.id},
+        )
+        job.status = "done"
+        job.result_text = "alte Antwort"
+        self.session.commit()
+        if adopt:
+            from ui.tabs.chat import adopt_chat_answer
+            self.assertTrue(adopt_chat_answer(self.session, conv.id, job))
+        return patient, conv, job
+
+    def test_chat_supersession_migration_adds_legacy_columns(self):
+        from sqlalchemy import create_engine, inspect, text
+        engine = create_engine("sqlite:///:memory:")
+        with engine.begin() as conn:
+            conn.execute(text(
+                "CREATE TABLE chat_messages (id INTEGER PRIMARY KEY, conversation_id INTEGER)"))
+        database._migrate_chat_message_supersession(engine)
+        columns = {c["name"] for c in inspect(engine).get_columns("chat_messages")}
+        self.assertTrue({"superseded_at", "superseded_by_job_id", "replaces_job_id"}
+                        <= columns)
 
     def test_conversation_crud_roundtrip(self):
         p = database.get_or_create_patient(self.session, "Persist Patient")
@@ -7594,6 +7623,256 @@ class TestChatPersistence(unittest.TestCase):
         self.assertEqual([m.role for m in msgs], ["user", "assistant"])
         self.assertEqual(msgs[-1].content, "Antwort 1")
         self.assertEqual(msgs[-1].job_id, job.id)
+
+    def test_regeneration_replaces_answer_and_stale_cleanup_is_safe(self):
+        from ui.tabs.chat import _prepare_chat_regeneration, adopt_chat_answer
+        patient, conv, old_job = self._answer_fixture("Regen Replace")
+        old_message = database.get_chat_messages(self.session, conv.id)[-1]
+        payload = _prepare_chat_regeneration(self.session, patient, conv.id)
+        self.assertIsNotNone(payload)
+        llm_messages, replacement = payload
+        self.assertEqual(llm_messages, [{"role": "user", "content": "Frage?"}])
+        self.assertEqual(replacement["replace_message_id"], old_message.id)
+        self.assertEqual(replacement["replace_job_id"], old_job.id)
+
+        new_job = database.create_llm_job(
+            self.session, "chat_answer", "new answer",
+            params={"conversation_id": conv.id, **replacement},
+        )
+        new_job.status = "done"
+        new_job.result_text = "neue Antwort"
+        self.session.commit()
+        self.assertTrue(adopt_chat_answer(self.session, conv.id, new_job))
+        new_message = database.get_chat_messages(self.session, conv.id)[-1]
+        self.assertIsNotNone(old_message.superseded_at)
+        self.assertEqual(old_message.superseded_by_job_id, new_job.id)
+        self.assertEqual(new_message.replaces_job_id, old_job.id)
+        self.assertFalse(adopt_chat_answer(self.session, conv.id, old_job))
+
+        # A second regeneration replaces the first replacement, leaving one
+        # visible assistant answer rather than accumulating transcript rows.
+        third_job = database.create_llm_job(
+            self.session, "chat_answer", "third answer",
+            params={
+                "conversation_id": conv.id,
+                "replace_message_id": new_message.id,
+                "replace_job_id": new_job.id,
+            },
+        )
+        third_job.status = "done"
+        third_job.result_text = "dritte Antwort"
+        self.session.commit()
+        self.assertTrue(adopt_chat_answer(self.session, conv.id, third_job))
+        visible = [m for m in database.get_chat_messages(self.session, conv.id)
+                   if m.superseded_at is None]
+        self.assertEqual([m.content for m in visible], ["Frage?", "dritte Antwort"])
+        from ui.tabs.chat import build_llm_messages
+        self.assertEqual(
+            [m["content"] for m in build_llm_messages(
+                database.get_chat_messages(self.session, conv.id))],
+            ["Frage?", "dritte Antwort"],
+        )
+
+        database.clear_finished_llm_jobs(self.session, patient_id=patient.id)
+        visible = [m for m in database.get_chat_messages(self.session, conv.id)
+                   if m.superseded_at is None]
+        self.assertEqual([m.content for m in visible], ["Frage?", "dritte Antwort"])
+
+    def test_stale_unadopted_answer_cannot_append_after_replacement(self):
+        from ui.tabs.chat import adopt_chat_answer
+        _, conv, old_job = self._answer_fixture("Regen Stale", adopt=False)
+        new_job = database.create_llm_job(
+            self.session, "chat_answer", "replacement",
+            params={"conversation_id": conv.id, "replace_job_id": old_job.id},
+        )
+        new_job.status = "done"
+        new_job.result_text = "neue Antwort"
+        self.session.commit()
+        self.assertTrue(adopt_chat_answer(self.session, conv.id, new_job))
+        self.assertFalse(adopt_chat_answer(self.session, conv.id, old_job))
+        visible = [m for m in database.get_chat_messages(self.session, conv.id)
+                   if m.superseded_at is None]
+        self.assertEqual([m.content for m in visible], ["Frage?", "neue Antwort"])
+
+    def test_regeneration_missing_target_is_rejected(self):
+        from ui.tabs.chat import adopt_chat_answer
+        patient, conv, old_job = self._answer_fixture("Regen Missing Target")
+        old_message = database.get_chat_messages(self.session, conv.id)[-1]
+        missing = database.create_llm_job(
+            self.session, "chat_answer", "missing target",
+            params={
+                "conversation_id": conv.id,
+                "replace_message_id": old_message.id + 10000,
+                "replace_job_id": old_job.id,
+            },
+        )
+        missing.status = "done"
+        missing.result_text = "unexpected answer"
+        self.session.commit()
+        self.assertFalse(adopt_chat_answer(self.session, conv.id, missing))
+
+        # A job-only replacement must not append after an unrelated visible
+        # answer when its old job has no message to resolve.
+        unknown_job = database.create_llm_job(
+            self.session, "chat_answer", "unknown old job",
+            params={"conversation_id": conv.id, "replace_job_id": old_job.id + 10000},
+        )
+        unknown_job.status = "done"
+        unknown_job.result_text = "unexpected answer"
+        self.session.commit()
+        self.assertFalse(adopt_chat_answer(self.session, conv.id, unknown_job))
+        visible = [m for m in database.get_chat_messages(self.session, conv.id)
+                   if m.superseded_at is None]
+        self.assertEqual([m.content for m in visible], ["Frage?", "alte Antwort"])
+        self.assertIsNone(old_message.superseded_at)
+        database.clear_finished_llm_jobs(self.session, patient_id=patient.id)
+
+    def test_regeneration_stale_target_is_rejected(self):
+        from ui.tabs.chat import adopt_chat_answer
+        patient, conv, old_job = self._answer_fixture("Regen Stale Target")
+        old_message = database.get_chat_messages(self.session, conv.id)[-1]
+        database.add_chat_message(self.session, conv.id, "user", "nächste Frage")
+        stale = database.create_llm_job(
+            self.session, "chat_answer", "stale target",
+            params={
+                "conversation_id": conv.id,
+                "replace_message_id": old_message.id,
+                "replace_job_id": old_job.id,
+            },
+        )
+        stale.status = "done"
+        stale.result_text = "unexpected answer"
+        self.session.commit()
+        self.assertFalse(adopt_chat_answer(self.session, conv.id, stale))
+        visible = [m for m in database.get_chat_messages(self.session, conv.id)
+                   if m.superseded_at is None]
+        self.assertEqual(
+            [m.content for m in visible], ["Frage?", "alte Antwort", "nächste Frage"])
+        self.assertIsNone(old_message.superseded_at)
+        database.clear_finished_llm_jobs(self.session, patient_id=patient.id)
+
+    def test_regeneration_resolves_legacy_job_target(self):
+        from ui.tabs.chat import adopt_chat_answer
+        _, conv, old_job = self._answer_fixture("Regen Legacy Target")
+        old_message = database.get_chat_messages(self.session, conv.id)[-1]
+        replacement = database.create_llm_job(
+            self.session, "chat_answer", "legacy replacement",
+            params={"conversation_id": conv.id, "replace_job_id": old_job.id},
+        )
+        replacement.status = "done"
+        replacement.result_text = "neue Antwort"
+        self.session.commit()
+        self.assertTrue(adopt_chat_answer(self.session, conv.id, replacement))
+        self.assertIsNotNone(old_message.superseded_at)
+        self.assertEqual(old_message.superseded_by_job_id, replacement.id)
+        visible = [m for m in database.get_chat_messages(self.session, conv.id)
+                   if m.superseded_at is None]
+        self.assertEqual([m.content for m in visible], ["Frage?", "neue Antwort"])
+
+    def test_empty_and_interrupted_replacement_keep_previous_answer(self):
+        from ui.tabs.chat import adopt_chat_answer
+        patient, conv, old_job = self._answer_fixture("Regen Empty Interrupted")
+        old_message = database.get_chat_messages(self.session, conv.id)[-1]
+        for status, result in (("done", ""), ("interrupted", "partial answer")):
+            with self.subTest(status=status):
+                job = database.create_llm_job(
+                    self.session, "chat_answer", status,
+                    params={
+                        "conversation_id": conv.id,
+                        "replace_message_id": old_message.id,
+                        "replace_job_id": old_job.id,
+                    },
+                )
+                job.status = status
+                job.result_text = result
+                self.session.commit()
+                self.assertFalse(adopt_chat_answer(self.session, conv.id, job))
+                self.assertIsNone(old_message.superseded_at)
+                visible = [m for m in database.get_chat_messages(self.session, conv.id)
+                           if m.superseded_at is None]
+                self.assertEqual([m.content for m in visible], ["Frage?", "alte Antwort"])
+        database.clear_finished_llm_jobs(self.session, patient_id=patient.id)
+        visible = [m for m in database.get_chat_messages(self.session, conv.id)
+                   if m.superseded_at is None]
+        self.assertEqual([m.content for m in visible], ["Frage?", "alte Antwort"])
+
+    def test_failed_regeneration_keeps_previous_answer(self):
+        from ui.tabs.chat import adopt_chat_answer
+        patient, conv, old_job = self._answer_fixture("Regen Failure")
+        old_message = database.get_chat_messages(self.session, conv.id)[-1]
+        failed_job = database.create_llm_job(
+            self.session, "chat_answer", "failed replacement",
+            params={
+                "conversation_id": conv.id,
+                "replace_message_id": old_message.id,
+                "replace_job_id": old_job.id,
+            },
+        )
+        failed_job.status = "error"
+        failed_job.error = "boom"
+        self.session.commit()
+        self.assertFalse(adopt_chat_answer(self.session, conv.id, failed_job))
+        self.assertIsNone(old_message.superseded_at)
+        database.clear_finished_llm_jobs(self.session, patient_id=patient.id)
+        visible = [m for m in database.get_chat_messages(self.session, conv.id)
+                   if m.superseded_at is None]
+        self.assertEqual([m.content for m in visible], ["Frage?", "alte Antwort"])
+
+    def test_resend_unanswered_question_does_not_duplicate_user(self):
+        from ui.tabs.chat import _prepare_chat_regeneration, adopt_chat_answer
+        patient = database.get_or_create_patient(self.session, "Regen Resend")
+        conv = database.create_chat_conversation(self.session, patient.id, title="Frage?")
+        database.add_chat_message(self.session, conv.id, "user", "Frage?")
+        failed = database.create_llm_job(
+            self.session, "chat_answer", "failed question",
+            params={"conversation_id": conv.id},
+        )
+        failed.status = "error"
+        failed.error = "boom"
+        self.session.commit()
+        payload = _prepare_chat_regeneration(self.session, patient, conv.id)
+        self.assertIsNotNone(payload)
+        llm_messages, replacement = payload
+        self.assertEqual(replacement, {})
+        self.assertEqual(llm_messages, [{"role": "user", "content": "Frage?"}])
+        self.assertEqual(len(database.get_chat_messages(self.session, conv.id)), 1)
+
+        answer_job = database.create_llm_job(
+            self.session, "chat_answer", "resent answer",
+            params={"conversation_id": conv.id, "messages": llm_messages},
+        )
+        answer_job.status = "done"
+        answer_job.result_text = "Antwort"
+        self.session.commit()
+        self.assertTrue(adopt_chat_answer(self.session, conv.id, answer_job))
+        messages = database.get_chat_messages(self.session, conv.id)
+        self.assertEqual([m.role for m in messages], ["user", "assistant"])
+
+    def test_regeneration_pending_and_patient_scope(self):
+        from ui.tabs.chat import _prepare_chat_regeneration, adopt_chat_answer
+        patient, conv, old_job = self._answer_fixture("Regen Scope")
+        old_message = database.get_chat_messages(self.session, conv.id)[-1]
+        pending = database.create_llm_job(
+            self.session, "chat_answer", "pending replacement",
+            params={
+                "conversation_id": conv.id,
+                "replace_message_id": old_message.id,
+                "replace_job_id": old_job.id,
+            },
+        )
+        self.assertIsNone(_prepare_chat_regeneration(self.session, patient, conv.id))
+        other = database.get_or_create_patient(self.session, "Regen Other Patient")
+        self.assertIsNone(_prepare_chat_regeneration(self.session, other, conv.id))
+        foreign = database.create_llm_job(
+            self.session, "chat_answer", "foreign job",
+            params={"conversation_id": conv.id, "patient_id": other.id},
+        )
+        foreign.status = "done"
+        foreign.result_text = "fremde Antwort"
+        self.session.commit()
+        self.assertFalse(adopt_chat_answer(self.session, conv.id, foreign))
+        pending.status = "interrupted"
+        self.session.commit()
 
     def test_deleted_conversation_cannot_receive_a_finished_answer(self):
         """Deleting a conversation while its answer is in flight must make the
@@ -10912,6 +11191,91 @@ class TestUiBehaviourAppTest(unittest.TestCase):
         fav = next(m for m in at.multiselect if m.key.startswith("fav_select_"))
         self.assertEqual(fav.value, ["H\u00e4moglobin (g/dl)"],
                          "stale favorite survived in the widget")
+
+    def test_chat_regenerate_button_submits_replacement(self):
+        """The button regenerates the visible answer with explicit replacement
+        identity and never adds another user row."""
+        patient = self._seed_patient(reports=1)
+        conv = database.create_chat_conversation(self.session, patient.id, title="Frage?")
+        database.add_chat_message(self.session, conv.id, "user", "Frage?")
+        old_job = database.create_llm_job(
+            self.session, "chat_answer", "old", params={"conversation_id": conv.id})
+        old_job.status = "done"
+        old_job.result_text = "alte Antwort"
+        self.session.commit()
+        from ui.tabs.chat import adopt_chat_answer
+        self.assertTrue(adopt_chat_answer(self.session, conv.id, old_job))
+        old_message = database.get_chat_messages(self.session, conv.id)[-1]
+
+        at = self._run_app()
+        self._assert_clean(at)
+        key = f"chat_regenerate_{patient.id}_{conv.id}"
+        self.assertFalse(at.button(key=key).disabled)
+        with patch("ui.tabs.chat.submit_job", return_value=None) as submit:
+            at.button(key=key).click()
+            at.run()
+        self._assert_clean(at)
+        submit.assert_called_once()
+        params = submit.call_args.kwargs["params"]
+        self.assertEqual(params["replace_message_id"], old_message.id)
+        self.assertEqual(params["replace_job_id"], old_job.id)
+        self.assertEqual(params["messages"], [{"role": "user", "content": "Frage?"}])
+        self.assertEqual(len(database.get_chat_messages(self.session, conv.id)), 2)
+
+        failed_job = database.create_llm_job(
+            self.session, "chat_answer", "failed regeneration",
+            params={
+                "conversation_id": conv.id,
+                "replace_message_id": old_message.id,
+                "replace_job_id": old_job.id,
+            },
+        )
+        failed_job.status = "error"
+        failed_job.error = "boom"
+        self.session.commit()
+        at.run()
+        self._assert_clean(at)
+        from translations import t as _t
+        expected_warning = _t("chat_regenerate_failed", error="boom").removeprefix("⚠️ ")
+        self.assertIn(expected_warning, [element.value for element in at.warning])
+        self.assertIn("alte Antwort", [m.value for m in at.markdown])
+
+    def test_chat_resend_is_disabled_while_pending_and_does_not_duplicate_user(self):
+        """A pending answer locks the action; a failed unanswered question can
+        be resent with the same single user row."""
+        patient = self._seed_patient(reports=1)
+        conv = database.create_chat_conversation(self.session, patient.id, title="Frage?")
+        database.add_chat_message(self.session, conv.id, "user", "Frage?")
+        job = database.create_llm_job(
+            self.session, "chat_answer", "pending", params={"conversation_id": conv.id})
+        self.session.commit()
+        import llm_jobs
+        with llm_jobs._kind_lock:
+            llm_jobs._active_job_ids.add(job.id)
+        try:
+            at = self._run_app()
+        finally:
+            with llm_jobs._kind_lock:
+                llm_jobs._active_job_ids.discard(job.id)
+        self._assert_clean(at)
+        key = f"chat_regenerate_{patient.id}_{conv.id}"
+        self.assertTrue(at.button(key=key).disabled)
+
+        job.status = "error"
+        job.error = "boom"
+        self.session.commit()
+        at.run()
+        self._assert_clean(at)
+        self.assertFalse(at.button(key=key).disabled)
+        with patch("ui.tabs.chat.submit_job", return_value=None) as submit:
+            at.button(key=key).click()
+            at.run()
+        self._assert_clean(at)
+        params = submit.call_args.kwargs["params"]
+        self.assertNotIn("replace_message_id", params)
+        self.assertNotIn("replace_job_id", params)
+        self.assertEqual(params["messages"], [{"role": "user", "content": "Frage?"}])
+        self.assertEqual(len(database.get_chat_messages(self.session, conv.id)), 1)
 
     def test_chat_delete_dialog_owns_its_session(self):
         """Every destructive dialog opens its own DB session because it
