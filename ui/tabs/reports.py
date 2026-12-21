@@ -323,54 +323,84 @@ def render_reports_tab(session, patient):
         # uploads have no DB row; remove those from the input folder directly).
         st.divider()
         st.markdown(f"**{t('btn_delete_report')}**")
-        col_del1, col_del2 = st.columns([3, 1])
-        with col_del1:
-            delete_options = {r.filename: r.id for r in db_reports}
-            selected_filename = st.selectbox(
-                t("select_report"),
-                options=list(delete_options.keys()),
-                key="_delete_report_select",
-            )
+        if not db_reports:
+            st.info(t("info_no_processed_reports"))
+        else:
+            # Use stable report IDs, not filenames: filenames are not unique
+            # across patients.  Prune a stale keyed value BEFORE the widget is
+            # instantiated; Streamlit can otherwise retain an invalid selection
+            # after a report is deleted or the patient is switched.
+            delete_by_id = {r.id: r for r in db_reports}
+            delete_ids = list(delete_by_id)
+            delete_key = f"delete_report_{patient.id}"
+            if st.session_state.get(delete_key) not in delete_by_id:
+                st.session_state[delete_key] = delete_ids[0]
 
-        # dp_counts (per-report data-point counts) is computed once above and
-        # reused here for the confirmation text.
+            def _report_delete_label(report_id):
+                report = delete_by_id[report_id]
+                date = report.report_date.strftime("%d.%m.%Y") if report.report_date else "?"
+                return f"{date} — {report.filename} (#{report.id})"
 
-        @st.dialog(t("dialog_confirm_delete_report_title"), width="medium")
-        def _confirm_delete_report():
-            st.markdown(
-                t(
-                    "dialog_confirm_delete_report_text",
-                    filename=selected_filename,
-                    n=dp_counts.get(delete_options.get(selected_filename, -1), 0),
+            col_del1, col_del2 = st.columns([3, 1])
+            with col_del1:
+                selected_report_id = st.selectbox(
+                    t("select_report"),
+                    options=delete_ids,
+                    key=delete_key,
+                    format_func=_report_delete_label,
                 )
-            )
-            col_c1, col_c2 = st.columns([1, 1])
-            with col_c1:
-                if st.button(t("btn_cancel"), key="dlg_del_report_cancel", width='stretch'):
-                    st.rerun()
-            with col_c2:
-                if st.button(t("btn_confirm_delete"), type="secondary", key="dlg_del_report_confirm", width='stretch'):
-                    # The dialog re-runs independently of main(), so it owns its
-                    # own DB session (same pattern as the long-op fragments).
-                    with get_session() as op_session:
-                        # Scoped by patient as well as id: a filename is not
-                        # unique across patients, and this dialog only ever
-                        # offers this patient's own reports. delete_report also
-                        # drops the report's findings (their bare data-point ids
-                        # would otherwise be reused by the next report).
-                        deleted = delete_report(
-                            op_session, delete_options[selected_filename], patient.id)
-                        if deleted is not None:
-                            st.session_state._flash_delete_report = t("msg_report_deleted", filename=deleted)
-                    st.rerun()
+            selected_report = delete_by_id.get(selected_report_id)
+            selected_filename = selected_report.filename if selected_report else ""
+            selected_dp_count = dp_counts.get(selected_report_id, 0) if selected_report else 0
+            delete_patient_id = patient.id
 
-        with col_del2:
-            if st.button(t("btn_delete_report"), type="secondary", width='stretch', key="btn_delete_report_action"):
-                _confirm_delete_report()
+            # dp_counts (per-report data-point counts) is computed once above and
+            # reused here for the confirmation text.
 
-        # Confirmation toast: rendered on the run AFTER the dialog's st.rerun(),
-        # at the bottom of the page (same placement as the old inline success).
-        # No _rerun_requested needed — the dialog's app-scope st.rerun() already
-        # reloaded all data, so this run's report list is fresh.
-        if _deleted_msg := st.session_state.pop("_flash_delete_report", None):
-            st.success(_deleted_msg)
+            @st.dialog(t("dialog_confirm_delete_report_title"), width="medium")
+            def _confirm_delete_report():
+                st.markdown(
+                    t(
+                        "dialog_confirm_delete_report_text",
+                        filename=selected_filename,
+                        n=selected_dp_count,
+                    )
+                )
+                col_c1, col_c2 = st.columns([1, 1])
+                with col_c1:
+                    if st.button(t("btn_cancel"), key="dlg_del_report_cancel", width='stretch'):
+                        st.rerun()
+                with col_c2:
+                    if st.button(t("btn_confirm_delete"), type="secondary", key="dlg_del_report_confirm", width='stretch'):
+                        # The dialog re-runs independently of main(), so it owns its
+                        # own DB session (same pattern as the long-op fragments).
+                        with get_session() as op_session:
+                            # delete_report re-queries by BOTH id and patient.  If
+                            # the report disappeared after the dialog opened, do
+                            # not raise or fall back to a filename/other patient.
+                            deleted = delete_report(
+                                op_session, selected_report_id, delete_patient_id)
+                            if deleted is None:
+                                st.session_state._flash_delete_report_warning = t(
+                                    "msg_report_delete_stale")
+                            else:
+                                st.session_state._flash_delete_report = t(
+                                    "msg_report_deleted", filename=deleted)
+                            # The next main run will choose the first remaining
+                            # report (or render the empty state) instead of keeping
+                            # the deleted ID in widget state.
+                            st.session_state.pop(delete_key, None)
+                        st.rerun()
+
+            with col_del2:
+                if st.button(
+                        t("btn_delete_report"), type="secondary", width='stretch',
+                        key="btn_delete_report_action", disabled=selected_report is None):
+                    _confirm_delete_report()
+
+    # Confirmation/warning messages must render even when the last report was
+    # deleted and the report list is now empty.
+    if _deleted_msg := st.session_state.pop("_flash_delete_report", None):
+        st.success(_deleted_msg)
+    if _delete_warning := st.session_state.pop("_flash_delete_report_warning", None):
+        st.warning(_delete_warning)

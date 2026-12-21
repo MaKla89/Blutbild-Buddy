@@ -136,10 +136,11 @@ Status: **planned** (verification and planning only; no application code changed
 
 ### 5.2 High finding 2 — stable, patient-scoped report deletion
 
-- [ ] Replace the filename-keyed global delete selectbox with report IDs as option values, displayed with filename/date labels, and use a patient-scoped widget key such as `delete_report_{patient.id}`. Report IDs avoid collisions when two patients have the same filename.
-- [ ] Before rendering the selectbox, remove or reset a saved selection that is not in the current patient's report IDs. Explicitly choose the first report as the fallback and render an empty/disabled state when there are no processed reports; never call the delete dialog with a missing selection.
-- [ ] Capture the selected report's id, filename, and count when opening the dialog. On confirmation, re-query by both report id and `patient.id`, then call the existing patient-scoped `delete_report`; show a warning instead of raising if the report disappeared or belongs to another patient. Clear/reset stale selection state after deletion.
-- [ ] Add AppTest coverage for disjoint filenames, identical filenames across patients, patient switching, deletion of the selected report, an empty report list, and confirmation with a stale/missing selection. Assert that no other patient's report is deleted.
+- [x] Replace the filename-keyed global delete selectbox with report IDs as option values, displayed with filename/date labels, and use a patient-scoped widget key such as `delete_report_{patient.id}`. Report IDs avoid collisions when two patients have the same filename.
+- [x] Before rendering the selectbox, remove or reset a saved selection that is not in the current patient's report IDs. Explicitly choose the first report as the fallback and render an empty/disabled state when there are no processed reports; never call the delete dialog with a missing selection.
+- [x] Capture the selected report's id, filename, and count when opening the dialog. On confirmation, re-query by both report id and `patient.id`, then call the existing patient-scoped `delete_report`; show a warning instead of raising if the report disappeared or belongs to another patient. Clear/reset stale selection state after deletion.
+- [x] Add AppTest coverage for disjoint filenames, identical filenames across patients, patient switching, deletion of the selected report, an empty report list, and confirmation with a stale/missing selection. Assert that no other patient's report is deleted.
+- Verification: the three new AppTest regressions pass; existing report UI and patient-ownership deletion tests pass (4/4 in the focused follow-up).
 
 ### 5.3 High finding 3 and related finding 4 — correct date-range state
 

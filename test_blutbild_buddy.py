@@ -10149,6 +10149,62 @@ class TestUiBehaviourAppTest(unittest.TestCase):
         self.assertIn("detail_report_1", keys)
         self.assertIn("trends_marker_1", keys)
 
+    def test_report_delete_picker_is_patient_scoped_and_uses_report_ids(self):
+        """The delete picker must not share filename state between patients.
+        Identical filenames are valid here because file_hash is unique."""
+        a = self._seed_patient(name="Alice, Test", reports=1)
+        b = self._seed_patient(name="Bob, Test", reports=1)
+        a_report = self.session.query(database.Report).filter(
+            database.Report.patient_id == a.id).one()
+        b_report = self.session.query(database.Report).filter(
+            database.Report.patient_id == b.id).one()
+        self.assertEqual(a_report.filename, b_report.filename)
+
+        at = self._run_app()
+        self._assert_clean(at)
+        sb_a = at.selectbox(key=f"delete_report_{a.id}")
+        self.assertEqual(sb_a.value, a_report.id)
+        self.assertNotIn("_delete_report_select", {sb.key for sb in at.selectbox})
+
+        # AppTest exposes formatted option labels rather than the Patient
+        # objects used by the real widget.  Set the identity state directly to
+        # avoid serializing an ORM object as a widget value in the test.
+        at.session_state["_selected_patient"] = b
+        at.run()
+        self._assert_clean(at)
+        sb_b = at.selectbox(key=f"delete_report_{b.id}")
+        self.assertEqual(sb_b.value, b_report.id)
+
+    def test_report_delete_picker_replaces_deleted_selection(self):
+        """Deleting the selected report must leave a valid fallback selection,
+        rather than retaining the deleted ID in keyed widget state."""
+        patient = self._seed_patient(reports=2)
+        at = self._run_app()
+        self._assert_clean(at)
+        key = f"delete_report_{patient.id}"
+        selected_id = at.selectbox(key=key).value
+        self.assertIsNotNone(database.delete_report(self.session, selected_id, patient.id))
+
+        at.run()
+        self._assert_clean(at)
+        remaining_ids = {r.id for r in self.session.query(database.Report).filter(
+            database.Report.patient_id == patient.id)}
+        self.assertIn(at.selectbox(key=key).value, remaining_ids)
+        self.assertNotEqual(at.selectbox(key=key).value, selected_id)
+
+    def test_report_delete_picker_handles_unprocessed_only_reports(self):
+        """An upload waiting for extraction is not a deletable DB report; the
+        tab must show an empty state instead of an empty selectbox/button."""
+        patient = self._seed_patient(reports=0)
+        database.add_pending_upload(self.session, "pending.pdf", patient.id)
+        at = self._run_app()
+        self._assert_clean(at)
+        self.assertFalse([sb for sb in at.selectbox
+                          if sb.key == f"delete_report_{patient.id}"])
+        from translations import t as _t
+        self.assertIn(_t("info_no_processed_reports"),
+                      [element.value for element in at.info])
+
     def test_biomarker_selection_survives_a_rerun(self):
         """Picking a biomarker in Trends must still be selected after a later
         interaction re-runs the app (the old `[t[1] for t in ...][0]` lookup also
