@@ -60,10 +60,23 @@ def _upload_dest_name(reports_dir: Path, name: str, data: bytes,
             if path.exists():
                 if file_hash(path) == digest:
                     return candidate
-            elif report is None and pending is None:
-                return candidate
-            elif report is not None and report.file_hash == digest and pending is None:
-                return candidate
+            else:
+                # A missing file can be restored only when the name is not
+                # owned by another patient and no report with different
+                # content would have its PDF identity changed.  In particular,
+                # an existing pending row for this patient must be reused:
+                # otherwise re-uploading the missing PDF creates a second
+                # queue row and leaves the original one stranded.
+                report_matches = report is None or (
+                    patient_id is not None
+                    and report.patient_id == patient_id
+                    and report.file_hash == digest
+                )
+                pending_matches = pending is None or (
+                    patient_id is not None and pending.patient_id == patient_id
+                )
+                if report_matches and pending_matches:
+                    return candidate
             n += 1
 
 
@@ -77,6 +90,10 @@ def _handle_file_upload(patient_id: int | None = None, upload_key: str | None = 
     upload_key = upload_key or f"_uploaded_pdfs_{patient_id}"
     uploaded_files = st.session_state.get(upload_key) or []
     if not uploaded_files:
+        # Removing every file is also an upload-state transition.  Forget the
+        # old delta ids so re-adding the same PDF is processed as a new upload
+        # (for example after its pending row was consumed or deleted).
+        st.session_state[f"{upload_key}_processed_ids"] = []
         return
     if patient_id is None:
         st.session_state._upload_needs_patient = True
@@ -86,12 +103,13 @@ def _handle_file_upload(patient_id: int | None = None, upload_key: str | None = 
     current_ids = {getattr(f, "file_id", None) for f in uploaded_files}
     new_files = [
         f for f in uploaded_files
-        if getattr(f, "file_id", None) not in previous_ids
+        if getattr(f, "file_id", None) is None
+        or getattr(f, "file_id", None) not in previous_ids
     ]
     # Files without a stable ID are processed once per callback invocation;
-    # they are never treated as an already-processed retained file.
-    if any(getattr(f, "file_id", None) is None for f in new_files):
-        new_files = [f for f in uploaded_files if getattr(f, "file_id", None) is None]
+    # they are never treated as an already-processed retained file.  Keep them
+    # in the delta alongside newly added stable-id files rather than letting
+    # one hide the others.
     st.session_state[f"{upload_key}_processed_ids"] = sorted(
         str(file_id) for file_id in current_ids if file_id is not None
     )

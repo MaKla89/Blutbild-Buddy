@@ -10737,6 +10737,134 @@ class TestPatientIsolation(unittest.TestCase):
             [("a.pdf", a.id), ("b.pdf", b.id)],
         )
 
+    def test_upload_readd_after_empty_uploader_is_processed_again(self):
+        """Clearing the uploader must reset its processed-id delta.
+
+        After a successful extraction consumes the pending row, removing and
+        re-adding the same PDF is a new upload intent.  Keeping the old file_id
+        in session state would silently leave the re-upload unqueued.
+        """
+        import streamlit as st
+        from ui.helpers import _handle_file_upload
+
+        class _Upload:
+            name = "retry.pdf"
+            data = b"retry"
+            size = len(data)
+            file_id = "retry-1"
+
+            def read(self):
+                return self.data
+
+        patient = self._patient("Alice")
+        self.session.commit()
+        key = f"_uploaded_pdfs_{patient.id}"
+        reports_dir = Path(tempfile.mkdtemp(prefix="bb_upload_retry_"))
+        try:
+            with patch.object(config, "REPORTS_DIR", str(reports_dir)):
+                st.session_state[key] = [_Upload()]
+                _handle_file_upload(patient.id, key)
+                self.assertEqual(
+                    [p.filename for p in database.list_pending_uploads(
+                        self.session, patient.id)], ["retry.pdf"])
+
+                # Simulate successful extraction consuming the queue row.
+                self.assertTrue(database.remove_pending_upload(
+                    self.session, "retry.pdf", patient_id=patient.id))
+                st.session_state[key] = []
+                _handle_file_upload(patient.id, key)
+                st.session_state[key] = [_Upload()]
+                _handle_file_upload(patient.id, key)
+        finally:
+            for k in list(st.session_state):
+                if k.startswith("_uploaded_pdfs") or k in (
+                        "_files_uploaded", "_pending_queued_count"):
+                    st.session_state.pop(k, None)
+
+        self.assertEqual(
+            [p.filename for p in database.list_pending_uploads(
+                self.session, patient.id)], ["retry.pdf"])
+        self.assertEqual((reports_dir / "retry.pdf").read_bytes(), b"retry")
+
+    def test_reupload_restores_missing_pending_file_in_place(self):
+        """A missing pending PDF must be restored to its own queue row.
+
+        Choosing a numbered name would leave the original pending row missing
+        forever and create a second queue entry for the same upload.
+        """
+        import streamlit as st
+        from ui.helpers import _handle_file_upload
+
+        class _Upload:
+            name = "missing.pdf"
+            data = b"missing-pdf"
+            size = len(data)
+            file_id = "missing-1"
+
+            def read(self):
+                return self.data
+
+        patient = self._patient("Alice")
+        self.session.commit()
+        database.add_pending_upload(self.session, "missing.pdf", patient.id)
+        key = f"_uploaded_pdfs_{patient.id}"
+        reports_dir = Path(tempfile.mkdtemp(prefix="bb_upload_missing_"))
+        try:
+            with patch.object(config, "REPORTS_DIR", str(reports_dir)):
+                st.session_state[key] = [_Upload()]
+                _handle_file_upload(patient.id, key)
+        finally:
+            for k in list(st.session_state):
+                if k.startswith("_uploaded_pdfs") or k in (
+                        "_files_uploaded", "_pending_queued_count"):
+                    st.session_state.pop(k, None)
+
+        self.assertEqual((reports_dir / "missing.pdf").read_bytes(), b"missing-pdf")
+        self.assertFalse((reports_dir / "missing (2).pdf").exists())
+        self.assertEqual(
+            [p.filename for p in database.list_pending_uploads(
+                self.session, patient.id)], ["missing.pdf"])
+
+    def test_upload_delta_keeps_new_stable_file_with_idless_file(self):
+        """An id-less file must not hide another newly added stable-id file."""
+        import streamlit as st
+        from ui.helpers import _handle_file_upload
+
+        class _Upload:
+            def __init__(self, name, file_id):
+                self.name = name
+                self.data = name.encode()
+                self.size = len(self.data)
+                self.file_id = file_id
+
+            def read(self):
+                return self.data
+
+        patient = self._patient("Alice")
+        self.session.commit()
+        key = f"_uploaded_pdfs_{patient.id}"
+        reports_dir = Path(tempfile.mkdtemp(prefix="bb_upload_mixed_"))
+        try:
+            with patch.object(config, "REPORTS_DIR", str(reports_dir)):
+                st.session_state[key] = [_Upload("old.pdf", "old-1")]
+                _handle_file_upload(patient.id, key)
+                st.session_state[key] = [
+                    _Upload("old.pdf", "old-1"),
+                    _Upload("idless.pdf", None),
+                    _Upload("new.pdf", "new-1"),
+                ]
+                _handle_file_upload(patient.id, key)
+        finally:
+            for k in list(st.session_state):
+                if k.startswith("_uploaded_pdfs") or k in (
+                        "_files_uploaded", "_pending_queued_count"):
+                    st.session_state.pop(k, None)
+
+        self.assertEqual(
+            sorted(p.filename for p in database.list_pending_uploads(
+                self.session, patient.id)),
+            ["idless.pdf", "new.pdf", "old.pdf"])
+
     def test_process_new_pdfs_forces_selected_patient(self):
         """A patient-scoped run processes ONLY that patient's pending uploads and
         files the report under the uploader — the name read off the PDF is ignored."""
