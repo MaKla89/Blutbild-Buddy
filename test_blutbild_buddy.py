@@ -4717,6 +4717,7 @@ class TestReprocessPdfs(unittest.TestCase):
         st.session_state.llm_timeout = 30
         st.session_state.pdf_dpi = 150
         st.session_state.pdf_batch_size = 1
+        st.session_state.staged_review = False
         st.session_state._bb_lang = "de"
         # Fresh fixture: one report with one data point (tests are self-contained).
         # "gone.pdf" / "other.pdf" are created by the scope/missing-file tests and
@@ -4773,6 +4774,34 @@ class TestReprocessPdfs(unittest.TestCase):
                 runner=llm_jobs._run_job,
             )
 
+    def _seed_review_entry(self, status: str, *, value: float = 1.0):
+        """Create one report entry with a review decision and its old DP."""
+        report = self.session.query(database.Report).filter(
+            database.Report.filename == "reproc.pdf").one()
+        dp = self.session.query(database.DataPoint).filter(
+            database.DataPoint.report_id == report.id).one()
+        uid = f"{report.id}:0:0"
+        dp.entry_uid = uid
+        dp.value = value
+        dp.value_raw = str(value)
+        dp.is_disabled = status == "rejected"
+        dp.needs_review = status == "pending"
+        dp.is_corrected = status == "corrected"
+        entry = database.ExtractionEntry(
+            patient_id=self.patient.id, report_id=report.id, entry_uid=uid,
+            page_idx=0, position=0, original_name="A", canonical_name="A",
+            value_raw=str(value), value=value, unit="mg/l",
+            ref_low=0.5, ref_high=2.0, confidence=0.8,
+            review_status=status,
+            review_reason="low_confidence" if status == "pending" else None,
+            reviewed_at=(datetime(2025, 2, 1) if status in {
+                "confirmed", "corrected", "rejected"} else None),
+            activated_data_point_id=(None if status == "rejected" else dp.id),
+        )
+        self.session.add(entry)
+        self.session.commit()
+        return report, dp, entry
+
     def test_reprocess_replaces_data(self):
         # Mark the old data point so we can prove the row was replaced, not
         # kept (SQLite reuses rowids after delete+insert, so ids are no proof).
@@ -4800,10 +4829,9 @@ class TestReprocessPdfs(unittest.TestCase):
 
         The reprocess deletes the old reports' extraction entries up front
         (they reference rows that are about to disappear); the snapshot
-        restore puts the data points back, and the idempotent backfill
-        re-projects the entries — re-linked to the restored rows' fresh
-        ids. A finding linked to a deleted entry must not keep a dangling
-        link either.
+        restore puts both the data points and the review entries back, with
+        fresh report/data-point ids. A finding linked to a deleted entry must
+        not keep a dangling link either.
         """
         report = self.session.query(database.Report).filter(
             database.Report.filename == "reproc.pdf").one()
@@ -4812,6 +4840,8 @@ class TestReprocessPdfs(unittest.TestCase):
         database.backfill_extraction_entries(self.session, patient_id=self.patient.id)
         self.session.commit()
         entry = self.session.query(database.ExtractionEntry).one()
+        entry.review_status = "confirmed"
+        entry.reviewed_at = datetime(2025, 2, 1)
         finding = database.DataQualityFinding(
             patient_id=self.patient.id, category="value", target_type="data_point",
             biomarker="A", report_id=report.id,
@@ -4837,13 +4867,161 @@ class TestReprocessPdfs(unittest.TestCase):
         self.assertEqual(entries[0].activated_data_point_id, dps[0].id)
         self.assertEqual(entries[0].report_id, reports[0].id)
         self.assertEqual(entries[0].patient_id, self.patient.id)
-        # The finding survived (source="check") but its link was cleared.
+        # The decision and the surviving check finding are restored too.  The
+        # finding link must follow the fresh entry/report ids, not dangle.
         self.session.refresh(finding)
-        self.assertIsNone(finding.extraction_entry_id)
+        self.assertEqual(entries[0].review_status, "confirmed")
+        self.assertEqual(finding.extraction_entry_id, entries[0].id)
+        self.assertEqual(finding.report_id, reports[0].id)
+        self.assertEqual(json.loads(finding.data_point_ids), [dps[0].id])
         # Clean up the finding so it cannot leak into the next test (the
         # shared setUp deletes reports, not check-source findings).
         self.session.delete(finding)
         self.session.commit()
+
+    def test_reprocess_preserves_confirmed_staged_entry(self):
+        """A confirmed staged value is activated again after re-extraction."""
+        import streamlit as st
+        import llm_jobs
+        self._seed_review_entry("confirmed", value=7.0)
+        st.session_state.staged_review = True
+        with patch.object(llm_jobs, "refresh_risk_flags", return_value=0), \
+             patch.object(llm_jobs, "_auto_summary"):
+            job = self._run_reprocess(patient_id=self.patient.id)
+        self.session.expire_all()
+        self.assertEqual(database.get_llm_job(self.session, job.id).status, "done")
+        report = self.session.query(database.Report).filter(
+            database.Report.filename == "reproc.pdf").one()
+        entry = self.session.query(database.ExtractionEntry).filter(
+            database.ExtractionEntry.report_id == report.id).one()
+        dps = self.session.query(database.DataPoint).filter(
+            database.DataPoint.report_id == report.id).all()
+        self.assertEqual(entry.review_status, "confirmed")
+        self.assertEqual(entry.value, 7.0)
+        self.assertEqual(len(dps), 1)
+        self.assertEqual(dps[0].value, 7.0)
+        self.assertFalse(dps[0].is_disabled)
+        self.assertEqual(entry.activated_data_point_id, dps[0].id)
+
+    def test_reprocess_preserves_corrected_staged_entry(self):
+        """A corrected reading and its corrected flag survive a staged rerun."""
+        import streamlit as st
+        import llm_jobs
+        self._seed_review_entry("corrected", value=99.0)
+        st.session_state.staged_review = True
+        with patch.object(llm_jobs, "refresh_risk_flags", return_value=0), \
+             patch.object(llm_jobs, "_auto_summary"):
+            job = self._run_reprocess(patient_id=self.patient.id)
+        self.session.expire_all()
+        self.assertEqual(database.get_llm_job(self.session, job.id).status, "done")
+        report = self.session.query(database.Report).filter(
+            database.Report.filename == "reproc.pdf").one()
+        entry = self.session.query(database.ExtractionEntry).filter(
+            database.ExtractionEntry.report_id == report.id).one()
+        dp = self.session.query(database.DataPoint).filter(
+            database.DataPoint.report_id == report.id).one()
+        self.assertEqual(entry.review_status, "corrected")
+        self.assertEqual(entry.value, 99.0)
+        self.assertEqual(dp.value, 99.0)
+        self.assertTrue(dp.is_corrected)
+        self.assertEqual(entry.activated_data_point_id, dp.id)
+
+    def test_reprocess_rejected_entry_cannot_reactivate_direct_extraction(self):
+        """Direct re-extraction must not resurrect a rejected measurement."""
+        import llm_jobs
+        self._seed_review_entry("rejected", value=4.0)
+        with patch.object(llm_jobs, "refresh_risk_flags", return_value=0), \
+             patch.object(llm_jobs, "_auto_summary"):
+            job = self._run_reprocess(patient_id=self.patient.id)
+        self.session.expire_all()
+        self.assertEqual(database.get_llm_job(self.session, job.id).status, "done")
+        report = self.session.query(database.Report).filter(
+            database.Report.filename == "reproc.pdf").one()
+        entry = self.session.query(database.ExtractionEntry).filter(
+            database.ExtractionEntry.report_id == report.id).one()
+        dp = self.session.query(database.DataPoint).filter(
+            database.DataPoint.report_id == report.id).one()
+        self.assertEqual(entry.review_status, "rejected")
+        self.assertIsNone(entry.activated_data_point_id)
+        self.assertTrue(dp.is_disabled)
+        self.assertTrue(dp.needs_review)
+        self.assertEqual(dp.value, 4.0)
+
+    def test_reprocess_pending_entry_stays_quarantined_and_gates_analysis(self):
+        """Pending decisions remain pending and block derived LLM analyses."""
+        import llm_jobs
+        self._seed_review_entry("pending", value=3.0)
+        with patch.object(llm_jobs, "refresh_risk_flags") as risks, \
+             patch.object(llm_jobs, "_auto_summary") as summary:
+            job = self._run_reprocess(patient_id=self.patient.id)
+        self.session.expire_all()
+        self.assertEqual(database.get_llm_job(self.session, job.id).status, "done")
+        risks.assert_not_called()
+        summary.assert_not_called()
+        report = self.session.query(database.Report).filter(
+            database.Report.filename == "reproc.pdf").one()
+        entry = self.session.query(database.ExtractionEntry).filter(
+            database.ExtractionEntry.report_id == report.id).one()
+        dp = self.session.query(database.DataPoint).filter(
+            database.DataPoint.report_id == report.id).one()
+        self.assertEqual(entry.review_status, "pending")
+        self.assertEqual(entry.review_reason, "low_confidence")
+        self.assertTrue(dp.needs_review)
+        self.assertEqual(dp.review_reason, "low_confidence")
+        self.assertEqual(entry.activated_data_point_id, dp.id)
+        self.assertIn("Prüfung", database.get_llm_job(
+            self.session, job.id).result_text or "")
+
+    def test_reprocess_unmatched_review_decision_is_reported(self):
+        """A verdict that the new extraction cannot identify is not silently lost."""
+        import llm_jobs
+        _report, _dp, entry = self._seed_review_entry("confirmed", value=8.0)
+        entry.original_name = "OldName"
+        self.session.commit()
+        with patch.object(llm_jobs, "refresh_risk_flags", return_value=0), \
+             patch.object(llm_jobs, "_auto_summary"):
+            job = self._run_reprocess(patient_id=self.patient.id)
+        self.session.expire_all()
+        stored = database.get_llm_job(self.session, job.id)
+        self.assertEqual(stored.status, "done")
+        self.assertIn("NICHT eindeutig", stored.result_text or "")
+        report = self.session.query(database.Report).filter(
+            database.Report.filename == "reproc.pdf").one()
+        new_entry = self.session.query(database.ExtractionEntry).filter(
+            database.ExtractionEntry.report_id == report.id).one()
+        dp = self.session.query(database.DataPoint).filter(
+            database.DataPoint.report_id == report.id).one()
+        self.assertEqual(new_entry.review_status, "legacy")
+        self.assertEqual(dp.value, 1.0)
+
+    def test_failed_reprocess_restores_pending_entry_without_data_point(self):
+        """Staged pending rows have no DP for backfill and must use the snapshot."""
+        report = self.session.query(database.Report).filter(
+            database.Report.filename == "reproc.pdf").one()
+        self.session.query(database.DataPoint).filter(
+            database.DataPoint.report_id == report.id).delete()
+        self.session.add(database.ExtractionEntry(
+            patient_id=self.patient.id, report_id=report.id,
+            entry_uid=f"{report.id}:0:0", page_idx=0, position=0,
+            original_name="A", canonical_name="A", value_raw="3.0", value=3.0,
+            unit="mg/l", ref_low=0.5, ref_high=2.0, confidence=0.4,
+            review_status="pending", review_reason="low_confidence",
+        ))
+        self.session.commit()
+        job = self._run_reprocess(patient_id=self.patient.id,
+                                  extract_error=RuntimeError("LLM down"))
+        self.session.expire_all()
+        self.assertEqual(database.get_llm_job(self.session, job.id).status, "error")
+        restored_report = self.session.query(database.Report).filter(
+            database.Report.filename == "reproc.pdf").one()
+        entries = self.session.query(database.ExtractionEntry).filter(
+            database.ExtractionEntry.report_id == restored_report.id).all()
+        self.assertEqual(len(entries), 1)
+        self.assertEqual(entries[0].review_status, "pending")
+        self.assertEqual(entries[0].review_reason, "low_confidence")
+        self.assertIsNone(entries[0].activated_data_point_id)
+        self.assertEqual(self.session.query(database.DataPoint).filter(
+            database.DataPoint.report_id == restored_report.id).count(), 0)
 
     def test_reprocess_pins_patient(self):
         """A divergent LLM patient-name answer must not fork a new patient."""

@@ -494,7 +494,8 @@ def _snapshot_reprocess(session, patient_id: int | None) -> dict:
     report row carries is captured here (not just the diff-relevant ones).
     The disabled set preserves the user's manual value disabling across the
     cascade delete (matched by file hash + original name + unit — the stable
-    identity of a measurement).
+    identity of a measurement).  Review entries are captured separately because
+    staged pending/rejected rows may have no DataPoint from which to reproject.
     """
     q = session.query(Report).filter(Report.file_hash.isnot(None))
     if patient_id is not None:
@@ -526,7 +527,8 @@ def _snapshot_reprocess(session, patient_id: int | None) -> dict:
             # Restore payload: full row fidelity, including the abnormality flag
             # and the user's manual disabling.
             "dp_rows": [
-                {"original_name": dp.original_name, "canonical_name": dp.canonical_name,
+                {"id": dp.id,
+                 "original_name": dp.original_name, "canonical_name": dp.canonical_name,
                  "value": dp.value, "unit": dp.unit, "ref_low": dp.ref_low,
                  "ref_high": dp.ref_high, "is_abnormal": dp.is_abnormal,
                  "is_disabled": dp.is_disabled, "is_corrected": dp.is_corrected,
@@ -535,6 +537,33 @@ def _snapshot_reprocess(session, patient_id: int | None) -> dict:
                  "entry_uid": dp.entry_uid,
                  "confidence": dp.confidence, "value_raw": dp.value_raw}
                 for dp in dps
+            ],
+            # Review decisions are user input, not derived data.  Keep the
+            # complete entry (including its old activated-DP id) so a failed
+            # re-extraction can restore it verbatim and a successful one can
+            # reapply the verdict to the replacement entry.
+            "entries": [
+                {"id": e.id, "entry_uid": e.entry_uid,
+                 "page_idx": e.page_idx, "position": e.position,
+                 "column_index": e.column_index, "result_date": e.result_date,
+                 "column_label": e.column_label, "original_name": e.original_name,
+                 "canonical_name": e.canonical_name, "value_raw": e.value_raw,
+                 "value": e.value, "unit": e.unit, "ref_low": e.ref_low,
+                 "ref_high": e.ref_high, "confidence": e.confidence,
+                 "review_status": e.review_status, "review_reason": e.review_reason,
+                 "reviewed_at": e.reviewed_at,
+                 "activated_dp_id": e.activated_data_point_id}
+                for e in session.query(ExtractionEntry)
+                .filter(ExtractionEntry.report_id == r.id).all()
+            ],
+            # Check-source findings survive the reprocess delete and currently
+            # have their entry link nulled.  Remember their ids so restore can
+            # attach them to the restored entry instead of leaving an orphan.
+            "entry_findings": [
+                {"id": f.id, "entry_id": f.extraction_entry_id}
+                for f in session.query(DataQualityFinding)
+                .filter(DataQualityFinding.report_id == r.id,
+                        DataQualityFinding.extraction_entry_id.isnot(None)).all()
             ],
             "artifacts": [
                 {"category": art.category, "text": art.text,
@@ -606,6 +635,51 @@ def _snapshot_reprocess(session, patient_id: int | None) -> dict:
             "disabled_artifacts": disabled_artifacts, "corrected": corrected}
 
 
+def _rebase_reprocess_entry_uid(uid, old_report_id: int, new_report_id: int,
+                                dp_id_map: dict[int, int]):
+    """Move an entry identity to a freshly inserted report row.
+
+    ``entry_uid`` deliberately contains the report id, so it cannot be reused
+    unchanged after the delete/re-insert cycle.  The suffix is stable for
+    page/position entries.  For legacy synthetic ``:dp:<id>`` identities the
+    embedded data-point id is remapped as well; otherwise a rejected backfilled
+    entry could no longer recover its disabled measurement.
+    """
+    if not uid:
+        return uid
+    prefix = f"{old_report_id}:"
+    if not uid.startswith(prefix):
+        return uid
+    suffix = uid[len(prefix):]
+    if suffix.startswith("dp:"):
+        try:
+            old_dp_id = int(suffix[3:])
+        except ValueError:
+            return uid
+        new_dp_id = dp_id_map.get(old_dp_id)
+        if new_dp_id is not None:
+            suffix = f"dp:{new_dp_id}"
+    return f"{new_report_id}:{suffix}"
+
+
+def _remap_reprocess_dp_ids(raw, id_map: dict[int, int]):
+    """Relink a finding's JSON DP ids after report restore/reprocess."""
+    try:
+        ids = json.loads(raw)
+    except (TypeError, ValueError):
+        return raw
+    if not isinstance(ids, list):
+        return raw
+    remapped = []
+    for dp_id in ids:
+        try:
+            key = int(dp_id)
+        except (TypeError, ValueError):
+            key = dp_id
+        remapped.append(id_map.get(key, dp_id))
+    return json.dumps(remapped)
+
+
 def _restore_reports(session, before: dict, hashes: list[str]) -> int:
     """Re-insert the reports a failed re-extraction had deleted.
 
@@ -614,6 +688,11 @@ def _restore_reports(session, before: dict, hashes: list[str]) -> int:
     a PDF whose extraction throws leaves a report that simply no longer exists.
     Restoring the snapshot makes that failure non-destructive: the user gets
     their previous data back and the job reports what could not be re-read.
+
+    Review entries are restored from the same snapshot, rather than merely
+    re-projected from DataPoints: staged pending/rejected entries have no active
+    DataPoint and therefore would not be recreated by a backfill.  Surviving
+    check findings are re-linked to the restored entries as well.
 
     Returns the number of reports restored.
     """
@@ -633,6 +712,8 @@ def _restore_reports(session, before: dict, hashes: list[str]) -> int:
         session.add(r)
         session.flush()
         dp_id_by_key: dict[tuple[str, str | None], int] = {}
+        dp_id_by_old_id: dict[int, int] = {}
+        restored_dp_pairs = []
         for dp in info["dp_rows"]:
             new_dp = DataPoint(
                 report_id=r.id, canonical_name=dp["canonical_name"],
@@ -648,6 +729,55 @@ def _restore_reports(session, before: dict, hashes: list[str]) -> int:
             session.add(new_dp)
             session.flush()
             dp_id_by_key[(dp["original_name"] or "", dp["unit"] or "")] = new_dp.id
+            if dp.get("id") is not None:
+                dp_id_by_old_id[dp["id"]] = new_dp.id
+                restored_dp_pairs.append((dp, new_dp))
+        # Rebase DataPoint identities too, so (report_id, entry_uid) remains the
+        # backfill's idempotency key after the report row gets a new id.
+        for old_dp, new_dp in restored_dp_pairs:
+            new_dp.entry_uid = _rebase_reprocess_entry_uid(
+                old_dp.get("entry_uid"), info["id"], r.id, dp_id_by_old_id)
+        entry_id_by_old_id: dict[int, int] = {}
+        for entry in info.get("entries", []):
+            activated_dp_id = dp_id_by_old_id.get(entry.get("activated_dp_id"))
+            entry_uid = _rebase_reprocess_entry_uid(
+                entry.get("entry_uid"), info["id"], r.id, dp_id_by_old_id)
+            if not entry_uid:
+                entry_uid = f"{r.id}:dp:{activated_dp_id or entry['id']}"
+            new_entry = ExtractionEntry(
+                patient_id=r.patient_id, report_id=r.id, entry_uid=entry_uid,
+                page_idx=entry.get("page_idx"), position=entry.get("position"),
+                column_index=entry.get("column_index"),
+                result_date=entry.get("result_date"),
+                column_label=entry.get("column_label"),
+                original_name=entry.get("original_name"),
+                canonical_name=entry.get("canonical_name"),
+                value_raw=entry.get("value_raw"), value=entry.get("value"),
+                unit=entry.get("unit"), ref_low=entry.get("ref_low"),
+                ref_high=entry.get("ref_high"), confidence=entry.get("confidence"),
+                review_status=entry.get("review_status", "pending"),
+                review_reason=entry.get("review_reason"),
+                reviewed_at=entry.get("reviewed_at"),
+                activated_data_point_id=activated_dp_id,
+            )
+            session.add(new_entry)
+            session.flush()
+            entry_id_by_old_id[entry["id"]] = new_entry.id
+            if activated_dp_id is not None:
+                restored_dp = session.get(DataPoint, activated_dp_id)
+                if restored_dp is not None:
+                    restored_dp.entry_uid = new_entry.entry_uid
+        for finding in info.get("entry_findings", []):
+            stored = session.get(DataQualityFinding, finding["id"])
+            new_entry_id = entry_id_by_old_id.get(finding["entry_id"])
+            if stored is None or new_entry_id is None:
+                continue
+            stored.extraction_entry_id = new_entry_id
+            stored.report_id = r.id
+            stored.patient_id = r.patient_id
+            if stored.data_point_ids:
+                stored.data_point_ids = _remap_reprocess_dp_ids(
+                    stored.data_point_ids, dp_id_by_old_id)
         for art in info["artifacts"]:
             session.add(ReportArtifact(
                 report_id=r.id, category=art["category"], text=art["text"],
@@ -830,6 +960,205 @@ def _reapply_corrections(session, corrected: dict) -> tuple[int, int]:
     return reapplied, unmatched
 
 
+def _review_entry_key(entry, snapshot: bool = False):
+    """Identity used to carry a review verdict to a replacement entry.
+
+    Page/position is the primary key because it distinguishes repeated markers
+    and series.  For legacy synthetic entries those fields are unknown; the
+    caller then uses a unique marker/series fallback instead of guessing.
+    """
+    from database import _parse_entry_uid
+
+    if snapshot:
+        get = entry.get
+    else:
+        get = lambda name: getattr(entry, name, None)
+    page_idx = get("page_idx")
+    position = get("position")
+    if page_idx is None or position is None:
+        parsed_page, parsed_position = _parse_entry_uid(get("entry_uid"))
+        if page_idx is None:
+            page_idx = parsed_page
+        if position is None:
+            position = parsed_position
+    result_date = get("result_date")
+    return (page_idx, position, get("original_name") or "",
+            result_date.isoformat() if result_date else None,
+            get("column_label") or "")
+
+
+def _match_review_entries(old_entries: list[dict], new_entries: list):
+    """Match old and new entries without ever guessing between duplicates."""
+    by_key = {}
+    for new in new_entries:
+        by_key.setdefault(_review_entry_key(new), []).append(new)
+    used = set()
+    matches = []
+    lost = []
+    for old in old_entries:
+        key = _review_entry_key(old, snapshot=True)
+        candidates = [n for n in by_key.get(key, []) if n.id not in used]
+        if len(candidates) == 1:
+            new = candidates[0]
+            used.add(new.id)
+            matches.append((old, new))
+            continue
+        if len(candidates) > 1:
+            lost.append(old)
+            continue
+        # A synthetic legacy entry has no source coordinates.  Its marker and
+        # series identity is the only safe fallback; multiple candidates are
+        # ambiguous and must remain lost/reported rather than all be changed.
+        if key[0] is None or key[1] is None:
+            if not old.get("original_name"):
+                lost.append(old)
+                continue
+            fallback = [
+                n for n in new_entries
+                if n.id not in used
+                and (n.original_name or "") == (old.get("original_name") or "")
+                and (n.result_date.isoformat() if n.result_date else None) == key[3]
+                and (n.column_label or "") == key[4]
+            ]
+            if len(fallback) == 1:
+                new = fallback[0]
+                used.add(new.id)
+                matches.append((old, new))
+                continue
+        lost.append(old)
+    return matches, lost
+
+
+def _restore_pending_review_entry(session, entry, old: dict) -> None:
+    """Keep a previously pending entry pending and its DP quarantined."""
+    from database import _entry_data_point
+
+    entry.review_status = "pending"
+    entry.review_reason = old.get("review_reason") or "pending_review"
+    entry.reviewed_at = old.get("reviewed_at")
+    dp = _entry_data_point(session, entry)
+    if dp is not None:
+        dp.needs_review = True
+        dp.review_reason = entry.review_reason
+        entry.activated_data_point_id = dp.id
+    else:
+        entry.activated_data_point_id = None
+
+
+def _reapply_review_decisions(session, before: dict, hashes: list[str]) -> tuple[int, int]:
+    """Carry human review decisions across a successful re-extraction.
+
+    Confirmed/corrected readings are copied to the replacement entry and then
+    activated through ``_apply_review_decision`` (the same validation, abnormal-
+    flag and finding-resolution path as the Mapping tab).  Rejected entries are
+    rejected again so a direct extraction cannot silently reactivate them.
+    Pending entries stay pending, with any replacement DataPoint quarantined.
+
+    Returns ``(applied, lost)``.  Legacy rows are not decisions and are left to
+    the normal backfill/staging behavior.  A verdict whose source row is absent
+    or ambiguous is counted as lost so the job can warn the user loudly.
+    """
+    from database import _apply_review_decision, _entry_data_point
+
+    applied = lost = 0
+    decision_statuses = {"pending", "confirmed", "corrected", "rejected"}
+    for h in hashes:
+        info = before["reports"].get(h)
+        if not info:
+            continue
+        r = session.query(Report).filter(Report.file_hash == h).first()
+        if r is None:
+            lost += sum(
+                old.get("review_status") in decision_statuses
+                for old in info.get("entries", []))
+            continue
+        new_entries = session.query(ExtractionEntry).filter(
+            ExtractionEntry.report_id == r.id).all()
+        matches, unmatched = _match_review_entries(
+            info.get("entries", []), new_entries)
+        lost += sum(old.get("review_status") in decision_statuses for old in unmatched)
+
+        # Map old DP ids to replacement ids for legacy data-point findings.
+        old_dp_by_uid = {
+            dp.get("entry_uid"): dp["id"] for dp in info.get("dp_rows", [])
+            if dp.get("entry_uid") and dp.get("id") is not None
+        }
+        new_dp_by_uid = {
+            dp.entry_uid: dp.id for dp in session.query(DataPoint).filter(
+                DataPoint.report_id == r.id).all() if dp.entry_uid
+        }
+        dp_id_map = {}
+        matched_entry_ids = {}
+        for old, new in matches:
+            matched_entry_ids[old["id"]] = new.id
+            status = old.get("review_status", "legacy")
+            if status in {"confirmed", "corrected", "rejected"}:
+                # Keep the reading the user actually reviewed.  In particular,
+                # a fresh LLM value must not overwrite a confirmed/corrected
+                # medical value merely because reprocess was requested.
+                for field in ("value_raw", "value", "unit", "ref_low",
+                              "ref_high", "confidence"):
+                    setattr(new, field, old.get(field))
+                new.review_status = "pending"
+                new.review_reason = None
+                action = "correct" if status == "corrected" else (
+                    "reject" if status == "rejected" else "confirm")
+                result = _apply_review_decision(
+                    session, new.id, r.patient_id, action)
+                if result.get("status") not in {"applied", "unchanged"}:
+                    lost += 1
+                    continue
+                new.reviewed_at = old.get("reviewed_at")
+                applied += 1
+            elif status == "pending":
+                _restore_pending_review_entry(session, new, old)
+                applied += 1
+
+            old_dp_id = old.get("activated_dp_id")
+            if old_dp_id is None and old.get("entry_uid"):
+                # A rejected backfilled entry cleared its activated link; its
+                # synthetic uid still names the disabled old DataPoint.
+                suffix = old["entry_uid"].rsplit(":dp:", 1)
+                if len(suffix) == 2 and suffix[1].isdigit():
+                    old_dp_id = int(suffix[1])
+            if old_dp_id is not None:
+                new_dp = _entry_data_point(session, new)
+                if new_dp is not None:
+                    dp_id_map[old_dp_id] = new_dp.id
+            elif old.get("entry_uid") in old_dp_by_uid \
+                    and new.entry_uid in new_dp_by_uid:
+                dp_id_map[old_dp_by_uid[old["entry_uid"]]] = new_dp_by_uid[new.entry_uid]
+
+        # Check-source findings survive the deletion with a NULL entry link.
+        # Reattach only findings whose old entry was actually matched.
+        for finding in info.get("entry_findings", []):
+            new_entry_id = matched_entry_ids.get(finding["entry_id"])
+            stored = session.get(DataQualityFinding, finding["id"])
+            if stored is None or new_entry_id is None:
+                continue
+            stored.extraction_entry_id = new_entry_id
+            stored.report_id = r.id
+            stored.patient_id = r.patient_id
+            if stored.data_point_ids:
+                stored.data_point_ids = _remap_reprocess_dp_ids(
+                    stored.data_point_ids, dp_id_map)
+    session.commit()
+    return applied, lost
+
+
+def _has_pending_review_entries(session, hashes: list[str]) -> bool:
+    """Whether any re-extracted report still has an unreviewed entry."""
+    if not hashes:
+        return False
+    report_ids = [r.id for r in session.query(Report).filter(
+        Report.file_hash.in_(hashes)).all()]
+    if not report_ids:
+        return False
+    return session.query(ExtractionEntry).filter(
+        ExtractionEntry.report_id.in_(report_ids),
+        ExtractionEntry.review_status == "pending").count() > 0
+
+
 def _restore_disabled_artifacts(session, disabled: dict) -> int:
     """Re-apply the user's manual artifact disabling after a reprocess.
 
@@ -862,12 +1191,13 @@ def _restore_disabled_artifacts(session, disabled: dict) -> int:
 def _job_reprocess_pdfs(session, cfg, lang, params):
     """Re-extract existing reports with the current LLM + registry.
 
-    Flow: snapshot old data → delete the Report rows whose PDF is on disk
-    (cascades to data points and risk flags; patient identity is pinned by
-    re-attributing each PDF to its previous patient) → run
-    process_new_pdfs(force=True, only_files=targets) → restore any report we
-    deleted but did not get back → refresh risk flags → restore manually
-    disabled values → diff old vs. new for the result text.
+    Flow: snapshot old data (including review entries) → delete the Report
+    rows whose PDF is on disk (patient identity is pinned by re-attributing
+    each PDF to its previous patient) → run process_new_pdfs(force=True,
+    only_files=targets) → restore any report we deleted but did not get back
+    → reapply review decisions to replacement entries → restore manually
+    disabled values/corrections → refresh risk flags and summaries only when
+    no reviewed entry is still pending → diff old vs. new for the result text.
 
     The delete-then-extract order is forced by the ``file_hash`` unique
     constraint (a second row for the same PDF would be rejected), which makes
@@ -926,10 +1256,10 @@ def _job_reprocess_pdfs(session, cfg, lang, params):
             from database import PatientSummary, RiskFlag, ExtractionEntry
             # Phase 3 review records reference the reports/data points being
             # deleted. Findings linked to those entries keep their row but lose
-            # the link — the backfill below re-projects fresh entries with new
-            # ids, and a stale link would point at a deleted row. The link
-            # must be nulled BEFORE the entries are deleted (the subquery
-            # reads them).
+            # the link — the snapshot restore/reapply pass attaches them to the
+            # replacement entries below, and a stale link would point at a
+            # deleted row. The link must be nulled BEFORE the entries are
+            # deleted (the subquery reads them).
             session.query(DataQualityFinding).filter(
                 DataQualityFinding.extraction_entry_id.in_(
                     session.query(ExtractionEntry.id).filter(
@@ -1028,6 +1358,15 @@ def _job_reprocess_pdfs(session, cfg, lang, params):
     if moved_to:
         session.commit()
 
+    # Re-apply human review decisions to the replacement entries.  This must
+    # happen before risk/summary generation: a pending verdict keeps its values
+    # out of derived analyses until the user reviews it again.
+    review_reapplied = review_lost = 0
+    if processed_hashes:
+        review_reapplied, review_lost = _reapply_review_decisions(
+            session, before, processed_hashes)
+    pending_review = _has_pending_review_entries(session, processed_hashes)
+
     # Restore the user's manual disabling (matched by file hash+name+unit).
     disabled_restored = _restore_disabled(session, before["disabled"])
     artifact_restored = _restore_disabled_artifacts(session, before.get("disabled_artifacts", {}))
@@ -1063,10 +1402,14 @@ def _job_reprocess_pdfs(session, cfg, lang, params):
             note += f"\n{t('reprocess_corrections_reapplied', lang=lang, n=corrections_reapplied)}"
         if corrections_lost:
             note += f"\n⚠️ {t('reprocess_corrections_lost', lang=lang, n=corrections_lost)}"
+        if review_reapplied:
+            note += f"\n{t('reprocess_review_reapplied', lang=lang, n=review_reapplied)}"
+        if review_lost:
+            note += f"\n⚠️ {t('reprocess_review_lost', lang=lang, n=review_lost)}"
         return "info", note
 
     n_risks = 0
-    if processed:
+    if processed and not pending_review:
         try:
             # Scoped like _job_process_pdfs: a global refresh would delete and
             # rebuild every other patient's flags (and their LLM explanations).
@@ -1076,7 +1419,8 @@ def _job_reprocess_pdfs(session, cfg, lang, params):
             errors.append(f"{t('error_risk_flags', lang=lang)}: {e}")
     # The data changed, so regenerate the health summary like _job_process_pdfs
     # does after an upload (the re-linked old one stays as history/fallback).
-    if processed and patient_id is not None:
+    # Pending review entries are deliberately not fed into either analysis.
+    if processed and not pending_review and patient_id is not None:
         _auto_summary(session, patient_id, lang, errors)
 
     # Diff over every snapshotted PDF that we touched (processed OR restored),
@@ -1125,6 +1469,12 @@ def _job_reprocess_pdfs(session, cfg, lang, params):
         # Loud, not a footnote: these are hand-entered medical values that the
         # new extraction could not be matched to, so they are gone.
         parts.append(f"⚠️ {t('reprocess_corrections_lost', lang=lang, n=corrections_lost)}")
+    if review_reapplied:
+        parts.append(t("reprocess_review_reapplied", lang=lang, n=review_reapplied))
+    if review_lost:
+        parts.append(f"⚠️ {t('reprocess_review_lost', lang=lang, n=review_lost)}")
+    if pending_review:
+        parts.append(t("reprocess_review_pending", lang=lang))
     if diff["patient_moves"]:
         parts.append(t("reprocess_patient_pinned", lang=lang, n=diff["patient_moves"]))
     for fn in missing_files[:5]:

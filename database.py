@@ -1848,6 +1848,20 @@ def _apply_review_decision(session: SASession, entry_id: int, patient_id: int,
         # needs_review, but a rejected legacy row must remain excluded.
         _dismiss_entry_findings(session, entry, dp)
         if dp is not None:
+            # Keep the disabled row consistent with the rejected review entry.
+            # This matters when reprocess reapplies a rejection to a fresh DP:
+            # leaving the fresh number here would make the inactive row disagree
+            # with the reading the user actually rejected.
+            dp.canonical_name = entry.canonical_name or dp.canonical_name
+            dp.original_name = entry.original_name
+            dp.value = entry.value
+            dp.unit = entry.unit
+            dp.ref_low = entry.ref_low
+            dp.ref_high = entry.ref_high
+            dp.result_date = entry.result_date
+            dp.column_label = entry.column_label
+            dp.confidence = entry.confidence
+            dp.value_raw = entry.value_raw
             dp.is_disabled = True
             dp.needs_review = True
             dp.review_reason = entry.review_reason or "rejected"
