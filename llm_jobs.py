@@ -90,10 +90,12 @@ _current_job_id_var = threading.local()
 
 
 def _capture_config_snapshot() -> dict:
-    """Capture LLM/render settings + language from session state.
+    """Capture active LLM/render settings + language from session state.
 
-    Called on the main script thread at submit time only. The snapshot is
-    stored in ``LlmJob.config_json`` and applied in the worker via
+    The original session keys are the active/saved values.  Settings widgets
+    use separate ``draft_*`` keys, so unsubmitted edits cannot leak into this
+    snapshot.  Called on the main script thread at submit time only; the
+    snapshot is stored in ``LlmJob.config_json`` and applied in the worker via
     ``set_job_config()`` — workers never read session state themselves.
     """
     return {
@@ -109,7 +111,7 @@ def _capture_config_snapshot() -> dict:
 
 
 def submit_job(kind: str, label_key: str, params: dict | None = None, runner=None,
-               patient_id: int | None = None):
+               patient_id: int | None = None, config_override: dict | None = None):
     """Submit a background job; returns the LlmJob row, or None if the same
     operation is already pending/running **for the same patient** (UI shows
     "already running").
@@ -146,6 +148,12 @@ def submit_job(kind: str, label_key: str, params: dict | None = None, runner=Non
 
     lang = _get_lang()
     snapshot = _capture_config_snapshot()
+    if config_override:
+        # Explicit per-job values (currently Test Connection drafts) must not
+        # mutate the active session settings or any previously captured job.
+        snapshot.update({
+            key: value for key, value in config_override.items() if key in snapshot
+        })
     session = get_session()
     try:
         job = create_llm_job(session, kind, t(label_key, lang=lang),

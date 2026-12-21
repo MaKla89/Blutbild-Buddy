@@ -14,6 +14,19 @@ _DEFAULT_UNSLOTH_MODEL = "unsloth/Qwen3.6-35B-A3B-MTP-GGUF"
 _DEFAULT_UNSLOTH_API_KEY = ""
 _DEFAULT_LLM_TIMEOUT = "300"
 
+# Settings widgets use draft_* keys; the existing keys remain the active/saved
+# values read by workers and direct LLM callers.  Keeping the active names
+# stable also preserves existing session-state callers and test fixtures.
+SETTING_KEY_MAP = {
+    "base_url": ("draft_llm_base_url", "llm_base_url"),
+    "model": ("draft_llm_model", "llm_model"),
+    "api_key": ("draft_llm_api_key", "llm_api_key"),
+    "timeout": ("draft_llm_timeout", "llm_timeout"),
+    "dpi": ("draft_pdf_dpi", "pdf_dpi"),
+    "batch_size": ("draft_pdf_batch_size", "pdf_batch_size"),
+    "staged_review": ("draft_staged_review", "staged_review"),
+}
+
 # Extraction errors that make the stored series identity untrustworthy. A
 # dismissed finding is not a human review verdict for these rows: they remain
 # quarantined until the staged review API explicitly confirms/corrects them.

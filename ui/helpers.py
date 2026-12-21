@@ -227,7 +227,7 @@ def _job_button(session, *, label_key: str, kind: str, job_label_key: str,
                 key: str, params: dict | None = None, flash_key: str | None = None,
                 button_type: str = "primary", width: str | None = "stretch",
                 help_key: str | None = None, preconditions: tuple = (),
-                on_submit=None):
+                on_submit=None, config_override=None):
     """One consistent background-job button for every long-running operation.
 
     Behaviour (identical across the Reports, Mapping, Trends and Overview tabs):
@@ -279,7 +279,8 @@ def _job_button(session, *, label_key: str, kind: str, job_label_key: str,
     if not clicked:
         return False
 
-    submitted = submit_job(kind, job_label_key, params=params)
+    submitted = submit_job(
+        kind, job_label_key, params=params, config_override=config_override)
     if submitted is None:
         # Lost a race against another tab/session — the kind lock held.
         st.info(t("msg_job_already_running"))

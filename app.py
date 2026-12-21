@@ -80,6 +80,12 @@ if "pdf_batch_size" not in st.session_state:
 if "staged_review" not in st.session_state:
     st.session_state.staged_review = False
 
+# Widgets edit draft_* keys.  Initialize each draft from the active/saved value
+# once; later draft edits do not alter the keys used by workers or direct callers.
+for _draft_key, _active_key in config.SETTING_KEY_MAP.values():
+    if _draft_key not in st.session_state:
+        st.session_state[_draft_key] = st.session_state[_active_key]
+
 
 def _render_health_summary(session, patient, t):
     """Render the patient health summary section in the overview tab.

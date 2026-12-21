@@ -152,11 +152,12 @@ Status: **planned** (verification and planning only; no application code changed
 
 ### 5.4 Medium finding 5 — explicit LLM/PDF settings save
 
-- [ ] Separate draft widget values from active saved values. Keep the existing widget keys as drafts where practical, add active saved keys initialized from the current configuration/environment without discarding existing user settings, and add one explicit Save/Apply action with DE/EN success and validation feedback.
-- [ ] Save LLM connection settings (base URL, model, API key, timeout), PDF settings (DPI, batch size), and `staged_review` as one explicit apply operation. Validate values before committing them to the active keys; preserve the `staged_review` default of `False`. The biomarker registry editor keeps its separate Apply flow.
-- [ ] Change `_capture_config_snapshot()` to read active saved values, so an unsubmitted draft cannot silently affect a new background job. Existing jobs keep their already-captured `config_json` snapshots.
-- [ ] Keep Test Connection asynchronous and make it test the **current draft values** through an explicit job-param config override, without implicitly saving them. The button/label must state that testing does not apply settings; Save/Apply is the only action that changes active values. The connection test must never block the script or read `st.session_state` in the worker.
-- [ ] Replace the misleading “applied live” caption with save/apply guidance and add translations for the new feedback. Add tests proving unsaved drafts do not affect job snapshots, Save activates the values, Test Connection uses the documented draft/saved behavior, invalid values are rejected visibly, and existing snapshots remain unchanged.
+- [x] Separate draft widget values from active saved values. Keep the existing keys as active/saved values for worker and direct-caller compatibility, add `draft_*` widget keys initialized from them, and add one explicit Save/Apply action with DE/EN success and validation feedback.
+- [x] Save LLM connection settings (base URL, model, API key, timeout), PDF settings (DPI, batch size), and `staged_review` as one explicit apply operation. Validate values before committing them to the active keys; preserve the `staged_review` default of `False`. The biomarker registry editor keeps its separate Apply flow.
+- [x] Keep `_capture_config_snapshot()` reading the active/saved keys, so an unsubmitted `draft_*` edit cannot silently affect a new background job. Existing jobs keep their already-captured `config_json` snapshots.
+- [x] Keep Test Connection asynchronous and make it test the **current draft values** through an explicit per-job config snapshot override, without implicitly saving them. The button/label states that testing does not apply settings; Save/Apply is the only action that changes active values. The connection test never blocks the script or reads `st.session_state` in the worker.
+- [x] Replace the misleading “applied live” caption with save/apply guidance and add translations for the new feedback. Tests prove unsaved drafts do not affect job snapshots, Save activates all values, Test Connection uses the documented draft behavior, invalid values are rejected visibly, and existing snapshots remain unchanged.
+- Verification: three new focused regressions pass; the complete job, behavioral UI, and translation groups passed 82/82.
 
 ### 5.5 Chat with your data — resend/regenerate the last turn
 

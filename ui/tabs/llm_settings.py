@@ -11,9 +11,49 @@ The filename stays llm_settings.py: the test suite asserts on its source.
 
 import streamlit as st
 
+import config
 from database import get_custom_biomarkers, get_registry_names, update_biomarker_registry
 from translations import t
 from ui.helpers import _flash, _job_button, _show_flash
+
+
+_DPI_OPTIONS = [75, 100, 125, 150, 200]
+_BATCH_OPTIONS = [0, 1, 2, 3, 4]
+
+
+def _draft_settings():
+    """Return the current widget values without changing active settings."""
+    return {
+        field: st.session_state.get(
+            draft_key, st.session_state.get(active_key))
+        for field, (draft_key, active_key) in config.SETTING_KEY_MAP.items()
+    }
+
+
+def _apply_settings():
+    """Validate and copy drafts to active keys; return False on invalid input."""
+    draft = _draft_settings()
+    if not str(draft["base_url"] or "").strip():
+        return False
+    if not str(draft["model"] or "").strip():
+        return False
+    try:
+        timeout = int(draft["timeout"])
+    except (TypeError, ValueError):
+        return False
+    if not 1 <= timeout <= 2000:
+        return False
+    if draft["dpi"] not in _DPI_OPTIONS:
+        return False
+    if draft["batch_size"] not in _BATCH_OPTIONS:
+        return False
+    if not isinstance(draft["staged_review"], bool):
+        return False
+
+    draft["timeout"] = timeout
+    for field, value in draft.items():
+        st.session_state[config.SETTING_KEY_MAP[field][1]] = value
+    return True
 
 
 def render_llm_settings_tab(session, patient=None):
@@ -27,49 +67,59 @@ def render_llm_settings_tab(session, patient=None):
     st.subheader(t("subheader_llm_settings"))
     st.caption(t("caption_llm_settings"))
 
-    # LLM connection settings
-    # Note: no `value=` here — the session-state keys are initialized in app.py,
-    # and passing both would trigger Streamlit's "default + session state" warning.
+    # LLM connection settings.  These are drafts; active/saved keys keep their
+    # existing names and are changed only by _apply_settings().
+    # Note: no `value=` here — the draft keys are initialized in app.py, and
+    # passing both would trigger Streamlit's default + session-state warning.
     col1, col2 = st.columns(2)
     with col1:
-        st.text_input("Base URL", key="llm_base_url")
-        st.text_input("Model", key="llm_model")
+        st.text_input("Base URL", key=config.SETTING_KEY_MAP["base_url"][0])
+        st.text_input("Model", key=config.SETTING_KEY_MAP["model"][0])
     with col2:
-        st.text_input("API Key", type="password", key="llm_api_key")
-        st.number_input("Timeout (s)", min_value=1, max_value=2000, key="llm_timeout")
+        st.text_input("API Key", type="password", key=config.SETTING_KEY_MAP["api_key"][0])
+        st.number_input(
+            "Timeout (s)", min_value=1, max_value=2000,
+            key=config.SETTING_KEY_MAP["timeout"][0],
+        )
 
     st.divider()
     st.subheader(t("subheader_pdf_settings_tab"))
     st.caption(t("caption_pdf_settings_tab"))
 
-    # No `index=` — the session-state keys are initialized in app.py and take
-    # precedence; passing both triggers Streamlit's "default + session state" warning.
-    dpi_options = [75, 100, 125, 150, 200]
-    st.selectbox("DPI", options=dpi_options, format_func=lambda x: f"{x} {'(default)' if x == 200 else ''}", key="pdf_dpi")
+    # No `index=` — the draft keys are initialized in app.py and take precedence.
+    dpi_options = _DPI_OPTIONS
+    st.selectbox(
+        "DPI", options=dpi_options,
+        format_func=lambda x: f"{x} {'(default)' if x == 200 else ''}",
+        key=config.SETTING_KEY_MAP["dpi"][0],
+    )
 
     # 0 = every page of a report in ONE call ("one report = one LLM call").
     # Measured on the local endpoint this is both faster and safer than
     # per-page calls; 1-4 split big reports for weaker models.
-    batch_options = [0, 1, 2, 3, 4]
+    batch_options = _BATCH_OPTIONS
     st.selectbox(
         t("label_batch_size"), options=batch_options,
         format_func=lambda x: (f"{t('label_batch_all')} (default)" if x == 0
                                else str(x)),
-        key="pdf_batch_size",
+        key=config.SETTING_KEY_MAP["batch_size"][0],
     )
     st.checkbox(
-        t("label_staged_review"), key="staged_review",
+        t("label_staged_review"), key=config.SETTING_KEY_MAP["staged_review"][0],
         help=t("caption_staged_review"),
     )
 
-    # Settings are applied live (session state is read on every run) — no save needed.
+    if st.button(
+            t("btn_save_settings"), type="secondary", width='stretch',
+            key="btn_save_settings"):
+        if _apply_settings():
+            st.success(t("msg_settings_saved"))
+        else:
+            st.error(t("error_settings_invalid"))
     st.caption(t("caption_settings_live"))
 
-    # Test connection button (LLM call → primary, per app-wide color convention).
-    # Runs as a background job: an inline call blocks the whole Streamlit script,
-    # so an unreachable endpoint froze the app for the full configured timeout
-    # (up to 2000s) with no feedback. The job's verdict is flashed back into this
-    # tab by the LLM-Jobs poll fragment (see _FINISH_FLASH_KEYS["test_connection"]).
+    # Test Connection uses the current drafts through a per-job snapshot
+    # override.  It never saves them and still runs as a background job.
     _show_flash("llm_settings")
     _job_button(
         session,
@@ -80,6 +130,7 @@ def render_llm_settings_tab(session, patient=None):
         flash_key="llm_settings",
         button_type="primary",
         help_key="help_test_connection",
+        config_override=_draft_settings(),
     )
 
     # --- Biomarker registry (moved here from the old Mapping tab) ------------

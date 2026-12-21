@@ -4282,6 +4282,65 @@ class TestLlmJobs(unittest.TestCase):
         finally:
             st.session_state.staged_review = previous
 
+    def test_unsaved_draft_does_not_change_job_snapshot(self):
+        """Widgets edit draft_* keys; workers must capture active/saved keys."""
+        import llm_jobs
+        import streamlit as st
+        keys = ("llm_base_url", "draft_llm_base_url",
+                "staged_review", "draft_staged_review")
+        previous = {key: st.session_state.get(key) for key in keys}
+        try:
+            st.session_state.llm_base_url = "http://saved:8888/v1"
+            st.session_state.draft_llm_base_url = "http://draft:8888/v1"
+            st.session_state.staged_review = False
+            st.session_state.draft_staged_review = True
+            snapshot = llm_jobs._capture_config_snapshot()
+            self.assertEqual(snapshot["base_url"], "http://saved:8888/v1")
+            self.assertFalse(snapshot["staged_review"])
+        finally:
+            for key, value in previous.items():
+                if value is None:
+                    st.session_state.pop(key, None)
+                else:
+                    st.session_state[key] = value
+
+    def test_connection_config_override_uses_draft_without_saving(self):
+        """Test Connection gets an explicit per-job draft snapshot while the
+        active settings remain unchanged."""
+        from unittest.mock import MagicMock
+        import llm_jobs
+        import streamlit as st
+        keys = ("llm_base_url", "draft_llm_base_url")
+        previous = {key: st.session_state.get(key) for key in keys}
+        try:
+            st.session_state.llm_base_url = "http://saved:8888/v1"
+            st.session_state.draft_llm_base_url = "http://draft:8888/v1"
+            client = MagicMock()
+            with patch.object(llm_jobs, "_build_client", return_value=client):
+                job = llm_jobs.submit_job(
+                    "test_connection", "job_kind_test_connection",
+                    config_override={
+                        "base_url": "http://draft:8888/v1",
+                        "model": "draft-model", "timeout": 5,
+                    },
+                    runner=llm_jobs._run_job,
+                )
+            self.assertIsNotNone(job)
+            self.session.expire_all()
+            stored = database.get_llm_job(self.session, job.id)
+            cfg = json.loads(stored.config_json)
+            self.assertEqual(cfg["base_url"], "http://draft:8888/v1")
+            self.assertEqual(cfg["model"], "draft-model")
+            self.assertEqual(cfg["timeout"], 5)
+            self.assertEqual(st.session_state.llm_base_url, "http://saved:8888/v1")
+            client.chat.completions.create.assert_called_once()
+        finally:
+            for key, value in previous.items():
+                if value is None:
+                    st.session_state.pop(key, None)
+                else:
+                    st.session_state[key] = value
+
     def test_submit_and_run_synchronously(self):
         import llm_jobs
         job = llm_jobs.submit_job(
@@ -9643,8 +9702,48 @@ class TestUiBehaviourAppTest(unittest.TestCase):
         self.assertIn(f"review_reject_{entry.id}", button_keys)
         self.assertIn(f"review_value_{entry.id}", {ti.key for ti in at.text_input})
         self.assertIn(f"review_show_source_{entry.id}", {cb.key for cb in at.checkbox})
-        self.assertIn("staged_review", {cb.key for cb in at.checkbox})
-        self.assertFalse(next(cb for cb in at.checkbox if cb.key == "staged_review").value)
+        self.assertIn("draft_staged_review", {cb.key for cb in at.checkbox})
+        self.assertFalse(next(cb for cb in at.checkbox if cb.key == "draft_staged_review").value)
+
+    def test_settings_save_activates_drafts_and_rejects_invalid_input(self):
+        """Draft widgets do not alter active settings until Save; invalid
+        drafts are rejected without partially applying the form."""
+        self._seed_patient(reports=0)
+        at = self._run_app()
+        self._assert_clean(at)
+        at.session_state["llm_base_url"] = "http://saved:8888/v1"
+        at.session_state["pdf_dpi"] = 200
+        at.session_state["pdf_batch_size"] = 0
+        at.session_state["staged_review"] = False
+        at.session_state["draft_llm_base_url"] = "http://draft:8888/v1"
+        at.session_state["draft_pdf_dpi"] = 150
+        at.session_state["draft_pdf_batch_size"] = 2
+        at.session_state["draft_staged_review"] = True
+        at.run()
+        self._assert_clean(at)
+        self.assertEqual(at.session_state["llm_base_url"], "http://saved:8888/v1")
+        self.assertEqual(at.session_state["pdf_dpi"], 200)
+        self.assertEqual(at.session_state["pdf_batch_size"], 0)
+        self.assertFalse(at.session_state["staged_review"])
+
+        at.button(key="btn_save_settings").click()
+        at.run()
+        self._assert_clean(at)
+        self.assertEqual(at.session_state["llm_base_url"], "http://draft:8888/v1")
+        self.assertEqual(at.session_state["pdf_dpi"], 150)
+        self.assertEqual(at.session_state["pdf_batch_size"], 2)
+        self.assertTrue(at.session_state["staged_review"])
+        from translations import t as _t
+        self.assertIn(_t("msg_settings_saved"),
+                      [element.value for element in at.success])
+
+        at.text_input(key="draft_llm_base_url").set_value("")
+        at.button(key="btn_save_settings").click()
+        at.run()
+        self._assert_clean(at)
+        self.assertEqual(at.session_state["llm_base_url"], "http://draft:8888/v1")
+        self.assertIn(_t("error_settings_invalid"),
+                      [element.value for element in at.error])
 
     def test_review_queue_deduplicates_linked_entry_finding_and_data_point(self):
         """The live duplicate representation is one review item, not an entry
