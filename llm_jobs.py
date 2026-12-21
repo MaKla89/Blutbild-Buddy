@@ -573,11 +573,31 @@ def _snapshot_reprocess(session, patient_id: int | None) -> dict:
             # Check-source findings survive the reprocess delete and currently
             # have their entry link nulled.  Remember their ids so restore can
             # attach them to the restored entry instead of leaving an orphan.
+            # Deliberately exclude extraction/verify rows: those are deleted,
+            # and their old ids may be reused by a different finding while the
+            # new report is being built.
             "entry_findings": [
                 {"id": f.id, "entry_id": f.extraction_entry_id}
                 for f in session.query(DataQualityFinding)
                 .filter(DataQualityFinding.report_id == r.id,
-                        DataQualityFinding.extraction_entry_id.isnot(None)).all()
+                        DataQualityFinding.extraction_entry_id.isnot(None),
+                        ~DataQualityFinding.source.in_(["extraction", "verify"])).all()
+            ],
+            # Extraction and verify findings are deleted with the old report.
+            # Keep their complete rows as restore evidence for a failed
+            # re-extraction; unlike check findings, they do not survive the
+            # delete and therefore need fresh rows on restore.
+            "restore_findings": [
+                {"id": f.id, "category": f.category,
+                 "target_type": f.target_type, "biomarker": f.biomarker,
+                 "data_point_ids": f.data_point_ids, "source_page": f.source_page,
+                 "extraction_entry_id": f.extraction_entry_id,
+                 "description": f.description, "action": f.action,
+                 "params_json": f.params_json, "source": f.source,
+                 "status": f.status, "created_at": f.created_at}
+                for f in session.query(DataQualityFinding)
+                .filter(DataQualityFinding.report_id == r.id,
+                        DataQualityFinding.source.in_(["extraction", "verify"])).all()
             ],
             "artifacts": [
                 {"category": art.category, "text": art.text,
@@ -792,6 +812,35 @@ def _restore_reports(session, before: dict, hashes: list[str]) -> int:
             if stored.data_point_ids:
                 stored.data_point_ids = _remap_reprocess_dp_ids(
                     stored.data_point_ids, dp_id_by_old_id)
+        # Extraction/verify findings were deleted with the old report, so the
+        # loop above cannot re-link them. Recreate their complete evidence rows
+        # for this failed report only; a successful re-extraction keeps its own
+        # fresh findings and must not resurrect stale ones.
+        for finding in info.get("restore_findings", []):
+            old_entry_id = finding.get("extraction_entry_id")
+            new_entry_id = entry_id_by_old_id.get(old_entry_id)
+            if old_entry_id is not None and new_entry_id is None:
+                continue
+            dp_ids = finding.get("data_point_ids")
+            if dp_ids:
+                dp_ids = _remap_reprocess_dp_ids(dp_ids, dp_id_by_old_id)
+            session.add(DataQualityFinding(
+                patient_id=r.patient_id,
+                report_id=r.id,
+                category=finding["category"],
+                target_type=finding.get("target_type"),
+                biomarker=finding.get("biomarker"),
+                data_point_ids=dp_ids,
+                source_page=finding.get("source_page"),
+                extraction_entry_id=new_entry_id,
+                description=finding["description"],
+                action=finding.get("action"),
+                params_json=finding.get("params_json"),
+                source=finding["source"],
+                status=finding.get("status", "pending"),
+                created_at=finding.get("created_at"),
+            ))
+        session.flush()
         for art in info["artifacts"]:
             session.add(ReportArtifact(
                 report_id=r.id, category=art["category"], text=art["text"],

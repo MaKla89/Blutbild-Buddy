@@ -4879,6 +4879,72 @@ class TestReprocessPdfs(unittest.TestCase):
         self.session.delete(finding)
         self.session.commit()
 
+    def test_failed_reprocess_restores_extraction_and_verify_findings(self):
+        """Failed re-extraction must preserve the old review evidence too.
+
+        Extraction and verify findings are deliberately deleted with the old
+        report.  When extraction fails and the report is restored, their rows
+        must come back with the restored report/entry/data-point identities,
+        rather than disappearing or retaining links to deleted rows.
+        """
+        report, dp, entry = self._seed_review_entry("pending", value=3.0)
+        created_at = datetime(2025, 1, 15, 12, 30)
+        evidence = [
+            ("extraction", "pending", "reprocess extraction evidence"),
+            ("verify", "dismissed", "reprocess verify evidence"),
+        ]
+        for source, status, description in evidence:
+            self.session.add(database.DataQualityFinding(
+                patient_id=self.patient.id, category="value",
+                target_type="extraction_entry", biomarker="A",
+                report_id=report.id, data_point_ids=json.dumps([dp.id]),
+                source_page=1, extraction_entry_id=entry.id,
+                description=description, action="acknowledge",
+                params_json=json.dumps({"unit": "mg/l"}), source=source,
+                status=status, created_at=created_at,
+            ))
+        self.session.commit()
+
+        job = self._run_reprocess(
+            patient_id=self.patient.id,
+            extract_error=RuntimeError("LLM down"),
+        )
+        self.session.expire_all()
+        self.assertEqual(database.get_llm_job(self.session, job.id).status, "error")
+
+        restored_report = self.session.query(database.Report).filter(
+            database.Report.filename == "reproc.pdf").one()
+        restored_dp = self.session.query(database.DataPoint).filter(
+            database.DataPoint.report_id == restored_report.id).one()
+        restored_entry = self.session.query(database.ExtractionEntry).filter(
+            database.ExtractionEntry.report_id == restored_report.id).one()
+        restored = self.session.query(database.DataQualityFinding).filter(
+            database.DataQualityFinding.report_id == restored_report.id,
+            database.DataQualityFinding.source.in_(["extraction", "verify"]),
+        ).all()
+        self.assertEqual(len(restored), 2)
+        by_source = {finding.source: finding for finding in restored}
+        for source, status, description in evidence:
+            finding = by_source[source]
+            self.assertEqual(finding.patient_id, self.patient.id)
+            self.assertEqual(finding.report_id, restored_report.id)
+            self.assertEqual(finding.extraction_entry_id, restored_entry.id)
+            self.assertEqual(json.loads(finding.data_point_ids), [restored_dp.id])
+            self.assertEqual(finding.source_page, 1)
+            self.assertEqual(finding.description, description)
+            self.assertEqual(finding.action, "acknowledge")
+            self.assertEqual(json.loads(finding.params_json), {"unit": "mg/l"})
+            self.assertEqual(finding.status, status)
+            self.assertEqual(finding.created_at, created_at)
+
+        # The shared fixture deletes reports but not findings. Remove the
+        # restored evidence so it cannot leak into the next reprocess test.
+        self.session.query(database.DataQualityFinding).filter(
+            database.DataQualityFinding.report_id == restored_report.id,
+            database.DataQualityFinding.source.in_(["extraction", "verify"]),
+        ).delete(synchronize_session=False)
+        self.session.commit()
+
     def test_reprocess_preserves_confirmed_staged_entry(self):
         """A confirmed staged value is activated again after re-extraction."""
         import streamlit as st
