@@ -140,6 +140,18 @@ def _handle_file_upload(patient_id: int | None = None, upload_key: str | None = 
             st.session_state._pending_queued_count = queued
 
 
+def _editor_revision(rows) -> str:
+    """Return a stable identity for the rows shown by a data editor.
+
+    A global database commit token is too broad for widget keys: an unrelated
+    patient or background-job write would recreate the editor before it could
+    return the user's edit.  The cached query rows are plain namedtuples, so
+    their representation is deterministic and changes when the displayed data
+    actually changes (including row order and disabled state).
+    """
+    return hashlib.sha256(repr(list(rows)).encode("utf-8")).hexdigest()[:16]
+
+
 def _flash(key: str, level: str, text: str):
     """Queue a transient message to be shown on the NEXT completed run.
 

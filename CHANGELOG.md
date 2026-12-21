@@ -45,6 +45,9 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+#### Detail tab measurement enable/disable regression
+- Fixed the Detail tab checkbox no longer reaching `set_data_point_disabled()`: idle application reruns used to commit a zero-row stale-job update, bump the cache token, and recreate the editor before its checkbox event was diffed. Zero-row cleanup commits are avoided now, and the Detail/Mapping editors use a revision of their displayed rows instead of the global token, so unrelated database writes cannot discard an in-flight edit. Disabled measurements remain excluded from risk assessments, chat context, and health summaries.
+
 #### Reports tab reprocess action
 - `_op_reprocess_pdfs()` now checks for processed reports and pending uploads before offering re-extraction, avoiding a misleading “no reports to reprocess” state when the queue contains only unprocessed uploads.
 
@@ -75,7 +78,7 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 - **First `_rerun_requested` check closes the session.** `st.rerun()` raises, so the end-of-`main()` close never ran on that path and the DB connection leaked until GC. Both checks close now.
 - **Stale favorites no longer persist.** `default=` only applies on a widget's first render; a favorite that went stale afterwards survived in the widget state and the diff re-saved it to the DB on every run. The widget key is dropped before render when it holds a stale entry, so the selection re-initialises from the valid list.
 - **All-Values reference columns use one translated label source.** The on-screen matrix hardcoded English `Min`/`Max` row keys while the XLSX export used `t("col_reference_min"/"max")`; both now share the translated labels.
-- **Detail tab editor snapshot is keyed on the cache token.** The enable/disable diff keyed its snapshot on the report id alone, so an external DB change (a job disabling a value, a reprocess) desynced the widget copy from the freshly-queried rows. Editor + snapshot carry the cache token now, like the Mapping tab.
+- **Detail tab editor snapshot is keyed on the displayed-row revision.** The enable/disable diff keyed its snapshot on the report id alone, so an external DB change (a job disabling a value, a reprocess) desynced the widget copy from the freshly-queried rows. Editor + snapshot now use the row revision, which also preserves an in-flight checkbox event across unrelated commits.
 - **Delete-patient clears every patient picker.** All patient-scoped picker keys (`_rename_patient_select`, `_profile_patient_select`, `_merge_source`, `_merge_target`, …) are popped after a delete, not just the delete picker's. (Streamlit 1.58 self-heals a selectbox whose state value left the options — verified by probe — so this is defensive hygiene.)
 - **Reports tab counts are patient-scoped.** The per-report data-point/artifact counts grouped over the whole tables on every rerun; they filter on the patient's report ids now.
 - **Reprocess dialog queues its flash via `_flash`.** A direct `st.session_state._flash_reprocess_pdfs = [...]` assignment overwrote any message already queued for that key.
@@ -86,8 +89,8 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 ### Tests
 
 - New regression coverage: tab-bar position stability on job start, acknowledge-finding correction form (renders form, not fix button; applies and dismisses; rejects a range typed into a value cell), machine findings showing both action paths, stale post-rename `set_unit` reporting, unit-qualified variant extraction in both phases, and the two-level Trends picker (multi-variant grouping, no sub-picker for single-variant markers).
-- New UI-audit regression coverage: rename field follows the picker, stale favorite dropped from the widget, both `_rerun_requested` checks close the session, chat delete dialog owns its session, patient-scoped report counts, translated All-Values ref labels, cache-token-keyed Detail editor, token-based `cache_token()` (no ORM session, still invalidates on writes), and the dead-code removals.
-- Added regression coverage for deduplicating linked review entries/findings/data points and grouping multiple values sharing one finding. Full verification: **592 tests, 0 failures, 3 skipped** in both test orders.
+- New UI-audit regression coverage: rename field follows the picker, stale favorite dropped from the widget, both `_rerun_requested` checks close the session, chat delete dialog owns its session, patient-scoped report counts, translated All-Values ref labels, content-revision-keyed Detail editor, token-based `cache_token()` (no ORM session, still invalidates on writes), and the dead-code removals.
+- Added regression coverage for the idle cleanup token, the actual Detail checkbox write path across an unrelated commit, deduplicating linked review entries/findings/data points, and grouping multiple values sharing one finding. Full verification: **594 tests, 0 failures, 3 skipped** in both test orders.
 - The merged PRs #1–#6 brought ~626 lines of new test coverage (German number parsing, trend-alarm rule, risk dedup ordering, reprocess hash keying, merge re-homing, upload collision handling, finding ownership).
 
 ---

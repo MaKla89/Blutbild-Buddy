@@ -3528,6 +3528,11 @@ def mark_stale_llm_jobs_interrupted(session: SASession, exclude_ids=None) -> int
     marked interrupted (Streamlit re-runs the script on every interaction,
     so this runs while jobs are legitimately running). Returns the number of
     affected rows.
+
+    Usually there are no stale rows.  A zero-row update must not be committed:
+    every SQLAlchemy commit triggers the ``after_commit`` hook, and incrementing
+    ``commit_version`` would invalidate token-keyed editors before they can
+    process the user's widget edit.
     """
     now = datetime.utcnow()
     q = session.query(LlmJob).filter(LlmJob.status.in_(["pending", "running"]))
@@ -3537,7 +3542,10 @@ def mark_stale_llm_jobs_interrupted(session: SASession, exclude_ids=None) -> int
         {LlmJob.status: "interrupted", LlmJob.finished_at: now},
         synchronize_session=False,
     )
-    session.commit()
+    if result:
+        session.commit()
+    else:
+        session.rollback()
     return result
 
 

@@ -10658,16 +10658,71 @@ class TestUiBehaviourAppTest(unittest.TestCase):
         self.session.commit()
         self.assertNotEqual(queries.cache_token(), before)
 
-    def test_detail_editor_snapshot_is_keyed_on_cache_token(self):
-        """The Detail tab's enable/disable diff keyed its snapshot on the
-        report id alone, so an external DB change (a job disabling a value,
-        a reprocess) desynced the widget copy from the freshly-queried rows.
-        Editor + snapshot carry the cache token now, like the Mapping tab."""
+    def test_idle_stale_job_cleanup_preserves_cache_token(self):
+        """An idle rerun must not look like a database write to the UI.
+
+        ``mark_stale_llm_jobs_interrupted`` runs before every render.  A
+        zero-row update used to be committed anyway, bumping ``commit_version``
+        and changing the token-keyed Detail editor before its checkbox event
+        could be diffed.
+        """
+        from ui import queries
+
+        self._seed_patient(reports=0)
+        before = queries.cache_token()
+        with database.get_session() as session:
+            self.assertEqual(database.mark_stale_llm_jobs_interrupted(session), 0)
+        self.assertEqual(queries.cache_token(), before)
+
+    def test_detail_editor_snapshot_is_keyed_on_row_revision(self):
+        """The Detail editor must rebuild for changes to its own rows, but not
+        for an unrelated database commit.  A content revision preserves both
+        the external-change invalidation and the in-flight widget edit."""
         from pathlib import Path
         src = Path("ui/tabs/detail.py").read_text(encoding="utf-8")
-        self.assertIn('_token = queries.cache_token()', src)
-        self.assertIn('snap_key = f"dp_snapshot_{selected_report.id}_{_token}"', src)
-        self.assertIn('key=f"dp_editor_{selected_report.id}_{_token}"', src)
+        self.assertIn('_revision = _editor_revision(dps_detail)', src)
+        self.assertIn('snap_key = f"dp_snapshot_{selected_report.id}_{_revision}"', src)
+        self.assertIn('key=f"dp_editor_{selected_report.id}_{_revision}"', src)
+        self.assertNotIn('key=f"dp_editor_{selected_report.id}_{_token}"', src)
+
+    def test_detail_active_checkbox_reaches_database(self):
+        """Drive the real data editor through AppTest's widget-state protocol.
+
+        AppTest does not expose data-editor edits through ``at.dataframe``;
+        its proto contains the original arrow data, not the edited return
+        value.  Sending an edited row through the same widget-state protocol
+        used by the frontend therefore tests the actual Detail diff/write
+        path rather than just the presence of the editor.  An unrelated commit
+        is made before the edit rerun to ensure it cannot invalidate the edit.
+        """
+        patient = self._seed_patient(
+            reports=1, markers=(("CRP", "mg/l", 0.0, 5.0),))
+        dp = self.session.query(database.DataPoint).filter(
+            database.DataPoint.report_id == patient.reports[0].id).one()
+        at = self._run_app()
+        self._assert_clean(at)
+        editor = next(
+            element for element in at.dataframe
+            if (element.key or "").startswith("dp_editor_")
+        )
+        # A write outside this report used to change the global editor key and
+        # lose the checkbox event before Detail could diff it.
+        with database.get_session() as other_session:
+            other_session.add(database.Patient(
+                name="Unrelated", name_normalized="Unrelated"))
+            other_session.commit()
+        active_column = list(editor.value.columns)[-1]
+        states = at._tree.get_widget_states()
+        edited = states.widgets.add()
+        edited.id = editor.proto.id
+        edited.string_value = json.dumps({
+            "edited_rows": {"0": {active_column: False}},
+            "added_rows": [], "deleted_rows": [],
+        })
+        at._run(states, timeout=120)
+        self._assert_clean(at)
+        self.session.expire_all()
+        self.assertTrue(self.session.get(database.DataPoint, dp.id).is_disabled)
 
 
 class TestPatientIsolation(unittest.TestCase):

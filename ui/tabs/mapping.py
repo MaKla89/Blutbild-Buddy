@@ -26,7 +26,7 @@ from database import (
 )
 from translations import t
 from ui import queries
-from ui.helpers import _flash, _job_button, _show_flash
+from ui.helpers import _editor_revision, _flash, _job_button, _show_flash
 
 
 def _unregistered_markers(names, registry: dict) -> list[str]:
@@ -1009,18 +1009,22 @@ def render_mapping_tab(session, patient, patient_reports):
         #    which records the old name as a registry ALIAS so the next
         #    extraction resolves to the corrected name on its own. A per-row
         #    rename has no such anchor and the next reprocess would undo it.
-        # The editor and its snapshot are keyed on the cache token, so a
-        # committed edit changes the key and the widget is rebuilt from the
-        # freshly-queried df_mapping (DB truth: normalized unit spelling, the
-        # '✏️' badge, recomputed range). Without this, the widget would keep its
-        # own copy of the user's raw input and diff against a stale snapshot
-        # forever — re-applying the same edit each rerun, and for a REJECTED
-        # edit (bad unit, range typed into the value cell) re-rejecting it on
-        # every rerun in an endless warning loop. Keying on the token makes the
-        # rejected input disappear and the reason show once.
-        token = queries.cache_token()
-        editor_key = f"mapping_editor_{patient.id}_{selected_report_id}_{token}"
-        snap_key = f"mapping_snapshot_{patient.id}_{selected_report_id}_{token}"
+        # Key the editor and its snapshot by the actual rows, not by the global
+        # cache token.  An unrelated database commit must not recreate the
+        # widget and discard an edit in flight.  A committed edit changes the
+        # row revision, so the widget is rebuilt from DB truth (normalized unit
+        # spelling, the '✏️' badge, recomputed range).  A rejected edit has no
+        # row change; the reset counter below explicitly rebuilds it so the
+        # invalid input does not produce the same warning on every rerun.
+        _revision = _editor_revision(dp_results)
+        _reset_key = f"mapping_editor_reset_{patient.id}_{selected_report_id}"
+        _reset = st.session_state.get(_reset_key, 0)
+        editor_key = (
+            f"mapping_editor_{patient.id}_{selected_report_id}_{_revision}_{_reset}"
+        )
+        snap_key = (
+            f"mapping_snapshot_{patient.id}_{selected_report_id}_{_revision}_{_reset}"
+        )
         _show_flash("mapping_edit")
         st.caption(t("caption_edit_values"))
 
@@ -1084,11 +1088,18 @@ def render_mapping_tab(session, patient, patient_reports):
                     applied += 1
                 elif outcome["status"] == "skipped":
                     rejected += 1
-                    # Rendered directly, not queued: when nothing at all was
-                    # applied we do NOT rerun, so a queued message would sit
-                    # until some unrelated interaction.
-                    st.warning(t("msg_edit_rejected", name=dp.canonical_name,
-                                 detail=outcome["detail"]))
+                    # No DB row changed, so the content revision cannot reset
+                    # the rejected input by itself.  Bump the local reset key
+                    # and queue the warning for the following run; otherwise
+                    # the same invalid widget state would be rejected again on
+                    # every unrelated rerun.
+                    st.session_state[_reset_key] = _reset + 1
+                    _flash(
+                        "mapping_edit", "warning",
+                        t("msg_edit_rejected", name=dp.canonical_name,
+                          detail=outcome["detail"]),
+                    )
+                    st.session_state._rerun_requested = True
             if applied:
                 # One rebuild for the whole batch: refreshing per row would
                 # re-run detection N times, and the flags are derived data
@@ -1097,9 +1108,9 @@ def render_mapping_tab(session, patient, patient_reports):
                 plural = "e" if applied > 1 else ""
                 _flash("mapping_edit", "success",
                        t("msg_edits_applied", count=applied, plural=plural))
-                # The commit bumped the cache token, so the rerun rebuilds the
-                # editor from DB truth and the user's raw input is replaced by
-                # the stored (normalized) form.
+                # The committed edit changes the row revision, so the rerun
+                # rebuilds the editor from DB truth and the user's raw input is
+                # replaced by the stored (normalized) form.
                 st.session_state._rerun_requested = True
 
         # --- Rename section ---

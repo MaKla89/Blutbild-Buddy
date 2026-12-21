@@ -11,7 +11,7 @@ from analyzer import refresh_patient_risk_flags
 from database import ReportArtifact, set_data_point_disabled, set_report_artifact_disabled
 from translations import t, _get_lang
 from ui import queries
-from ui.helpers import _flash, _show_flash
+from ui.helpers import _editor_revision, _flash, _show_flash
 
 
 # Friendly label + icon per artifact category (the extractor's free-form labels).
@@ -119,24 +119,19 @@ def render_detail_tab(session, patient, patient_reports):
                 rows[-1][c_active] = not dp.is_disabled
             df = pd.DataFrame(rows)
 
-            # Snapshot of the enabled state from the previous run, keyed by
-            # report id AND cache token (same pattern as the Mapping tab).
-            # The data_editor widget keeps its own copy of the table across
-            # reruns, so diffing its output against this snapshot yields
-            # exactly the rows the user flipped — but ONLY while both belong
-            # to the same DB state. The token half is what keeps the diff
-            # honest: any DB change (this tab's own toggle, a job disabling
-            # a value, a reprocess replacing the rows) changes the token, so
-            # editor and snapshot are rebuilt from the freshly-queried rows
-            # instead of replaying a stale widget copy against data that no
-            # longer exists.
-            _token = queries.cache_token()
-            snap_key = f"dp_snapshot_{selected_report.id}_{_token}"
+            # Snapshot of the enabled state from the previous run.  Key both
+            # widgets by a revision of THIS report's rows, not by the global
+            # database cache token: an unrelated commit must not recreate the
+            # editor and discard the checkbox event before the diff below.
+            # A real change to any displayed row (including is_disabled)
+            # changes the revision and rebuilds both widgets from DB truth.
+            _revision = _editor_revision(dps_detail)
+            snap_key = f"dp_snapshot_{selected_report.id}_{_revision}"
             prev_enabled = st.session_state.get(snap_key)
 
             editor_df = st.data_editor(
                 df,
-                key=f"dp_editor_{selected_report.id}_{_token}",
+                key=f"dp_editor_{selected_report.id}_{_revision}",
                 hide_index=True,
                 num_rows="fixed",
                 column_config={
