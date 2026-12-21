@@ -184,6 +184,11 @@ class Report(Base):
     data_points = relationship("DataPoint", back_populates="report", cascade="all, delete-orphan")
     risk_flags = relationship("RiskFlag", back_populates="report", cascade="all, delete-orphan")
     artifacts = relationship("ReportArtifact", back_populates="report", cascade="all, delete-orphan")
+    # Phase 3 review records go with their report on an ORM delete (bulk
+    # deletes — reprocess, delete_patient — remove them explicitly instead).
+    extraction_entries = relationship(
+        "ExtractionEntry", back_populates="report", cascade="all, delete-orphan"
+    )
 
     def __repr__(self):
         return f"<Report {self.id}: {self.filename}>"
@@ -466,6 +471,11 @@ class DataQualityFinding(Base):
     # of guessing which column was misread. NULL for the on-demand check (which
     # reasons over stored data, not a page) and for report-level findings.
     source_page = Column(Integer, nullable=True)
+    # Links the finding to the Phase 3 review entry it concerns (set when the
+    # finding targets exactly one extraction entry; NULL otherwise). The
+    # Mapping tab uses it to show raw + parsed values beside the finding
+    # instead of only the activated data point.
+    extraction_entry_id = Column(Integer, ForeignKey("extraction_entries.id"), nullable=True, index=True)
     description = Column(Text, nullable=False)  # human-readable explanation (translated at creation)
     action = Column(String(50), nullable=True)  # machine-applicable fix, e.g. set_ref_range | set_unit | disable_value | registry_ref_range | ...
     params_json = Column(Text, nullable=True)  # JSON params for the fix (e.g. {"low":..,"high":..,"unit":..})
@@ -480,6 +490,87 @@ class DataQualityFinding(Base):
 
     def __repr__(self):
         return f"<DataQualityFinding {self.id} {self.category}/{self.target_type} {self.status}>"
+
+
+class ExtractionEntry(Base):
+    """One extracted lab entry in the Phase 3 staged-review pipeline.
+
+    Phase 2 stores the review seed on the active DataPoint itself
+    (``entry_uid`` / ``needs_review`` / ``confidence`` / ``value_raw``).
+    Phase 3 moves extraction into a staging area: every extracted entry gets
+    ITS OWN row here with a stable identity, the raw and parsed reading, the
+    source location and a review status. Nothing becomes an active DataPoint
+    until the user confirms it (steps 3.2/3.3); pending and rejected entries
+    are excluded from every chart, risk analysis, summary, chat and export.
+
+    ``review_status``:
+      pending   — extracted, awaiting the user's Confirm / Correct / Reject
+      confirmed — user confirmed the reading (active DataPoint linked)
+      corrected — user corrected the reading, then confirmed
+      rejected  — user rejected the reading (no active DataPoint)
+      legacy    — active measurement that was never individually confirmed by
+                  the user: either migrated from a pre-Phase-3 DataPoint or
+                  projected by ``backfill_extraction_entries`` for a
+                  pipeline-activated row
+
+    ``entry_uid`` is the same stable identity Phase 2 put on DataPoint
+    (``{report_id}:{page_index}:{entry_position}``); rows without one get a
+    synthetic ``{report_id}:dp:{data_point_id}`` id. The pair
+    (report_id, entry_uid) is unique.
+
+    ``activated_data_point_id`` links the entry to the measurement it
+    produced — NULL while the entry is still pending or was rejected.
+    ``DataQualityFinding.extraction_entry_id`` links a finding to the entry
+    it concerns.
+    """
+    __tablename__ = "extraction_entries"
+    __table_args__ = (
+        UniqueConstraint("report_id", "entry_uid", name="uq_extraction_entry_uid"),
+    )
+
+    id = Column(Integer, primary_key=True)
+    # Every write is patient-scoped, like every other patient-keyed table
+    # (merge/delete handle this table explicitly; SQLite does not enforce FKs).
+    patient_id = Column(Integer, ForeignKey("patients.id"), nullable=False, index=True)
+    report_id = Column(Integer, ForeignKey("reports.id"), nullable=False, index=True)
+    # Stable identity — see the class docstring for the format.
+    entry_uid = Column(String(120), nullable=False, index=True)
+    # Source location: 0-based page index + entry position within that page.
+    # NULL for legacy rows whose identity predates the column-aware pipeline.
+    page_idx = Column(Integer, nullable=True)
+    position = Column(Integer, nullable=True)
+    # Which measurement series the entry belongs to (multi-column reports).
+    column_index = Column(Integer, nullable=True)
+    result_date = Column(DateTime, nullable=True)
+    column_label = Column(String(120), nullable=True)
+    # Verbatim PDF spelling + resolved canonical name (NULL until resolved).
+    original_name = Column(String(255), nullable=True)
+    canonical_name = Column(String(255), nullable=True, index=True)
+    # Raw reading exactly as printed + the parsed values.
+    value_raw = Column(String(120), nullable=True)
+    value = Column(Float, nullable=True)
+    unit = Column(String(100), nullable=True)
+    ref_low = Column(Float, nullable=True)
+    ref_high = Column(Float, nullable=True)
+    # The model's self-reported confidence (0..1); NULL = unknown, NOT clean.
+    confidence = Column(Float, nullable=True)
+    # pending | confirmed | corrected | rejected | legacy — see docstring.
+    review_status = Column(String(20), nullable=False, default="pending", index=True)
+    # Short machine key naming why the entry is pending ("low_confidence",
+    # "malformed_value", …) — carried over from DataPoint.review_reason.
+    review_reason = Column(String(60), nullable=True)
+    reviewed_at = Column(DateTime, nullable=True)
+    # The activated measurement this entry produced (NULL while pending or
+    # rejected). ORM deletes of a report cascade to its entries; bulk deletes
+    # (reprocess, delete_patient) remove them explicitly.
+    activated_data_point_id = Column(Integer, ForeignKey("data_points.id"), nullable=True, index=True)
+    created_at = Column(DateTime, default=datetime.utcnow)
+
+    report = relationship("Report", back_populates="extraction_entries")
+    activated_data_point = relationship("DataPoint")
+
+    def __repr__(self):
+        return f"<ExtractionEntry {self.entry_uid} {self.review_status}>"
 
 
 class ChatConversation(Base):
@@ -580,6 +671,7 @@ def init_db():
     _migrate_data_point_corrected(engine)
     _migrate_biomarker_info_unit(engine)
     _migrate_data_point_review(engine)
+    _migrate_extraction_entries(engine)
     # Invalidate the registry cache — init_db() may have pointed the engine
     # at a different DB file (tests create several temp DBs per process).
     _registry_cache_invalidate()
@@ -718,6 +810,149 @@ def _migrate_data_point_review(engine):
             conn.execute(text(ddl))
         conn.execute(text("CREATE INDEX IF NOT EXISTS ix_data_points_entry_uid ON data_points (entry_uid)"))
         conn.commit()
+
+
+def _parse_entry_uid(uid: str | None) -> tuple[int | None, int | None]:
+    """Split ``{report_id}:{page}:{position}`` into (page, position).
+
+    Synthetic legacy ids (``{report_id}:dp:{data_point_id}``) and malformed
+    values yield (None, None) — the source location is simply unknown.
+    """
+    if not uid:
+        return None, None
+    parts = uid.split(":")
+    if len(parts) == 3 and parts[1].isdigit() and parts[2].isdigit():
+        return int(parts[1]), int(parts[2])
+    return None, None
+
+
+def backfill_extraction_entries(session: SASession, patient_id: int | None = None,
+                                report_ids: list[int] | None = None) -> int:
+    """Project every active DataPoint that lacks a review record into
+    ``extraction_entries`` (Phase 3.1 migration + ongoing projection).
+
+    Idempotent: a DataPoint that already has an entry (matched by
+    ``activated_data_point_id`` or by (report_id, entry_uid)) is skipped, so
+    calling this after every extraction and reprocess is safe. Clean rows
+    become "legacy" (active, never individually user-confirmed); quarantined
+    rows (``needs_review``) become "pending" with their quarantine reason —
+    the review gate can then pick them up instead of leaving them
+    half-active. Step 3.2 replaces this projection with real staging
+    entries written by the extractor; the backfill then only fills gaps.
+
+    Returns the number of entries created.
+    """
+    q = session.query(DataPoint).join(Report, DataPoint.report_id == Report.id)
+    if patient_id is not None:
+        q = q.filter(Report.patient_id == patient_id)
+    if report_ids is not None:
+        q = q.filter(DataPoint.report_id.in_(report_ids))
+    # Prefetch the existing links once instead of one existence query per row.
+    eq = session.query(ExtractionEntry)
+    if patient_id is not None:
+        eq = eq.filter(ExtractionEntry.patient_id == patient_id)
+    if report_ids is not None:
+        eq = eq.filter(ExtractionEntry.report_id.in_(report_ids))
+    entries = eq.all()
+    linked_dp_ids = {
+        e.activated_data_point_id for e in entries
+        if e.activated_data_point_id is not None
+    }
+    known_uids = {(e.report_id, e.entry_uid) for e in entries}
+    created = 0
+    for dp in q.all():
+        if dp.id in linked_dp_ids:
+            continue
+        if dp.entry_uid and (dp.report_id, dp.entry_uid) in known_uids:
+            continue
+        uid = dp.entry_uid or f"{dp.report_id}:dp:{dp.id}"
+        page_idx, position = _parse_entry_uid(dp.entry_uid)
+        session.add(ExtractionEntry(
+            patient_id=dp.report.patient_id,
+            report_id=dp.report_id,
+            entry_uid=uid,
+            page_idx=page_idx,
+            position=position,
+            result_date=dp.result_date,
+            column_label=dp.column_label,
+            original_name=dp.original_name,
+            canonical_name=dp.canonical_name,
+            value_raw=dp.value_raw,
+            value=dp.value,
+            unit=dp.unit,
+            ref_low=dp.ref_low,
+            ref_high=dp.ref_high,
+            confidence=dp.confidence,
+            review_status="pending" if dp.needs_review else "legacy",
+            review_reason=dp.review_reason,
+            activated_data_point_id=dp.id,
+        ))
+        created += 1
+    return created
+
+
+def backfill_finding_entry_links(session: SASession, patient_id: int | None = None) -> int:
+    """Link existing findings to their review entry where unambiguous.
+
+    A finding whose ``data_point_ids`` JSON names exactly ONE data point gets
+    that point's entry id in ``extraction_entry_id``. Multi-point and
+    report-level findings stay NULL — their scope is genuinely ambiguous.
+    Idempotent; only findings with a NULL link are considered. Returns the
+    number of links created.
+    """
+    q = session.query(DataQualityFinding).filter(
+        DataQualityFinding.extraction_entry_id.is_(None),
+        DataQualityFinding.data_point_ids.isnot(None),
+    )
+    if patient_id is not None:
+        q = q.filter(DataQualityFinding.patient_id == patient_id)
+    linked = 0
+    for f in q.all():
+        try:
+            ids = json.loads(f.data_point_ids)
+        except (json.JSONDecodeError, TypeError):
+            continue
+        if not isinstance(ids, list) or len(ids) != 1:
+            continue
+        row = session.query(ExtractionEntry.id).filter(
+            ExtractionEntry.activated_data_point_id == ids[0]).first()
+        if row is None:
+            continue
+        f.extraction_entry_id = row[0]
+        linked += 1
+    return linked
+
+
+def _migrate_extraction_entries(engine):
+    """Create the extraction_entries staging table and link findings (Phase 3.1).
+
+    Fresh DBs get the table from ``Base.metadata.create_all``; existing DBs
+    need the explicit create below (same pattern as the chat/artifact tables).
+    Also adds ``data_quality_findings.extraction_entry_id`` — nullable, so
+    every pre-existing finding is unaffected — and backfills one review record
+    per existing measurement: clean rows as "legacy", quarantined rows as
+    "pending". The backfill is idempotent and also runs after extractions and
+    reprocess restores, so it doubles as the ongoing projection helper.
+    """
+    inspector = inspect(engine)
+    if "extraction_entries" not in inspector.get_table_names():
+        ExtractionEntry.__table__.create(engine)
+    finding_columns = [c["name"] for c in inspector.get_columns("data_quality_findings")]
+    with engine.connect() as conn:
+        if "extraction_entry_id" not in finding_columns:
+            conn.execute(text(
+                "ALTER TABLE data_quality_findings ADD COLUMN extraction_entry_id INTEGER"))
+            conn.execute(text(
+                "CREATE INDEX IF NOT EXISTS ix_data_quality_findings_extraction_entry_id "
+                "ON data_quality_findings (extraction_entry_id)"))
+        conn.commit()
+    session = _get_session_local()()
+    try:
+        backfill_extraction_entries(session)
+        backfill_finding_entry_links(session)
+        session.commit()
+    finally:
+        session.close()
 
 
 def _migrate_biomarker_registry(engine):
@@ -2103,8 +2338,8 @@ def merge_patients(session: SASession, source_patient_id: int, target_patient_id
 
     Moves all reports (and their data points + risk flags) from source to target,
     re-points every other patient-keyed row (summaries, biomarker info, chats,
-    pending uploads, data-quality findings, LLM jobs) onto the target, then
-    deletes the source patient row.
+    pending uploads, data-quality findings, extraction entries, LLM jobs) onto
+    the target, then deletes the source patient row.
 
     Active jobs are refused because their workers retain the original patient
     ID in ``params_json``; rebinding only the denormalized column would not make
@@ -2191,7 +2426,7 @@ def merge_patients(session: SASession, source_patient_id: int, target_patient_id
     # ("process all" would extract them into the wrong person), its data-quality
     # findings and its job history. Findings keep their report/data-point ids,
     # which stay valid because the reports above were moved in place.
-    for model in (PendingUpload, DataQualityFinding, LlmJob):
+    for model in (PendingUpload, DataQualityFinding, LlmJob, ExtractionEntry):
         session.query(model).filter(model.patient_id == source_patient_id).update(
             {model.patient_id: target_patient_id}, synchronize_session="fetch")
 
@@ -2238,7 +2473,8 @@ def delete_patient(session: SASession, patient_id: int, delete_pdf_files: bool =
       reports → data_points, risk_flags, report_artifacts (bulk deletes do NOT
       apply ORM cascades, so the children are deleted by report id first),
       patient_summaries, biomarker_infos, data_quality_findings,
-      chat_conversations (+ messages), pending_uploads, llm_jobs.
+      extraction_entries, chat_conversations (+ messages), pending_uploads,
+      llm_jobs.
 
     ``delete_pdf_files`` additionally removes the patient's PDFs from
     ``REPORTS_DIR``. Off by default: the file may be shared with another patient
@@ -2278,6 +2514,7 @@ def delete_patient(session: SASession, patient_id: int, delete_pdf_files: bool =
         "risk_flags": 0, "data_points": 0, "artifacts": 0, "findings": 0,
         "chat_messages": 0, "chat_conversations": 0, "summaries": 0,
         "biomarker_infos": 0, "pending_uploads": 0, "llm_jobs": 0, "reports": 0,
+        "extraction_entries": 0,
     }
 
     def _delete(q, key):
@@ -2292,6 +2529,10 @@ def delete_patient(session: SASession, patient_id: int, delete_pdf_files: bool =
     # an accepted fix targeting dead rows could never be applied anyway.
     _delete(session.query(DataQualityFinding).filter(
         DataQualityFinding.patient_id == patient_id), "findings")
+    # Review records reference the same reports/data points (and findings link
+    # to them) — they cannot outlive the patient either.
+    _delete(session.query(ExtractionEntry).filter(
+        ExtractionEntry.patient_id == patient_id), "extraction_entries")
     # Chat messages go with their conversations — the ORM cascade covers this for
     # a Patient delete, but the explicit conversation delete keeps the count
     # honest and works regardless of cascade configuration.

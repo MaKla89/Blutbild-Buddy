@@ -915,7 +915,20 @@ def _job_reprocess_pdfs(session, cfg, lang, params):
     if targets:
         report_ids = [before["reports"][h]["id"] for h in targets]
         if report_ids:
-            from database import PatientSummary, RiskFlag
+            from database import PatientSummary, RiskFlag, ExtractionEntry
+            # Phase 3 review records reference the reports/data points being
+            # deleted. Findings linked to those entries keep their row but lose
+            # the link — the backfill below re-projects fresh entries with new
+            # ids, and a stale link would point at a deleted row. The link
+            # must be nulled BEFORE the entries are deleted (the subquery
+            # reads them).
+            session.query(DataQualityFinding).filter(
+                DataQualityFinding.extraction_entry_id.in_(
+                    session.query(ExtractionEntry.id).filter(
+                        ExtractionEntry.report_id.in_(report_ids)))).update(
+                {DataQualityFinding.extraction_entry_id: None}, synchronize_session=False)
+            session.query(ExtractionEntry).filter(
+                ExtractionEntry.report_id.in_(report_ids)).delete(synchronize_session=False)
             session.query(RiskFlag).filter(RiskFlag.report_id.in_(report_ids)).delete()
             session.query(DataPoint).filter(DataPoint.report_id.in_(report_ids)).delete()
             session.query(ReportArtifact).filter(ReportArtifact.report_id.in_(report_ids)).delete()
@@ -972,6 +985,13 @@ def _job_reprocess_pdfs(session, cfg, lang, params):
     processed_hashes = [target_by_name[fn] for fn in processed if fn in target_by_name]
     failed = [h for h in targets if h not in processed_hashes]
     restored_reports = _restore_reports(session, before, failed) if failed else 0
+    # Re-project the Phase 3 review records for every data point that now
+    # exists — restored rows as well as freshly re-extracted ones
+    # (process_new_pdfs already backfilled the latter; the backfill is
+    # idempotent, so one patient-wide pass covers both).
+    from database import backfill_extraction_entries
+    backfill_extraction_entries(session, patient_id=patient_id)
+    session.commit()
 
     # Re-attribute any report whose LLM-extracted patient name resolved to a
     # different (or new) patient — the PDF's previous attribution wins, so a

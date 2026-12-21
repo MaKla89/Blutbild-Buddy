@@ -14,7 +14,7 @@ from config import (
 from database import (
     Report, DataPoint, Patient, ReportArtifact, DataQualityFinding, PendingUpload,
     get_or_create_patient, _canonical_base, get_registry,
-    list_pending_uploads, remove_pending_upload,
+    list_pending_uploads, remove_pending_upload, backfill_extraction_entries,
 )
 from pdf_processor import pdf_to_base64_jpeg, file_hash
 from llm_client import (
@@ -1206,5 +1206,13 @@ def process_new_pdfs(session: SASession, progress_callback=None, dpi: int | None
             # never fail the whole run for it.
             session.rollback()
             errors.append(f"Normalization: {exc}")
+
+    # Phase 3.1: project a review record for every active data point that does
+    # not have one yet (idempotent). Step 3.2 replaces this direct-to-active
+    # write with staging entries; until then every extraction keeps the
+    # review-record projection complete.
+    if patient_id is not None:
+        backfill_extraction_entries(session, patient_id=patient_id)
+        session.commit()
 
     return processed, errors

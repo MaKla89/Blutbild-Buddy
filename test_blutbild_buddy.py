@@ -4783,6 +4783,56 @@ class TestReprocessPdfs(unittest.TestCase):
         # Result text carries the before/after diff summary.
         self.assertIn("neu extrahiert", stored.result_text or "")
 
+    def test_reprocess_restores_review_entries(self):
+        """A failed reprocess must bring the Phase 3 review records back too.
+
+        The reprocess deletes the old reports' extraction entries up front
+        (they reference rows that are about to disappear); the snapshot
+        restore puts the data points back, and the idempotent backfill
+        re-projects the entries — re-linked to the restored rows' fresh
+        ids. A finding linked to a deleted entry must not keep a dangling
+        link either.
+        """
+        report = self.session.query(database.Report).filter(
+            database.Report.filename == "reproc.pdf").one()
+        dp = self.session.query(database.DataPoint).filter(
+            database.DataPoint.report_id == report.id).one()
+        database.backfill_extraction_entries(self.session, patient_id=self.patient.id)
+        self.session.commit()
+        entry = self.session.query(database.ExtractionEntry).one()
+        finding = database.DataQualityFinding(
+            patient_id=self.patient.id, category="value", target_type="data_point",
+            biomarker="A", report_id=report.id,
+            data_point_ids=json.dumps([dp.id]), description="x",
+            source="check", extraction_entry_id=entry.id)
+        self.session.add(finding)
+        self.session.commit()
+        job = self._run_reprocess(patient_id=self.patient.id,
+                                  extract_error=RuntimeError("LLM down"))
+        self.session.expire_all()
+        stored = database.get_llm_job(self.session, job.id)
+        self.assertEqual(stored.status, "error")
+        # The report was restored — and so was its review record, re-linked
+        # to the restored data point (which has a fresh rowid).
+        reports = self.session.query(database.Report).filter(
+            database.Report.filename == "reproc.pdf").all()
+        self.assertEqual(len(reports), 1)
+        dps = self.session.query(database.DataPoint).filter(
+            database.DataPoint.report_id == reports[0].id).all()
+        self.assertEqual(len(dps), 1)
+        entries = self.session.query(database.ExtractionEntry).all()
+        self.assertEqual(len(entries), 1)
+        self.assertEqual(entries[0].activated_data_point_id, dps[0].id)
+        self.assertEqual(entries[0].report_id, reports[0].id)
+        self.assertEqual(entries[0].patient_id, self.patient.id)
+        # The finding survived (source="check") but its link was cleared.
+        self.session.refresh(finding)
+        self.assertIsNone(finding.extraction_entry_id)
+        # Clean up the finding so it cannot leak into the next test (the
+        # shared setUp deletes reports, not check-source findings).
+        self.session.delete(finding)
+        self.session.commit()
+
     def test_reprocess_pins_patient(self):
         """A divergent LLM patient-name answer must not fork a new patient."""
         job = self._run_reprocess(patient_name="OtherPatient",
@@ -8450,6 +8500,153 @@ class TestVerifyExtraction(unittest.TestCase):
         self.assertEqual(kept[0].action, "swap_value_ref_range")
 
 
+class TestExtractionEntryStaging(unittest.TestCase):
+    """Phase 3.1 — the extraction_entries staging/review data model.
+
+    Covers the backfill projection (existing measurements migrate as
+    confirmed/legacy, quarantined rows as pending), finding links,
+    idempotency, patient scoping, and the merge/delete lifecycle of the new
+    rows. The reprocess restore path is covered in TestReprocessPdfs.
+    """
+
+    def setUp(self):
+        self.session = _fresh_db(f"entries_{self._testMethodName}.db")
+        self.patient = database.get_or_create_patient(self.session, "EntriesPat")
+        self.report = database.Report(
+            patient_id=self.patient.id, filename="entries.pdf",
+            file_hash=f"entries_hash_{self._testMethodName}",
+            report_date=datetime(2025, 1, 1),
+        )
+        self.session.add(self.report)
+        self.session.flush()
+
+    def tearDown(self):
+        self.session.close()
+
+    def _add_dp(self, **kw):
+        defaults = dict(report_id=self.report.id, canonical_name="H\u00e4moglobin",
+                        original_name="H\u00e4moglobin", value=15.0, unit="g/dl",
+                        ref_low=14.0, ref_high=18.0)
+        defaults.update(kw)
+        dp = database.DataPoint(**defaults)
+        self.session.add(dp)
+        self.session.commit()
+        return dp
+
+    def test_backfill_projects_legacy_entries(self):
+        dp_with_uid = self._add_dp(entry_uid=f"{self.report.id}:0:0",
+                                   value_raw="15,0", confidence=0.9)
+        dp_legacy = self._add_dp(canonical_name="CRP", original_name="CRP",
+                                 value=5.2, unit="mg/l", ref_low=None, ref_high=8.0)
+        created = database.backfill_extraction_entries(self.session)
+        self.assertEqual(created, 2)
+        self.session.commit()
+        entries = self.session.query(database.ExtractionEntry).order_by(
+            database.ExtractionEntry.id).all()
+        self.assertEqual(len(entries), 2)
+        e1, e2 = entries
+        # Stable identity + parsed source location.
+        self.assertEqual(e1.entry_uid, f"{self.report.id}:0:0")
+        self.assertEqual((e1.page_idx, e1.position), (0, 0))
+        # Raw + parsed values, confidence and names carried over.
+        self.assertEqual(e1.value_raw, "15,0")
+        self.assertEqual(e1.value, 15.0)
+        self.assertEqual(e1.confidence, 0.9)
+        self.assertEqual(e1.canonical_name, "H\u00e4moglobin")
+        self.assertEqual(e1.review_status, "legacy")
+        self.assertEqual(e1.activated_data_point_id, dp_with_uid.id)
+        self.assertEqual(e1.patient_id, self.patient.id)
+        self.assertEqual(e1.report_id, self.report.id)
+        # A row without entry_uid gets a synthetic, still stable id.
+        self.assertEqual(e2.entry_uid, f"{self.report.id}:dp:{dp_legacy.id}")
+        self.assertIsNone(e2.page_idx)
+        self.assertIsNone(e2.position)
+        self.assertEqual(e2.ref_high, 8.0)
+        self.assertEqual(e2.review_status, "legacy")
+
+    def test_backfill_quarantined_row_becomes_pending(self):
+        self._add_dp(needs_review=True, review_reason="low_confidence", confidence=0.3)
+        database.backfill_extraction_entries(self.session)
+        self.session.commit()
+        entry = self.session.query(database.ExtractionEntry).one()
+        self.assertEqual(entry.review_status, "pending")
+        self.assertEqual(entry.review_reason, "low_confidence")
+        self.assertEqual(entry.confidence, 0.3)
+
+    def test_backfill_is_idempotent(self):
+        self._add_dp()
+        self.assertEqual(database.backfill_extraction_entries(self.session), 1)
+        self.session.commit()
+        self.assertEqual(database.backfill_extraction_entries(self.session), 0)
+        self.assertEqual(self.session.query(database.ExtractionEntry).count(), 1)
+
+    def test_backfill_scoped_to_patient(self):
+        other = database.get_or_create_patient(self.session, "EntriesOther")
+        other_report = database.Report(
+            patient_id=other.id, filename="other.pdf", file_hash="entries_other_hash",
+            report_date=datetime(2025, 1, 1))
+        self.session.add(other_report)
+        self.session.flush()
+        self.session.add(database.DataPoint(
+            report_id=other_report.id, canonical_name="CRP", value=1.0))
+        self._add_dp()
+        self.session.commit()
+        created = database.backfill_extraction_entries(
+            self.session, patient_id=self.patient.id)
+        self.assertEqual(created, 1)
+        self.session.commit()
+        entries = self.session.query(database.ExtractionEntry).all()
+        self.assertEqual(len(entries), 1)
+        self.assertEqual(entries[0].patient_id, self.patient.id)
+
+    def test_finding_link_backfill(self):
+        dp1 = self._add_dp()
+        dp2 = self._add_dp(canonical_name="CRP", value=5.0)
+        database.backfill_extraction_entries(self.session)
+        self.session.commit()
+        single = database.DataQualityFinding(
+            patient_id=self.patient.id, category="value", target_type="data_point",
+            biomarker="H\u00e4moglobin", report_id=self.report.id,
+            data_point_ids=json.dumps([dp1.id]), description="x", source="check")
+        multi = database.DataQualityFinding(
+            patient_id=self.patient.id, category="value", target_type="data_point",
+            biomarker="x", report_id=self.report.id,
+            data_point_ids=json.dumps([dp1.id, dp2.id]), description="y", source="check")
+        self.session.add_all([single, multi])
+        self.session.commit()
+        linked = database.backfill_finding_entry_links(self.session)
+        self.assertEqual(linked, 1)
+        self.session.commit()
+        self.session.refresh(single)
+        self.session.refresh(multi)
+        entry = self.session.query(database.ExtractionEntry).filter(
+            database.ExtractionEntry.activated_data_point_id == dp1.id).one()
+        # Exactly one data point → unambiguous link; several → stays NULL.
+        self.assertEqual(single.extraction_entry_id, entry.id)
+        self.assertIsNone(multi.extraction_entry_id)
+        self.assertEqual(database.backfill_finding_entry_links(self.session), 0)
+
+    def test_merge_moves_entries(self):
+        self._add_dp()
+        database.backfill_extraction_entries(self.session)
+        self.session.commit()
+        target = database.get_or_create_patient(self.session, "EntriesTarget")
+        result = database.merge_patients(self.session, self.patient.id, target.id)
+        self.assertTrue(result.get("source_deleted"))
+        self.session.expire_all()
+        entries = self.session.query(database.ExtractionEntry).all()
+        self.assertEqual(len(entries), 1)
+        self.assertEqual(entries[0].patient_id, target.id)
+
+    def test_delete_patient_removes_entries(self):
+        self._add_dp()
+        database.backfill_extraction_entries(self.session)
+        self.session.commit()
+        result = database.delete_patient(self.session, self.patient.id)
+        self.assertEqual(result["extraction_entries"], 1)
+        self.assertEqual(self.session.query(database.ExtractionEntry).count(), 0)
+
+
 class TestUiBehaviourAppTest(unittest.TestCase):
     """Behavioural UI tests: run the real app.py with Streamlit's AppTest against
     a temp DB and assert the rendered element tree. These cover the responsiveness
@@ -10863,6 +11060,7 @@ if __name__ == "__main__":
     suite.addTests(loader.loadTestsFromTestCase(TestConfidencePersistence))
     suite.addTests(loader.loadTestsFromTestCase(TestColumnFixActions))
     suite.addTests(loader.loadTestsFromTestCase(TestVerifyExtraction))
+    suite.addTests(loader.loadTestsFromTestCase(TestExtractionEntryStaging))
     suite.addTests(loader.loadTestsFromTestCase(TestUnitHygieneConfig))
     suite.addTests(loader.loadTestsFromTestCase(TestUnitQualifiedVariant))
     suite.addTests(loader.loadTestsFromTestCase(TestUnitQualifiedVariantExtraction))
