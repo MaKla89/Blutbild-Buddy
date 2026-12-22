@@ -789,7 +789,7 @@ def _apply_global_normalization(
     return changed, norm_errors, unresolved
 
 
-def process_new_pdfs(session: SASession, progress_callback=None, dpi: int | None = None, batch_size: int | None = None, force: bool = False, only_files: set[str] | None = None, lang: str | None = None, patient_id: int | None = None, notes_out: list[str] | None = None, staged: bool = False) -> tuple[list[str], list[str]]:
+def process_new_pdfs(session: SASession, progress_callback=None, dpi: int | None = None, batch_size: int | None = None, force: bool = False, only_files: set[str] | None = None, lang: str | None = None, patient_id: int | None = None, notes_out: list[str] | None = None, staged: bool = False, allowed_file_hashes: set[str] | None = None) -> tuple[list[str], list[str]]:
     """Process the PDFs waiting for extraction.
 
     Two phases, so no single LLM request grows with the number of PDFs:
@@ -813,12 +813,19 @@ def process_new_pdfs(session: SASession, progress_callback=None, dpi: int | None
             The caller must have deleted the old Report rows first (the
             ``file_hash`` unique constraint would otherwise reject the insert);
             used by the "reprocess" job after a registry/LLM improvement.
-        only_files: restrict processing to this set of PDF filenames. The
-            reprocess job passes exactly the reports it snapshotted — without
-            it, ``force=True`` would also re-extract PDFs whose rows are still
-            in the DB (other patients' reports, or unprocessed uploads), and
-            every one of those inserts fails on the ``file_hash`` unique
-            constraint and shows up as a spurious error.
+        only_files: restrict processing to this set of PDF filenames. A filename
+            is a storage locator, NOT proof of ownership. For a patient-scoped
+            run, each selected file must additionally have an owned pending
+            upload, an owned report with the same hash (non-force), or an
+            explicit hash in ``allowed_file_hashes``. The reprocess job passes
+            both the snapshotted filenames and their hashes; without the
+            filename restriction, ``force=True`` would also touch unrelated
+            files and fail on the ``file_hash`` unique constraint.
+        allowed_file_hashes: explicit SHA-256 allowlist for a patient-scoped
+            reprocess after the old Report rows have been deleted. The file's
+            current hash must match the snapshotted hash. This is deliberately
+            separate from ``only_files`` so a caller cannot turn an arbitrary
+            filename list into an ownership bypass.
         lang: language for the column-confusion findings this run creates.
             Background workers MUST pass it (from their config snapshot) —
             they run outside the Streamlit script context, where reading
@@ -838,9 +845,9 @@ def process_new_pdfs(session: SASession, progress_callback=None, dpi: int | None
                 cross-patient leak in the app: a misread name handed one
                 patient's measurements to another patient (or invented a
                 duplicate patient).
-            ``None`` keeps the old folder-scan + name-derived assignment, which
-            only the reprocess job (``only_files`` + its own patient pinning)
-            and the admin/all-patient paths use.
+            ``None`` keeps the legacy folder-scan + name-derived assignment for
+            explicit admin/test paths. Reprocessing uses ``patient_id`` with
+            ``only_files`` and ``allowed_file_hashes`` instead.
 
     Returns:
         (processed, errors) — processed is a list of filenames, errors a list
@@ -861,6 +868,13 @@ def process_new_pdfs(session: SASession, progress_callback=None, dpi: int | None
         forced_patient = session.get(Patient, patient_id)
         if forced_patient is None:
             return processed, [f"Patient {patient_id} does not exist; extraction refused"]
+
+    if allowed_file_hashes is not None and (
+            patient_id is None or only_files is None or not force):
+        return processed, [
+            "allowed_file_hashes requires patient_id, only_files, and force=True; "
+            "extraction refused"
+        ]
 
     llm = _build_client()
     # Active registry from the DB (honors accepted LLM proposals); falls back
@@ -892,6 +906,55 @@ def process_new_pdfs(session: SASession, progress_callback=None, dpi: int | None
         pdf_files = sorted(p for p in pdf_dir.glob("*.pdf") if not p.name.startswith("_"))
     pdf_files = sorted(pdf_files, key=lambda p: p.name)
 
+    # A filename allowlist alone is not an ownership check. In particular, the
+    # reprocess job deletes the old Report rows before calling this function,
+    # so it must carry the snapshot's hashes explicitly. For ordinary scoped
+    # processing, accept only the selected patient's pending upload (or an
+    # owned report with the same hash for a non-force duplicate check).
+    file_hashes: dict[str, str] = {}
+    if forced_patient is not None and only_files is not None:
+        allowed_hashes = (
+            set(allowed_file_hashes) if allowed_file_hashes is not None else None
+        )
+        authorized_files = []
+        for pdf_path in pdf_files:
+            try:
+                fhash = file_hash(pdf_path)
+            except OSError as exc:
+                errors.append(f"{pdf_path.name}: {exc}")
+                continue
+            file_hashes[pdf_path.name] = fhash
+            if allowed_hashes is not None:
+                if fhash not in allowed_hashes:
+                    errors.append(
+                        f"{pdf_path.name}: file hash is outside the explicit "
+                        "reprocess scope; extraction refused"
+                    )
+                    continue
+                authorized_files.append(pdf_path)
+                continue
+            if force:
+                errors.append(
+                    f"{pdf_path.name}: forced patient-scoped reprocessing "
+                    "requires an explicit hash scope; extraction refused"
+                )
+                continue
+            own_pending = session.query(PendingUpload).filter_by(
+                filename=pdf_path.name, patient_id=patient_id).first()
+            if own_pending is not None:
+                authorized_files.append(pdf_path)
+                continue
+            owned_report = session.query(Report).filter_by(
+                filename=pdf_path.name, patient_id=patient_id).first()
+            if owned_report is not None and owned_report.file_hash == fhash:
+                authorized_files.append(pdf_path)
+                continue
+            errors.append(
+                f"{pdf_path.name}: file is not owned by patient {patient_id}; "
+                "extraction refused"
+            )
+        pdf_files = authorized_files
+
     total = len(pdf_files)
     # Phase 1 collects the deduplicated (name, unit) entries and the new report
     # ids so Phase 2 can normalize them in bounded global calls.
@@ -904,7 +967,7 @@ def process_new_pdfs(session: SASession, progress_callback=None, dpi: int | None
             # results so far are kept; the worker marks the job interrupted.
             break
         try:
-            fhash = file_hash(pdf_path)
+            fhash = file_hashes.get(pdf_path.name) or file_hash(pdf_path)
             if not force:
                 existing = session.query(Report).filter(Report.file_hash == fhash).first()
                 if existing:

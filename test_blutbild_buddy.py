@@ -12601,6 +12601,7 @@ class TestPatientIsolation(unittest.TestCase):
         upload merely because both storage names are identical."""
         from extractor import process_new_pdfs
         from schemas import ExtractedPage, NormalizationMapping
+        from pdf_processor import file_hash
 
         a, b = self._patient("Alice"), self._patient("Bob")
         pdf_dir = _fixture_pdf_dir(1)
@@ -12617,12 +12618,75 @@ class TestPatientIsolation(unittest.TestCase):
                    return_value=NormalizationMapping(mappings=[])):
             processed, errors = process_new_pdfs(
                 self.session, patient_id=a.id, force=True,
-                only_files={filename}, dpi=100, batch_size=0)
+                only_files={filename},
+                allowed_file_hashes={file_hash(pdf_dir / filename)},
+                dpi=100, batch_size=0)
 
         self.assertEqual(errors, [])
         self.assertEqual(processed, [filename])
         self.assertEqual(
             [p.filename for p in database.list_pending_uploads(self.session, b.id)],
+            [filename],
+        )
+
+    def test_only_files_rejects_foreign_pending_upload(self):
+        """A filename allowlist must not turn another patient's upload into Alice's report."""
+        from extractor import process_new_pdfs
+        from schemas import ExtractedPage, NormalizationMapping
+
+        a, b = self._patient("Alice"), self._patient("Bob")
+        pdf_dir = _fixture_pdf_dir(1)
+        filename = "2024 - Fixture0 - Blutbild.pdf"
+        database.add_pending_upload(self.session, filename, b.id)
+        page = ExtractedPage(**MOCK_EXTRACTED_PAGE)
+
+        with patch("extractor.REPORTS_DIR", str(pdf_dir)), \
+             patch("extractor._build_client", return_value=object()), \
+             patch("extractor.extract_page", return_value=page), \
+             patch("extractor.extract_pages_batch",
+                   side_effect=lambda llm, pages, **kw: [page for _ in pages]), \
+             patch("extractor.normalize_names",
+                   return_value=NormalizationMapping(mappings=[])):
+            processed, errors = process_new_pdfs(
+                self.session, patient_id=a.id, only_files={filename},
+                dpi=100, batch_size=0)
+
+        self.assertEqual(processed, [])
+        self.assertTrue(any("not owned" in error for error in errors), errors)
+        self.assertEqual(self.session.query(database.Report).count(), 0)
+        self.assertEqual(
+            [p.filename for p in database.list_pending_uploads(self.session, b.id)],
+            [filename],
+        )
+
+    def test_reprocess_hash_scope_rejects_changed_file(self):
+        """An explicit reprocess allowlist is bound to the snapshot's SHA-256."""
+        from extractor import process_new_pdfs
+        from schemas import ExtractedPage, NormalizationMapping
+
+        a = self._patient("Alice")
+        pdf_dir = _fixture_pdf_dir(1)
+        filename = "2024 - Fixture0 - Blutbild.pdf"
+        database.add_pending_upload(self.session, filename, a.id)
+        page = ExtractedPage(**MOCK_EXTRACTED_PAGE)
+
+        with patch("extractor.REPORTS_DIR", str(pdf_dir)), \
+             patch("extractor._build_client", return_value=object()), \
+             patch("extractor.extract_page", return_value=page), \
+             patch("extractor.extract_pages_batch",
+                   side_effect=lambda llm, pages, **kw: [page for _ in pages]), \
+             patch("extractor.normalize_names",
+                   return_value=NormalizationMapping(mappings=[])):
+            processed, errors = process_new_pdfs(
+                self.session, patient_id=a.id, force=True,
+                only_files={filename}, allowed_file_hashes={"not-the-snapshot-hash"},
+                dpi=100, batch_size=0)
+
+        self.assertEqual(processed, [])
+        self.assertTrue(any("outside the explicit" in error for error in errors), errors)
+        self.assertEqual(self.session.query(database.Report).count(), 0)
+        self.assertEqual(
+            [p.filename for p in database.list_pending_uploads(self.session, a.id)],
             [filename],
         )
 

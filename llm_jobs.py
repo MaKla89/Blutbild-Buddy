@@ -1507,6 +1507,7 @@ def _job_reprocess_pdfs(session, cfg, lang, params):
             session, progress_callback=progress,
             dpi=cfg.get("dpi"), batch_size=cfg.get("batch_size"),
             force=True, only_files=set(target_by_name), patient_id=patient_id,
+            allowed_file_hashes=set(targets),
             notes_out=notes, staged=bool(cfg.get("staged_review", False)),
         )
     except Exception as exc:
