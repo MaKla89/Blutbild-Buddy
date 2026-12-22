@@ -73,7 +73,7 @@ def render_detail_tab(session, patient, patient_reports):
                                       key=f"detail_report_{patient.id}")
         selected_report = report_options[selected_label]
 
-        dps_detail = queries.report_values(selected_report.id)
+        dps_detail = queries.report_values(selected_report.id, patient_id=patient.id)
 
         if dps_detail:
             st.caption(t("caption_disabled_values"))
@@ -158,7 +158,8 @@ def render_detail_tab(session, patient, patient_reports):
                     now_enabled = bool(row[c_active])
                     if was_enabled == now_enabled:
                         continue
-                    updated = set_data_point_disabled(session, dp.id, not now_enabled)
+                    updated = set_data_point_disabled(
+                        session, dp.id, not now_enabled, patient_id=patient.id)
                     if updated is not None:
                         # The targeted delete inside set_data_point_disabled
                         # matches data_point_id only — flags reassigned to a
@@ -234,7 +235,8 @@ def render_detail_tab(session, patient, patient_reports):
                 if now_enabled != is_active:
                     # Checkbox disagrees with the effective stored state → user
                     # toggled it. Enabling also clears a staged review quarantine.
-                    updated = set_report_artifact_disabled(session, art.id, not now_enabled)
+                    updated = set_report_artifact_disabled(
+                        session, art.id, not now_enabled, patient_id=patient.id)
                     if updated is not None:
                         refresh_patient_risk_flags(session, patient.id)
                     msg = t("msg_artifact_enabled") if now_enabled else t("msg_artifact_disabled")

@@ -247,14 +247,16 @@ def patient_values(patient_id: int) -> list:
 
 
 @st.cache_data(max_entries=32, show_spinner=False)
-def _report_values(token, report_id: int):
+def _report_values(token, report_id: int, patient_id: int):
     with get_session() as s:
         return [
             ValueRow(dp.id, dp.report_id, dp.canonical_name, dp.original_name, dp.value,
                      dp.unit, dp.ref_low, dp.ref_high, dp.is_abnormal, dp.is_disabled,
                      dp.column_label, dp.result_date)
             for dp in s.query(DataPoint)
-            .filter(DataPoint.report_id == report_id)
+            .join(Report, DataPoint.report_id == Report.id)
+            .filter(DataPoint.report_id == report_id,
+                    Report.patient_id == patient_id)
             # Marker first, then the result series: a report with several result
             # columns repeats each marker once per series, and the Detail editor
             # diffs rows by position, so the order must be stable.
@@ -264,13 +266,15 @@ def _report_values(token, report_id: int):
         ]
 
 
-def report_values(report_id: int) -> list:
-    """All measurements of one report, ordered by marker (Detail tab).
+def report_values(report_id: int, *, patient_id: int) -> list:
+    """Measurements of one report owned by ``patient_id``, ordered by marker.
 
-    Deliberately includes disabled values — the Detail tab is where they are
-    re-enabled.
+    The patient scope is part of both the query and the cache identity. A foreign
+    or reused report id therefore returns an empty list instead of another
+    patient's measurements. Disabled values are deliberately included because
+    the Detail tab is where they can be re-enabled.
     """
-    return _report_values(cache_token(), report_id)
+    return _report_values(cache_token(), report_id, patient_id)
 
 
 @st.cache_data(max_entries=256, show_spinner=False)

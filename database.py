@@ -1481,15 +1481,20 @@ def get_registry_names(session: SASession) -> list[str]:
     return sorted(get_registry(session).keys())
 
 
-def set_data_point_disabled(session, dp_id: int, disabled: bool) -> DataPoint | None:
-    """Enable/disable a single measurement value.
+def set_data_point_disabled(session, dp_id: int, disabled: bool, *,
+                            patient_id: int) -> DataPoint | None:
+    """Enable/disable one measurement owned by ``patient_id``.
 
     Disabled values are excluded from all charts and LLM analyses.
     Risk flags that reference the data point are removed immediately;
-    remaining flags are regenerated on the next risk refresh.
+    remaining flags are regenerated on the next risk refresh. The report
+    ownership check is mandatory: a bare DataPoint id is not a patient identity.
     """
     dp = session.get(DataPoint, dp_id)
     if dp is None:
+        return None
+    report = session.get(Report, dp.report_id)
+    if report is None or report.patient_id != patient_id:
         return None
     dp.is_disabled = bool(disabled)
     if disabled:
@@ -2107,18 +2112,22 @@ def bulk_review_extraction_entries(session: SASession, entry_ids: list[int],
     return {"applied": applied, "results": results}
 
 
-def set_report_artifact_disabled(session, artifact_id: int, disabled: bool) -> ReportArtifact | None:
-    """Enable/disable a single report artifact.
+def set_report_artifact_disabled(session, artifact_id: int, disabled: bool, *,
+                                 patient_id: int) -> ReportArtifact | None:
+    """Enable/disable one report artifact owned by ``patient_id``.
 
     Disabled artifacts are excluded from every LLM analysis (summary, risk
     assessment, chat) — the same rule as disabled measurements. Enabling is
     also the explicit review verdict for a staged artifact: it clears the
     pipeline's review quarantine. Any artifact-derived risk flag is removed
     immediately so the Risks tab reflects the change without waiting for a full
-    refresh.
+    refresh. The report ownership check is mandatory.
     """
     art = session.get(ReportArtifact, artifact_id)
     if art is None:
+        return None
+    report = session.get(Report, art.report_id)
+    if report is None or report.patient_id != patient_id:
         return None
     art.is_disabled = bool(disabled)
     if not disabled:

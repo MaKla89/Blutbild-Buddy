@@ -3668,7 +3668,8 @@ class TestDisabledMeasurements(unittest.TestCase):
             .first()
         )
         if dp is not None and dp.is_disabled:
-            database.set_data_point_disabled(self.session, dp.id, False)
+            database.set_data_point_disabled(
+                self.session, dp.id, False, patient_id=self.patient.id)
 
     def test_fresh_db_column_defaults_false(self):
         for dp in self.session.query(database.DataPoint).all():
@@ -3710,13 +3711,15 @@ class TestDisabledMeasurements(unittest.TestCase):
         flag_count_before = len(dp.risk_flags)
         self.assertGreater(flag_count_before, 0)
 
-        result = database.set_data_point_disabled(self.session, dp.id, True)
+        result = database.set_data_point_disabled(
+            self.session, dp.id, True, patient_id=self.patient.id)
         self.assertIsNotNone(result)
         self.assertTrue(result.is_disabled)
         self.assertEqual(len(dp.risk_flags), 0)
 
         # Toggle back: flag restored on next refresh
-        database.set_data_point_disabled(self.session, dp.id, False)
+        database.set_data_point_disabled(
+            self.session, dp.id, False, patient_id=self.patient.id)
         self.assertFalse(dp.is_disabled)
         refresh_risk_flags(self.session, llm=None)
         self.assertGreater(len(dp.risk_flags), 0)
@@ -3731,7 +3734,8 @@ class TestDisabledMeasurements(unittest.TestCase):
         )
         self.assertGreater(len(dp.risk_flags), 0)
 
-        database.set_data_point_disabled(self.session, dp.id, True)
+        database.set_data_point_disabled(
+            self.session, dp.id, True, patient_id=self.patient.id)
         refresh_risk_flags(self.session, llm=None)
         # No flag may reference the disabled point anymore
         referencing = (
@@ -3792,7 +3796,8 @@ class TestDisabledMeasurements(unittest.TestCase):
             .one()
         )
         before = app.data_point_count(self.session)
-        database.set_data_point_disabled(self.session, dp.id, True)
+        database.set_data_point_disabled(
+            self.session, dp.id, True, patient_id=self.patient.id)
         # load_data() no longer materialises DataPoint rows at all — the count
         # helper is the only consumer, and it must skip disabled values.
         self.assertEqual(app.data_point_count(self.session), before - 1)
@@ -3800,7 +3805,8 @@ class TestDisabledMeasurements(unittest.TestCase):
         self.assertTrue(patients)
         self.assertTrue(reports)
         # Restore for other tests
-        database.set_data_point_disabled(self.session, dp.id, False)
+        database.set_data_point_disabled(
+            self.session, dp.id, False, patient_id=self.patient.id)
         self.assertEqual(app.data_point_count(self.session), before)
 
     def test_count_excludes_enabled_rows_waiting_for_review(self):
@@ -3925,7 +3931,8 @@ class TestToggleRefreshesPatientFlags(unittest.TestCase):
         # 2. Disable the OLDER abnormal value: the targeted delete inside
         #    set_data_point_disabled misses (it matches data_point_id), so the
         #    stale flag survives — this documents the bug being fixed.
-        database.set_data_point_disabled(self.session, self.dp_old.id, True)
+        database.set_data_point_disabled(
+            self.session, self.dp_old.id, True, patient_id=self.patient_a.id)
         self.assertTrue(self.dp_old.is_disabled)
         self.assertEqual(
             self._patient_flag_count(self.patient_a.id), 1,
@@ -10213,7 +10220,8 @@ class TestStagedReviewWorkflow(unittest.TestCase):
         # The existing Detail-tab toggle is the explicit human activation:
         # enabling one artifact clears its review quarantine, while its
         # sibling remains excluded.
-        database.set_report_artifact_disabled(self.session, artifacts[0].id, False)
+        database.set_report_artifact_disabled(
+            self.session, artifacts[0].id, False, patient_id=report.patient_id)
         rows = collect_report_artifacts(self.session, report.patient_id)
         self.assertEqual(len(rows), 1)
         self.assertEqual(rows[0][2], "Persistent fatigue noted")
@@ -12078,6 +12086,42 @@ class TestPatientIsolation(unittest.TestCase):
         self.assertEqual(apply_finding.status, "applied")
         self.assertEqual(dismiss_finding.status, "dismissed")
         self.assertFalse(bob_dp.needs_review)
+
+    def test_toggle_and_report_read_require_patient_ownership(self):
+        """Bare measurement/artifact/report ids are not cross-patient capabilities."""
+        from ui import queries
+
+        a, b = self._patient("Alice"), self._patient("Bob")
+        ra = self._report(a, "a.pdf", "toggle-a")
+        rb = self._report(b, "b.pdf", "toggle-b")
+        self._dp(ra, "CRP", 5.0, "mg/l")
+        bob_dp = self._dp(rb, "CRP", 5.0, "mg/l")
+        bob_art = database.ReportArtifact(
+            report_id=rb.id, category="clinical_observation", text="Bob note",
+            is_disabled=False, needs_review=False)
+        self.session.add(bob_art)
+        self.session.commit()
+
+        self.assertIsNone(database.set_data_point_disabled(
+            self.session, bob_dp.id, True, patient_id=a.id))
+        self.assertIsNone(database.set_report_artifact_disabled(
+            self.session, bob_art.id, True, patient_id=a.id))
+        self.assertEqual(queries.report_values(rb.id, patient_id=a.id), [])
+        self.session.expire_all()
+        self.assertFalse(bob_dp.is_disabled)
+        self.assertFalse(bob_art.is_disabled)
+
+        self.assertEqual(
+            [row.id for row in queries.report_values(rb.id, patient_id=b.id)],
+            [bob_dp.id],
+        )
+        self.assertIsNotNone(database.set_data_point_disabled(
+            self.session, bob_dp.id, True, patient_id=b.id))
+        self.assertIsNotNone(database.set_report_artifact_disabled(
+            self.session, bob_art.id, True, patient_id=b.id))
+        self.session.expire_all()
+        self.assertTrue(bob_dp.is_disabled)
+        self.assertTrue(bob_art.is_disabled)
 
     def test_cross_patient_finding_cannot_affect_review_state(self):
         """Even a malformed/foreign target id cannot dismiss or clear rows."""
