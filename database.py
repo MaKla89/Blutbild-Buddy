@@ -2997,14 +2997,25 @@ def delete_patient(session: SASession, patient_id: int, delete_pdf_files: bool =
     return counts
 
 
-def delete_report(session: SASession, report_id: int, patient_id: int) -> str | None:
+_IDENTITY_TOKEN_UNSET = object()
+
+
+def delete_report(session: SASession, report_id: int, patient_id: int,
+                  expected_file_hash: str | None = None,
+                  expected_created_at=_IDENTITY_TOKEN_UNSET) -> str | None:
     """Delete one of ``patient_id``'s reports with its measurements and findings.
 
     Returns the deleted report's filename, or None when no such report belongs
-    to that patient. Besides the report-keyed children (data points, risk
-    flags, artifacts) this removes the data-quality findings about the report:
-    those raised on it (``report_id``) and pending data-point findings of the
-    same patient that name one of its measurements (the on-demand check stores
+    to that patient. ``expected_file_hash`` and ``expected_created_at`` make a
+    confirmation dialog replacement-safe: if the row was deleted and SQLite
+    reused its numeric id for another document, the stale confirmation refuses
+    to delete the new row even when the replacement happens to have the same
+    file hash. Omitting ``expected_created_at`` preserves legacy callers;
+    explicitly passing ``None`` refuses the deletion instead of disabling the
+    replacement check. Besides the report-keyed children (data points, risk flags,
+    artifacts) this removes the data-quality findings about the report: those
+    raised on it (``report_id``) and pending data-point findings of the same
+    patient that name one of its measurements (the on-demand check stores
     ``report_id=NULL``). Left behind, a finding keeps bare data-point ids that
     SQLite hands out again — accepting it would rewrite whatever row inherits
     the id, possibly another patient's.
@@ -3013,6 +3024,22 @@ def delete_report(session: SASession, report_id: int, patient_id: int) -> str | 
         Report.id == report_id, Report.patient_id == patient_id).first()
     if report is None:
         return None
+    if expected_file_hash is not None and report.file_hash != expected_file_hash:
+        return None
+    if expected_created_at is not _IDENTITY_TOKEN_UNSET:
+        # An explicit null is identity evidence too: for a legacy row it cannot
+        # prove that the confirmation belongs to this row instance.
+        if expected_created_at is None:
+            return None
+        expected = expected_created_at
+        if isinstance(expected, str):
+            try:
+                expected = datetime.fromisoformat(expected.replace("Z", "+00:00"))
+            except (TypeError, ValueError):
+                return None
+        if (not isinstance(expected, datetime) or report.created_at is None
+                or _naive_utc(report.created_at) != _naive_utc(expected)):
+            return None
     filename = report.filename
     dp_ids = {str(i) for (i,) in session.query(DataPoint.id)
               .filter(DataPoint.report_id == report_id).all()}
@@ -3602,11 +3629,41 @@ def adopt_chat_answer_message(session: SASession, conversation_id: int,
     return True
 
 
-def delete_chat_conversation(session: SASession, conversation_id: int) -> bool:
-    """Delete a conversation and its messages. True if the row existed."""
-    conv = get_chat_conversation(session, conversation_id)
+def delete_chat_conversation(session: SASession, conversation_id: int,
+                             patient_id: int | None = None,
+                             expected_created_at=_IDENTITY_TOKEN_UNSET) -> bool:
+    """Delete a conversation and its messages, failing closed on stale IDs.
+
+    ``patient_id`` scopes the row when supplied. ``expected_created_at`` is the
+    immutable creation token captured when the confirmation dialog opened; a
+    replacement conversation that reuses the numeric id is not deleted. ISO
+    strings are accepted so UI fragments can capture a plain value. Omitting
+    the token preserves legacy two-argument callers; an explicit ``None``
+    token fails closed.
+    """
+    query = session.query(ChatConversation).filter(
+        ChatConversation.id == conversation_id)
+    if patient_id is not None:
+        query = query.filter(ChatConversation.patient_id == patient_id)
+    conv = query.first()
     if conv is None:
         return False
+    if expected_created_at is not _IDENTITY_TOKEN_UNSET:
+        # Unlike legacy two-argument callers, an explicitly supplied null token
+        # must not silently disable replacement protection.
+        if expected_created_at is None:
+            return False
+        expected = expected_created_at
+        if isinstance(expected, str):
+            try:
+                expected = datetime.fromisoformat(expected.replace("Z", "+00:00"))
+            except (TypeError, ValueError):
+                return False
+        # A missing database timestamp is not evidence that the row is the
+        # same instance. Refuse rather than raising or deleting a replacement.
+        if (not isinstance(expected, datetime) or conv.created_at is None
+                or _naive_utc(conv.created_at) != _naive_utc(expected)):
+            return False
     session.delete(conv)
     session.commit()
     return True

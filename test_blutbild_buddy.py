@@ -4835,20 +4835,25 @@ class TestReprocessPdfs(unittest.TestCase):
         self.session.commit()
 
     def _run_reprocess(self, patient_name="ReprocPatient", mappings=None,
-                       patient_id=None, extract_error=None, artifacts=None):
+                       patient_id=None, extract_error=None, artifacts=None,
+                       entries=None, columns=None):
         """Run the reprocess job synchronously with a mocked extraction.
 
         ``extract_error`` makes the extraction call raise, simulating an LLM
         that is unreachable (or returns junk) for every PDF. ``artifacts``
         optionally supplies the narrative findings returned by that extraction.
+        ``entries``/``columns`` allow duplicate and multi-series fixtures.
         """
         import llm_jobs
         from schemas import ExtractedPage
         page = {"patient_name": patient_name, "report_date": "15.03.2022",
                 "panel_type": None,
-                "entries": [{"name": "A", "value": 1.0, "unit": "mg/l",
-                             "reference_range": None}],
+                "entries": entries if entries is not None else [
+                    {"name": "A", "value": 1.0, "unit": "mg/l",
+                     "reference_range": None}],
                 "artifacts": artifacts or []}
+        if columns is not None:
+            page["columns"] = columns
         extract = (lambda *a, **kw: (_ for _ in ()).throw(extract_error)) \
             if extract_error else (lambda *a, **kw: ExtractedPage(**page))
         with patch("extractor.REPORTS_DIR", str(self.pdf_dir)), \
@@ -5664,6 +5669,235 @@ class TestReprocessPdfs(unittest.TestCase):
         latest = database.get_latest_patient_summary(self.session, self.patient.id)
         self.assertEqual(latest.summary_text, "{}")
 
+    def test_reprocess_duplicate_rows_keep_row_specific_manual_state(self):
+        """Duplicate marker rows must not collapse through a name/unit dict.
+
+        The three old rows have distinct extraction positions, including one
+        NULL unit. Each hand correction and the first row's disabled toggle
+        must return to that same position, not to a sibling with the same name.
+        """
+        import llm_jobs
+        report = self.session.query(database.Report).filter(
+            database.Report.filename == "reproc.pdf").one()
+        self.session.query(database.DataPoint).filter(
+            database.DataPoint.report_id == report.id).delete(
+                synchronize_session=False)
+        old_rows = [
+            database.DataPoint(
+                report_id=report.id, canonical_name="A", original_name="A",
+                value=91.0, unit="mg/l", ref_low=0.0, ref_high=100.0,
+                is_corrected=True, is_disabled=True,
+                entry_uid=f"{report.id}:0:0"),
+            database.DataPoint(
+                report_id=report.id, canonical_name="A", original_name="A",
+                value=92.0, unit="mg/l", ref_low=0.0, ref_high=100.0,
+                is_corrected=True, entry_uid=f"{report.id}:0:1"),
+            database.DataPoint(
+                report_id=report.id, canonical_name="A", original_name="A",
+                value=93.0, unit=None, ref_low=0.0, ref_high=100.0,
+                is_corrected=True, entry_uid=f"{report.id}:0:2"),
+        ]
+        self.session.add_all(old_rows)
+        self.session.commit()
+        entries = [
+            {"name": "A", "value": 1.0, "unit": "mg/l",
+             "reference_range": "0-100"},
+            {"name": "A", "value": 2.0, "unit": "mg/l",
+             "reference_range": "0-100"},
+            {"name": "A", "value": 3.0, "unit": None,
+             "reference_range": "0-100"},
+        ]
+        with patch.object(llm_jobs, "refresh_risk_flags", return_value=0), \
+             patch.object(llm_jobs, "_auto_summary"):
+            job = self._run_reprocess(
+                patient_id=self.patient.id, entries=entries)
+        self.session.expire_all()
+        self.assertEqual(database.get_llm_job(self.session, job.id).status, "done")
+        new_report = self.session.query(database.Report).filter(
+            database.Report.filename == "reproc.pdf").one()
+        new_rows = self.session.query(database.DataPoint).filter(
+            database.DataPoint.report_id == new_report.id).all()
+        by_position = {
+            int(dp.entry_uid.rsplit(":", 1)[1]): dp for dp in new_rows
+        }
+        self.assertEqual(set(by_position), {0, 1, 2})
+        self.assertEqual(
+            [by_position[i].value for i in range(3)], [91.0, 92.0, 93.0])
+        self.assertEqual(
+            [by_position[i].unit for i in range(3)], ["mg/l", "mg/l", None])
+        self.assertTrue(all(dp.is_corrected for dp in new_rows))
+        self.assertEqual(
+            [by_position[i].is_disabled for i in range(3)],
+            [True, False, False])
+
+    def test_reprocess_legacy_duplicate_correction_is_not_guessed(self):
+        """A legacy duplicate has no safe row identity; fail closed and warn."""
+        import llm_jobs
+        report = self.session.query(database.Report).filter(
+            database.Report.filename == "reproc.pdf").one()
+        self.session.query(database.DataPoint).filter(
+            database.DataPoint.report_id == report.id).delete(
+                synchronize_session=False)
+        self.session.add_all([
+            database.DataPoint(
+                report_id=report.id, canonical_name="A", original_name="A",
+                value=99.0, unit="mg/l", ref_low=0.0, ref_high=100.0,
+                is_corrected=True),
+            database.DataPoint(
+                report_id=report.id, canonical_name="A", original_name="A",
+                value=2.0, unit="mg/l", ref_low=0.0, ref_high=100.0),
+        ])
+        self.session.commit()
+        entries = [
+            {"name": "A", "value": 1.0, "unit": "mg/l", "reference_range": None},
+            {"name": "A", "value": 2.0, "unit": "mg/l", "reference_range": None},
+        ]
+        with patch.object(llm_jobs, "refresh_risk_flags", return_value=0), \
+             patch.object(llm_jobs, "_auto_summary"):
+            job = self._run_reprocess(
+                patient_id=self.patient.id, entries=entries)
+        self.session.expire_all()
+        stored = database.get_llm_job(self.session, job.id)
+        self.assertEqual(stored.status, "done")
+        self.assertIn("NICHT wiederhergestellt", stored.result_text or "")
+        new_report = self.session.query(database.Report).filter(
+            database.Report.filename == "reproc.pdf").one()
+        values = [dp.value for dp in self.session.query(database.DataPoint).filter(
+            database.DataPoint.report_id == new_report.id).order_by(
+                database.DataPoint.id).all()]
+        self.assertEqual(values, [1.0, 2.0])
+        self.assertFalse(any(dp.is_corrected for dp in self.session.query(
+            database.DataPoint).filter(database.DataPoint.report_id == new_report.id)))
+
+    def test_reprocess_mixed_legacy_duplicate_cannot_claim_located_row(self):
+        """A legacy duplicate must not steal a located row's replacement."""
+        import llm_jobs
+        report = self.session.query(database.Report).filter(
+            database.Report.filename == "reproc.pdf").one()
+        self.session.query(database.DataPoint).filter(
+            database.DataPoint.report_id == report.id).delete(
+                synchronize_session=False)
+        self.session.add_all([
+            database.DataPoint(
+                report_id=report.id, canonical_name="A", original_name="A",
+                value=1.0, unit="mg/l", entry_uid=f"{report.id}:0:0"),
+            database.DataPoint(
+                report_id=report.id, canonical_name="A", original_name="A",
+                value=99.0, unit="mg/l", is_corrected=True),
+        ])
+        self.session.commit()
+        with patch.object(llm_jobs, "refresh_risk_flags", return_value=0), \
+             patch.object(llm_jobs, "_auto_summary"):
+            job = self._run_reprocess(patient_id=self.patient.id)
+        self.session.expire_all()
+        stored = database.get_llm_job(self.session, job.id)
+        self.assertEqual(stored.status, "done")
+        self.assertIn("NICHT wiederhergestellt", stored.result_text or "")
+        new_report = self.session.query(database.Report).filter(
+            database.Report.filename == "reproc.pdf").one()
+        dp = self.session.query(database.DataPoint).filter(
+            database.DataPoint.report_id == new_report.id).one()
+        self.assertEqual(dp.value, 1.0)
+        self.assertFalse(dp.is_corrected)
+
+    def test_failed_reprocess_restores_duplicate_risk_flag_links(self):
+        """Exact old-DP ids, not a lossy name/unit key, restore risk links."""
+        report = self.session.query(database.Report).filter(
+            database.Report.filename == "reproc.pdf").one()
+        self.session.query(database.DataPoint).filter(
+            database.DataPoint.report_id == report.id).delete(
+                synchronize_session=False)
+        first = database.DataPoint(
+            report_id=report.id, canonical_name="A", original_name="A",
+            value=1.0, unit="mg/l", entry_uid=f"{report.id}:0:0")
+        second = database.DataPoint(
+            report_id=report.id, canonical_name="A", original_name="A",
+            value=2.0, unit="mg/l", entry_uid=f"{report.id}:0:1")
+        self.session.add_all([first, second])
+        self.session.flush()
+        self.session.add_all([
+            database.RiskFlag(
+                report_id=report.id, data_point_id=first.id,
+                category="out-of-range", severity=2, rank=1,
+                description="first reading", explanation="first explanation"),
+            database.RiskFlag(
+                report_id=report.id, data_point_id=second.id,
+                category="out-of-range", severity=3, rank=2,
+                description="second reading", explanation="second explanation"),
+        ])
+        self.session.commit()
+
+        self._run_reprocess(
+            patient_id=self.patient.id, extract_error=RuntimeError("LLM down"))
+        self.session.expire_all()
+        restored = self.session.query(database.Report).filter(
+            database.Report.filename == "reproc.pdf").one()
+        restored_rows = self.session.query(database.DataPoint).filter(
+            database.DataPoint.report_id == restored.id).order_by(
+                database.DataPoint.id).all()
+        self.assertEqual([dp.value for dp in restored_rows], [1.0, 2.0])
+        flags = self.session.query(database.RiskFlag).filter(
+            database.RiskFlag.report_id == restored.id).all()
+        self.assertEqual(len(flags), 2)
+        by_description = {
+            flag.description: next(
+                dp.value for dp in restored_rows if dp.id == flag.data_point_id)
+            for flag in flags
+        }
+        self.assertEqual(
+            by_description, {"first reading": 1.0, "second reading": 2.0})
+
+    def test_reprocess_multi_series_rows_keep_their_series_identity(self):
+        """Same marker in two result columns must retain distinct manual state."""
+        import llm_jobs
+        report = self.session.query(database.Report).filter(
+            database.Report.filename == "reproc.pdf").one()
+        self.session.query(database.DataPoint).filter(
+            database.DataPoint.report_id == report.id).delete(
+                synchronize_session=False)
+        self.session.add_all([
+            database.DataPoint(
+                report_id=report.id, canonical_name="A", original_name="A",
+                value=91.0, unit="mg/l", ref_low=0.0, ref_high=100.0,
+                is_corrected=True, entry_uid=f"{report.id}:0:0",
+                result_date=datetime(2025, 1, 1), column_label="01.01.2025"),
+            database.DataPoint(
+                report_id=report.id, canonical_name="A", original_name="A",
+                value=2.0, unit="mg/l", ref_low=0.0, ref_high=100.0,
+                is_disabled=True, entry_uid=f"{report.id}:0:1",
+                result_date=datetime(2025, 1, 2), column_label="02.01.2025"),
+        ])
+        self.session.commit()
+        columns = [
+            {"index": 0, "role": "name", "header": "Marker"},
+            {"index": 1, "role": "result", "header": "01.01.2025"},
+            {"index": 2, "role": "result", "header": "02.01.2025"},
+            {"index": 3, "role": "reference", "header": "Reference"},
+        ]
+        entries = [
+            {"name": "A", "value": 1.0, "unit": "mg/l",
+             "reference_range": "0-100", "column_index": 1},
+            {"name": "A", "value": 2.0, "unit": "mg/l",
+             "reference_range": "0-100", "column_index": 2},
+        ]
+        with patch.object(llm_jobs, "refresh_risk_flags", return_value=0), \
+             patch.object(llm_jobs, "_auto_summary"):
+            job = self._run_reprocess(
+                patient_id=self.patient.id, entries=entries, columns=columns)
+        self.session.expire_all()
+        self.assertEqual(database.get_llm_job(self.session, job.id).status, "done")
+        new_report = self.session.query(database.Report).filter(
+            database.Report.filename == "reproc.pdf").one()
+        rows = self.session.query(database.DataPoint).filter(
+            database.DataPoint.report_id == new_report.id).order_by(
+                database.DataPoint.id).all()
+        self.assertEqual(len(rows), 2)
+        self.assertEqual([dp.value for dp in rows], [91.0, 2.0])
+        self.assertEqual(
+            [dp.column_label for dp in rows], ["01.01.2025", "02.01.2025"])
+        self.assertTrue(rows[0].is_corrected)
+        self.assertTrue(rows[1].is_disabled)
+
 
 class TestDataQualityParsing(unittest.TestCase):
     """llm_client._parse_findings + per-biomarker / duplicate-check handling."""
@@ -6452,6 +6686,14 @@ class TestDataQualityJob(unittest.TestCase):
         st.session_state.pdf_dpi = 150
         st.session_state.pdf_batch_size = 1
         st.session_state._bb_lang = "de"
+        # This class shares one database across methods. Each test must start
+        # with an empty review-evidence set so a preserved finding from an
+        # earlier method cannot change the scope assertions below.
+        self.session.query(database.DataQualityFinding).filter(
+            database.DataQualityFinding.patient_id == self.patient.id,
+            database.DataQualityFinding.source == "check",
+        ).delete(synchronize_session=False)
+        self.session.commit()
 
     def _run_check(self, per_biomarker=None, duplicate=None):
         """Run the job with both LLM phases mocked.
@@ -6547,6 +6789,76 @@ class TestDataQualityJob(unittest.TestCase):
         self.assertIn("B: boom", stored.result_text or "")
         rows = database.get_data_quality_findings(self.session, self.patient.id)
         self.assertEqual(len(rows), 1)
+
+    def test_failed_biomarker_preserves_only_its_old_finding(self):
+        """A failed group keeps its evidence; a clean group is replaceable."""
+        import llm_jobs
+        old_a = database.DataQualityFinding(
+            patient_id=self.patient.id, category="value", target_type="data_point",
+            biomarker="A", data_point_ids=json.dumps([self.dp_a.id]),
+            description="old A", action="disable_value", params_json="{}",
+            source="check", status="pending")
+        old_b = database.DataQualityFinding(
+            patient_id=self.patient.id, category="value", target_type="data_point",
+            biomarker="B", data_point_ids=json.dumps([self.dp_b.id]),
+            description="old B", action="disable_value", params_json="{}",
+            source="check", status="pending")
+        self.session.add_all([old_a, old_b])
+        self.session.commit()
+        old_a_id, old_b_id = old_a.id, old_b.id
+
+        def per_biomarker(_llm, _reg, name, _dps, lang=None):
+            if name == "A":
+                raise RuntimeError("A down")
+            return {"findings": []}
+
+        with patch.object(llm_jobs, "_build_client", return_value=object()), \
+             patch.object(llm_jobs, "run_biomarker_quality_check",
+                          side_effect=per_biomarker), \
+             patch.object(llm_jobs, "run_duplicate_check",
+                          return_value={"findings": []}), \
+             patch.object(llm_jobs, "find_variant_candidates", return_value=[]):
+            job = llm_jobs.submit_job(
+                "data_quality_check", "job_kind_data_quality_check",
+                params={"patient_id": self.patient.id}, runner=llm_jobs._run_job)
+        self.session.expire_all()
+        stored = database.get_llm_job(self.session, job.id)
+        # B and the duplicate phase completed, but produced no findings. This
+        # is a partial run, not a total failure and not a green clean run.
+        self.assertEqual(stored.status, "partial")
+        self.assertIsNotNone(self.session.get(database.DataQualityFinding, old_a_id))
+        self.assertIsNone(self.session.get(database.DataQualityFinding, old_b_id))
+
+    def test_failed_duplicate_check_preserves_merge_evidence(self):
+        """A failed phase 2 must not erase old merge hints or other scopes."""
+        import llm_jobs
+        old_merge = database.DataQualityFinding(
+            patient_id=self.patient.id, category="merge", target_type="registry",
+            biomarker="A", description="old merge", action="merge",
+            params_json=json.dumps({"target": "B"}), source="check", status="pending")
+        old_value = database.DataQualityFinding(
+            patient_id=self.patient.id, category="value", target_type="data_point",
+            biomarker="A", data_point_ids=json.dumps([self.dp_a.id]),
+            description="old value", action="disable_value", params_json="{}",
+            source="check", status="pending")
+        self.session.add_all([old_merge, old_value])
+        self.session.commit()
+        old_merge_id, old_value_id = old_merge.id, old_value.id
+
+        with patch.object(llm_jobs, "_build_client", return_value=object()), \
+             patch.object(llm_jobs, "run_biomarker_quality_check",
+                          return_value={"findings": []}), \
+             patch.object(llm_jobs, "run_duplicate_check",
+                          side_effect=RuntimeError("duplicate down")), \
+             patch.object(llm_jobs, "find_variant_candidates", return_value=[]):
+            job = llm_jobs.submit_job(
+                "data_quality_check", "job_kind_data_quality_check",
+                params={"patient_id": self.patient.id}, runner=llm_jobs._run_job)
+        self.session.expire_all()
+        stored = database.get_llm_job(self.session, job.id)
+        self.assertEqual(stored.status, "partial")
+        self.assertIsNotNone(self.session.get(database.DataQualityFinding, old_merge_id))
+        self.assertIsNone(self.session.get(database.DataQualityFinding, old_value_id))
 
     def test_missing_patient_id_is_error(self):
         import llm_jobs
@@ -9420,6 +9732,60 @@ class TestVerifyExtraction(unittest.TestCase):
         self.assertIsNotNone(kept)
         self.assertEqual(kept.source_page, 2)
 
+    def test_verify_data_point_skip_does_not_suppress_same_id_entry(self):
+        """DataPoint and ExtractionEntry ids are independent SQLite sequences."""
+        entry = database.ExtractionEntry(
+            id=self.dp_hb.id, patient_id=self.patient.id, report_id=self.report.id,
+            entry_uid=f"{self.report.id}:0:0", page_idx=0, position=0,
+            original_name="Hämoglobin", canonical_name="Hämoglobin",
+            value=4.5, unit="g/dl", review_status="pending")
+        extraction_finding = database.DataQualityFinding(
+            patient_id=self.patient.id, category="column_swap",
+            target_type="data_point", biomarker="Hämoglobin",
+            report_id=self.report.id, source_page=1,
+            data_point_ids=json.dumps([self.dp_hb.id]), description="DP evidence",
+            action="set_value", params_json=json.dumps({"value": 9.0}),
+            source="extraction", status="pending")
+        self.session.add_all([entry, extraction_finding])
+        self.session.commit()
+
+        self._run_verify([{
+            "entry_index": 0, "problem": "value_from_reference_column",
+            "value": "15.5", "reference_range": "14-18",
+        }])
+        self.session.expire_all()
+        findings = self._verify_findings()
+        self.assertEqual(len(findings), 1)
+        self.assertEqual(findings[0].target_type, "extraction_entry")
+        self.assertEqual(findings[0].extraction_entry_id, entry.id)
+
+    def test_verify_entry_skip_does_not_suppress_same_id_data_point(self):
+        """The reverse collision must not hide an audit finding for a DataPoint."""
+        entry = database.ExtractionEntry(
+            id=self.dp_hb.id, patient_id=self.patient.id, report_id=self.report.id,
+            entry_uid=f"{self.report.id}:legacy:entry", page_idx=None, position=None,
+            original_name="Hämoglobin", canonical_name="Hämoglobin",
+            value=4.5, unit="g/dl", review_status="pending")
+        extraction_finding = database.DataQualityFinding(
+            patient_id=self.patient.id, category="column_swap",
+            target_type="extraction_entry", biomarker="Hämoglobin",
+            report_id=self.report.id, source_page=1,
+            extraction_entry_id=entry.id, description="entry evidence",
+            action="set_value", params_json=json.dumps({"value": 9.0}),
+            source="extraction", status="pending")
+        self.session.add_all([entry, extraction_finding])
+        self.session.commit()
+
+        self._run_verify([{
+            "entry_index": 0, "problem": "value_from_reference_column",
+            "value": "15.5", "reference_range": "14-18",
+        }])
+        self.session.expire_all()
+        findings = self._verify_findings()
+        self.assertEqual(len(findings), 1)
+        self.assertEqual(findings[0].target_type, "data_point")
+        self.assertEqual(json.loads(findings[0].data_point_ids), [self.dp_hb.id])
+
     def test_verify_missing_pdf_is_error_not_done(self):
         """A report whose PDF is gone cannot be silently skipped while another
         report is audited; incomplete coverage must not end as a green job."""
@@ -10266,7 +10632,7 @@ class TestUiBehaviourAppTest(unittest.TestCase):
     def test_review_source_page_renders_actual_image(self):
         """The source toggle must emit an image element, not merely avoid an
         exception when the PDF renderer returns data."""
-        _, report, entry, _ = self._seed_staged_entry()
+        patient, report, entry, _ = self._seed_staged_entry()
         at = self._run_app()
         self._assert_clean(at)
         with patch("ui.tabs.mapping.queries.report_page_image",
@@ -10274,7 +10640,8 @@ class TestUiBehaviourAppTest(unittest.TestCase):
             at.checkbox(key=f"review_show_source_{entry.id}").set_value(True)
             at.run()
             self._assert_clean(at)
-            render.assert_called_once_with(report.id, report.filename, 1)
+            render.assert_called_once_with(
+                report.id, report.filename, 1, patient_id=patient.id)
             self.assertEqual(len(at.get("imgs")), 1)
 
     # ── crash regressions ────────────────────────────────────────────────────
@@ -12166,6 +12533,112 @@ class TestPatientIsolation(unittest.TestCase):
                          "renamed")
         self.assertEqual(database.rename_patient(self.session, 999999, "X"), "not_found")
 
+    # ── Cached source-page privacy ───────────────────────────────────────────
+
+    def test_report_page_image_requires_owner_and_revalidates_replaced_file(self):
+        from ui import queries
+        patient = self._patient("Alice")
+        report = self._report(patient, "cache.pdf", "cache-hash")
+        pdf_dir = Path(tempfile.mkdtemp(prefix="bb_page_cache_"))
+        path = pdf_dir / report.filename
+        path.write_bytes(b"first")
+        queries._report_page_image.clear()
+        try:
+            with patch.object(config, "REPORTS_DIR", str(pdf_dir)), \
+                 patch("pdf_processor.pdf_to_base64_jpeg",
+                       side_effect=lambda p, dpi=150: [Path(p).read_bytes().decode()]) as render:
+                # Omitting ownership must never render, even for a valid row.
+                self.assertIsNone(queries.report_page_image(
+                    report.id, report.filename, 1))
+                self.assertEqual(render.call_count, 0)
+                self.assertEqual(queries.report_page_image(
+                    report.id, report.filename, 1, patient_id=patient.id), "first")
+                self.assertEqual(queries.report_page_image(
+                    report.id, report.filename, 1, patient_id=patient.id), "first")
+                self.assertEqual(render.call_count, 1, "unchanged file should use cache")
+
+                # The DB hash stays constant; only the file on disk changes.
+                path.write_bytes(b"second")
+                self.assertEqual(queries.report_page_image(
+                    report.id, report.filename, 1, patient_id=patient.id), "second")
+                self.assertEqual(render.call_count, 2)
+        finally:
+            queries._report_page_image.clear()
+            shutil.rmtree(pdf_dir, ignore_errors=True)
+
+    def test_report_page_image_reused_id_does_not_cross_patients(self):
+        from ui import queries
+        a, b = self._patient("Alice"), self._patient("Bob")
+        original = self._report(a, "reused.pdf", "hash-a")
+        report_id, filename = original.id, original.filename
+        pdf_dir = Path(tempfile.mkdtemp(prefix="bb_page_owner_"))
+        path = pdf_dir / filename
+        path.write_bytes(b"private-a")
+        queries._report_page_image.clear()
+        try:
+            with patch.object(config, "REPORTS_DIR", str(pdf_dir)), \
+                 patch("pdf_processor.pdf_to_base64_jpeg",
+                       side_effect=lambda p, dpi=150: [Path(p).read_bytes().decode()]):
+                self.assertEqual(queries.report_page_image(
+                    report_id, filename, 1, patient_id=a.id), "private-a")
+                self.session.delete(original)
+                self.session.commit()
+                replacement = database.Report(
+                    id=report_id, patient_id=b.id, filename=filename,
+                    file_hash="hash-b")
+                self.session.add(replacement)
+                self.session.commit()
+                path.write_bytes(b"private-b")
+
+                self.assertIsNone(queries.report_page_image(
+                    report_id, filename, 1, patient_id=a.id))
+                self.assertIsNone(queries.report_page_image(
+                    report_id, filename, 1))
+                self.assertEqual(queries.report_page_image(
+                    report_id, filename, 1, patient_id=b.id), "private-b")
+        finally:
+            queries._report_page_image.clear()
+            shutil.rmtree(pdf_dir, ignore_errors=True)
+
+    # ── Stale confirmation identities ────────────────────────────────────────
+
+    def test_delete_chat_conversation_refuses_stale_replacement(self):
+        """A reused conversation id, patient, or creation time is not enough."""
+        a, b = self._patient("Alice"), self._patient("Bob")
+        conv = database.create_chat_conversation(self.session, a.id, title="old")
+        conv_id, created = conv.id, conv.created_at
+        self.assertFalse(database.delete_chat_conversation(
+            self.session, conv_id, patient_id=b.id, expected_created_at=created))
+        self.assertFalse(database.delete_chat_conversation(
+            self.session, conv_id, patient_id=a.id,
+            expected_created_at=created + timedelta(minutes=1)))
+        self.assertIsNotNone(database.get_chat_conversation(self.session, conv_id))
+
+        self.session.delete(conv)
+        self.session.commit()
+        replacement = database.ChatConversation(
+            id=conv_id, patient_id=a.id, title="replacement",
+            created_at=created + timedelta(minutes=1))
+        self.session.add(replacement)
+        self.session.commit()
+        self.assertFalse(database.delete_chat_conversation(
+            self.session, conv_id, patient_id=a.id, expected_created_at=created))
+        self.assertIsNotNone(database.get_chat_conversation(self.session, conv_id))
+
+    def test_delete_chat_conversation_null_creation_time_fails_closed(self):
+        """A missing timestamp must not raise or authorize a stale delete."""
+        patient = self._patient("Alice")
+        conv = database.create_chat_conversation(self.session, patient.id, title="legacy")
+        conv.created_at = None
+        self.session.commit()
+        self.assertFalse(database.delete_chat_conversation(
+            self.session, conv.id, patient_id=patient.id,
+            expected_created_at=datetime(2025, 1, 1)))
+        self.assertFalse(database.delete_chat_conversation(
+            self.session, conv.id, patient_id=patient.id,
+            expected_created_at=None))
+        self.assertIsNotNone(database.get_chat_conversation(self.session, conv.id))
+
     # ── Report delete / stale data-point findings ────────────────────────────
 
     def _dp_finding(self, patient, report_id, dp):
@@ -12206,6 +12679,35 @@ class TestPatientIsolation(unittest.TestCase):
         rb = self._report(b, "b.pdf", "hb")
         self.assertIsNone(database.delete_report(self.session, rb.id, a.id))
         self.assertIsNotNone(self.session.get(database.Report, rb.id))
+
+    def test_delete_report_stale_token_refuses_same_hash_replacement(self):
+        """Even identical PDF content is a different row after id reuse."""
+        patient = self._patient("Alice")
+        original = self._report(patient, "original.pdf", "same-hash")
+        original_id, original_created = original.id, original.created_at
+        self.session.delete(original)
+        self.session.commit()
+        replacement_created = original_created + timedelta(minutes=1)
+        replacement = database.Report(
+            id=original_id, patient_id=patient.id, filename="replacement.pdf",
+            file_hash="same-hash", created_at=replacement_created)
+        self.session.add(replacement)
+        self.session.commit()
+
+        self.assertIsNone(database.delete_report(
+            self.session, original_id, patient.id,
+            expected_file_hash="wrong-hash", expected_created_at=replacement_created))
+        self.assertIsNone(database.delete_report(
+            self.session, original_id, patient.id,
+            expected_file_hash="same-hash", expected_created_at=None))
+        self.assertIsNone(database.delete_report(
+            self.session, original_id, patient.id,
+            expected_file_hash="same-hash", expected_created_at=original_created))
+        self.assertIsNotNone(self.session.get(database.Report, original_id))
+        self.assertEqual(database.delete_report(
+            self.session, original_id, patient.id,
+            expected_file_hash="same-hash", expected_created_at=replacement_created),
+            "replacement.pdf")
 
     def test_delete_report_removes_its_scoped_summaries_only(self):
         """A report-scoped summary must not survive with a dangling report_id.

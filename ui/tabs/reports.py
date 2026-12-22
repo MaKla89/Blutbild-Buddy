@@ -351,6 +351,8 @@ def render_reports_tab(session, patient):
                 )
             selected_report = delete_by_id.get(selected_report_id)
             selected_filename = selected_report.filename if selected_report else ""
+            selected_file_hash = selected_report.file_hash if selected_report else None
+            selected_created_at = selected_report.created_at if selected_report else None
             selected_dp_count = dp_counts.get(selected_report_id, 0) if selected_report else 0
             delete_patient_id = patient.id
 
@@ -379,7 +381,9 @@ def render_reports_tab(session, patient):
                             # the report disappeared after the dialog opened, do
                             # not raise or fall back to a filename/other patient.
                             deleted = delete_report(
-                                op_session, selected_report_id, delete_patient_id)
+                                op_session, selected_report_id, delete_patient_id,
+                                expected_file_hash=selected_file_hash,
+                                expected_created_at=selected_created_at)
                             if deleted is None:
                                 st.session_state._flash_delete_report_warning = t(
                                     "msg_report_delete_stale")

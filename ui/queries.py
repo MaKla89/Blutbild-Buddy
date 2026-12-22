@@ -497,18 +497,19 @@ def finding_data_points(finding_id: int) -> list:
 # ── Report page images (for the Mapping tab's finding review) ─────────────────
 
 @st.cache_data(max_entries=16, show_spinner=False)
-def _report_page_image(report_id: int, filename: str, page: int) -> str | None:
+def _report_page_image(report_id: int, filename: str, page: int,
+                       file_hash: str, patient_id: int,
+                       file_token: str | None = None) -> str | None:
     """Render ONE page of a report PDF as base64 JPEG, or None when unavailable.
 
-    ``page`` is 1-based (matching ``DataQualityFinding.source_page`` and how
-    pages are shown to the user). Deliberately NOT keyed on the cache token:
-    rendering a scan is expensive, and the PDF behind a given ``report_id`` is
-    immutable (a reprocess deletes the row and inserts a new id), so the token
-    would only force needless re-renders on every unrelated DB write. The
-    filename is part of the key so a (practically impossible) id reuse can never
-    serve the wrong scan. Returns None when the file is gone or the page number
-    is out of range, so the caller can show a 'source missing' caption instead of
-    crashing the tab.
+    The cache identity is the immutable report content (``file_hash``), its
+    owner, and the on-disk file token, not just its numeric rowid. SQLite may
+    reuse a deleted report id, and an uploaded file may be replaced under the
+    same filename without changing the database hash; without all of these in
+    the key, one patient's cached scan could be served to another patient or a
+    replaced scan could remain stale. Unrelated database writes deliberately do
+    not invalidate this content-addressed cache. ``page`` is 1-based. Returns
+    None when the file is gone or the page number is out of range.
     """
     from pdf_processor import pdf_to_base64_jpeg
     path = Path(config.REPORTS_DIR) / filename
@@ -523,9 +524,40 @@ def _report_page_image(report_id: int, filename: str, page: int) -> str | None:
     return pages[page - 1]
 
 
-def report_page_image(report_id: int, filename: str, page: int) -> str | None:
-    """Base64 JPEG of a report page (1-based), or None when it can't be rendered."""
-    return _report_page_image(report_id, filename, page)
+def report_page_image(report_id: int, filename: str, page: int,
+                      patient_id: int | None = None) -> str | None:
+    """Return a page image only for the current report owned by ``patient_id``.
+
+    Ownership is mandatory: an unscoped caller fails closed rather than being
+    able to render a reused report id belonging to another patient. The
+    ownership, database content, and on-disk content checks happen before
+    consulting the cache. This also fails closed when a stale fragment names a
+    deleted report or when a reused numeric id now belongs to a different
+    patient/document.
+    """
+    if patient_id is None:
+        return None
+    with get_session() as session:
+        report = session.query(Report).filter(
+            Report.id == report_id, Report.filename == filename,
+            Report.patient_id == patient_id).first()
+        if report is None:
+            return None
+        current_hash = report.file_hash
+        current_patient_id = report.patient_id
+
+    # The database hash identifies the extracted report, but a PDF can be
+    # replaced on disk without a corresponding database write. Hash the actual
+    # file as part of the cache identity so such a replacement cannot reuse a
+    # previously rendered image. This is cheaper than rendering and does not
+    # invalidate the cache for unrelated database commits.
+    from pdf_processor import file_hash as disk_file_hash
+    try:
+        file_token = disk_file_hash(Path(config.REPORTS_DIR) / filename)
+    except OSError:
+        return None
+    return _report_page_image(
+        report_id, filename, page, current_hash, current_patient_id, file_token)
 
 
 # ── Risk flags ────────────────────────────────────────────────────────────────

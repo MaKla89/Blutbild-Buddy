@@ -509,7 +509,9 @@ def render_chat_tab(session, patient, lang, min_date, max_date, time_range_key):
             session.commit()
             if newly_created and not get_chat_messages(session, conv.id):
                 # The conversation only existed to hold this question — undo it.
-                delete_chat_conversation(session, conv.id)
+                delete_chat_conversation(
+                    session, conv.id, patient_id=patient.id,
+                    expected_created_at=conv.created_at)
                 st.session_state.pop(sel_key, None)
             st.info(t("msg_job_already_running"))
         else:
@@ -554,7 +556,11 @@ def _confirm_delete_conversation(conv, sel_key: str, widget_key: str):
     same pattern as report deletion)."""
     # Capture the plain values NOW, while the caller's session is still open:
     # the dialog re-runs later, when `conv` would be a detached ORM object.
+    # created_at is a replacement token: a reused numeric id must not make a
+    # stale confirmation delete a different conversation.
     conv_id = conv.id
+    conv_patient_id = conv.patient_id
+    conv_created_at = conv.created_at
     conv_title = conv.title
 
     @st.dialog(t("dialog_confirm_delete_chat_title"), width="medium")
@@ -573,7 +579,9 @@ def _confirm_delete_conversation(conv, sel_key: str, widget_key: str):
             cols = st.columns(2)
             if cols[0].button(t("btn_confirm_delete"), type="secondary",
                               key="dlg_del_chat_confirm", width="stretch"):
-                delete_chat_conversation(op_session, conv_id)
+                delete_chat_conversation(op_session, conv_id,
+                                         patient_id=conv_patient_id,
+                                         expected_created_at=conv_created_at)
                 # Drop both selection keys: the deleted id must not linger in the
                 # selectbox's widget state (it would no longer be a valid option).
                 st.session_state.pop(sel_key, None)

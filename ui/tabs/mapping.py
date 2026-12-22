@@ -299,17 +299,20 @@ def _review_reason_label(reason) -> str:
 
 
 @st.fragment
-def _render_review_source(entry_id: int, report_id: int, filename: str, page_idx: int):
+def _render_review_source(entry_id: int, report_id: int, filename: str, page_idx: int,
+                          patient_id: int | None = None):
     """Render one entry's optional source page in an isolated rerun.
 
     The review queue can contain hundreds of entries, and every tab is rendered
     by Streamlit on a full rerun. Without this fragment, checking one source
     page rebuilds every review row and delays the relatively large image delta.
     A fragment reruns only this checkbox/image section while the expander and
-    the rest of the queue stay mounted.
+    the rest of the queue stay mounted. The patient is passed through so a stale
+    fragment cannot render a replacement report owned by somebody else.
     """
     if st.checkbox(t("label_show_source"), key=f"review_show_source_{entry_id}"):
-        image = queries.report_page_image(report_id, filename, page_idx + 1)
+        image = queries.report_page_image(
+            report_id, filename, page_idx + 1, patient_id=patient_id)
         if image:
             st.image(f"data:image/jpeg;base64,{image}", use_container_width=True)
         else:
@@ -667,7 +670,8 @@ def _render_review_component(session, patient, component, filename_by_report,
             if len(source_pages) > 1:
                 st.caption(t("caption_finding_source_page",
                              page=page, filename=filename))
-            _render_review_source(source_key, report_id, filename, page - 1)
+            _render_review_source(
+                source_key, report_id, filename, page - 1, patient_id=patient.id)
     return changed
 
 

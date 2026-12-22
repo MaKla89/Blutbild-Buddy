@@ -40,8 +40,7 @@ from database import (
     ExtractionEntry, get_session, create_llm_job, get_llm_job,
     upsert_biomarker_info, backfill_reference_ranges, create_patient_summary,
     get_registry, patient_age_years, collect_report_artifacts,
-    DataQualityFinding, clear_patient_data_quality_findings,
-    find_variant_candidates,
+    DataQualityFinding, find_variant_candidates,
     get_chat_conversation, ReportArtifact,
 )
 from llm_client import (
@@ -501,10 +500,100 @@ def _job_process_pdfs(session, cfg, lang, params):
 
 # ── Reprocess (re-extract existing reports with the current LLM/registry) ────
 
+def _reprocess_dp_info(row):
+    """Return the stable source fields used to match a measurement row.
+
+    Modern rows carry ``entry_uid`` (report id + page + entry position). The
+    report id is deliberately ignored here because reprocessing can insert a
+    new Report row. Legacy rows fall back to the verbatim name and series; a
+    caller must not guess when several rows have that same fallback identity.
+    """
+    from database import _parse_entry_uid
+
+    get = row.get if isinstance(row, dict) else lambda name: getattr(row, name, None)
+    page_idx = get("page_idx")
+    position = get("position")
+    if page_idx is None or position is None:
+        parsed_page, parsed_position = _parse_entry_uid(get("entry_uid"))
+        if page_idx is None:
+            page_idx = parsed_page
+        if position is None:
+            position = parsed_position
+    result_date = get("result_date")
+    if hasattr(result_date, "isoformat"):
+        result_date = result_date.isoformat()
+    elif result_date is not None and not isinstance(result_date, str):
+        result_date = str(result_date)
+    return {
+        "page_idx": page_idx,
+        "position": position,
+        "source": (get("original_name") or "", result_date,
+                   get("column_label") or ""),
+    }
+
+
+def _reprocess_dp_match_key(row):
+    """A location-aware key, or a fallback source key for legacy rows."""
+    info = _reprocess_dp_info(row)
+    if info["page_idx"] is not None and info["position"] is not None:
+        return ("entry", info["page_idx"], info["position"], *info["source"])
+    return ("source", info["source"])
+
+
+def _match_reprocess_dp(old_row, new_rows, used=None):
+    """Match one old row to exactly one replacement, never to a duplicate set.
+
+    A legacy fallback is used only when it identifies one replacement row.
+    ``legacy_ambiguous`` is set by the snapshot when several old rows shared
+    that fallback; those rows are reported as unmatched instead of risking a
+    correction or disable toggle being applied to the wrong measurement.
+    """
+    if isinstance(old_row, dict) and old_row.get("legacy_ambiguous"):
+        return None
+    old_info = _reprocess_dp_info(old_row)
+    has_location = (old_info["page_idx"] is not None
+                    and old_info["position"] is not None)
+    candidates = []
+    for new in new_rows:
+        if used is not None and new.id in used:
+            continue
+        if has_location:
+            matches = _reprocess_dp_match_key(new) == _reprocess_dp_match_key(old_row)
+        else:
+            matches = _reprocess_dp_info(new)["source"] == old_info["source"]
+        if matches:
+            candidates.append(new)
+    return candidates[0] if len(candidates) == 1 else None
+
+
+def _reprocess_manual_records(value, corrected: bool):
+    """Normalise new list snapshots and the old dict snapshot shape."""
+    if value is None:
+        return []
+    if isinstance(value, list):
+        return value
+    records = []
+    if not isinstance(value, dict):
+        return records
+    for key, payload in value.items():
+        if not isinstance(key, tuple):
+            continue
+        if corrected and len(key) == 4:
+            fhash, original_name, result_date, column_label = key
+            row = {"original_name": original_name, "result_date": result_date,
+                   "column_label": column_label or None}
+            records.append({"file_hash": fhash, "dp": row, "fix": payload})
+        elif not corrected and len(key) == 3:
+            fhash, original_name, unit = key
+            row = {"original_name": original_name, "unit": unit or None}
+            records.append({"file_hash": fhash, "dp": row})
+    return records
+
+
 def _snapshot_reprocess(session, patient_id: int | None) -> dict:
     """Snapshot the data a reprocess is about to replace.
 
-    Returns {"reports": {file_hash: {...}}, "disabled": {(file_hash, original_name, unit): bool}}.
+    Returns ``{"reports": {file_hash: {...}}, "disabled": [row records]}``.
     Everything is keyed by ``Report.file_hash``, NOT the filename: the hash is
     unique per report (DB constraint) and survives the re-extraction unchanged,
     while a filename is not unique — two patients (or one patient twice) can
@@ -514,10 +603,11 @@ def _snapshot_reprocess(session, patient_id: int | None) -> dict:
     used by ``_restore_reports`` when a re-extraction fails — a failed
     reprocess must never cost the user data they already had, so every field a
     report row carries is captured here (not just the diff-relevant ones).
-    The disabled set preserves the user's manual value disabling across the
-    cascade delete (matched by file hash + original name + unit — the stable
-    identity of a measurement).  Review entries are captured separately because
-    staged pending/rejected rows may have no DataPoint from which to reproject.
+    The disabled list preserves one manual value-disabling record per source
+    row, including its entry location; name/unit alone is not a stable identity
+    when duplicate readings or series exist. Review entries are captured
+    separately because staged pending/rejected rows may have no DataPoint from
+    which to reproject.
     """
     q = session.query(Report).filter(Report.file_hash.isnot(None))
     if patient_id is not None:
@@ -529,9 +619,45 @@ def _snapshot_reprocess(session, patient_id: int | None) -> dict:
             .filter(DataPoint.report_id == r.id)
             .all()
         )
-        dp_key_by_id = {
-            dp.id: (dp.original_name or "", dp.unit or "") for dp in dps
-        }
+        # Keep a full row snapshot with source-location metadata. In
+        # particular, never use (original_name, unit) as a unique key: a report
+        # may contain several series or duplicate readings of the same marker.
+        dp_rows = []
+        for dp in dps:
+            info = _reprocess_dp_info(dp)
+            dp_rows.append({
+                "id": dp.id,
+                "original_name": dp.original_name, "canonical_name": dp.canonical_name,
+                "value": dp.value, "unit": dp.unit, "ref_low": dp.ref_low,
+                "ref_high": dp.ref_high, "is_abnormal": dp.is_abnormal,
+                "is_disabled": dp.is_disabled, "is_corrected": dp.is_corrected,
+                "result_date": dp.result_date, "column_label": dp.column_label,
+                "needs_review": dp.needs_review, "review_reason": dp.review_reason,
+                "entry_uid": dp.entry_uid,
+                "page_idx": info["page_idx"], "position": info["position"],
+                "confidence": dp.confidence, "value_raw": dp.value_raw,
+                "legacy_ambiguous": False,
+            })
+        # A legacy row is ambiguous when ANY old row has the same fallback
+        # source identity, including a row that has a stable entry location.
+        # Otherwise a located row and a legacy duplicate could both be matched
+        # to the same replacement in independent restore passes.
+        source_counts = {}
+        location_counts = {}
+        for row in dp_rows:
+            info = _reprocess_dp_info(row)
+            source_counts[info["source"]] = source_counts.get(info["source"], 0) + 1
+            if info["page_idx"] is not None and info["position"] is not None:
+                location = (info["page_idx"], info["position"])
+                location_counts[location] = location_counts.get(location, 0) + 1
+        for row in dp_rows:
+            info = _reprocess_dp_info(row)
+            if info["page_idx"] is None or info["position"] is None:
+                row["legacy_ambiguous"] = source_counts[info["source"]] > 1
+            else:
+                location = (info["page_idx"], info["position"])
+                row["legacy_ambiguous"] = location_counts[location] > 1
+
         reports[r.file_hash] = {
             "id": r.id,
             "filename": r.filename,
@@ -548,18 +674,7 @@ def _snapshot_reprocess(session, patient_id: int | None) -> dict:
             ],
             # Restore payload: full row fidelity, including the abnormality flag
             # and the user's manual disabling.
-            "dp_rows": [
-                {"id": dp.id,
-                 "original_name": dp.original_name, "canonical_name": dp.canonical_name,
-                 "value": dp.value, "unit": dp.unit, "ref_low": dp.ref_low,
-                 "ref_high": dp.ref_high, "is_abnormal": dp.is_abnormal,
-                 "is_disabled": dp.is_disabled, "is_corrected": dp.is_corrected,
-                 "result_date": dp.result_date, "column_label": dp.column_label,
-                 "needs_review": dp.needs_review, "review_reason": dp.review_reason,
-                 "entry_uid": dp.entry_uid,
-                 "confidence": dp.confidence, "value_raw": dp.value_raw}
-                for dp in dps
-            ],
+            "dp_rows": dp_rows,
             # Review decisions are user input, not derived data.  Keep the
             # complete entry (including its old activated-DP id) so a failed
             # re-extraction can restore it verbatim and a successful one can
@@ -616,14 +731,19 @@ def _snapshot_reprocess(session, patient_id: int | None) -> dict:
                 .filter(ReportArtifact.report_id == r.id).all()
             ],
             # Risk flags are derived data, but recomputing them needs a working
-            # LLM — so a failed reprocess restores them verbatim instead.
-            # ``dp_key`` re-links a flag to its data point by identity after the
-            # restore (the restored rows have fresh rowids).
+            # LLM — so a failed reprocess restores them verbatim instead. Keep
+            # the old DataPoint id and use the exact old-id -> new-id map during
+            # restore; name/unit keys are not unique for multi-series rows.
             "risk_flags": [
                 {"category": rf.category, "severity": rf.severity,
                  "rank": rf.rank, "description": rf.description,
                  "explanation": rf.explanation,
-                 "dp_key": dp_key_by_id.get(rf.data_point_id)}
+                 "dp_id": rf.data_point_id,
+                 # Retained only so snapshots made by older versions can still
+                 # be restored conservatively (unique keys only).
+                 "dp_key": (rf.data_point and
+                            (rf.data_point.original_name or "",
+                             rf.data_point.unit or ""))}
                 for rf in session.query(RiskFlag)
                 .filter(RiskFlag.report_id == r.id).all()
             ],
@@ -633,15 +753,14 @@ def _snapshot_reprocess(session, patient_id: int | None) -> dict:
                 .filter(PatientSummary.report_id == r.id).all()
             ],
         }
-    dq = session.query(DataPoint, Report.file_hash).join(
-        Report, DataPoint.report_id == Report.id,
-    ).filter(DataPoint.is_disabled == True)  # noqa: E712
-    if patient_id is not None:
-        dq = dq.filter(Report.patient_id == patient_id)
-    disabled = {
-        (fhash, dp.original_name or "", dp.unit or ""): True
-        for dp, fhash in dq.all()
-    }
+    # One record per disabled source row. The row carries its entry location
+    # and an ambiguity marker, so duplicate legacy rows cannot overwrite one
+    # another in a dictionary keyed by name/unit.
+    disabled = [
+        {"file_hash": fhash, "dp": dp}
+        for fhash, info in reports.items() for dp in info["dp_rows"]
+        if dp.get("is_disabled")
+    ]
     # Disabled artifacts, matched back after re-extraction by
     # (file_hash, category, text) — the stable identity of a written-text finding.
     aq = session.query(ReportArtifact, Report.file_hash).join(
@@ -653,27 +772,17 @@ def _snapshot_reprocess(session, patient_id: int | None) -> dict:
         (fhash, art.category or "", art.text or ""): True
         for art, fhash in aq.all()
     }
-    # Hand-corrected measurements, keyed by the identity a re-extraction
-    # reproduces: (file_hash, original_name, result_date, column_label).
-    # Deliberately NOT keyed on unit or canonical_name — those are exactly the
-    # fields the user may have corrected, so including them would break the
-    # lookup the moment the correction is saved (the trap _restore_disabled's
-    # unit key falls into). original_name is the verbatim PDF spelling the
-    # extractor re-reads unchanged, and the editor refuses to touch it.
-    cq = session.query(DataPoint, Report.file_hash).join(
-        Report, DataPoint.report_id == Report.id,
-    ).filter(DataPoint.is_corrected == True)  # noqa: E712
-    if patient_id is not None:
-        cq = cq.filter(Report.patient_id == patient_id)
-    corrected = {
-        (fhash, dp.original_name or "",
-         dp.result_date.isoformat() if dp.result_date else None,
-         dp.column_label or ""): {
-            "value": dp.value, "unit": dp.unit,
-            "ref_low": dp.ref_low, "ref_high": dp.ref_high,
-        }
-        for dp, fhash in cq.all()
-    }
+    # Hand-corrected measurements are snapshot records too. Unit and canonical
+    # name are intentionally not part of matching: both may be the value the
+    # user corrected, while entry location (or a unique legacy source key)
+    # identifies the row that must receive the correction.
+    corrected = [
+        {"file_hash": fhash, "dp": dp,
+         "fix": {"value": dp["value"], "unit": dp["unit"],
+                 "ref_low": dp["ref_low"], "ref_high": dp["ref_high"]}}
+        for fhash, info in reports.items() for dp in info["dp_rows"]
+        if dp.get("is_corrected")
+    ]
     return {"reports": reports, "disabled": disabled,
             "disabled_artifacts": disabled_artifacts, "corrected": corrected}
 
@@ -754,7 +863,7 @@ def _restore_reports(session, before: dict, hashes: list[str]) -> int:
         )
         session.add(r)
         session.flush()
-        dp_id_by_key: dict[tuple[str, str | None], int] = {}
+        dp_id_by_key: dict[tuple[str, str | None], list[int]] = {}
         dp_id_by_old_id: dict[int, int] = {}
         restored_dp_pairs = []
         for dp in info["dp_rows"]:
@@ -771,7 +880,8 @@ def _restore_reports(session, before: dict, hashes: list[str]) -> int:
             )
             session.add(new_dp)
             session.flush()
-            dp_id_by_key[(dp["original_name"] or "", dp["unit"] or "")] = new_dp.id
+            dp_id_by_key.setdefault(
+                (dp["original_name"] or "", dp["unit"] or ""), []).append(new_dp.id)
             if dp.get("id") is not None:
                 dp_id_by_old_id[dp["id"]] = new_dp.id
                 restored_dp_pairs.append((dp, new_dp))
@@ -858,10 +968,17 @@ def _restore_reports(session, before: dict, hashes: list[str]) -> int:
                 needs_review=art.get("needs_review", False),
             ))
         for rf in info["risk_flags"]:
-            key = rf["dp_key"]
+            if "dp_id" in rf:
+                target_dp_id = dp_id_by_old_id.get(rf.get("dp_id"))
+            else:
+                # Old snapshots have no old-id field. A name/unit key is safe
+                # only when it identifies exactly one restored row.
+                key = rf.get("dp_key")
+                candidates = dp_id_by_key.get(key, []) if key else []
+                target_dp_id = candidates[0] if len(candidates) == 1 else None
             session.add(RiskFlag(
                 report_id=r.id,
-                data_point_id=dp_id_by_key.get(key) if key else None,
+                data_point_id=target_dp_id,
                 category=rf["category"], severity=rf["severity"], rank=rf["rank"],
                 description=rf["description"], explanation=rf["explanation"],
             ))
@@ -876,37 +993,13 @@ def _restore_reports(session, before: dict, hashes: list[str]) -> int:
 
 
 def _diff_reprocess(before: dict, session, hashes: list[str]) -> dict:
-    """Compare the pre-reprocess snapshot with the freshly extracted data.
+    """Compare old and new rows using the same identity rules as restoration.
 
-    Data points are matched by (original_name, unit) — the LLM's raw output is
-    stable across runs even when canonicalization changes; canonical name and
-    reference ranges are what we want to see move.
-
-    Hand-corrected rows need no special handling here: ``_reapply_corrections``
-    runs BEFORE this diff, so the "after" side already holds the user's values
-    and a corrected row diffs clean against itself — the honest result, since
-    the stored number is still the one the user typed. A correction that could
-    NOT be re-applied shows up as a value/ref change, and the caller's
-    ``corrections_lost`` warning names it explicitly so it is never mistaken for
-    an improvement.
+    A name/unit dictionary would collapse duplicate series and hide changes.
+    Instead, each old row is matched to at most one new row by its extraction
+    location (or a unique legacy source identity), and only matched pairs are
+    compared. Ambiguous legacy rows are left alone rather than guessed.
     """
-    after = {}
-    for h in hashes:
-        r = session.query(Report).filter(Report.file_hash == h).first()
-        if r is None:
-            continue
-        dps = session.query(DataPoint).filter(DataPoint.report_id == r.id).all()
-        after[h] = {
-            "patient_id": r.patient_id,
-            "report_date": r.report_date,
-            "panel_type": r.panel_type,
-            "dps": [
-                (dp.original_name or "", dp.unit or "", dp.canonical_name,
-                 dp.value, dp.ref_low, dp.ref_high)
-                for dp in dps
-            ],
-        }
-
     name_changes = 0
     ref_changes = 0
     value_changes = 0
@@ -916,23 +1009,37 @@ def _diff_reprocess(before: dict, session, hashes: list[str]) -> dict:
         old = before["reports"].get(h)
         if old is None:
             continue
-        new = after.get(h)
-        if new is None:
+        report = session.query(Report).filter(Report.file_hash == h).first()
+        if report is None:
             missing.append(old["filename"])
             continue
-        if old["patient_id"] != new["patient_id"]:
+        if old["patient_id"] != report.patient_id:
             patient_moves += 1
-        old_by_key = {(o[0], o[1]): o for o in old["dps"]}
-        new_by_key = {(n[0], n[1]): n for n in new["dps"]}
-        for key, o in old_by_key.items():
-            n = new_by_key.get(key)
-            if n is None:
-                continue  # dropped by the new extraction — not a "change"
-            if o[2] != n[2]:
+        new_dps = (
+            session.query(DataPoint).filter(DataPoint.report_id == report.id)
+            .order_by(DataPoint.id).all()
+        )
+        old_rows = old.get("dp_rows")
+        if old_rows is None:
+            # Compatibility with snapshots made before full row capture.
+            old_rows = [
+                {"original_name": row[0], "unit": row[1] or None,
+                 "canonical_name": row[2], "value": row[3],
+                 "ref_low": row[4], "ref_high": row[5]}
+                for row in old.get("dps", [])
+            ]
+        used = set()
+        for old_dp in old_rows:
+            new_dp = _match_reprocess_dp(old_dp, new_dps, used)
+            if new_dp is None:
+                continue
+            used.add(new_dp.id)
+            if old_dp.get("canonical_name") != new_dp.canonical_name:
                 name_changes += 1
-            if (o[4], o[5]) != (n[4], n[5]):
+            if ((old_dp.get("ref_low"), old_dp.get("ref_high"))
+                    != (new_dp.ref_low, new_dp.ref_high)):
                 ref_changes += 1
-            if o[3] != n[3]:
+            if old_dp.get("value") != new_dp.value:
                 value_changes += 1
     return {
         "name_changes": name_changes,
@@ -943,28 +1050,40 @@ def _diff_reprocess(before: dict, session, hashes: list[str]) -> dict:
     }
 
 
-def _restore_disabled(session, disabled: dict) -> int:
-    """Re-apply the user's manual disabling after a reprocess.
+def _restore_disabled(session, disabled, hashes=None) -> int:
+    """Re-apply manual disabling to exactly the matched replacement rows.
 
-    Matches (file_hash, original_name, unit); when several data points share
-    the key (e.g. duplicate rows from one extraction), all are disabled —
-    consistent with the pre-reprocess state where the same set was disabled.
+    New snapshots contain one record per old DataPoint, including its source
+    location. Legacy dict snapshots are accepted as well, but are matched only
+    when their fallback identity is unique. A duplicate set is never disabled
+    wholesale. ``hashes`` limits the pass to reports actually re-extracted;
+    failed reports were already restored verbatim and need no second pass.
     """
-    if not disabled:
+    records = _reprocess_manual_records(disabled, corrected=False)
+    if hashes is not None:
+        allowed = set(hashes)
+        records = [r for r in records if r.get("file_hash") in allowed]
+    if not records:
         return 0
+    by_hash = {}
+    for record in records:
+        by_hash.setdefault(record.get("file_hash"), []).append(record)
     restored = 0
-    for fhash, original_name, unit in disabled:
-        dps = (
-            session.query(DataPoint)
-            .join(Report, DataPoint.report_id == Report.id)
-            .filter(
-                Report.file_hash == fhash,
-                DataPoint.original_name == original_name,
-                DataPoint.unit == unit,
-            )
-            .all()
+    for fhash, group in by_hash.items():
+        report = session.query(Report).filter(Report.file_hash == fhash).first()
+        if report is None:
+            continue
+        new_dps = (
+            session.query(DataPoint).filter(DataPoint.report_id == report.id)
+            .order_by(DataPoint.id).all()
         )
-        for dp in dps:
+        used = set()
+        for record in group:
+            old_row = record.get("dp", record)
+            dp = _match_reprocess_dp(old_row, new_dps, used)
+            if dp is None:
+                continue
+            used.add(dp.id)
             if not dp.is_disabled:
                 dp.is_disabled = True
                 restored += 1
@@ -972,54 +1091,51 @@ def _restore_disabled(session, disabled: dict) -> int:
     return restored
 
 
-def _reapply_corrections(session, corrected: dict) -> tuple[int, int]:
-    """Re-apply the user's hand corrections after a re-extraction.
+def _reapply_corrections(session, corrected, hashes=None) -> tuple[int, int]:
+    """Re-apply each hand correction to one uniquely matched replacement row.
 
-    Reprocess deletes the old rows before extracting (the ``file_hash`` unique
-    constraint leaves no other order), so a fresh LLM reading overwrites every
-    value the user corrected by hand. This puts them back.
+    Entry location is the primary identity. Legacy rows use name + series only
+    when that identity is unique; if duplicate rows make the match ambiguous,
+    the correction is counted as lost instead of being copied to every sibling.
+    Unit and canonical name are deliberately excluded because they may be the
+    fields the user corrected. ``hashes`` excludes reports that were restored
+    verbatim after a failed extraction.
 
-    Matches (file_hash, original_name, result_date, column_label) — the identity
-    the extractor reproduces, and the one field set the user is NOT allowed to
-    edit. Keying on unit or canonical_name (the trick ``_restore_disabled``
-    uses) would fail precisely for a corrected unit, which is the common case.
-
-    Returns (reapplied, unmatched). ``unmatched`` counts corrections whose row
-    the new extraction did NOT reproduce — the LLM read the name differently, or
-    dropped the marker entirely. Those corrections are LOST, and the caller must
-    say so: silently reverting a user's medical-data correction is the exact
-    failure this whole path exists to prevent.
-
-    Abnormality is recomputed from the restored bounds, matching what
-    ``database.update_data_point`` does on the original edit.
+    Returns ``(reapplied, unmatched)``. Abnormality is recomputed from the
+    restored value and bounds, matching ``database.update_data_point``.
     """
-    if not corrected:
+    records = _reprocess_manual_records(corrected, corrected=True)
+    if hashes is not None:
+        allowed = set(hashes)
+        records = [r for r in records if r.get("file_hash") in allowed]
+    if not records:
         return 0, 0
+    by_hash = {}
+    for record in records:
+        by_hash.setdefault(record.get("file_hash"), []).append(record)
     reapplied = unmatched = 0
-    for (fhash, original_name, rdate_iso, clabel), fix in corrected.items():
-        r = session.query(Report).filter(Report.file_hash == fhash).first()
-        if r is None:
-            unmatched += 1
+    for fhash, group in by_hash.items():
+        report = session.query(Report).filter(Report.file_hash == fhash).first()
+        if report is None:
+            unmatched += len(group)
             continue
-        rdate = datetime.fromisoformat(rdate_iso) if rdate_iso else None
-        dps = (
-            session.query(DataPoint)
-            .filter(
-                DataPoint.report_id == r.id,
-                DataPoint.original_name == original_name,
-                DataPoint.result_date == rdate,
-                DataPoint.column_label == (clabel or None),
-            )
-            .all()
+        new_dps = (
+            session.query(DataPoint).filter(DataPoint.report_id == report.id)
+            .order_by(DataPoint.id).all()
         )
-        if not dps:
-            unmatched += 1
-            continue
-        for dp in dps:
-            dp.value = fix["value"]
-            dp.unit = fix["unit"]
-            dp.ref_low = fix["ref_low"]
-            dp.ref_high = fix["ref_high"]
+        used = set()
+        for record in group:
+            old_row = record.get("dp", record)
+            dp = _match_reprocess_dp(old_row, new_dps, used)
+            if dp is None:
+                unmatched += 1
+                continue
+            used.add(dp.id)
+            fix = record["fix"] if "fix" in record else record
+            dp.value = fix.get("value")
+            dp.unit = fix.get("unit")
+            dp.ref_low = fix.get("ref_low")
+            dp.ref_high = fix.get("ref_high")
             dp.is_corrected = True
             if dp.value is not None and (dp.ref_low is not None or dp.ref_high is not None):
                 dp.is_abnormal = (
@@ -1232,16 +1348,23 @@ def _has_pending_review_entries(session, hashes: list[str]) -> bool:
         ExtractionEntry.review_status == "pending").count() > 0
 
 
-def _restore_disabled_artifacts(session, disabled: dict) -> int:
-    """Re-apply the user's manual artifact disabling after a reprocess.
+def _restore_disabled_artifacts(session, disabled: dict, hashes=None) -> int:
+    """Re-apply manual artifact disabling to re-extracted reports only.
 
     Matches (file_hash, category, text); a re-extraction that reproduces the
     same finding keeps the user's disabled state. Findings the new extraction
     no longer produces simply disappear (nothing to restore). This deliberately
     does not restore ``needs_review``: that is pipeline state, not a manual
     choice, so a direct-mode re-extraction must not inherit an old staged
-    quarantine. Failed-report restores preserve it in the snapshot instead.
+    quarantine. Failed-report restores preserve it in the snapshot instead and
+    are excluded through ``hashes`` just like manual value restoration.
     """
+    if not disabled:
+        return 0
+    if hashes is not None:
+        allowed = set(hashes)
+        disabled = {key: value for key, value in disabled.items()
+                    if key[0] in allowed}
     if not disabled:
         return 0
     restored = 0
@@ -1446,15 +1569,20 @@ def _job_reprocess_pdfs(session, cfg, lang, params):
     # entry; excluding it here would regenerate risks/summaries despite the gate.
     pending_review = _has_pending_review_entries(session, targets)
 
-    # Restore the user's manual disabling (matched by file hash+name+unit).
-    disabled_restored = _restore_disabled(session, before["disabled"])
-    artifact_restored = _restore_disabled_artifacts(session, before.get("disabled_artifacts", {}))
+    # Restore manual state only on rows that were actually re-extracted. A
+    # failed report was restored from the snapshot with this state intact;
+    # running the pass again could both miscount it and overwrite a concurrent
+    # user edit. The location-aware matcher handles duplicate and NULL-unit rows.
+    disabled_restored = _restore_disabled(
+        session, before["disabled"], hashes=processed_hashes)
+    artifact_restored = _restore_disabled_artifacts(
+        session, before.get("disabled_artifacts", {}), hashes=processed_hashes)
     # Re-apply hand corrections AFTER the new extraction and BEFORE the risk
     # refresh, so the rebuilt risk cards judge the corrected numbers rather than
     # the raw re-read. Runs on the abort path too — rows that were re-extracted
     # before the abort exist now and must not sit there un-corrected.
     corrections_reapplied, corrections_lost = _reapply_corrections(
-        session, before.get("corrected", {}))
+        session, before.get("corrected", {}), hashes=processed_hashes)
     # Summaries tied to the re-extracted reports were deleted with them (their
     # report_id would dangle). Re-link the snapshotted ones to the new rows so a
     # successful (or aborted) reprocess never loses them — only a failure used
@@ -2005,6 +2133,8 @@ def _job_data_quality_check(session, cfg, lang, params):
     registry = get_registry(session)
     findings: list[dict] = []
     errors: list[str] = []
+    completed_groups: set[str] = set()
+    duplicate_completed = False
     total = len(groups)
 
     # Phase 1: per-biomarker quality check (sequential, abort-aware).
@@ -2013,6 +2143,7 @@ def _job_data_quality_check(session, cfg, lang, params):
             break
         try:
             findings.extend(run_biomarker_quality_check(llm, registry, name, group, lang)["findings"])
+            completed_groups.add(name)
         except Exception as e:
             errors.append(f"{name}: {e}")
         _update_progress(session, getattr(_current_job_id_var, "job_id", None),
@@ -2034,6 +2165,7 @@ def _job_data_quality_check(session, cfg, lang, params):
             candidates = find_variant_candidates(session, patient_id, registry)
             dup_findings = run_duplicate_check(
                 llm, entries, registry, lang, candidates=candidates)["findings"]
+            duplicate_completed = True
         except Exception as e:
             dup_findings = []
             errors.append(f"{t('label_duplicate_check', lang=lang)}: {e}")
@@ -2085,10 +2217,55 @@ def _job_data_quality_check(session, cfg, lang, params):
         mapped.append(f)
     findings = mapped
 
-    # Replace previous findings for this patient (a re-run supersedes the old).
-    clear_patient_data_quality_findings(session, patient_id)
+    # Replace only findings whose scope was actually checked. A failed biomarker
+    # call, an aborted group, or a failed duplicate check must not erase the
+    # previous review evidence for that scope. Successful scopes are still
+    # replaced normally, so a clean rerun remains idempotent.
+    uncovered_groups = set(groups) - completed_groups
+
+    def json_key(value):
+        if value is None:
+            return ""
+        if isinstance(value, str):
+            try:
+                value = json.loads(value)
+            except (json.JSONDecodeError, TypeError):
+                return value
+        try:
+            return json.dumps(value, sort_keys=True, separators=(",", ":"))
+        except (TypeError, ValueError):
+            return str(value)
+
+    def finding_key(category, target_type, biomarker, action, data_point_ids, params):
+        return (category, target_type, biomarker, action,
+                json_key(data_point_ids), json_key(params))
+
+    preserved = []
+    for old in session.query(DataQualityFinding).filter(
+            DataQualityFinding.patient_id == patient_id,
+            DataQualityFinding.source == "check").all():
+        duplicate_scope = old.action == "merge" or old.category == "merge"
+        keep = (old.biomarker in uncovered_groups
+                or (not duplicate_completed and duplicate_scope))
+        if keep:
+            preserved.append(old)
+        else:
+            session.delete(old)
+
+    # If a failed duplicate call still produced deterministic candidates, do
+    # not add a second copy of evidence that was preserved from the old run.
+    preserved_keys = {
+        finding_key(old.category, old.target_type, old.biomarker, old.action,
+                    old.data_point_ids, old.params_json)
+        for old in preserved
+    }
     now = datetime.utcnow()
     for f in findings:
+        key = finding_key(
+            f["category"], f["target_type"], f["biomarker"], f.get("action"),
+            f.get("data_points"), f.get("params"))
+        if key in preserved_keys:
+            continue
         session.add(DataQualityFinding(
             patient_id=patient_id,
             category=f["category"],
@@ -2106,7 +2283,10 @@ def _job_data_quality_check(session, cfg, lang, params):
 
     if not errors:
         return "success", t("msg_data_quality_checked", lang=lang, n=len(dp_dicts), s=len(findings))
-    level = "warning" if findings else "error"
+    # Any successfully checked scope makes this a partial run, even when the
+    # successful scopes happened to produce no findings. Only a wholly failed
+    # run should be reported as an error without a partial result.
+    level = "warning" if (findings or completed_groups or duplicate_completed) else "error"
     text = t("msg_data_quality_partial", lang=lang, n=total, failed=len(errors), s=len(findings))
     for err in errors[:5]:
         text += f"\n⚠️ {err}"
@@ -2158,7 +2338,8 @@ _VERIFY_PROBLEM_DESC_KEYS = {
 }
 
 
-def _verify_problem_to_finding(prob, dp, registry, lang, report, skip_dp_ids, source_page=None):
+def _verify_problem_to_finding(prob, dp, registry, lang, report, skip_dp_ids,
+                               source_page=None, skip_entry_ids=None):
     """Turn one audit ``VerifyProblem`` into a DataQualityFinding dict, or None.
 
     The auditor re-read the page image and disagreed with the stored value /
@@ -2203,9 +2384,14 @@ def _verify_problem_to_finding(prob, dp, registry, lang, report, skip_dp_ids, so
         category = "column_layout" if problem in ("missing_result_column", "layout_mismatch") else "column_swap"
         return finding(category, "acknowledge", {}, target_dp=dp)
 
-    # A deterministic extraction finding already targets this data point — don't
-    # pile a second, near-duplicate hint on the same row.
-    if dp.id in skip_dp_ids:
+    # A deterministic extraction finding already targets this row — don't pile
+    # a second, near-duplicate hint on the same row. DataPoint and
+    # ExtractionEntry primary keys come from independent SQLite sequences, so
+    # their numeric values must never be compared in one shared set.
+    if isinstance(dp, ExtractionEntry):
+        if skip_entry_ids is not None and dp.id in skip_entry_ids:
+            return None
+    elif dp.id in skip_dp_ids:
         return None
 
     if problem == "value_from_reference_column":
@@ -2335,9 +2521,12 @@ def _job_verify_extraction(session, cfg, lang, params):
         # rows are exactly the ones that most need the auditor's independent
         # image evidence, so they stay open (the old blanket skip suppressed
         # the audit precisely where it could add the most value).
-        # The set contains both DataPoint ids and ExtractionEntry ids: direct
-        # reports may have backfilled entries, staged reports have only entries.
+        # Keep the two independent primary-key namespaces separate. A finding
+        # can name a DataPoint directly, a staged entry, or both through the
+        # entry's activated-DataPoint link; each representation gets its own
+        # skip set so an unrelated row with the same numeric id is not hidden.
         skip_dp_ids: set[int] = set()
+        skip_entry_ids: set[int] = set()
         for f in (
             session.query(DataQualityFinding)
             .filter(DataQualityFinding.report_id == r.id,
@@ -2348,11 +2537,11 @@ def _job_verify_extraction(session, cfg, lang, params):
             if f.action == "acknowledge":
                 continue
             if f.extraction_entry_id is not None:
-                skip_dp_ids.add(f.extraction_entry_id)
+                skip_entry_ids.add(f.extraction_entry_id)
             try:
                 ids = json.loads(f.data_point_ids) if f.data_point_ids else []
                 skip_dp_ids.update(ids)
-                skip_dp_ids.update(
+                skip_entry_ids.update(
                     entry_by_dp_id[i] for i in ids if i in entry_by_dp_id)
             except (json.JSONDecodeError, TypeError):
                 pass
@@ -2361,10 +2550,13 @@ def _job_verify_extraction(session, cfg, lang, params):
         # corrected row is sent with the page), only its disagreements are
         # dropped — same skip channel as the extraction findings above.
         skip_dp_ids.update(dp.id for dp in all_dps if dp.is_corrected)
-        skip_dp_ids.update(
+        skip_entry_ids.update(
             entry_by_dp_id[dp.id] for dp in all_dps
             if dp.is_corrected and dp.id in entry_by_dp_id)
-        skip_dp_ids.update(e.id for e in all_entries if e.review_status == "corrected")
+        skip_entry_ids.update(e.id for e in all_entries if e.review_status == "corrected")
+        skip_dp_ids.update(
+            e.activated_data_point_id for e in all_entries
+            if e.review_status == "corrected" and e.activated_data_point_id is not None)
 
         try:
             b64_pages = pdf_to_base64_jpeg(pdf_dir / r.filename, dpi=dpi)
@@ -2422,8 +2614,9 @@ def _job_verify_extraction(session, cfg, lang, params):
                              done_pages / total_pages)
             for prob in result.problems:
                 dp = pos_to_dp.get(prob.entry_index) if prob.entry_index is not None else None
-                fdef = _verify_problem_to_finding(prob, dp, registry, lang, r, skip_dp_ids,
-                                                  source_page=page_idx + 1)
+                fdef = _verify_problem_to_finding(
+                    prob, dp, registry, lang, r, skip_dp_ids,
+                    source_page=page_idx + 1, skip_entry_ids=skip_entry_ids)
                 if fdef is not None:
                     new_findings.append(fdef)
 
