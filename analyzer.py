@@ -7,7 +7,7 @@ from sqlalchemy import func
 from config import RISK_CONFIG, get_critical_direction
 from database import (
     Patient, Report, DataPoint, RiskFlag, ReportArtifact, measurement_date,
-    normalize_canonical_name, normalize_unit,
+    normalize_canonical_name,
 )
 from translations import t
 
@@ -562,14 +562,6 @@ def _dedup_by_biomarker(flags: list[RiskFlag], session: SASession, max_flags: in
     # only decides which candidates survive when there are more than max_flags.
     top = sorted(winners, key=lambda f: (f.severity or 0), reverse=True)[:max_flags]
     return top
-
-
-def _get_latest_report_date(session: SASession, patient_id: int) -> datetime | None:
-    """Get the most recent report date for a patient."""
-    result = session.query(func.max(Report.report_date)).filter(
-        Report.patient_id == patient_id
-    ).scalar()
-    return result
 
 
 def _get_biomarker_latest(session: SASession, patient_id: int, canonical_name: str) -> tuple[DataPoint | None, datetime | None]:

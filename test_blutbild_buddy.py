@@ -11983,6 +11983,99 @@ class TestPatientIsolation(unittest.TestCase):
         self.session.commit()
         return dp
 
+    def test_finding_apply_and_dismiss_require_patient_ownership(self):
+        """A finding id is not a capability to mutate another patient's data."""
+        a, b = self._patient("Alice"), self._patient("Bob")
+        ra = self._report(a, "a.pdf", "finding-a")
+        rb = self._report(b, "b.pdf", "finding-b")
+        self._dp(ra, "CRP", 5.0, "mg/l")
+        bob_dp = self._dp(rb, "CRP", 5.0, "mg/l")
+        bob_dp.needs_review = True
+        self.session.commit()
+        apply_finding = database.DataQualityFinding(
+            patient_id=b.id, category="value", target_type="data_point",
+            biomarker="CRP", report_id=rb.id,
+            data_point_ids=json.dumps([bob_dp.id]), description="Bob value",
+            action="set_value", params_json=json.dumps({"value": 99.0}),
+            status="pending",
+        )
+        dismiss_finding = database.DataQualityFinding(
+            patient_id=b.id, category="value", target_type="data_point",
+            biomarker="CRP", report_id=rb.id,
+            data_point_ids=json.dumps([bob_dp.id]), description="Bob review",
+            action="acknowledge", params_json="{}", status="pending",
+        )
+        self.session.add_all([apply_finding, dismiss_finding])
+        self.session.commit()
+
+        # Alice's selected-patient context must not be able to use Bob's ids.
+        out = database.apply_data_quality_finding(
+            self.session, apply_finding.id, patient_id=a.id)
+        self.assertEqual(out["status"], "skipped")
+        self.assertFalse(database.dismiss_data_quality_finding(
+            self.session, dismiss_finding.id, patient_id=a.id))
+        from ui import queries
+        self.assertEqual(queries.finding_data_points(apply_finding.id, a.id), [])
+        self.assertEqual(
+            [row.id for row in queries.finding_data_points(
+                apply_finding.id, b.id)],
+            [bob_dp.id],
+        )
+        self.session.expire_all()
+        self.assertEqual(bob_dp.value, 5.0)
+        self.assertEqual(apply_finding.status, "pending")
+        self.assertEqual(dismiss_finding.status, "pending")
+        self.assertTrue(bob_dp.needs_review)
+
+        # The actual owner can still complete both normal review actions.
+        self.assertEqual(database.apply_data_quality_finding(
+            self.session, apply_finding.id, patient_id=b.id)["status"], "applied")
+        self.assertTrue(database.dismiss_data_quality_finding(
+            self.session, dismiss_finding.id, patient_id=b.id))
+        self.session.expire_all()
+        self.assertEqual(bob_dp.value, 99.0)
+        self.assertEqual(apply_finding.status, "applied")
+        self.assertEqual(dismiss_finding.status, "dismissed")
+        self.assertFalse(bob_dp.needs_review)
+
+    def test_cross_patient_finding_cannot_affect_review_state(self):
+        """Even a malformed/foreign target id cannot dismiss or clear rows."""
+        a, b = self._patient("Alice"), self._patient("Bob")
+        ra = self._report(a, "a.pdf", "review-a")
+        rb = self._report(b, "b.pdf", "review-b")
+        alice_dp = self._dp(ra, "CRP", 5.0, "mg/l")
+        alice_dp.needs_review = True
+        alice_dp.review_reason = "low_confidence"
+        foreign = database.DataQualityFinding(
+            patient_id=b.id, category="value", target_type="data_point",
+            biomarker="CRP", report_id=rb.id,
+            data_point_ids=json.dumps([alice_dp.id]),
+            description="Bob finding with a foreign target",
+            action="acknowledge", params_json="{}", status="pending",
+        )
+        self.session.add(foreign)
+        self.session.commit()
+
+        # A manual correction for Alice must not dismiss Bob's finding. It may
+        # clear Alice's own quarantine because Bob's row is not her evidence.
+        result = database.update_data_point(
+            self.session, alice_dp.id, a.id, value=6.0)
+        self.assertEqual(result["status"], "applied")
+        self.session.expire_all()
+        self.assertEqual(foreign.status, "pending")
+        self.assertFalse(alice_dp.needs_review)
+
+        # Dismissing Bob's own malformed finding must not clear Alice's row.
+        alice_dp.needs_review = True
+        alice_dp.review_reason = "low_confidence"
+        self.session.commit()
+        self.assertTrue(database.dismiss_data_quality_finding(
+            self.session, foreign.id, patient_id=b.id))
+        self.session.expire_all()
+        self.assertEqual(foreign.status, "dismissed")
+        self.assertTrue(alice_dp.needs_review)
+        self.assertEqual(alice_dp.value, 6.0)
+
     def _legacy_job(self, kind, status, params=None):
         """Insert a pre-denormalisation row without create_llm_job's binding."""
         job = database.LlmJob(

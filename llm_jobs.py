@@ -36,7 +36,7 @@ import config
 from openai import APIConnectionError, APITimeoutError
 from sqlalchemy import func
 from database import (
-    Patient, Report, DataPoint, RiskFlag, PatientSummary, BiomarkerInfo,
+    Patient, Report, DataPoint, RiskFlag, PatientSummary,
     ExtractionEntry, get_session, create_llm_job, get_llm_job,
     upsert_biomarker_info, backfill_reference_ranges, create_patient_summary,
     get_registry, patient_age_years, collect_report_artifacts, measurement_date,

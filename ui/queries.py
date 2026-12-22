@@ -38,8 +38,8 @@ from sqlalchemy import func
 import config
 from database import (
     DataPoint, DataQualityFinding, ExtractionEntry, LlmJob, Report, RiskFlag,
-    _finding_data_points_owned, commit_version, data_version, get_session,
-    measurement_date,
+    _finding_data_points_owned, _get_owned_data_quality_finding,
+    commit_version, data_version, get_session, measurement_date,
 )
 
 # Lightweight, ORM-free stand-ins for the rows the tabs render.
@@ -479,23 +479,26 @@ def review_entries(patient_id: int, report_id=None, status="pending") -> list:
 # ── Measurements behind a data-quality finding (Mapping tab review) ──────────
 
 @st.cache_data(max_entries=64, show_spinner=False)
-def _finding_data_points(token, finding_id: int):
-    """The DataPoints a data-point finding points at, as plain rows.
+def _finding_data_points(token, finding_id: int, patient_id: int):
+    """The owned DataPoints a data-point finding points at, as plain rows.
 
     The Mapping tab shows these beside the source-page image so the user can
     compare the stored value against the scan (a finding that only says
     'unsicher' with no number gives the image nothing to be checked against),
     and edits them in place when the reading is wrong. Returns ORM-free
     ``FindingValueRow``s in the finding's own id order. Empty for a report- or
-    registry-level finding (no data points) or when the rows were since removed.
+    registry-level finding (no data points), when the rows were since removed,
+    or when ``patient_id`` is not the finding's owner.
     """
     with get_session() as s:
-        f = s.get(DataQualityFinding, finding_id)
+        f = _get_owned_data_quality_finding(s, finding_id, patient_id)
         if f is None or not f.data_point_ids:
             return []
         try:
             ids = json.loads(f.data_point_ids)
         except (json.JSONDecodeError, TypeError):
+            return []
+        if not isinstance(ids, list):
             return []
         rows = []
         # Ownership-checked: a stale finding's reused id must not show (and
@@ -508,9 +511,9 @@ def _finding_data_points(token, finding_id: int):
         return rows
 
 
-def finding_data_points(finding_id: int) -> list:
-    """ORM-free measurements a data-point finding targets (see ``_finding_data_points``)."""
-    return _finding_data_points(cache_token(), finding_id)
+def finding_data_points(finding_id: int, patient_id: int) -> list:
+    """Return measurements only when ``patient_id`` owns the finding."""
+    return _finding_data_points(cache_token(), finding_id, patient_id)
 
 
 # ── Report page images (for the Mapping tab's finding review) ─────────────────

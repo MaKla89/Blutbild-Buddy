@@ -1717,18 +1717,23 @@ def update_data_point(session: SASession, dp_id: int, patient_id: int, *,
     dp.is_corrected = True
     # A hand-edit supersedes any pending machine suggestion about the same row:
     # leaving it pending would offer to overwrite the value the user just typed.
-    _dismiss_findings_for_data_points(session, [dp.id])
+    _dismiss_findings_for_data_points(session, [dp.id], patient_id)
     session.commit()
     return {"status": "applied", "detail": ", ".join(changed), "changed": changed}
 
 
-def _dismiss_findings_for_data_points(session: SASession, dp_ids: list[int]) -> int:
-    """Dismiss pending data-point findings that target any of ``dp_ids``.
+def _dismiss_findings_for_data_points(
+        session: SASession, dp_ids: list[int], patient_id: int) -> int:
+    """Dismiss pending data-point findings owned by ``patient_id``.
 
     Used after a manual correction. The finding stays in the table as
     'dismissed' rather than being deleted, so the history still shows that the
     pipeline suspected this cell — and the Mapping tab's 'clear resolved'
     housekeeping removes it on the user's next explicit click.
+
+    Both the finding owner and each target row are checked. A stale finding
+    whose id now refers to another patient's row must not be dismissed or used
+    to keep that row quarantined.
 
     A hand-edit is also a review verdict: the extraction quarantine
     (``needs_review``) is lifted from every row that no OTHER pending finding
@@ -1736,27 +1741,34 @@ def _dismiss_findings_for_data_points(session: SASession, dp_ids: list[int]) -> 
     """
     if not dp_ids:
         return 0
-    id_set = {str(i) for i in dp_ids}
+    wanted = {i for i in dp_ids if isinstance(i, int)}
     dismissed = 0
     for f in (
         session.query(DataQualityFinding)
         .filter(DataQualityFinding.status == "pending",
-                DataQualityFinding.target_type == "data_point")
+                DataQualityFinding.target_type == "data_point",
+                DataQualityFinding.patient_id == patient_id)
         .all()
     ):
         try:
             ids = json.loads(f.data_point_ids) if f.data_point_ids else []
         except (json.JSONDecodeError, TypeError):
             continue
-        if id_set & {str(i) for i in ids}:
+        if not isinstance(ids, list):
+            continue
+        owned_ids = {
+            dp.id for dp in _finding_data_points_owned(session, f, ids)
+        }
+        if wanted & owned_ids:
             f.status = "dismissed"
             dismissed += 1
-    _clear_review_for_data_points(session, dp_ids)
+    _clear_review_for_data_points(session, dp_ids, patient_id)
     return dismissed
 
 
-def _clear_review_for_data_points(session: SASession, dp_ids: list[int]) -> int:
-    """Lift the extraction quarantine from rows no pending finding targets anymore.
+def _clear_review_for_data_points(
+        session: SASession, dp_ids: list[int], patient_id: int) -> int:
+    """Lift one patient's extraction quarantine when no pending finding remains.
 
     A quarantined row (``needs_review``) is held out of every analysis while a
     pending finding explains WHY. Once that finding is resolved — accepted,
@@ -1766,34 +1778,47 @@ def _clear_review_for_data_points(session: SASession, dp_ids: list[int]) -> int:
     another check still disputes. Structural column errors are the exception:
     they require an explicit staged-review verdict because dismissing their
     finding does not establish a trustworthy series identity. Caller commits.
+
+    ``patient_id`` is mandatory: pending findings and target rows from other
+    patients must never influence this decision.
     """
     if not dp_ids:
         return 0
-    wanted = set(dp_ids)
+    wanted = {i for i in dp_ids if isinstance(i, int)}
     still_pending: set[int] = set()
     for f in (
         session.query(DataQualityFinding)
         .filter(DataQualityFinding.status == "pending",
-                DataQualityFinding.target_type == "data_point")
+                DataQualityFinding.target_type == "data_point",
+                DataQualityFinding.patient_id == patient_id)
         .all()
     ):
         try:
             ids = json.loads(f.data_point_ids) if f.data_point_ids else []
         except (json.JSONDecodeError, TypeError):
             continue
-        still_pending.update(i for i in ids if i in wanted)
+        if not isinstance(ids, list):
+            continue
+        owned_ids = {
+            dp.id for dp in _finding_data_points_owned(session, f, ids)
+        }
+        still_pending.update(owned_ids & wanted)
     cleared = 0
     for dp_id in wanted - still_pending:
         dp = session.get(DataPoint, dp_id)
-        if dp is not None and dp.needs_review:
-            # Structural column errors need an explicit staged-review verdict,
-            # not merely dismissal of the machine finding. Otherwise a dismiss
-            # could reactivate a value whose series identity is untrustworthy.
-            if dp.is_disabled and dp.review_reason in _config.STRUCTURAL_REVIEW_REASONS:
-                continue
-            dp.needs_review = False
-            dp.review_reason = None
-            cleared += 1
+        if dp is None or not dp.needs_review:
+            continue
+        report = session.get(Report, dp.report_id)
+        if report is None or report.patient_id != patient_id:
+            continue
+        # Structural column errors need an explicit staged-review verdict,
+        # not merely dismissal of the machine finding. Otherwise a dismiss
+        # could reactivate a value whose series identity is untrustworthy.
+        if dp.is_disabled and dp.review_reason in _config.STRUCTURAL_REVIEW_REASONS:
+            continue
+        dp.needs_review = False
+        dp.review_reason = None
+        cleared += 1
     return cleared
 
 
@@ -1851,11 +1876,13 @@ def _dismiss_entry_findings(session: SASession, entry: ExtractionEntry, dp) -> i
     dismissed = (
         session.query(DataQualityFinding)
         .filter(DataQualityFinding.status == "pending",
-                DataQualityFinding.extraction_entry_id == entry.id)
+                DataQualityFinding.extraction_entry_id == entry.id,
+                DataQualityFinding.patient_id == entry.patient_id)
         .update({"status": "dismissed"}, synchronize_session=False)
     )
     if dp is not None:
-        dismissed += _dismiss_findings_for_data_points(session, [dp.id])
+        dismissed += _dismiss_findings_for_data_points(
+            session, [dp.id], entry.patient_id)
     return dismissed
 
 
@@ -4230,23 +4257,65 @@ def clear_patient_data_quality_findings(session: SASession, patient_id: int, sou
     return n
 
 
-def dismiss_data_quality_finding(session: SASession, finding_id: int) -> bool:
-    """Mark a pending finding as dismissed (user rejected the suggested fix).
+def _get_owned_data_quality_finding(
+        session: SASession, finding_id: int,
+        patient_id: int | None = None) -> DataQualityFinding | None:
+    """Return a finding only when its complete ownership chain is valid.
 
-    Dismissing is a review verdict: the extraction quarantine on the finding's
-    data points is lifted once no other pending finding targets them (see
-    :func:`_clear_review_for_data_points`).
+    Patient-facing callers must pass the selected ``patient_id``.  The optional
+    form is kept for legacy administrative/test callers: it uses the finding's
+    own patient as the mutation scope rather than guessing a UI identity.
+    Report and extraction-entry checks also cover imported rows whose
+    denormalised patient id and report owner have drifted apart.
     """
     f = session.get(DataQualityFinding, finding_id)
+    if f is None:
+        return None
+    scope = f.patient_id if patient_id is None else patient_id
+    if scope is None or f.patient_id != scope:
+        return None
+    if f.report_id is not None:
+        report = session.get(Report, f.report_id)
+        if report is None or report.patient_id != scope:
+            return None
+    if f.extraction_entry_id is not None:
+        entry = session.get(ExtractionEntry, f.extraction_entry_id)
+        if entry is None or entry.patient_id != scope:
+            return None
+        if f.report_id is not None and entry.report_id != f.report_id:
+            return None
+        entry_report = session.get(Report, entry.report_id)
+        if entry_report is None or entry_report.patient_id != scope:
+            return None
+    return f
+
+
+def dismiss_data_quality_finding(
+        session: SASession, finding_id: int,
+        patient_id: int | None = None) -> bool:
+    """Mark one owned pending finding as dismissed.
+
+    Dismissing is a review verdict: the extraction quarantine on the finding's
+    owned data points is lifted once no other pending finding for the same
+    patient targets them (see :func:`_clear_review_for_data_points`). A finding
+    id from another patient is refused when ``patient_id`` is supplied.
+    """
+    f = _get_owned_data_quality_finding(session, finding_id, patient_id)
     if f is None or f.status != "pending":
         return False
     f.status = "dismissed"
     if f.target_type == "data_point" and f.data_point_ids:
         try:
-            ids = [i for i in json.loads(f.data_point_ids) if isinstance(i, int)]
+            ids = json.loads(f.data_point_ids)
         except (json.JSONDecodeError, TypeError):
             ids = []
-        _clear_review_for_data_points(session, ids)
+        if not isinstance(ids, list):
+            ids = []
+        owned_ids = [
+            dp.id for dp in _finding_data_points_owned(
+                session, f, [i for i in ids if isinstance(i, int)])
+        ]
+        _clear_review_for_data_points(session, owned_ids, f.patient_id)
     session.commit()
     return True
 
@@ -4734,16 +4803,21 @@ def _apply_registry_fix(session: SASession, finding: DataQualityFinding, params:
     return ok, detail
 
 
-def apply_data_quality_finding(session: SASession, finding_id: int) -> dict:
-    """Apply one accepted data-quality finding to the DB.
+def apply_data_quality_finding(
+        session: SASession, finding_id: int,
+        patient_id: int | None = None) -> dict:
+    """Apply one accepted, owned data-quality finding to the DB.
 
     Validates before mutating and commits only on success. Returns
     {'status': 'applied'|'skipped', 'detail': str}. A skipped finding stays
-    pending so the user can retry or dismiss it.
+    pending so the user can retry or dismiss it. When ``patient_id`` is
+    supplied, a finding owned by another patient is refused before any change;
+    the optional form is the legacy administrative/test entry point described
+    by :func:`_get_owned_data_quality_finding`.
     """
-    f = session.get(DataQualityFinding, finding_id)
+    f = _get_owned_data_quality_finding(session, finding_id, patient_id)
     if f is None or f.status != "pending":
-        return {"status": "skipped", "detail": "finding not found or already resolved"}
+        return {"status": "skipped", "detail": "finding not found, resolved, or owned by another patient"}
 
     try:
         params = json.loads(f.params_json) if f.params_json else {}
@@ -4770,9 +4844,15 @@ def apply_data_quality_finding(session: SASession, finding_id: int) -> dict:
     # above is staged and autoflushed by the query inside the helper).
     if f.target_type == "data_point" and f.data_point_ids:
         try:
-            _ids = [i for i in json.loads(f.data_point_ids) if isinstance(i, int)]
+            ids = json.loads(f.data_point_ids)
         except (json.JSONDecodeError, TypeError):
-            _ids = []
-        _clear_review_for_data_points(session, _ids)
+            ids = []
+        if not isinstance(ids, list):
+            ids = []
+        owned_ids = [
+            dp.id for dp in _finding_data_points_owned(
+                session, f, [i for i in ids if isinstance(i, int)])
+        ]
+        _clear_review_for_data_points(session, owned_ids, f.patient_id)
     session.commit()
     return {"status": "applied", "detail": detail}

@@ -96,105 +96,6 @@ def _series_caption(dp) -> str:
     return label
 
 
-def _render_finding_correction(session, f, patient) -> bool:
-    """Inline manual-correction form for an 'acknowledge' finding on data points.
-
-    A finding whose action is machine-applicable (set_unit, swap_value_ref_range,
-    …) gets the 'Korrigieren' button, which applies the fix the pipeline worked
-    out. An 'acknowledge' finding — low confidence, the systematic
-    value==reference-bound misread, a missing/dropped result column — has NO fix
-    the pipeline can apply, so before this the user could only look at the source
-    page and dismiss: there was nowhere to act on the evidence. This form shows
-    the exact stored value beside that page (so the scan finally has something to
-    be checked against) and lets the user hand-correct value / unit / reference
-    with the same write primitive the editable table uses (``update_data_point``).
-    That primitive also dismisses the now-superseded finding, so a hand-fix and
-    the machine suggestion can't both linger.
-
-    Returns True when at least one correction was applied (the caller reruns).
-    Rejected edits (a range typed into the value cell, a non-unit) warn in place
-    without rerunning, so the reason is visible.
-    """
-    dps = queries.finding_data_points(f.id)
-    if not dps:
-        return False  # report-/registry-level acknowledge: nothing to edit inline
-
-    st.caption(t("caption_finding_correct"))
-    # Visible column headers, aligned to the input columns below. The inputs
-    # themselves keep collapsed labels (a repeated label per row would be noise
-    # and push the suspect number far from the page image above), so the ONE
-    # header row is what tells the user which box is value / unit / reference.
-    _fix_widths = [2.4, 1.0, 1.0, 1.2]
-    _h_name, _h_val, _h_unit, _h_ref = st.columns(_fix_widths)
-    _h_name.markdown(f"**{t('col_biomarker')}**")
-    _h_val.markdown(f"**{t('col_value')}**")
-    _h_unit.markdown(f"**{t('col_unit')}**")
-    _h_ref.markdown(f"**{t('col_reference')}**")
-    rows = []
-    for dp in dps:
-        series = _series_caption(dp)
-        label = dp.canonical_name + (f" — {series}" if series else "")
-        c_name, c_val, c_unit, c_ref = st.columns(_fix_widths)
-        c_name.markdown(f"**{label}**")
-        if dp.original_name and dp.original_name != dp.canonical_name:
-            c_name.caption(t("caption_finding_original", original=dp.original_name))
-        cur_val = "" if dp.value is None else _fmt_num(dp.value)
-        cur_unit = dp.unit or ""
-        cur_ref = _ref_bounds(dp.ref_low, dp.ref_high)
-        # Prefilled with the stored reading: the suspect number is right there to
-        # compare against the page image, and the user edits it in place.
-        new_val = c_val.text_input(t("col_value"), value=cur_val,
-                                   key=f"fix_val_{f.id}_{dp.id}",
-                                   label_visibility="collapsed",
-                                   help=t("help_edit_value"))
-        new_unit = c_unit.text_input(t("col_unit"), value=cur_unit,
-                                     key=f"fix_unit_{f.id}_{dp.id}",
-                                     label_visibility="collapsed",
-                                     help=t("help_edit_unit"))
-        new_ref = c_ref.text_input(t("col_reference"), value=cur_ref,
-                                   key=f"fix_ref_{f.id}_{dp.id}",
-                                   label_visibility="collapsed",
-                                   help=t("help_edit_reference"))
-        rows.append((dp, cur_val, cur_unit, cur_ref, new_val, new_unit, new_ref))
-
-    if not st.button(t("btn_save_finding_correction"), key=f"fix_save_{f.id}",
-                     type="primary"):
-        return False
-
-    applied = 0
-    for dp, cur_val, cur_unit, cur_ref, new_val, new_unit, new_ref in rows:
-        kwargs = {}
-        if new_val.strip() != cur_val:
-            kwargs["value"] = new_val
-        if new_unit.strip() != cur_unit:
-            kwargs["unit"] = new_unit
-        if new_ref.strip() != cur_ref:
-            kwargs["ref_range"] = new_ref
-        if not kwargs:
-            continue
-        outcome = update_data_point(session, dp.id, patient.id, **kwargs)
-        if outcome["status"] == "applied":
-            applied += 1
-        elif outcome["status"] == "skipped":
-            # Rendered directly: when nothing applied we do NOT rerun, so a
-            # queued message would sit until an unrelated interaction.
-            st.warning(t("msg_edit_rejected", name=dp.canonical_name,
-                         detail=outcome["detail"]))
-    if applied:
-        refresh_patient_risk_flags(session, patient.id)
-        plural = "e" if applied > 1 else ""
-        # Queued via _flash: the caller's _rerun_requested discards this run.
-        _flash("finding_result", "success",
-               t("msg_finding_corrections_applied", count=applied, plural=plural))
-        return True
-    if not any(
-        (nv.strip() != cv or nu.strip() != cu or nr.strip() != cr)
-        for _, cv, cu, cr, nv, nu, nr in rows
-    ):
-        st.info(t("msg_finding_correction_nothing"))
-    return False
-
-
 def _finding_proposal(f) -> str:
     """Human-readable summary of the machine-applicable fix a finding carries.
 
@@ -282,13 +183,6 @@ _REVIEW_AMBIGUOUS_CATEGORIES = {
 }
 
 
-def _review_entry_is_ambiguous(entry, ambiguous_ids) -> bool:
-    return entry.id in ambiguous_ids or any(
-        finding.category in _REVIEW_AMBIGUOUS_CATEGORIES
-        for finding in entry.findings
-    )
-
-
 def _review_reason_label(reason) -> str:
     """Translate the stored machine key without hiding unknown future reasons."""
     if not reason:
@@ -319,7 +213,7 @@ def _render_review_source(entry_id: int, report_id: int, filename: str, page_idx
             st.caption(t("caption_finding_source_missing", page=page_idx + 1))
 
 
-def _build_review_components(entries, findings, dp_results):
+def _build_review_components(entries, findings, dp_results, patient_id):
     """Group review rows that refer to the same measurement or finding.
 
     A pending extraction entry and an older DataPoint finding can both point at
@@ -365,7 +259,7 @@ def _build_review_components(entries, findings, dp_results):
             continue
         # Use the ownership-checked query here as well as for rendering: stale
         # JSON ids must never connect two patients' review items.
-        for dp in queries.finding_data_points(finding.id):
+        for dp in queries.finding_data_points(finding.id, patient_id):
             if dp.id not in dp_by_id:
                 continue
             dp_node = ("dp", dp.id)
@@ -631,7 +525,8 @@ def _render_review_component(session, patient, component, filename_by_report,
             if (finding.action != "acknowledge"
                     and accept_col.button(t("btn_accept_finding"),
                                           key=f"accept_finding_{finding.id}")):
-                outcome = apply_data_quality_finding(session, finding.id)
+                outcome = apply_data_quality_finding(
+                    session, finding.id, patient_id=patient.id)
                 if outcome["status"] == "applied":
                     _flash("finding_result", "success",
                            t("msg_finding_applied",
@@ -643,7 +538,8 @@ def _render_review_component(session, patient, component, filename_by_report,
                 changed = True
             if dismiss_col.button(t("btn_dismiss_finding"),
                                   key=f"dismiss_finding_{finding.id}"):
-                dismiss_data_quality_finding(session, finding.id)
+                dismiss_data_quality_finding(
+                    session, finding.id, patient_id=patient.id)
                 changed = True
 
         # Each source page is offered once per component, even when several
@@ -681,7 +577,8 @@ def _render_review_queue(session, patient, selected_report_id, patient_reports,
     _show_flash("review_decision")
     _show_flash("finding_result")
     entries = queries.review_entries(patient.id, selected_report_id)
-    components = _build_review_components(entries, findings, dp_results)
+    components = _build_review_components(
+        entries, findings, dp_results, patient.id)
     review_dp_ids = {
         dp.id for component in components for dp in component["data_points"]
     }
@@ -831,7 +728,8 @@ def _render_review_queue(session, patient, selected_report_id, patient_reports,
         for finding in actionable:
             if finding.action == "acknowledge":
                 continue
-            outcome = apply_data_quality_finding(session, finding.id)
+            outcome = apply_data_quality_finding(
+                session, finding.id, patient_id=patient.id)
             if outcome["status"] == "applied":
                 applied += 1
             else:
