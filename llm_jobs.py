@@ -39,7 +39,7 @@ from database import (
     Patient, Report, DataPoint, RiskFlag, PatientSummary, BiomarkerInfo,
     ExtractionEntry, get_session, create_llm_job, get_llm_job,
     upsert_biomarker_info, backfill_reference_ranges, create_patient_summary,
-    get_registry, patient_age_years, collect_report_artifacts,
+    get_registry, patient_age_years, collect_report_artifacts, measurement_date,
     DataQualityFinding, find_variant_candidates,
     get_chat_conversation, ReportArtifact,
 )
@@ -370,17 +370,18 @@ def _gather_summary_data(session, patient):
     """Collect recent (2y) + historical data points, risk flags and the patient
     profile for the summary prompt. Same logic as app._generate_summary_for_patient."""
     cutoff = datetime.now() - timedelta(days=2 * 365)
+    measured = measurement_date()
     recent_dps = (
-        session.query(DataPoint, Report.report_date)
+        session.query(DataPoint, measured.label("report_date"))
         .join(Report)
         .filter(
             Report.patient_id == patient.id,
             DataPoint.value.isnot(None),
             DataPoint.is_disabled == False,  # noqa: E712
             DataPoint.needs_review == False,  # noqa: E712
-            Report.report_date >= cutoff,
+            measured >= cutoff,
         )
-        .order_by(Report.report_date)
+        .order_by(measured)
         .all()
     )
     recent_data = [
@@ -1860,6 +1861,7 @@ def _related_context_lines(session, patient_id: int, cname: str) -> list[str]:
     related = config.get_related_biomarkers(cname)
     if not related:
         return []
+    measured = measurement_date()
     rows = (
         session.query(
             DataPoint.canonical_name,
@@ -1867,7 +1869,7 @@ def _related_context_lines(session, patient_id: int, cname: str) -> list[str]:
             DataPoint.unit,
             DataPoint.ref_low,
             DataPoint.ref_high,
-            Report.report_date,
+            measured.label("report_date"),
         )
         .join(Report, DataPoint.report_id == Report.id)
         .filter(
@@ -1877,7 +1879,7 @@ def _related_context_lines(session, patient_id: int, cname: str) -> list[str]:
             DataPoint.is_disabled == False,  # noqa: E712
             DataPoint.needs_review == False,  # noqa: E712
         )
-        .order_by(Report.report_date.desc())
+        .order_by(measured.desc())
         .all()
     )
     latest: dict[str, tuple] = {}
@@ -1917,8 +1919,9 @@ def _job_bulk_interpretations(session, cfg, lang, params):
 
     def gen_one(llm_, item):
         cname, unit = item
+        measured = measurement_date()
         dp_rows = (
-            session.query(DataPoint, Report.report_date)
+            session.query(DataPoint, measured.label("report_date"))
             .join(Report)
             .filter(
                 DataPoint.canonical_name == cname,
@@ -1928,7 +1931,7 @@ def _job_bulk_interpretations(session, cfg, lang, params):
                 DataPoint.needs_review == False,  # noqa: E712
                 Report.patient_id == patient_id,
             )
-            .order_by(Report.report_date)
+            .order_by(measured)
             .all()
         )
         dp_tuples = [(rd, dp.value, dp.ref_low, dp.ref_high) for dp, rd in dp_rows]
@@ -1983,8 +1986,9 @@ def _job_gen_interpretation(session, cfg, lang, params):
     _update_progress(session, getattr(_current_job_id_var, "job_id", None),
                      t("msg_generating_interpretation", lang=lang), 0.1)
 
+    measured = measurement_date()
     q = (
-        session.query(DataPoint, Report.report_date)
+        session.query(DataPoint, measured.label("report_date"))
         .join(Report)
         .filter(
             DataPoint.canonical_name == cname,
@@ -1998,10 +2002,10 @@ def _job_gen_interpretation(session, cfg, lang, params):
     start = _parse_param_date(params.get("start_date"))
     end = _parse_param_date(params.get("end_date"))
     if start is not None:
-        q = q.filter(Report.report_date >= start)
+        q = q.filter(measured >= start)
     if end is not None:
-        q = q.filter(Report.report_date <= end)
-    rows = q.order_by(Report.report_date).all()
+        q = q.filter(measured <= end)
+    rows = q.order_by(measured).all()
     dp_tuples = [(rd, dp.value, dp.ref_low, dp.ref_high) for dp, rd in rows]
 
     llm = _build_client()
@@ -2104,11 +2108,12 @@ def _job_data_quality_check(session, cfg, lang, params):
 
     # Build the ordered measurement list. Disabled values are included so the
     # user can review them.
+    measured = measurement_date()
     dps = (
-        session.query(DataPoint, Report.report_date)
+        session.query(DataPoint, measured.label("report_date"))
         .join(Report, DataPoint.report_id == Report.id)
         .filter(Report.patient_id == patient_id)
-        .order_by(Report.report_date.asc(), DataPoint.id.asc())
+        .order_by(measured.asc(), DataPoint.id.asc())
         .all()
     )
     dp_dicts = [

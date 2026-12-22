@@ -5,21 +5,16 @@ from sqlalchemy.orm import Session as SASession
 from sqlalchemy import func
 
 from config import RISK_CONFIG, get_critical_direction
-from database import Patient, Report, DataPoint, RiskFlag, ReportArtifact, normalize_canonical_name, normalize_unit
+from database import (
+    Patient, Report, DataPoint, RiskFlag, ReportArtifact, measurement_date,
+    normalize_canonical_name, normalize_unit,
+)
 from translations import t
 
 
 def _measured_at():
-    """SQL expression for WHEN a value was measured.
-
-    A multi-column report prints several result series (draw dates) in one
-    document; each value then carries its own ``DataPoint.result_date`` while
-    ``Report.report_date`` is the same for all of them. Ordering by the report
-    date alone made "latest" an arbitrary pick among those columns, so an
-    older critical column could headline a card although the newer column is
-    normal. Fall back to the report date for ordinary single-column reports.
-    """
-    return func.coalesce(DataPoint.result_date, Report.report_date)
+    """Compatibility wrapper around the shared measurement-date expression."""
+    return measurement_date()
 
 
 def _compute_trend(values: list[float]) -> float:
@@ -593,7 +588,7 @@ def _get_biomarker_latest(session: SASession, patient_id: int, canonical_name: s
     """
     name_lower = canonical_name.strip().lower()
     result = (
-        session.query(DataPoint, Report.report_date)
+        session.query(DataPoint, measurement_date().label("report_date"))
         .join(Report)
         .filter(
             func.lower(DataPoint.canonical_name) == name_lower,
@@ -602,7 +597,7 @@ def _get_biomarker_latest(session: SASession, patient_id: int, canonical_name: s
             DataPoint.needs_review == False,  # noqa: E712
             Report.patient_id == patient_id,
         )
-        .order_by(_measured_at().desc(), DataPoint.id.desc())
+        .order_by(measurement_date().desc(), DataPoint.id.desc())
         .first()
     )
     if result:

@@ -267,6 +267,19 @@ class DataPoint(Base):
         return f"<DataPoint {self.canonical_name}: {self.value} {self.unit}>"
 
 
+def measurement_date():
+    """Return the effective date of a measurement as a SQL expression.
+
+    A report can contain several result series, each with its own
+    ``DataPoint.result_date``.  Ordinary single-column reports leave it NULL
+    and use ``Report.report_date``.  Keeping this rule in one place prevents
+    charts, Chat context and background analyses from disagreeing about which
+    date identifies a measurement.  A NULL result means that the value has no
+    timestamp at all and must not be placed in a dated view.
+    """
+    return func.coalesce(DataPoint.result_date, Report.report_date)
+
+
 class RiskFlag(Base):
     __tablename__ = "risk_flags"
 

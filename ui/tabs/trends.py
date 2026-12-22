@@ -130,9 +130,15 @@ def render_trends_tab(session, patient, patient_reports, min_date, max_date, tim
         dp_data = [d for d in queries.biomarker_series(patient.id, selected_cname, selected_unit)
                    if d.unit == selected_unit]
         if start_date is not None:
-            dp_data = [d for d in dp_data if d.report_date >= start_date]
+            dp_data = [
+                d for d in dp_data
+                if d.report_date is not None and d.report_date >= start_date
+            ]
         if end_date is not None:
-            dp_data = [d for d in dp_data if d.report_date <= end_date]
+            dp_data = [
+                d for d in dp_data
+                if d.report_date is not None and d.report_date <= end_date
+            ]
 
         if dp_data:
             dates = [d.report_date for d in dp_data]

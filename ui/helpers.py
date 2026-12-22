@@ -21,7 +21,7 @@ from sqlalchemy import func
 import config
 from database import (
     Patient, Report, DataPoint, RiskFlag, PendingUpload, upsert_biomarker_info,
-    get_active_llm_jobs, add_pending_upload, get_session,
+    get_active_llm_jobs, add_pending_upload, get_session, measurement_date,
 )
 from llm_jobs import submit_job
 from pdf_processor import file_hash
@@ -500,6 +500,7 @@ def _collect_historical_data(session, patient_id, cutoff):
     Returns the same tuple format as the recent data:
     (report_date, canonical_name, value, unit, ref_low, ref_high, is_abnormal)
     """
+    measured = measurement_date()
     chronic = {
         (cname, unit)
         for cname, unit in session.query(DataPoint.canonical_name, DataPoint.unit)
@@ -510,7 +511,7 @@ def _collect_historical_data(session, patient_id, cutoff):
             DataPoint.is_abnormal == True,  # noqa: E712
             DataPoint.is_disabled == False,  # noqa: E712
             DataPoint.needs_review == False,  # noqa: E712
-            Report.report_date >= cutoff,
+            measured >= cutoff,
         )
         .distinct()
         .all()
@@ -519,7 +520,7 @@ def _collect_historical_data(session, patient_id, cutoff):
         return []
 
     old_dps = (
-        session.query(DataPoint, Report.report_date)
+        session.query(DataPoint, measured.label("report_date"))
         .join(Report)
         .filter(
             Report.patient_id == patient_id,
@@ -527,9 +528,9 @@ def _collect_historical_data(session, patient_id, cutoff):
             DataPoint.is_abnormal == True,  # noqa: E712
             DataPoint.is_disabled == False,  # noqa: E712
             DataPoint.needs_review == False,  # noqa: E712
-            Report.report_date < cutoff,
+            measured < cutoff,
         )
-        .order_by(Report.report_date.desc())
+        .order_by(measured.desc())
         .all()
     )
 

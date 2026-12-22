@@ -30,7 +30,7 @@ import streamlit as st
 
 from database import (
     Report, DataPoint, LlmJob, patient_age_years, get_session,
-    ChatMessage, collect_report_artifacts,
+    ChatMessage, collect_report_artifacts, measurement_date,
     create_chat_conversation, get_chat_conversation, list_chat_conversations,
     add_chat_message, get_chat_messages, delete_chat_conversation,
     chat_answer_job_matches_conversation, adopt_chat_answer_message,
@@ -55,25 +55,27 @@ def collect_chat_measurements(session, patient_id, start_date=None, end_date=Non
       - disabled values (``is_disabled``, same rule as every chart/analysis),
       - null-valued qualitative entries (``value IS NULL`` — "negativ" etc.
         carry no number the model could reason about),
-      - reports without a date (no timestamp to place in the window),
+      - measurements with no timestamp at all (no result date and no report
+        date to place them in the window),
       - anything outside the selected date range.
     """
+    measured = measurement_date()
     query = (
-        session.query(DataPoint, Report.report_date)
+        session.query(DataPoint, measured.label("report_date"))
         .join(Report)
         .filter(
             Report.patient_id == patient_id,
             DataPoint.value.isnot(None),
             DataPoint.is_disabled == False,  # noqa: E712
             DataPoint.needs_review == False,  # noqa: E712
-            Report.report_date.isnot(None),
+            measured.isnot(None),
         )
     )
     if start_date is not None:
-        query = query.filter(Report.report_date >= start_date)
+        query = query.filter(measured >= start_date)
     if end_date is not None:
-        query = query.filter(Report.report_date <= end_date)
-    rows = query.order_by(Report.report_date).all()
+        query = query.filter(measured <= end_date)
+    rows = query.order_by(measured, DataPoint.id).all()
     return [
         (rd, dp.canonical_name, dp.value, dp.unit, dp.ref_low, dp.ref_high, dp.is_abnormal)
         for dp, rd in rows
@@ -296,9 +298,13 @@ def render_chat_tab(session, patient, lang, min_date, max_date, time_range_key):
 
     measurements = collect_chat_measurements(session, patient.id, start_date, end_date)
     artifacts = collect_chat_artifacts(session, patient.id, start_date, end_date)
-    if not measurements and not artifacts:
+    has_context = bool(measurements or artifacts)
+    if not has_context:
+        # Keep the conversation picker, persisted transcript and New button
+        # visible even when this particular window contains no data.  Only the
+        # composer/regeneration path is disabled below; returning here would
+        # make an existing conversation impossible to read or manage.
         st.info(t("chat_no_data"))
-        return
 
     # Transparency: show exactly what window the LLM is answering from.
     if measurements:
@@ -444,7 +450,7 @@ def render_chat_tab(session, patient, lang, min_date, max_date, time_range_key):
     regenerate_clicked = False
     if conv is not None:
         last_visible = visible_messages[-1] if visible_messages else None
-        can_regenerate = not pending and last_visible is not None and (
+        can_regenerate = has_context and not pending and last_visible is not None and (
             last_visible.role == "user"
             or (last_visible.role == "assistant" and len(visible_messages) >= 2
                 and visible_messages[-2].role == "user")
@@ -454,7 +460,7 @@ def render_chat_tab(session, patient, lang, min_date, max_date, time_range_key):
             key=f"chat_regenerate_{patient.id}_{conv.id}",
             disabled=not can_regenerate,
         )
-        if regenerate_clicked:
+        if regenerate_clicked and has_context:
             payload = _prepare_chat_regeneration(session, patient, conv.id)
             if payload is None:
                 st.warning(t("chat_regenerate_unavailable"))
@@ -477,9 +483,12 @@ def render_chat_tab(session, patient, lang, min_date, max_date, time_range_key):
                     st.rerun()
 
     user_msg = st.chat_input(
-        t("chat_input_placeholder"), key=f"chat_input_{patient.id}", disabled=pending,
+        t("chat_input_placeholder"), key=f"chat_input_{patient.id}",
+        disabled=pending or not has_context,
     )
-    if user_msg and not pending:
+    # The guard is intentional even though the widget is disabled: a stale or
+    # synthetic widget event must never create a question without data context.
+    if user_msg and not pending and has_context:
         newly_created = conv is None
         if conv is None:
             conv = create_chat_conversation(session, patient.id, title=user_msg)

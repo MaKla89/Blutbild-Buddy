@@ -100,16 +100,17 @@ def render_overview_tab(session, patient, patient_reports, min_date, max_date, t
 
         # --- Out-of-range biomarker trend charts (relative) ---
         # Candidate pool: every biomarker with at least one out-of-range
-        # measurement within the last 2 years (relative to the patient's most
-        # recent report). Deliberately independent of risk flags and of whether
+        # measurement within the last 2 years (relative to the latest effective
+        # measurement date). Deliberately independent of risk flags and of whether
         # the latest value is back in range — persistently elevated markers
         # (e.g. triglycerides) stay visible even when no flag fires for them.
         from datetime import timedelta
 
         out_of_range_entries: set = set()
         two_years_ago = None
-        if latest and latest.report_date:
-            two_years_ago = latest.report_date - timedelta(days=2 * 365)
+        relative_to = max_date or (latest.report_date if latest else None)
+        if relative_to:
+            two_years_ago = relative_to - timedelta(days=2 * 365)
             out_of_range_entries = queries.out_of_range_biomarkers(patient.id, two_years_ago)
 
         stored_favs = []
@@ -175,8 +176,12 @@ def render_overview_tab(session, patient, patient_reports, min_date, max_date, t
             # re-queries, it only re-slices).
             dps_entry = [
                 row for row in queries.biomarker_series(patient.id, cname, unit)
-                if (start_date is None or row.report_date >= start_date)
-                and (end_date is None or row.report_date <= end_date)
+                if (start_date is None and end_date is None)
+                or (
+                    row.report_date is not None
+                    and (start_date is None or row.report_date >= start_date)
+                    and (end_date is None or row.report_date <= end_date)
+                )
             ]
             if not dps_entry:
                 continue
@@ -231,8 +236,12 @@ def render_overview_tab(session, patient, patient_reports, min_date, max_date, t
                 # charts above for why the window is not part of the cache key).
                 dps_entry = [
                     row for row in queries.biomarker_series(patient.id, cname, unit)
-                    if (effective_start is None or row.report_date >= effective_start)
-                    and (end_date is None or row.report_date <= end_date)
+                    if (effective_start is None and end_date is None)
+                    or (
+                        row.report_date is not None
+                        and (effective_start is None or row.report_date >= effective_start)
+                        and (end_date is None or row.report_date <= end_date)
+                    )
                 ]
                 if not dps_entry:
                     continue

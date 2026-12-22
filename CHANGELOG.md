@@ -3,6 +3,19 @@
 All notable changes to Blutbild-Buddy are documented here.
 This project adheres to [Semantic Versioning](https://semver.org/).
 
+## [Unreleased] — 2026-12-22
+
+### Fixed
+
+- Measurement-level charts, filters, Chat context, slider bounds, the All-Values matrix, and background analyses now use `DataPoint.result_date` with `Report.report_date` as the fallback. Report documents and report artifacts retain report-level dates.
+- Dated result series on otherwise undated reports are included in measurement views; measurements with no timestamp at all remain excluded from dated views.
+- Chat keeps its conversation picker, persisted transcript, and New Conversation control visible when the selected window has no data. Only the composer and regeneration action are disabled, and both submission paths are guarded against an empty context.
+
+### Tests
+
+- Added regressions for result-date ordering/filtering, analyzer latest-value selection, historical summaries, undated reports, and empty-window Chat recovery.
+- Full verification: **637 tests, 0 failures, 3 skipped** in both required test orders.
+
 ## [v0.8] — 2026-12-21
 
 *Safer extraction with human review and stronger patient isolation.*

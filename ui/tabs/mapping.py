@@ -971,9 +971,10 @@ def render_mapping_tab(session, patient, patient_reports):
 
         mapping_rows = []
         for dp in dp_results:
+            effective_date = dp.result_date or dp.report_date
             mapping_rows.append({
-                c_date: (dp.report_date.strftime("%d.%m.%Y")
-                         if dp.report_date else "?"),
+                c_date: (effective_date.strftime("%d.%m.%Y")
+                         if effective_date else "?"),
                 c_report: dp.filename,
                 c_original: dp.original_name or "—",
                 c_canonical: dp.canonical_name,

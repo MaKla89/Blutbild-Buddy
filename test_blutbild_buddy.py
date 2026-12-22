@@ -8399,6 +8399,147 @@ class TestChatPersistence(unittest.TestCase):
         self.assertIn("st.session_state[widget_key] = selected", src)
 
 
+class TestMeasurementDateSemantics(unittest.TestCase):
+    """Measurement dates must follow result columns, not just document dates."""
+
+    def setUp(self):
+        self.session = _fresh_db(f"measurement_dates_{self.id().split('.')[-1]}.db")
+
+    def tearDown(self):
+        self.session.close()
+
+    def _patient(self, name="Dates, Test"):
+        patient = database.Patient(name=name, name_normalized=name)
+        self.session.add(patient)
+        self.session.flush()
+        return patient
+
+    def _report(self, patient, filename, file_hash, report_date):
+        report = database.Report(
+            patient_id=patient.id, filename=filename, file_hash=file_hash,
+            report_date=report_date,
+        )
+        self.session.add(report)
+        self.session.flush()
+        return report
+
+    def _measurement(self, report, value, result_date, label=None,
+                     canonical_name="Kalium", unit="mmol/l", is_abnormal=False):
+        dp = database.DataPoint(
+            report_id=report.id, canonical_name=canonical_name,
+            original_name=canonical_name, value=value, unit=unit,
+            ref_low=3.5 if unit == "mmol/l" else 0.0,
+            ref_high=5.1 if unit == "mmol/l" else 5.0,
+            result_date=result_date, column_label=label, is_abnormal=is_abnormal,
+        )
+        self.session.add(dp)
+        return dp
+
+    def test_result_dates_drive_series_chat_bounds_and_matrix(self):
+        patient = self._patient()
+        report = self._report(
+            patient, "multi.pdf", "measurement_dates_multi", datetime(2024, 1, 10))
+        # Insert newest first: ordering must not depend on insertion order.
+        self._measurement(report, 4.5, datetime(2024, 2, 1), "01.02.2024")
+        self._measurement(report, 6.8, datetime(2024, 1, 20), "20.01.2024")
+        undated_report = self._report(
+            patient, "dated-result.pdf", "measurement_dates_undated_report", None)
+        self._measurement(
+            undated_report, 4.2, datetime(2024, 3, 1), "01.03.2024")
+        self.session.commit()
+
+        from ui import queries
+        from ui.tabs.chat import collect_chat_measurements
+
+        series = queries.biomarker_series(patient.id, "Kalium", "mmol/l")
+        self.assertEqual(
+            [(row.report_date, row.value) for row in series],
+            [(datetime(2024, 1, 20), 6.8),
+             (datetime(2024, 2, 1), 4.5),
+             (datetime(2024, 3, 1), 4.2)],
+        )
+        chat_rows = collect_chat_measurements(
+            self.session, patient.id,
+            start_date=datetime(2024, 1, 15), end_date=datetime(2024, 2, 15))
+        self.assertEqual(
+            [(row[0], row[2]) for row in chat_rows],
+            [(datetime(2024, 1, 20), 6.8), (datetime(2024, 2, 1), 4.5)],
+        )
+        self.assertEqual(
+            queries.patient_date_range(patient.id),
+            (datetime(2024, 1, 20), datetime(2024, 3, 1)),
+        )
+        matrix = queries.measurement_matrix(patient.id)
+        self.assertEqual(
+            [matrix[4][column] for column in matrix[3]],
+            ["20.01.2024", "01.02.2024", "01.03.2024"],
+        )
+        from analyzer import _get_biomarker_latest
+        _latest_dp, latest_date = _get_biomarker_latest(
+            self.session, patient.id, "Kalium")
+        self.assertEqual(latest_date, datetime(2024, 3, 1))
+
+    def test_historical_summary_uses_result_dates(self):
+        patient = self._patient("Historical, Test")
+        old_report = self._report(
+            patient, "old-document.pdf", "measurement_dates_old_document",
+            datetime(2026, 1, 10))
+        self._measurement(
+            old_report, 6.8, datetime(2020, 1, 20), canonical_name="Chronic",
+            unit="mg/l", is_abnormal=True)
+        recent_report = self._report(
+            patient, "recent-document.pdf", "measurement_dates_recent_document",
+            datetime(2026, 1, 11))
+        self._measurement(
+            recent_report, 7.0, datetime(2025, 1, 20), canonical_name="Chronic",
+            unit="mg/l", is_abnormal=True)
+        self.session.commit()
+
+        from ui.helpers import _collect_historical_data
+        rows = _collect_historical_data(
+            self.session, patient.id, datetime(2024, 1, 1))
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0][0], datetime(2020, 1, 20))
+        self.assertEqual(rows[0][2], 6.8)
+
+    def test_undated_measurement_is_not_given_a_fake_date(self):
+        patient = self._patient("Undated, Test")
+        dated_report = self._report(
+            patient, "dated.pdf", "measurement_dates_dated", datetime(2024, 1, 1))
+        self._measurement(dated_report, 4.5, None)
+        undated_report = self._report(
+            patient, "undated.pdf", "measurement_dates_undated", None)
+        self._measurement(
+            undated_report, 99.0, None, canonical_name="CRP", unit="mg/l")
+        self.session.commit()
+
+        from ui import queries
+        from ui.tabs.chat import collect_chat_measurements
+
+        chat_rows = collect_chat_measurements(self.session, patient.id)
+        self.assertEqual([(row[1], row[2]) for row in chat_rows], [("Kalium", 4.5)])
+        self.assertEqual(
+            queries.patient_date_range(patient.id),
+            (datetime(2024, 1, 1), datetime(2024, 1, 1)),
+        )
+        matrix = queries.measurement_matrix(patient.id)
+        self.assertEqual(
+            [matrix[4][column] for column in matrix[3]], ["01.01.2024"])
+
+    def test_report_dates_remain_fallback_without_measurements(self):
+        patient = self._patient("Artifacts, Test")
+        self._report(
+            patient, "artifact.pdf", "measurement_dates_artifact_only",
+            datetime(2024, 4, 1))
+        self.session.commit()
+
+        from ui import queries
+        self.assertEqual(
+            queries.patient_date_range(patient.id),
+            (datetime(2024, 4, 1), datetime(2024, 4, 1)),
+        )
+
+
 class TestSummaryCardRendering(unittest.TestCase):
     """The health summary (and the Trends description/interpretation boxes) hold
     LLM *Markdown*. Rendering them as f"<div>{text}</div>" made remark treat the
@@ -11658,6 +11799,39 @@ class TestUiBehaviourAppTest(unittest.TestCase):
         self.assertIn("with get_session() as op_session:", body)
         self.assertIn("delete_chat_conversation(op_session", body)
 
+    def test_chat_empty_window_keeps_transcript_and_conversation_controls(self):
+        patient = self._seed_patient(reports=2)
+        conv = database.create_chat_conversation(
+            self.session, patient.id, title="Frage?")
+        database.add_chat_message(self.session, conv.id, "user", "Frage?")
+        database.add_chat_message(self.session, conv.id, "assistant", "alte Antwort")
+        self.session.commit()
+
+        at = self._run_app()
+        self._assert_clean(at)
+        slider_key = f"slider_chat_{patient.id}"
+        at.slider(key=slider_key).set_value(
+            [datetime(2023, 2, 1), datetime(2023, 3, 1)])
+        at.run()
+        self._assert_clean(at)
+
+        # The window contains no measurements or artifacts, but the persisted
+        # conversation must remain readable and manageable.
+        chat_inputs = at.chat_input
+        self.assertEqual(len(chat_inputs), 1)
+        self.assertTrue(chat_inputs[0].disabled)
+        self.assertIn(f"chat_new_{patient.id}", {b.key for b in at.button})
+        markdown = [element.value for element in at.markdown]
+        self.assertIn("Frage?", markdown)
+        self.assertIn("alte Antwort", markdown)
+
+        # Widening the window restores the normal composer immediately.
+        at.slider(key=slider_key).set_value(
+            [datetime(2023, 1, 1), datetime(2023, 7, 1)])
+        at.run()
+        self._assert_clean(at)
+        self.assertFalse(at.chat_input[0].disabled)
+
     def test_reprocess_dialog_queues_flash_via_helper(self):
         """A direct `st.session_state._flash_reprocess_pdfs = [...]`
         assignment overwrites any message already queued for that key; the
@@ -13687,6 +13861,7 @@ if __name__ == "__main__":
     suite.addTests(loader.loadTestsFromTestCase(TestUnitWhitespaceDefenseConfig))
     suite.addTests(loader.loadTestsFromTestCase(TestChatWithData))
     suite.addTests(loader.loadTestsFromTestCase(TestChatPersistence))
+    suite.addTests(loader.loadTestsFromTestCase(TestMeasurementDateSemantics))
     suite.addTests(loader.loadTestsFromTestCase(TestSummaryCardRendering))
     suite.addTests(loader.loadTestsFromTestCase(TestColumnConfusion))
     suite.addTests(loader.loadTestsFromTestCase(TestMultiColumnValidation))

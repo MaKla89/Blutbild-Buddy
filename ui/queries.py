@@ -39,6 +39,7 @@ import config
 from database import (
     DataPoint, DataQualityFinding, ExtractionEntry, LlmJob, Report, RiskFlag,
     _finding_data_points_owned, commit_version, data_version, get_session,
+    measurement_date,
 )
 
 # Lightweight, ORM-free stand-ins for the rows the tabs render.
@@ -48,6 +49,9 @@ ValueRow = namedtuple(
     "id report_id canonical_name original_name value unit ref_low ref_high is_abnormal "
     "is_disabled column_label result_date",
 )
+# ``report_date`` is retained as the public field name for compatibility with
+# the existing Trends/Overview call sites.  It contains the effective
+# measurement date (result_date, falling back to the report date).
 SeriesRow = namedtuple(
     "SeriesRow", "report_date value unit ref_low ref_high is_abnormal",
 )
@@ -132,17 +136,28 @@ def report_stats() -> dict:
 @st.cache_data(max_entries=32, show_spinner=False)
 def _date_range(token, patient_id: int):
     with get_session() as s:
+        measured = measurement_date()
         row = (
-            s.query(func.min(Report.report_date), func.max(Report.report_date))
-            .filter(Report.patient_id == patient_id)
-            .filter(Report.report_date.isnot(None))
+            s.query(func.min(measured), func.max(measured))
+            .select_from(DataPoint)
+            .join(Report, DataPoint.report_id == Report.id)
+            .filter(Report.patient_id == patient_id, measured.isnot(None))
             .first()
         )
+        # Artifact-only patients have no measurement timestamps.  Keep their
+        # report-date bounds so the existing sliders still have a useful range.
+        if row is None or (row[0] is None and row[1] is None):
+            row = (
+                s.query(func.min(Report.report_date), func.max(Report.report_date))
+                .filter(Report.patient_id == patient_id)
+                .filter(Report.report_date.isnot(None))
+                .first()
+            )
     return (row[0], row[1]) if row else (None, None)
 
 
 def patient_date_range(patient_id: int):
-    """(earliest, latest) report date of a patient."""
+    """(earliest, latest) effective measurement date, with report fallback."""
     return _date_range(cache_token(), patient_id)
 
 
@@ -199,7 +214,7 @@ def _out_of_range(token, patient_id: int, since):
             )
         )
         if since is not None:
-            q = q.filter(Report.report_date >= since)
+            q = q.filter(measurement_date() >= since)
         return set(q.distinct().all())
 
 
@@ -261,11 +276,14 @@ def report_values(report_id: int) -> list:
 @st.cache_data(max_entries=256, show_spinner=False)
 def _series(token, patient_id: int, cname, unit):
     with get_session() as s:
+        measured = measurement_date()
         return [
             SeriesRow(r.report_date, r.value, r.unit, r.ref_low, r.ref_high,
                       r.is_abnormal)
-            for r in s.query(Report.report_date, DataPoint.value, DataPoint.unit,
-                             DataPoint.ref_low, DataPoint.ref_high, DataPoint.is_abnormal)
+            for r in s.query(measured.label("report_date"), DataPoint.value,
+                             DataPoint.unit, DataPoint.ref_low, DataPoint.ref_high,
+                             DataPoint.is_abnormal)
+            .select_from(Report)
             .join(DataPoint, DataPoint.report_id == Report.id)
             .filter(
                 Report.patient_id == patient_id,
@@ -275,7 +293,7 @@ def _series(token, patient_id: int, cname, unit):
                 DataPoint.is_disabled == False,  # noqa: E712
                 DataPoint.needs_review == False,  # noqa: E712
             )
-            .order_by(Report.report_date)
+            .order_by(measured, DataPoint.id)
             .all()
         ]
 
@@ -333,13 +351,14 @@ def _matrix_rows(token, patient_id: int):
     ref_lookup = {}
     col_base: dict[tuple, datetime] = {}  # col_key -> date used for its label
     for cname, unit, rid, rdate, result_date, clabel, value, is_dis, ref_low, ref_high in rows:
-        if rdate is None:
-            continue  # undated report — no matrix column to place it in
+        effective_date = result_date or rdate
+        if effective_date is None:
+            continue  # no timestamp at all — no matrix column to place it in
         slot = slot_by_report[rid][(result_date, clabel)]
         col_key = (rid, slot)
         lookup[(cname, unit, col_key)] = value
         disabled_lookup[(cname, unit, col_key)] = bool(is_dis)
-        col_base.setdefault(col_key, result_date or rdate)
+        col_base.setdefault(col_key, effective_date)
         ref_lookup[(cname, unit)] = (ref_low, ref_high)
 
     columns = sorted(col_base, key=lambda k: (col_base[k], k[0], k[1]))
@@ -377,7 +396,7 @@ def _mapping_rows(token, patient_id: int, report_id):
             q = q.filter(DataPoint.report_id == report_id)
         return [
             MappingRow(*r)
-            for r in q.order_by(DataPoint.canonical_name, Report.report_date,
+            for r in q.order_by(DataPoint.canonical_name, measurement_date(),
                                 DataPoint.id).all()
         ]
 
@@ -569,7 +588,8 @@ def _risk_flags(token, patient_id: int):
             RiskRow(rf.rank, rf.severity, rf.category, rf.description, rf.explanation,
                     rdate, cname)
             for rf, rdate, cname in s.query(
-                RiskFlag, Report.report_date, DataPoint.canonical_name
+                RiskFlag, measurement_date().label("report_date"),
+                DataPoint.canonical_name
             )
             .join(Report, RiskFlag.report_id == Report.id)
             .outerjoin(DataPoint, RiskFlag.data_point_id == DataPoint.id)
