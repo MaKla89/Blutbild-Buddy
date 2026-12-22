@@ -3,18 +3,38 @@
 All notable changes to Blutbild-Buddy are documented here.
 This project adheres to [Semantic Versioning](https://semver.org/).
 
-## [Unreleased] — 2026-12-22
+## [v0.8.5] — 2026-12-22
+
+*Safer patient isolation, reliable retries, and consistent measurement dates.*
+
+### Added
+
+#### Chat regeneration and resend
+- Added a conversation-scoped **Regenerate / resend** action. It regenerates the final answer or resubmits an unanswered question without duplicating the user message, rebuilds context from the selected date window, and keeps failed, empty, or aborted attempts retryable.
+- Added superseded-message tracking so replacing an answer leaves one visible answer and stale jobs cannot append duplicates.
 
 ### Fixed
 
+#### Patient isolation and stale-row safety
+- Report deletion now uses patient-scoped, report-ID-based selection and revalidates ownership on confirmation. Stale selections and confirmations cannot delete a replacement report or another patient's document.
+- Data-quality findings, their measurements, and review entries are now checked against the selected patient's ownership chain. Cross-patient or stale IDs fail closed when applying, dismissing, or editing findings.
+- Deleting a chat conversation is patient-scoped and protected against reused IDs. Source-page image caching now includes report ownership and on-disk file identity, preventing stale or cross-patient evidence from being shown.
+
+#### Dates and UI state
 - Measurement-level charts, filters, Chat context, slider bounds, the All-Values matrix, and background analyses now use `DataPoint.result_date` with `Report.report_date` as the fallback. Report documents and report artifacts retain report-level dates.
 - Dated result series on otherwise undated reports are included in measurement views; measurements with no timestamp at all remain excluded from dated views.
+- Date-range sliders now normalize stale, malformed, reversed, empty, and single-date state, keep Overview and Trends synchronized per patient, and leave Chat's range independent.
 - Chat keeps its conversation picker, persisted transcript, and New Conversation control visible when the selected window has no data. Only the composer and regeneration action are disabled, and both submission paths are guarded against an empty context.
+
+#### Settings and failed jobs
+- LLM connection, PDF, and staged-review settings are now drafts until **Save / Apply** is clicked. **Test Connection** tests the draft values without saving them; background jobs continue to use the last saved configuration snapshot.
+- Failed or partial jobs no longer erase review evidence they did not successfully check. Data-quality checks preserve findings for failed biomarker and duplicate scopes and report partial completion honestly.
+- Reprocess restoration now matches measurements by extraction location (or a unique legacy identity), preserving manual disabling, corrections, artifacts, and risk-flag links for duplicate and multi-series rows without guessing between ambiguous rows. Failed reports are restored without reapplying state over concurrent edits.
 
 ### Tests
 
-- Added regressions for result-date ordering/filtering, analyzer latest-value selection, historical summaries, undated reports, and empty-window Chat recovery.
-- Full verification: **637 tests, 0 failures, 3 skipped** in both required test orders.
+- Added regressions for patient-scoped report and chat deletion, finding ownership, stale-row and failed-job recovery, settings drafts, slider synchronization, chat regeneration/resend, result-date ordering/filtering, analyzer latest-value selection, historical summaries, undated reports, and empty-window Chat recovery.
+- Full verification: **639 tests, 0 failures, 3 skipped** in both required test orders.
 
 ## [v0.8] — 2026-12-21
 
