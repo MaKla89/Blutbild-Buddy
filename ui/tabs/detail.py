@@ -63,15 +63,27 @@ def render_detail_tab(session, patient, patient_reports):
     _show_flash("artifact_toggle")
 
     if patient_reports:
-        report_options = {
-            f"{r.report_date.strftime('%d.%m.%Y') if r.report_date else '?'} — {r.filename}": r
-            for r in reversed(patient_reports)
-        }
-        # Explicit key so the current selection survives unrelated reruns (an
-        # auto-key changes as soon as a report is added or removed).
-        selected_label = st.selectbox(t("select_report"), list(report_options),
-                                      key=f"detail_report_{patient.id}")
-        selected_report = report_options[selected_label]
+        # Report IDs are the identity. Date + filename labels are not unique:
+        # two reports can share both, and a label-keyed dict would silently
+        # discard one of them. Keep the patient-scoped widget key and prune a
+        # stale value before instantiating the widget after a report deletion
+        # or patient switch.
+        report_options = {r.id: r for r in reversed(patient_reports)}
+        report_key = f"detail_report_{patient.id}"
+        if st.session_state.get(report_key) not in report_options:
+            st.session_state[report_key] = next(iter(report_options))
+
+        def _report_label(report_id):
+            report = report_options[report_id]
+            date = (report.report_date.strftime("%d.%m.%Y")
+                    if report.report_date else "?")
+            return f"{date} — {report.filename} (#{report.id})"
+
+        selected_report_id = st.selectbox(
+            t("select_report"), options=list(report_options), key=report_key,
+            format_func=_report_label,
+        )
+        selected_report = report_options[selected_report_id]
 
         dps_detail = queries.report_values(selected_report.id, patient_id=patient.id)
 

@@ -11084,6 +11084,34 @@ class TestUiBehaviourAppTest(unittest.TestCase):
         self.assertIn("detail_report_1", keys)
         self.assertIn("trends_marker_1", keys)
 
+    def test_report_pickers_keep_duplicate_labels_distinct(self):
+        """Same date + filename must produce two ID-based picker options."""
+        p = self._seed_patient(reports=0)
+        report_ids = []
+        for i in range(2):
+            report = database.Report(
+                patient_id=p.id, filename="same.pdf", file_hash=f"same-{p.id}-{i}",
+                report_date=datetime(2024, 1, 1), panel_type="Kleines Blutbild",
+            )
+            self.session.add(report)
+            self.session.flush()
+            report_ids.append(report.id)
+        self.session.commit()
+
+        at = self._run_app()
+        self._assert_clean(at)
+        detail_key = f"detail_report_{p.id}"
+        self.assertEqual(len(at.selectbox(key=detail_key).options), 2)
+        self.assertEqual(len(at.selectbox(key="mapping_report_filter").options), 3)
+
+        at.session_state[detail_key] = report_ids[1]
+        at.session_state["mapping_report_filter"] = report_ids[0]
+        at.run()
+        self._assert_clean(at)
+        self.assertEqual(at.selectbox(key=detail_key).value, report_ids[1])
+        self.assertEqual(
+            at.selectbox(key="mapping_report_filter").value, report_ids[0])
+
     def test_report_delete_picker_is_patient_scoped_and_uses_report_ids(self):
         """The delete picker must not share filename state between patients.
         Identical filenames are valid here because file_hash is unique."""

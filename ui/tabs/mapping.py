@@ -787,15 +787,26 @@ def render_mapping_tab(session, patient, patient_reports):
     st.subheader(t("subheader_mapping"))
     st.caption(t("caption_mapping"))
 
-    report_options = {
-        t("select_all_reports"): None,
-    }
-    for r in patient_reports:
-        date_str = r.report_date.strftime("%d.%m.%Y") if r.report_date else "?"
-        report_options[date_str + " — " + r.filename] = r.id
-    selected_report_label = st.selectbox(t("select_filter_report"), list(report_options.keys()),
-                                         key="mapping_report_filter")
-    selected_report_id = report_options[selected_report_label]
+    report_by_id = {r.id: r for r in patient_reports}
+    # None means all reports; every other option is a stable report ID. Do not
+    # key this dictionary by date + filename: distinct reports may have the
+    # same label and must not collapse into one selectbox option.
+    report_options = [None] + list(report_by_id)
+    report_key = "mapping_report_filter"
+    if st.session_state.get(report_key) not in report_options:
+        st.session_state[report_key] = None
+
+    def _report_filter_label(report_id):
+        if report_id is None:
+            return t("select_all_reports")
+        report = report_by_id[report_id]
+        date = report.report_date.strftime("%d.%m.%Y") if report.report_date else "?"
+        return f"{date} — {report.filename} (#{report.id})"
+
+    selected_report_id = st.selectbox(
+        t("select_filter_report"), options=report_options, key=report_key,
+        format_func=_report_filter_label,
+    )
 
     # One review workspace and ONE list. Pending staged entries and older
     # DataPoint findings are grouped by their shared measurement identity in
