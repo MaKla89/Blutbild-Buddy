@@ -4483,10 +4483,12 @@ def _apply_data_point_fix(session: SASession, finding: DataQualityFinding, param
                 if conv_low is None and conv_high is None:
                     continue
                 c_low, c_high = conv_low, conv_high
-            if c_low is not None:
-                dp.ref_low = float(c_low)
-            if c_high is not None:
-                dp.ref_high = float(c_high)
+            # A one-sided proposal is a complete replacement, not a patch:
+            # ``< 5`` means high=5 and low=None, and ``> 90`` means low=90 and
+            # high=None. Leaving a non-None old bound in place would silently
+            # turn the corrected one-sided range into a different range.
+            dp.ref_low = float(c_low) if c_low is not None else None
+            dp.ref_high = float(c_high) if c_high is not None else None
             _recompute_abnormal(dp)
             updated += 1
         if not updated:

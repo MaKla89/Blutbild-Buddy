@@ -6173,6 +6173,30 @@ class TestApplyDataQualityFinding(unittest.TestCase):
         self.assertEqual(self.crp.ref_high, 3.0)
         self.assertTrue(self.crp.is_abnormal)  # 5.2 > 3.0
 
+    def test_set_ref_range_one_sided_clears_old_opposite_bound(self):
+        """A replacement range must not retain a stale opposite bound."""
+        self.crp.ref_low = 0.0
+        self.session.commit()
+        upper = self._add_finding(
+            "data_point", "CRP", action="set_ref_range", params={"high": 3.0},
+            data_point_ids=[self.crp.id])
+        self.assertEqual(
+            database.apply_data_quality_finding(self.session, upper)["status"],
+            "applied")
+        self.session.expire_all()
+        self.assertIsNone(self.crp.ref_low)
+        self.assertEqual(self.crp.ref_high, 3.0)
+
+        lower = self._add_finding(
+            "data_point", "CRP", action="set_ref_range", params={"low": 6.0},
+            data_point_ids=[self.crp.id])
+        self.assertEqual(
+            database.apply_data_quality_finding(self.session, lower)["status"],
+            "applied")
+        self.session.expire_all()
+        self.assertEqual(self.crp.ref_low, 6.0)
+        self.assertIsNone(self.crp.ref_high)
+
     def test_set_ref_range_converts_units(self):
         fid = self._add_finding("data_point", "Glukose (nüchtern)",
                                 action="set_ref_range",
