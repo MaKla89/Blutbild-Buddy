@@ -6614,6 +6614,23 @@ class TestApplyDataQualityFinding(unittest.TestCase):
         out = database.apply_data_quality_finding(self.session, 99999)
         self.assertEqual(out["status"], "skipped")
 
+    def test_review_cleanup_failure_rolls_back_fix_and_finding_status(self):
+        """The value edit, finding verdict, and quarantine update are atomic."""
+        fid = self._add_finding(
+            "data_point", "CRP", action="set_ref_range",
+            params={"low": 0.0, "high": 10.0, "unit": "mg/l"},
+            data_point_ids=[self.crp.id])
+        with patch("database._clear_review_for_data_points",
+                   side_effect=RuntimeError("cleanup failed")):
+            out = database.apply_data_quality_finding(self.session, fid)
+
+        self.assertEqual(out["status"], "error")
+        self.session.expire_all()
+        dp = self.session.get(database.DataPoint, self.crp.id)
+        self.assertEqual((dp.ref_low, dp.ref_high), (None, 5.0))
+        finding = self.session.get(database.DataQualityFinding, fid)
+        self.assertEqual(finding.status, "pending")
+
     def test_applied_finding_cannot_be_reapplied(self):
         fid = self._add_finding("data_point", "CRP", action="disable_value",
                                 params={}, data_point_ids=[self.crp.id])

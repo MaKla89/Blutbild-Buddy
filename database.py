@@ -4809,11 +4809,12 @@ def apply_data_quality_finding(
     """Apply one accepted, owned data-quality finding to the DB.
 
     Validates before mutating and commits only on success. Returns
-    {'status': 'applied'|'skipped', 'detail': str}. A skipped finding stays
-    pending so the user can retry or dismiss it. When ``patient_id`` is
-    supplied, a finding owned by another patient is refused before any change;
-    the optional form is the legacy administrative/test entry point described
-    by :func:`_get_owned_data_quality_finding`.
+    {'status': 'applied'|'skipped'|'error', 'detail': str}. A skipped or
+    errored finding stays pending so the user can retry or dismiss it; an
+    error means the fix and its review verdict were rolled back together.
+    When ``patient_id`` is supplied, a finding owned by another patient is
+    refused before any change; the optional form is the legacy administrative/
+    test entry point described by :func:`_get_owned_data_quality_finding`.
     """
     f = _get_owned_data_quality_finding(session, finding_id, patient_id)
     if f is None or f.status != "pending":
@@ -4826,22 +4827,10 @@ def apply_data_quality_finding(
     if not isinstance(params, dict):
         params = {}
 
-    if f.target_type == "data_point":
-        ok, detail = _apply_data_point_fix(session, f, params)
-    elif f.target_type == "registry":
-        ok, detail = _apply_registry_fix(session, f, params)
-    else:
-        return {"status": "skipped", "detail": f"unknown target_type '{f.target_type}'"}
-
-    if not ok:
-        return {"status": "skipped", "detail": detail}
-
-    session.commit()
-    _registry_cache_invalidate()
-    f.status = "applied"
-    # Accepting the fix is the review verdict for a quarantined row: lift the
-    # quarantine once no other pending finding targets it (the status write
-    # above is staged and autoflushed by the query inside the helper).
+    # Resolve the owned target rows before applying the fix. Besides avoiding
+    # a second query after the mutation, this lets the review verdict and the
+    # quarantine update participate in the SAME transaction as the fix.
+    owned_ids: list[int] = []
     if f.target_type == "data_point" and f.data_point_ids:
         try:
             ids = json.loads(f.data_point_ids)
@@ -4853,6 +4842,40 @@ def apply_data_quality_finding(
             dp.id for dp in _finding_data_points_owned(
                 session, f, [i for i in ids if isinstance(i, int)])
         ]
-        _clear_review_for_data_points(session, owned_ids, f.patient_id)
-    session.commit()
+
+    try:
+        if f.target_type == "data_point":
+            ok, detail = _apply_data_point_fix(session, f, params)
+        elif f.target_type == "registry":
+            ok, detail = _apply_registry_fix(session, f, params)
+        else:
+            session.rollback()
+            return {"status": "skipped",
+                    "detail": f"unknown target_type '{f.target_type}'"}
+
+        if not ok:
+            # A fix helper may have staged changes for an earlier target before
+            # discovering that a later target cannot be converted. Never let a
+            # rejected finding leave those partial changes for a later commit.
+            session.rollback()
+            _registry_cache_invalidate()
+            return {"status": "skipped", "detail": detail}
+
+        # Accepting the fix is the review verdict for a quarantined row. Mark
+        # the finding and lift the quarantine before ONE commit: previously the
+        # fix was committed first, so a failure here could leave a corrected
+        # value with a permanently pending finding.
+        f.status = "applied"
+        if owned_ids:
+            _clear_review_for_data_points(session, owned_ids, f.patient_id)
+        session.commit()
+    except Exception as exc:
+        # Do not expose a half-applied medical-data edit. The caller can show
+        # the error and retry; SQLite rolls back both the fix and its verdict.
+        session.rollback()
+        _registry_cache_invalidate()
+        return {"status": "error",
+                "detail": f"could not apply finding atomically: {exc}"}
+
+    _registry_cache_invalidate()
     return {"status": "applied", "detail": detail}
