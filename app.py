@@ -189,6 +189,7 @@ def main():
     col_title, col_lang = st.columns([3, 1])
     with col_title:
         st.title(t("app_title"))
+        st.caption(f"v{config.APP_VERSION}")
     with col_lang:
         st.selectbox(
             t("label_language"),

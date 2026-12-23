@@ -1017,6 +1017,20 @@ def process_new_pdfs(session: SASession, progress_callback=None, dpi: int | None
             artifact_by_key: dict[tuple[str, str], tuple[str, str | None, int]] = {}
 
             for page_idx, page_data in enumerate(_extract_report_pages(llm, b64_pages, batch_size)):
+                # A blank marker name cannot become a valid DataPoint (its
+                # canonical name is required), and silently dropping it would
+                # consume the upload while losing the measurement. Fail this
+                # PDF visibly instead: the outer per-file handler rolls back the
+                # report and leaves the pending upload available for retry.
+                # Strip ordinary names at the same boundary so whitespace-only
+                # names cannot slip through as invalid active rows.
+                for entry in page_data.entries or []:
+                    name = (entry.name or "").strip()
+                    if not name:
+                        raise ValueError(
+                            f"page {page_idx + 1}: biomarker entry has a blank name"
+                        )
+                    entry.name = name
                 if page_data.patient_name and not patient_name:
                     patient_name = page_data.patient_name
                 if page_data.report_date and not report_date:

@@ -3,6 +3,36 @@
 All notable changes to Blutbild-Buddy are documented here.
 This project adheres to [Semantic Versioning](https://semver.org/).
 
+## [v0.8.6] — 2026-12-23 (release-candidate draft)
+
+*Safer patient-scoped edits, extraction ownership, and lossless measurement views.*
+
+### Added
+
+- The app header now displays the user-facing release version (`v0.8.6`).
+- Report reads and measurement/artifact toggles now require patient ownership; Detail and Mapping report pickers use stable report IDs.
+- Reprocessing binds selected files to the snapshot's SHA-256 hashes, and blank extraction names fail visibly without consuming the upload.
+- Collision-aware marker labels keep unit-qualified measurement groups distinct; All-Values retains duplicate readings and each cell's own reference range in the matrix and XLSX export.
+
+### Fixed
+
+- Data-quality finding application is transactional: failed or partial multi-row fixes roll back instead of being marked applied.
+- One-sided reference-range fixes clear the obsolete opposite bound; manual unit-qualified ranges are converted or rejected instead of being stored under the wrong unit.
+- Simultaneous manual and staged-review edits convert only stored fields that were not explicitly replaced. Fully target-unit edits now succeed even when the old unit is unconvertible, while unsafe partial conversions remain atomic.
+- Every colliding marker label now has an explicit unit/missing-unit suffix. Ambiguous legacy favorites are left unselected for explicit reselection instead of silently choosing the preferred group.
+- Legacy reference-range cleanup is limited to known name/unit/range signatures, preserving genuine severe-low results.
+- Qualitative rows can receive unit relabels; missing-unit backfills no longer invent a default unit, and partial ranges are preserved.
+- Artifact risk flags are linked to their artifact, and same-patient merges are refused without deleting the patient.
+
+### Tests
+
+- Committed `HEAD`: **645 tests, 0 failures, 3 skipped** in both required test orders.
+- Working-tree review draft: **670 tests, 0 failures, 3 skipped** in both required test orders; `git diff --check` is clean.
+
+### Remaining follow-up before tagging
+
+- The application fixes in this draft are still uncommitted; commit and re-run both suites before tagging v0.8.6.
+
 ## [v0.8.5] — 2026-12-22
 
 *Safer patient isolation, reliable retries, and consistent measurement dates.*

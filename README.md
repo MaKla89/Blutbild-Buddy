@@ -78,6 +78,10 @@ The SQLite database is stored at `data/blutbild_buddy.db`. Uploaded PDFs are kep
 
 The biomarker registry covers common German lab markers, aliases, units, and default reference ranges. Names, units, and ranges can be maintained in Settings and Data Quality. Qualitative report text is captured as artifacts, can be enabled or disabled in Report Details, and is available to summaries, risk analysis, and Chat.
 
+## Privacy and data safety
+
+Keep real patient names, report PDFs, exports, screenshots, and local paths out of version control. The database and `reports_input/` are gitignored; use synthetic records for reviews and tests. Patient-scoped reads and writes, hash-bound reprocessing, and transactional finding updates are intended to prevent cross-patient access and partial data changes.
+
 ## Tests
 
 Run both commands from the project root; they use different test ordering:
@@ -87,7 +91,7 @@ Run both commands from the project root; they use different test ordering:
 .venv/bin/python -m unittest test_blutbild_buddy
 ```
 
-Tests use `unittest` and mock LLM calls for the extractor and analyzer tests.
+Tests use `unittest` and mock LLM calls for the extractor and analyzer tests. The v0.8.6 review draft passes **670 tests, 0 failures, 3 skipped** in both orders; the committed `HEAD` passes **645 tests** in both orders. See `CHANGELOG.md` for the remaining release-candidate follow-ups.
 
 ## Development documentation
 

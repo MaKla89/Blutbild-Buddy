@@ -317,6 +317,77 @@ def marker_label(cname: str, unit: str | None) -> str:
     return cname
 
 
+def marker_label_map(entries) -> dict[tuple[str, str | None], str]:
+    """Return collision-free display labels for ``(canonical_name, unit)`` pairs.
+
+    ``marker_label`` is intentionally a pure single-pair formatter. The map is
+    needed when a patient has drifted rows such as ``HbA1c (%)`` with no unit
+    alongside the clean ``HbA1c (%)`` / ``%`` group: both would otherwise have
+    the same label and one could shadow the other in a picker or pivot.
+
+    Existing non-colliding labels are preserved byte-for-byte (favorites rely
+    on that). EVERY member of a collision receives an explicit
+    stored-unit/missing-unit suffix, including the pair that would previously
+    have kept the bare label. That is essential for legacy favorites: a bare
+    label shared by several pairs must not silently select just one of them.
+    A numeric safety net handles any remaining duplicate.
+    """
+    pairs = list(dict.fromkeys(entries))
+    groups: dict[str, list[tuple[str, str | None]]] = {}
+    for pair in pairs:
+        groups.setdefault(marker_label(*pair), []).append(pair)
+
+    labels: dict[tuple[str, str | None], str] = {}
+    used: set[str] = set()
+    for base, group in groups.items():
+        ordered = sorted(group, key=lambda p: (p[0], p[1] is not None, p[1] or ""))
+        for pair in ordered:
+            cname, unit = pair
+            if len(group) == 1:
+                candidate = base
+            elif unit is None or not str(unit).strip():
+                candidate = f"{cname} — {t('label_unit_missing')}"
+            else:
+                # Use the stored unit for every colliding pair, even when the
+                # canonical name already embeds that unit. The suffix is what
+                # distinguishes this pair from a missing-unit sibling.
+                candidate = f"{cname} — {t('label_unit_stored')}: {unit}"
+            if candidate in used:
+                n = 2
+                while f"{candidate} · #{n}" in used:
+                    n += 1
+                candidate = f"{candidate} · #{n}"
+            labels[pair] = candidate
+            used.add(candidate)
+    return labels
+
+
+def resolve_marker_labels(stored_labels, entries) -> list[str]:
+    """Resolve persisted favorite labels against the current collision map.
+
+    Exact current labels win. If a label changed only because of collision
+    handling and its legacy formatter identifies exactly one pair, migrate that
+    favorite to the new label. Ambiguous legacy collisions are left for the
+    user to reselect rather than guessing which measurement was intended.
+    """
+    pairs = list(dict.fromkeys(entries))
+    labels = marker_label_map(pairs)
+    current = set(labels.values())
+    legacy: dict[str, list[tuple[str, str | None]]] = {}
+    for pair in pairs:
+        legacy.setdefault(marker_label(*pair), []).append(pair)
+
+    resolved = []
+    for stored in stored_labels or []:
+        if stored in current:
+            resolved.append(stored)
+            continue
+        candidates = legacy.get(stored, [])
+        if len(candidates) == 1:
+            resolved.append(labels[candidates[0]])
+    return resolved
+
+
 def _normalize_time_range(value, min_date, max_date):
     """Return a valid ``[start, end]`` list for the current report bounds.
 

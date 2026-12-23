@@ -324,10 +324,16 @@ def _matrix_rows(token, patient_id: int):
     suffix in date order. Returns ``(lookup, disabled_lookup, ref_lookup,
     columns, labels)`` where ``columns`` is the ordered list of ``col_key`` and
     ``labels`` maps each ``col_key`` to its display string.
+
+    Every value/disabled/reference key includes the DataPoint id:
+    ``(canonical_name, unit, col_key, dp_id)``. A report can contain two readings
+    for the same marker in one series; those are distinct measurements and must
+    not overwrite one another. Reference bounds are per measurement as well,
+    so historical cells never inherit a range from a different report.
     """
     with get_session() as s:
         rows = (
-            s.query(DataPoint.canonical_name, DataPoint.unit, Report.id,
+            s.query(DataPoint.id, DataPoint.canonical_name, DataPoint.unit, Report.id,
                     Report.report_date, DataPoint.result_date, DataPoint.column_label,
                     DataPoint.value, DataPoint.is_disabled,
                     DataPoint.ref_low, DataPoint.ref_high)
@@ -336,13 +342,13 @@ def _matrix_rows(token, patient_id: int):
                     # Quarantined rows stay out of the matrix AND its XLSX
                     # export until reviewed (same rule as every analysis).
                     DataPoint.needs_review == False)  # noqa: E712
-            .order_by(Report.report_date, Report.id)
+            .order_by(Report.report_date, Report.id, DataPoint.id)
             .all()
         )
 
     # Assign each report's distinct result series a stable slot ordinal.
     series_by_report: dict[int, set] = {}
-    for _c, _u, rid, _rd, rdate, clabel, *_ in rows:
+    for _dp_id, _c, _u, rid, _rd, rdate, clabel, *_ in rows:
         series_by_report.setdefault(rid, set()).add((rdate, clabel))
     slot_by_report = {
         rid: {series: i for i, series in enumerate(sorted(
@@ -354,16 +360,18 @@ def _matrix_rows(token, patient_id: int):
     disabled_lookup = {}
     ref_lookup = {}
     col_base: dict[tuple, datetime] = {}  # col_key -> date used for its label
-    for cname, unit, rid, rdate, result_date, clabel, value, is_dis, ref_low, ref_high in rows:
+    for (dp_id, cname, unit, rid, rdate, result_date, clabel, value, is_dis,
+         ref_low, ref_high) in rows:
         effective_date = result_date or rdate
         if effective_date is None:
             continue  # no timestamp at all — no matrix column to place it in
         slot = slot_by_report[rid][(result_date, clabel)]
         col_key = (rid, slot)
-        lookup[(cname, unit, col_key)] = value
-        disabled_lookup[(cname, unit, col_key)] = bool(is_dis)
+        key = (cname, unit, col_key, dp_id)
+        lookup[key] = value
+        disabled_lookup[key] = bool(is_dis)
+        ref_lookup[key] = (ref_low, ref_high)
         col_base.setdefault(col_key, effective_date)
-        ref_lookup[(cname, unit)] = (ref_low, ref_high)
 
     columns = sorted(col_base, key=lambda k: (col_base[k], k[0], k[1]))
     # Deduplicate labels: identical base dates get a " (2)"-style suffix in order.

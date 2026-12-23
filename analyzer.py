@@ -956,6 +956,7 @@ def _detect_report_artifacts(session: SASession, patient_id: int) -> list[RiskFl
         flags.append(RiskFlag(
             report_id=art.report_id,
             data_point_id=None,
+            artifact_id=art.id,
             category="report_artifact",
             severity=2,
             description=f"📝 {art.category}: {detail}",

@@ -8,6 +8,9 @@ DATA_DIR = BASE_DIR / "data"
 DATA_DIR.mkdir(exist_ok=True)
 DB_PATH = DATA_DIR / "blutbild_buddy.db"
 
+# User-facing release version; keep in sync with CHANGELOG.md.
+APP_VERSION = "0.8.6"
+
 # Default values (used when env var is not set)
 _DEFAULT_UNSLOTH_BASE_URL = "http://localhost:8888/v1"
 _DEFAULT_UNSLOTH_MODEL = "unsloth/Qwen3.6-35B-A3B-MTP-GGUF"

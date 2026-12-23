@@ -16,7 +16,9 @@ import streamlit as st
 
 from translations import t
 from ui import queries
-from ui.helpers import _time_range_slider, marker_label
+from ui.helpers import (
+    _time_range_slider, marker_label_map, resolve_marker_labels,
+)
 
 
 def render_overview_tab(session, patient, patient_reports, min_date, max_date, time_range_key, render_health_summary):
@@ -120,10 +122,11 @@ def render_overview_tab(session, patient, patient_reports, min_date, max_date, t
             except (json.JSONDecodeError, ValueError):
                 stored_favs = []
         all_cnames_units = queries.biomarkers(patient.id)
-        all_options = []
-        for cname, unit in all_cnames_units:
-            label = marker_label(cname, unit)
-            all_options.append((label, cname, unit))
+        label_by_pair = marker_label_map(all_cnames_units)
+        all_options = [
+            (label_by_pair[(cname, unit)], cname, unit)
+            for cname, unit in all_cnames_units
+        ]
         fav_options = [o[0] for o in all_options]
         # Favorites are stored as display labels in the DB, but the option list
         # is rebuilt from live data on every run. A favorite whose marker was
@@ -131,7 +134,10 @@ def render_overview_tab(session, patient, patient_reports, min_date, max_date, t
         # in `options` — and st.multiselect raises StreamlitAPIException for a
         # default outside the options, which kills the WHOLE app view. Drop the
         # stale entries before handing the list over as `default`.
-        valid_favs = [f for f in stored_favs if f in fav_options]
+        valid_favs = [
+            f for f in resolve_marker_labels(stored_favs, all_cnames_units)
+            if f in fav_options
+        ]
         # `default` only applies on the widget's FIRST render — once the key
         # exists, Streamlit serves the persisted widget value, which can still
         # hold a favorite that went stale since (marker renamed, report
@@ -223,6 +229,7 @@ def render_overview_tab(session, patient, patient_reports, min_date, max_date, t
 
         # --- Out-of-range biomarker charts (relative to violated boundary) ---
         risk_entries = out_of_range_entries
+        risk_labels = marker_label_map(risk_entries)
 
         if risk_entries:
             series = {}
@@ -304,7 +311,7 @@ def render_overview_tab(session, patient, patient_reports, min_date, max_date, t
                             if b is not None:
                                 boundary = b
                                 break
-                        label = marker_label(cname, unit)
+                        label = risk_labels[(cname, unit)]
                         for report_date, value, ref_low, ref_high in pts:
                             if show_log_scale:
                                 # Log mode plots the deviation magnitude of

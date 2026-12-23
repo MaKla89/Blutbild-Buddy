@@ -286,6 +286,9 @@ class RiskFlag(Base):
     id = Column(Integer, primary_key=True)
     report_id = Column(Integer, ForeignKey("reports.id"), nullable=False)
     data_point_id = Column(Integer, ForeignKey("data_points.id"), nullable=True)
+    # Stable identity for narrative artifact flags. NULL on legacy flags and on
+    # non-artifact flags; never use report_id alone to delete these rows.
+    artifact_id = Column(Integer, ForeignKey("report_artifacts.id"), nullable=True, index=True)
     category = Column(String(50), nullable=False)  # out-of-range, trending, volatility, missing
     severity = Column(Integer, default=1)  # 1=info, 2=warning, 3=critical
     criticality_score = Column(Float, nullable=True)  # legacy — no longer written, kept for old DBs
@@ -697,6 +700,7 @@ def init_db():
     _migrate_chat_conversations(engine)
     _migrate_chat_message_supersession(engine)
     _migrate_report_artifacts(engine)
+    _migrate_risk_flags_artifact_id(engine)
     _migrate_data_point_result_columns(engine)
     _migrate_patient_scoped_jobs(engine)
     _migrate_legacy_job_ownership(engine)
@@ -733,6 +737,18 @@ def _migrate_risk_flags_rank(engine):
     if "rank" not in columns:
         with engine.connect() as conn:
             conn.execute(text("ALTER TABLE risk_flags ADD COLUMN rank INTEGER"))
+            conn.commit()
+
+
+def _migrate_risk_flags_artifact_id(engine):
+    """Add the nullable artifact link without rewriting legacy flag rows."""
+    inspector = inspect(engine)
+    if "risk_flags" not in inspector.get_table_names():
+        return
+    columns = [c["name"] for c in inspector.get_columns("risk_flags")]
+    if "artifact_id" not in columns:
+        with engine.connect() as conn:
+            conn.execute(text("ALTER TABLE risk_flags ADD COLUMN artifact_id INTEGER"))
             conn.commit()
 
 
@@ -1099,47 +1115,56 @@ def _migrate_patient_demographics(engine):
 
 
 def _migrate_fix_implausible_ref_ranges(engine):
-    """One-time cleanup of reference ranges corrupted by an older code version.
+    """Clean only known legacy name/unit/reference-range corruption signatures.
 
-    Before the unit-safety guard in ``get_default_ref_range`` and the strict
-    matching in ``_find_biomarker_info`` existed, the extractor's fallback
-    could stamp a registry default range onto a DataPoint whose unit did not
-    match (Testosteron measured in ng/ml receiving the ng/dl default 280–800)
-    or whose name was unrelated to the matched entry (COHb/MetHb in %
-    receiving the Hämoglobin g/dl range 12–17.5).
+    A value far below a lower bound is not, by itself, evidence of corruption:
+    it can be a genuine severe-low result.  The old migration erased those
+    bounds and cleared ``is_abnormal`` using only that magnitude heuristic.
 
-    The safe, unambiguous signature of that corruption is a value far BELOW
-    the stored lower bound (``value < ref_low/5``, i.e. below 20% of the bound)
-    — physiologically impossible for a living patient. Only the too-low
-    direction is corrected: a genuine extreme *high* value (e.g. PSA = 100)
-    must never be touched.
-
-    The corrupted bounds are reset to NULL so a later backfill or
-    re-extraction can fill them with a correct, unit-consistent range;
-    ``is_abnormal`` is recomputed from whatever bounds remain. Idempotent:
-    once fixed, no row matches the predicate anymore.
+    Restrict cleanup to the exact legacy signatures described by the old
+    fallback bug: Testosterone in ng/ml carrying the ng/dl default 280–800,
+    and COHb/MetHb in % carrying the Hämoglobin g/dl range 12–17.5.  The
+    name, unit, and both bounds must all match; a severe-low leukocyte or any
+    other valid row is deliberately left alone.  Clearing the bounds lets a
+    later backfill/re-extraction supply a unit-consistent range.
     """
     inspector = inspect(engine)
     if "data_points" not in inspector.get_table_names():
         return
+
+    known_signatures = {
+        ("testosteron gesamt", "ng/ml", 280.0, 800.0),
+        ("cohb", "%", 12.0, 17.5),
+        ("methb", "%", 12.0, 17.5),
+    }
+    # Keep the query small, but do the signature comparison in Python so unit
+    # whitespace/case cleanup cannot turn a near-match into a data rewrite.
     with engine.connect() as conn:
         rows = conn.execute(text(
-            "SELECT id, canonical_name, value, ref_low FROM data_points "
-            "WHERE value IS NOT NULL AND ref_low IS NOT NULL AND ref_low > 0 "
-            "AND value < ref_low / 5.0"
+            "SELECT id, canonical_name, unit, ref_low, ref_high FROM data_points "
+            "WHERE ref_low IS NOT NULL AND ref_high IS NOT NULL"
         )).fetchall()
-        if not rows:
-            return
-        for dp_id, name, value, ref_low in rows:
-            _logger.info(
-                "Fixing implausible reference range on data_point %s (%s): "
-                "value %s < ref_low %s / 5 — resetting bounds to NULL",
-                dp_id, name, value, ref_low,
+        ids = []
+        for dp_id, name, unit, ref_low, ref_high in rows:
+            signature = (
+                (name or "").strip().lower(),
+                _config._norm_unit(unit or ""),
+                float(ref_low), float(ref_high),
             )
+            if signature in known_signatures:
+                ids.append(dp_id)
+                _logger.info(
+                    "Fixing known legacy reference-range corruption on "
+                    "data_point %s (%s): resetting bounds to NULL",
+                    dp_id, name,
+                )
+        if not ids:
+            return
         conn.execute(text(
-            "UPDATE data_points SET ref_low = NULL, ref_high = NULL, is_abnormal = 0 "
-            "WHERE value IS NOT NULL AND ref_low IS NOT NULL AND ref_low > 0 "
-            "AND value < ref_low / 5.0"
+            "UPDATE data_points SET ref_low = NULL, ref_high = NULL, "
+            "is_abnormal = 0 WHERE id IN ({})".format(
+                ",".join(str(int(dp_id)) for dp_id in ids)
+            )
         ))
         conn.commit()
 
@@ -1543,13 +1568,19 @@ def _parse_single_value(text, unit=None):
     return parsed, None
 
 
-def _set_dp_unit(dp: DataPoint, new_unit: str) -> bool:
+def _set_dp_unit(dp: DataPoint, new_unit: str, *,
+                 convert_value: bool = True, convert_range: bool = True) -> bool:
     """Change one data point's unit, converting or relabelling as appropriate.
 
     Shared by the LLM ``set_unit`` fix and the manual editor so the two paths
     can never drift apart on the question that matters most: when a unit change
     is a relabel (keep the number) versus a conversion (rewrite it). Returns
     False when the point must be skipped rather than given a wrong number.
+
+    ``convert_value`` and ``convert_range`` apply to the STORED numeric fields.
+    A manual edit uses them to exclude fields it explicitly replaces: those
+    replacement cells are already expressed in the target unit. The defaults
+    preserve the finding path's original all-fields conversion behavior.
     """
     import config as _config
     old_unit = clean_unit(dp.unit) or ""
@@ -1558,9 +1589,9 @@ def _set_dp_unit(dp: DataPoint, new_unit: str) -> bool:
         dp.unit = new_unit
         _recompute_abnormal(dp)
         return True
-    if dp.value is None:
-        # Nothing numeric to convert; relabelling a qualitative row is harmless
-        # and is what the user asked for.
+    if not convert_value and not convert_range:
+        # Both numeric cells were explicitly supplied in the target unit. Do
+        # not try to convert the old stored numbers before replacing them.
         dp.unit = new_unit
         _recompute_abnormal(dp)
         return True
@@ -1571,6 +1602,12 @@ def _set_dp_unit(dp: DataPoint, new_unit: str) -> bool:
         dp.unit = new_unit
         _recompute_abnormal(dp)
         return True
+    if convert_value and dp.value is None:
+        # Nothing numeric to convert; relabelling a qualitative row is harmless
+        # and is what the user asked for.
+        dp.unit = new_unit
+        _recompute_abnormal(dp)
+        return True
     # A genuine unit change. Before converting, check whether the stored value
     # is even PLAUSIBLE under the old unit: if it is wildly off the marker's
     # registry range under the old unit but lands in range under the new one,
@@ -1578,26 +1615,43 @@ def _set_dp_unit(dp: DataPoint, new_unit: str) -> bool:
     # is the error (the live DB's ALT/AST stored in 'mg/dl' while the values are
     # enzyme-scale). Converting such a value would invent a wrong number, so
     # relabel it instead. When the value IS plausible under the old unit
-    # (Glukose 100 mg/dl), convert.
-    if _value_implausible_under_old_unit(dp, old_unit, new_unit, _config):
+    # (Glukose 100 mg/dl), convert. An explicitly replaced value must not
+    # influence this decision.
+    if convert_value and _value_implausible_under_old_unit(
+            dp, old_unit, new_unit, _config):
         dp.unit = new_unit
         _recompute_abnormal(dp)
         return True
-    # Convert the measured value (name-aware). An unsupported conversion skips
-    # the point rather than storing a value in the wrong unit.
-    conv_value, _ = _config._convert_ref_range(
-        dp.canonical_name, dp.value, dp.value, old_unit, new_unit
-    )
-    if conv_value is None:
-        return False
-    dp.value = float(conv_value)
-    # Convert stored ref bounds when present (assumed to be in the old unit);
-    # an unsupported conversion drops them.
-    if dp.ref_low is not None or dp.ref_high is not None:
+
+    # Calculate every required conversion before mutating the row. This keeps
+    # a rejected selective edit atomic even when a later field fails.
+    converted_value = dp.value
+    if convert_value and dp.value is not None:
+        conv_value, _ = _config._convert_ref_range(
+            dp.canonical_name, dp.value, dp.value, old_unit, new_unit
+        )
+        if conv_value is None:
+            return False
+        converted_value = float(conv_value)
+
+    converted_low, converted_high = dp.ref_low, dp.ref_high
+    if convert_range and (dp.ref_low is not None or dp.ref_high is not None):
         c_low, c_high = _config._convert_ref_range(
             dp.canonical_name, dp.ref_low, dp.ref_high, old_unit, new_unit
         )
-        dp.ref_low, dp.ref_high = c_low, c_high
+        if c_low is None and c_high is None:
+            if not convert_value:
+                # The value is replaced explicitly, so the range is the only
+                # stored number left to convert. Dropping it would silently
+                # delete data; reject the whole edit instead.
+                return False
+            # Preserve the finding path's existing behavior for an unsupported
+            # range conversion: its bounds are dropped.
+            c_low = c_high = None
+        converted_low, converted_high = c_low, c_high
+
+    dp.value = converted_value
+    dp.ref_low, dp.ref_high = converted_low, converted_high
     dp.unit = new_unit
     _recompute_abnormal(dp)
     return True
@@ -1641,46 +1695,61 @@ def update_data_point(session: SASession, dp_id: int, patient_id: int, *,
     # Validate EVERY field before touching the row. A rejected field returns
     # "skipped", but an earlier field's mutation (a unit conversion rewrites
     # value and range) would stay staged on the ORM object — and the caller's
-    # next commit in the same session (the next edited row, the risk refresh)
-    # would persist the half edit the user was told was rejected.
+    # next commit in the same session would persist the half edit the user was
+    # told was rejected.
     new_unit = _UNSET
     if unit is not _UNSET:
         raw_unit = "" if unit is None else str(unit)
         if raw_unit.strip():
             cleaned = _config.sanitize_unit(raw_unit)
             if cleaned is None:
-                # sanitize_unit drops a leaked column-header word or a
-                # punctuation-only placeholder. A user typing 'Unit' meant a
-                # unit, so say so instead of quietly clearing the field.
                 return {"status": "skipped",
                         "detail": f"'{raw_unit.strip()}' is not a unit", "changed": changed}
-            # Snap to the marker's own registry spelling when the rewrite is
-            # value-preserving (case/spacing drift, notation variants) — the
-            # same call the extractor makes, so a hand-entered 'Tsd/µl' lands
-            # on '10³/µl' like an extracted one would.
             new_unit = _config.canonicalize_unit(dp.canonical_name, cleaned,
                                                  registry=get_registry(session))
         else:
             new_unit = None
 
+    # Explicit value/range cells are entered in the requested target unit when
+    # a unit edit is supplied at the same time. Otherwise they use the stored
+    # unit. This makes simultaneous edits deterministic instead of parsing
+    # some fields with the old unit and others with the new one.
+    target_unit = dp.unit if new_unit is _UNSET else new_unit
+
     new_range = _UNSET
     if ref_range is not _UNSET:
         low = high = None
         if isinstance(ref_range, (tuple, list)):
-            low, high = (ref_range + (None, None))[:2]
+            low, high = (list(ref_range) + [None, None])[:2]
         else:
             raw = "" if ref_range is None else str(ref_range)
             if raw.strip():
-                low, high, _ru = _parse_ref_range(raw, dp.unit)
+                low, high, range_unit = _parse_ref_range(raw, target_unit)
                 if low is None and high is None:
                     return {"status": "skipped",
                             "detail": f"could not read a range from '{raw.strip()}'",
                             "changed": changed}
+                if range_unit:
+                    if not target_unit:
+                        return {"status": "skipped",
+                                "detail": ("the range names a unit but the measurement "
+                                           "has no unit; supply the unit explicitly"),
+                                "changed": changed}
+                    if normalize_unit(range_unit) != normalize_unit(target_unit) \
+                            and not _config._units_equivalent(range_unit, target_unit):
+                        converted_low, converted_high = _config._convert_ref_range(
+                            dp.canonical_name, low, high, range_unit, target_unit)
+                        if converted_low is None and converted_high is None:
+                            return {"status": "skipped",
+                                    "detail": (f"cannot convert the reference range from "
+                                               f"'{range_unit}' to '{target_unit}'"),
+                                    "changed": changed}
+                        low, high = converted_low, converted_high
         new_range = (low, high)
 
     new_value = _UNSET
     if value is not _UNSET:
-        parsed, err = _parse_single_value(value, dp.unit)
+        parsed, err = _parse_single_value(value, target_unit)
         if err:
             return {"status": "skipped",
                     "detail": ("a range belongs in the reference field, not the value"
@@ -1688,18 +1757,37 @@ def update_data_point(session: SASession, dp_id: int, patient_id: int, *,
                     "changed": changed}
         new_value = parsed
 
-    # Apply. The unit goes first (a conversion rewrites value and range, which
-    # the explicit edits below then override); _set_dp_unit leaves the row
-    # untouched when it refuses, and nothing else has been mutated yet.
+    # Use a transient probe for the unit conversion. Explicit range cells are
+    # already in the target unit, so the old stored range is excluded from the
+    # probe; an explicit value likewise replaces the converted old value below.
+    # Nothing on the persistent row is mutated until every field has passed.
+    probe = DataPoint(
+        canonical_name=dp.canonical_name,
+        value=dp.value,
+        unit=dp.unit,
+        ref_low=None if new_range is not _UNSET else dp.ref_low,
+        ref_high=None if new_range is not _UNSET else dp.ref_high,
+    )
     if new_unit is not _UNSET:
         if new_unit is not None and new_unit != (clean_unit(dp.unit) or ""):
-            if not _set_dp_unit(dp, new_unit):
+            if not _set_dp_unit(
+                    probe, new_unit,
+                    convert_value=new_value is _UNSET,
+                    convert_range=new_range is _UNSET):
                 return {"status": "skipped",
                         "detail": f"cannot convert to '{new_unit}'",
                         "changed": changed}
+            dp.unit = probe.unit
+            if new_value is _UNSET:
+                dp.value = probe.value
+            if new_range is _UNSET:
+                dp.ref_low, dp.ref_high = probe.ref_low, probe.ref_high
             changed.append("unit")
         elif new_unit is None and dp.unit:
             dp.unit = None
+            changed.append("unit")
+        elif new_unit is not None and dp.unit != new_unit:
+            dp.unit = new_unit
             changed.append("unit")
 
     if new_range is not _UNSET:
@@ -1707,18 +1795,17 @@ def update_data_point(session: SASession, dp_id: int, patient_id: int, *,
         if (dp.ref_low, dp.ref_high) != (low, high):
             dp.ref_low = float(low) if low is not None else None
             dp.ref_high = float(high) if high is not None else None
-            _recompute_abnormal(dp)
             changed.append("ref_range")
 
     if new_value is not _UNSET:
         if dp.value != new_value:
             dp.value = new_value
-            _recompute_abnormal(dp)
             changed.append("value")
 
     if not changed:
         return {"status": "unchanged", "detail": "", "changed": []}
 
+    _recompute_abnormal(dp)
     dp.is_corrected = True
     # A hand-edit supersedes any pending machine suggestion about the same row:
     # leaving it pending would offer to overwrite the value the user just typed.
@@ -1893,12 +1980,15 @@ def _dismiss_entry_findings(session: SASession, entry: ExtractionEntry, dp) -> i
 
 def _review_corrected_values(session: SASession, entry: ExtractionEntry,
                              value, unit, ref_range):
-    """Validate a review correction with the same parsers as the Mapping editor.
+    """Validate a review correction with the same semantics as the editor.
 
-    A transient DataPoint lets unit changes use ``_set_dp_unit`` (including the
-    relabel-versus-convert rule) without mutating the entry or an active row
-    before every field has passed validation.  Returns ((value, unit, low, high),
-    error); on error nothing on the entry is touched.
+    Explicit value/range cells are interpreted in the requested target unit,
+    including when a unit edit is submitted at the same time.  A unit-qualified
+    range is converted into that target unit (or rejected when the conversion
+    is unsupported).  A transient DataPoint lets unit changes use
+    ``_set_dp_unit`` without mutating the entry or an active row before every
+    field has passed validation.  Returns ((value, unit, low, high), error);
+    on error nothing on the entry is touched.
     """
     probe = DataPoint(
         canonical_name=entry.canonical_name or entry.original_name or "",
@@ -1920,15 +2010,9 @@ def _review_corrected_values(session: SASession, entry: ExtractionEntry,
         else:
             new_unit = None
 
-    if new_unit is not _UNSET:
-        if new_unit is not None and new_unit != (clean_unit(probe.unit) or ""):
-            if not _set_dp_unit(probe, new_unit):
-                return None, f"cannot convert to '{new_unit}'"
-        elif new_unit is None and probe.unit:
-            probe.unit = None
-        elif new_unit is not None:
-            probe.unit = new_unit
-
+    # Parse explicit cells in the requested target unit, not in whichever unit
+    # happens to be stored after the unit conversion below.
+    target_unit = probe.unit if new_unit is _UNSET else new_unit
     new_range = _UNSET
     if ref_range is not _UNSET:
         low = high = None
@@ -1937,18 +2021,46 @@ def _review_corrected_values(session: SASession, entry: ExtractionEntry,
         else:
             raw = "" if ref_range is None else str(ref_range)
             if raw.strip():
-                low, high, _ru = _parse_ref_range(raw, probe.unit)
+                low, high, range_unit = _parse_ref_range(raw, target_unit)
                 if low is None and high is None:
                     return None, f"could not read a range from '{raw.strip()}'"
+                if range_unit:
+                    if not target_unit:
+                        return None, ("the range names a unit but the measurement "
+                                      "has no unit; supply the unit explicitly")
+                    if normalize_unit(range_unit) != normalize_unit(target_unit) \
+                            and not _config._units_equivalent(range_unit, target_unit):
+                        converted_low, converted_high = _config._convert_ref_range(
+                            probe.canonical_name, low, high, range_unit, target_unit)
+                        if converted_low is None and converted_high is None:
+                            return None, (f"cannot convert the reference range from "
+                                          f"'{range_unit}' to '{target_unit}'")
+                        low, high = converted_low, converted_high
         new_range = (low, high)
 
     new_value = _UNSET
     if value is not _UNSET:
-        parsed, err = _parse_single_value(value, probe.unit)
+        parsed, err = _parse_single_value(value, target_unit)
         if err:
             return None, ("a range belongs in the reference field, not the value"
                           if err == "range_not_a_value" else "value is not a number")
         new_value = parsed
+
+    # Only now convert the stored probe.  An explicitly supplied range is
+    # already in the target unit and must not be converted a second time.
+    if new_range is not _UNSET:
+        probe.ref_low = probe.ref_high = None
+    if new_unit is not _UNSET:
+        if new_unit is not None and new_unit != (clean_unit(probe.unit) or ""):
+            if not _set_dp_unit(
+                    probe, new_unit,
+                    convert_value=new_value is _UNSET,
+                    convert_range=new_range is _UNSET):
+                return None, f"cannot convert to '{new_unit}'"
+        elif new_unit is None and probe.unit:
+            probe.unit = None
+        elif new_unit is not None:
+            probe.unit = new_unit
 
     if new_value is not _UNSET:
         probe.value = new_value
@@ -2133,13 +2245,28 @@ def set_report_artifact_disabled(session, artifact_id: int, disabled: bool, *,
     if not disabled:
         art.needs_review = False
     if disabled:
-        # Drop the flag this artifact produced (category report_artifact, tied
-        # to the same report). Match by report + category since artifact flags
-        # carry no data_point_id.
-        session.query(RiskFlag).filter(
-            RiskFlag.report_id == art.report_id,
-            RiskFlag.category == "report_artifact",
-        ).delete(synchronize_session=False)
+        # Delete only flags belonging to this artifact. New flags carry the
+        # stable artifact_id; legacy NULL links are considered only when the
+        # report has exactly one artifact, where attribution is unambiguous.
+        flags = (
+            session.query(RiskFlag)
+            .filter(
+                RiskFlag.report_id == art.report_id,
+                RiskFlag.category == "report_artifact",
+                RiskFlag.data_point_id.is_(None),
+            )
+            .all()
+        )
+        linked_ids = [flag.id for flag in flags if flag.artifact_id == art.id]
+        artifact_count = session.query(ReportArtifact).filter(
+            ReportArtifact.report_id == art.report_id
+        ).count()
+        if not linked_ids and artifact_count == 1:
+            linked_ids = [flag.id for flag in flags if flag.artifact_id is None]
+        if linked_ids:
+            session.query(RiskFlag).filter(RiskFlag.id.in_(linked_ids)).delete(
+                synchronize_session=False
+            )
     session.commit()
     return art
 
@@ -2805,6 +2932,12 @@ def merge_patients(session: SASession, source_patient_id: int, target_patient_id
     'flags_moved': int, 'summaries_moved': int, 'infos_moved': int,
     'source_deleted': bool }
     """
+    # The source and target are distinct patients by definition. Without this
+    # guard the same ORM row is loaded twice and session.delete(source) deletes
+    # the patient itself. Fail closed before any query/mutation can commit.
+    if source_patient_id == target_patient_id:
+        return {"error": "source_and_target_are_identical", "source_deleted": False}
+
     source = session.query(Patient).filter(Patient.id == source_patient_id).first()
     target = session.query(Patient).filter(Patient.id == target_patient_id).first()
     if not source or not target:
@@ -4076,8 +4209,9 @@ def backfill_reference_ranges(session: SASession, patient_id: int | None = None)
     Applies the default_ref range (with unit conversion if needed).
 
     Returns a dict with 'updated', 'skipped_unknown', 'skipped_no_range',
-    and 'skipped_unconvertible' (DataPoints whose unit differs from the default
-    but has no supported conversion).
+    'skipped_unconvertible', and 'skipped_missing_unit'. A missing unit is not
+    enough context to assume the registry's default unit, so those rows stay
+    untouched rather than receiving potentially false abnormal flags.
     """
     import config as _config
 
@@ -4086,6 +4220,7 @@ def backfill_reference_ranges(session: SASession, patient_id: int | None = None)
     skipped_unknown = 0
     skipped_no_range = 0
     skipped_unconvertible = 0
+    skipped_missing_unit = 0
 
     # Find all DataPoints where EITHER ref_low OR ref_high is NULL
     missing_q = session.query(DataPoint).filter(
@@ -4118,12 +4253,18 @@ def backfill_reference_ranges(session: SASession, patient_id: int | None = None)
             skipped_no_range += 1
             continue
 
+        dp_unit = clean_unit(dp.unit) or ""
+        if not dp_unit and ref_unit:
+            # The number and the registry range do not share a known unit
+            # context. Do not invent one during an automatic backfill.
+            skipped_missing_unit += 1
+            continue
+
         # Convert units if the DataPoint's unit differs from the default.
         # Uses the single name-aware converter in config.py. If the conversion is
         # unsupported we skip rather than applying a range in the wrong unit
         # (which would produce false abnormal flags).
-        dp_unit = dp.unit.strip().lower() if dp.unit else ""
-        if dp_unit and ref_unit and dp_unit != ref_unit.strip().lower():
+        if dp_unit and ref_unit and normalize_unit(dp_unit) != normalize_unit(ref_unit):
             converted_low, converted_high = _config._convert_ref_range(
                 dp.canonical_name, ref_low, ref_high, ref_unit, dp_unit
             )
@@ -4133,17 +4274,13 @@ def backfill_reference_ranges(session: SASession, patient_id: int | None = None)
             ref_low = converted_low
             ref_high = converted_high
 
-        # Only set values that are actually None (preserve existing partial data)
-        if dp.ref_low is None and ref_low is not None:
-            dp.ref_low = ref_low
-        if dp.ref_high is None and ref_high is not None:
-            dp.ref_high = ref_high
-        # Recompute is_abnormal if at least one bound is set (R3-08:
-        # one-sided ranges like "> 90" must flag values below the bound).
-        if dp.value is not None and (dp.ref_low is not None or dp.ref_high is not None):
-            below = dp.ref_low is not None and dp.value < dp.ref_low
-            above = dp.ref_high is not None and dp.value > dp.ref_high
-            dp.is_abnormal = below or above
+        # Only set values that are actually None (preserve existing partial data).
+        new_low = dp.ref_low if dp.ref_low is not None else ref_low
+        new_high = dp.ref_high if dp.ref_high is not None else ref_high
+        if (new_low, new_high) == (dp.ref_low, dp.ref_high):
+            continue
+        dp.ref_low, dp.ref_high = new_low, new_high
+        _recompute_abnormal(dp)
         updated += 1
 
     if updated > 0:
@@ -4154,6 +4291,7 @@ def backfill_reference_ranges(session: SASession, patient_id: int | None = None)
         "skipped_unknown": skipped_unknown,
         "skipped_no_range": skipped_no_range,
         "skipped_unconvertible": skipped_unconvertible,
+        "skipped_missing_unit": skipped_missing_unit,
     }
 
 
@@ -4471,6 +4609,8 @@ def _apply_data_point_fix(session: SASession, finding: DataQualityFinding, param
     dps = _finding_data_points_owned(session, finding, ids)
     if not dps:
         return False, "no matching data points (already removed?)"
+    if len(dps) != len(ids):
+        return False, "one or more target data points are missing or not owned"
 
     if action == "set_ref_range":
         low = params.get("low")
@@ -4484,13 +4624,18 @@ def _apply_data_point_fix(session: SASession, finding: DataQualityFinding, param
             c_low, c_high = low, high
             # If the proposed range is in a different unit than this data point,
             # convert it (name-aware). An unsupported conversion skips the point
-            # rather than stamping a range in the wrong unit.
-            if unit and dp.unit and normalize_unit(unit) != normalize_unit(dp.unit):
+            # rather than stamping a range in the wrong unit.  A missing stored
+            # unit is not a safe context for a unit-qualified proposal either.
+            if unit and not dp.unit:
+                return False, "data point has no unit for the proposed range"
+            if unit and normalize_unit(unit) != normalize_unit(dp.unit):
                 conv_low, conv_high = _config._convert_ref_range(
                     dp.canonical_name, low, high, unit, dp.unit
                 )
                 if conv_low is None and conv_high is None:
-                    continue
+                    # The finding is all-or-nothing. Returning false makes the
+                    # caller roll back conversions already staged for siblings.
+                    return False, "no data point could be updated (unsupported unit conversion?)"
                 c_low, c_high = conv_low, conv_high
             # A one-sided proposal is a complete replacement, not a patch:
             # ``< 5`` means high=5 and low=None, and ``> 90`` means low=90 and
@@ -4520,6 +4665,12 @@ def _apply_data_point_fix(session: SASession, finding: DataQualityFinding, param
                 updated += 1
                 continue
             if dp.value is None:
+                # Qualitative measurements have nothing numeric to convert, but
+                # their unit label can still be corrected through the shared
+                # relabel implementation.
+                if not _set_dp_unit(dp, new_unit):
+                    return False, f"cannot convert to '{new_unit}'"
+                updated += 1
                 continue
             # Notation variant of the SAME physical unit ('/nl' → '10^3/µl',
             # 'ng/l' → 'pg/ml', 'Tsd/µl' → '10³/µl'): numerically identical, so
@@ -4568,8 +4719,13 @@ def _apply_data_point_fix(session: SASession, finding: DataQualityFinding, param
                 )
                 if reg_units and _unit_matches_marker_units(old_unit, reg_units) \
                         and not _unit_matches_marker_units(new_unit, reg_units):
-                    stale += 1
-                continue
+                    return False, ("the proposed unit is not a unit this marker is "
+                                   "measured in — the marker was likely renamed after "
+                                   "this finding was created. The stored unit looks "
+                                   "correct; use the manual correction below instead.")
+                # A later sibling must not be left converted while this finding
+                # is reported as skipped; the caller rolls back the transaction.
+                return False, "no data point could be updated (unsupported unit conversion?)"
             dp.value = float(conv_value)
             # Convert stored ref bounds when present (assumed to be in the
             # old unit); an unsupported conversion drops them.
@@ -4653,12 +4809,14 @@ def _apply_data_point_fix(session: SASession, finding: DataQualityFinding, param
                 # The fix restates the reference range, so swap it in. When the
                 # proposed range was printed in a different unit than this point,
                 # convert it (name-aware) rather than stamping a wrong-unit range.
-                if unit and dp.unit and normalize_unit(unit) != normalize_unit(dp.unit):
+                if unit and not dp.unit:
+                    return False, "data point has no unit for the proposed range"
+                if unit and normalize_unit(unit) != normalize_unit(dp.unit):
                     c_low, c_high = _config._convert_ref_range(
                         dp.canonical_name, low, high, unit, dp.unit
                     )
                     if c_low is None and c_high is None:
-                        continue
+                        return False, "no data point could be updated (unsupported unit conversion?)"
                 else:
                     c_low, c_high = low, high
                 dp.ref_low = float(c_low) if c_low is not None else None
@@ -4853,6 +5011,9 @@ def apply_data_quality_finding(
             dp.id for dp in _finding_data_points_owned(
                 session, f, [i for i in ids if isinstance(i, int)])
         ]
+        if len(owned_ids) != len(ids):
+            return {"status": "skipped",
+                    "detail": "one or more target data points are missing or not owned"}
 
     try:
         if f.target_type == "data_point":

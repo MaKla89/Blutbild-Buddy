@@ -2745,10 +2745,11 @@ class TestBackfillReferenceRanges(unittest.TestCase):
 
 
 class TestFixImplausibleRefRanges(unittest.TestCase):
-    """One-time cleanup of reference ranges corrupted by an older code version:
-    a value more than an order of magnitude below the stored lower bound is
-    physiologically impossible and its bounds are reset to NULL. A genuine
-    extreme *high* value must never be touched."""
+    """One-time cleanup restricted to known legacy name/unit/range signatures.
+
+    A severe-low value alone is not corruption: only the exact legacy
+    Testosterone/COHb/MetHb signatures may have their bounds reset.
+    """
 
     @classmethod
     def setUpClass(cls):
@@ -10877,6 +10878,7 @@ class TestUiBehaviourAppTest(unittest.TestCase):
         at = self._run_app()
         self._assert_clean(at)
         self.assertIsNotNone(at.title)
+        self.assertIn(f"v{config.APP_VERSION}", [caption.value for caption in at.caption])
 
     def test_first_patient_can_be_created_from_the_patients_tab(self):
         """REGRESSION: with uploads bound to a selected patient and extraction
@@ -11750,7 +11752,70 @@ class TestUiBehaviourAppTest(unittest.TestCase):
             self.assertNotIn('"Min"', ln)
             self.assertNotIn('"Max"', ln)
         self.assertIn("row_data.get(ref_min_label)", src)
-        self.assertIn("row.get(c_ref_min", src)
+        self.assertIn("row[c_ref_min]", src)
+        self.assertIn("row[c_ref_max]", src)
+
+    def test_all_values_pivot_keeps_duplicate_measurements(self):
+        """Two readings in one report series must produce two pivot rows, and
+        the later report must not overwrite either reading."""
+        patient = self._seed_patient(reports=0)
+        first = database.Report(
+            patient_id=patient.id, filename="matrix-first.pdf",
+            file_hash="matrix-first-hash", report_date=datetime(2024, 1, 1))
+        second = database.Report(
+            patient_id=patient.id, filename="matrix-second.pdf",
+            file_hash="matrix-second-hash", report_date=datetime(2024, 2, 1))
+        self.session.add_all([first, second])
+        self.session.flush()
+        for report, value, low, high in (
+                (first, 10.0, 70.0, 100.0),
+                (first, 20.0, 70.0, 100.0),
+                (second, 30.0, 80.0, 90.0)):
+            self.session.add(database.DataPoint(
+                report_id=report.id, canonical_name="Glukose (nüchtern)",
+                original_name="Glukose", value=value, unit="mg/dl",
+                ref_low=low, ref_high=high))
+        self.session.commit()
+
+        at = self._run_app()
+        self._assert_clean(at)
+        from translations import t as _t
+        marker_col = _t("col_marker")
+        ref_min_col = _t("col_reference_min")
+        tables = [d.value for d in at.dataframe
+                  if marker_col in d.value.columns and ref_min_col in d.value.columns]
+        self.assertEqual(len(tables), 1)
+        matrix = tables[0]
+        glucose_rows = matrix[matrix[marker_col].astype(str).str.contains("Glukose")]
+        self.assertEqual(len(glucose_rows), 2)
+        first_date, second_date = "01.01.2024", "01.02.2024"
+        self.assertEqual(
+            {tuple(row) for row in glucose_rows[[first_date, second_date]].values},
+            {("10.0", "30.0"), ("20.0", "—")})
+
+    def test_overview_favorites_disambiguate_unit_qualified_labels(self):
+        patient = self._seed_patient(reports=0, favorites='["HbA1c (%)"]')
+        report = database.Report(
+            patient_id=patient.id, filename="labels.pdf",
+            file_hash="labels-hash", report_date=datetime(2024, 1, 1))
+        self.session.add(report)
+        self.session.flush()
+        for unit, value in ((None, 5.0), ("%", 6.0)):
+            self.session.add(database.DataPoint(
+                report_id=report.id, canonical_name="HbA1c (%)",
+                original_name="HbA1c", value=value, unit=unit))
+        self.session.commit()
+
+        at = self._run_app()
+        self._assert_clean(at)
+        favorite = next(m for m in at.multiselect
+                        if m.key == f"fav_select_{patient.id}")
+        self.assertEqual(len(favorite.options), 2)
+        self.assertEqual(len(set(favorite.options)), 2)
+        # The legacy bare label is ambiguous between the missing-unit and %
+        # rows, so it must not silently select either one.
+        self.assertEqual(favorite.value, [])
+        self.assertNotIn("HbA1c (%)", favorite.options)
 
     def test_stale_favorite_is_dropped_from_the_widget_not_resent(self):
         """Regression: `default=` only applies on the widget's FIRST render.
@@ -13929,6 +13994,51 @@ class TestUpdateDataPoint(unittest.TestCase):
         self.assertAlmostEqual(self.dp.ref_low, 70.0 / 18.0, places=3)
         self.assertTrue(self.dp.is_corrected)
 
+    def test_simultaneous_edits_replace_unsupported_stored_unit_fields(self):
+        # The old stored unit cannot be converted to mmol/l for CRP. When the
+        # user explicitly supplies both numeric cells in the target unit, no
+        # old number needs conversion and the edit must still succeed.
+        self.dp.canonical_name = "CRP"
+        self.dp.value, self.dp.unit = 5.2, "g/l"
+        self.dp.ref_low, self.dp.ref_high = 4.0, 6.0
+        self.session.commit()
+        out = database.update_data_point(
+            self.session, self.dp.id, self.pid, unit="mmol/l",
+            value="5.5", ref_range="4-6 mmol/l")
+        self.assertEqual(out["status"], "applied")
+        self.session.expire_all()
+        self.assertEqual((self.dp.value, self.dp.unit,
+                          self.dp.ref_low, self.dp.ref_high),
+                         (5.5, "mmol/l", 4.0, 6.0))
+
+    def test_explicit_value_still_converts_stored_range(self):
+        self.dp.canonical_name = "Glukose (nüchtern)"
+        self.dp.value, self.dp.unit = 100.0, "mg/dl"
+        self.dp.ref_low, self.dp.ref_high = 70.0, 110.0
+        self.session.commit()
+        out = database.update_data_point(
+            self.session, self.dp.id, self.pid, unit="mmol/l", value="5.5")
+        self.assertEqual(out["status"], "applied")
+        self.session.expire_all()
+        self.assertEqual(self.dp.value, 5.5)
+        self.assertEqual(self.dp.unit, "mmol/l")
+        self.assertAlmostEqual(self.dp.ref_low, 70.0 / 18.0)
+        self.assertAlmostEqual(self.dp.ref_high, 110.0 / 18.0)
+
+    def test_explicit_value_rejects_unsupported_stored_range_atomically(self):
+        self.dp.canonical_name = "CRP"
+        self.dp.value, self.dp.unit = 5.2, "g/l"
+        self.dp.ref_low, self.dp.ref_high = 4.0, 6.0
+        self.session.commit()
+        out = database.update_data_point(
+            self.session, self.dp.id, self.pid, unit="mmol/l", value="5.5")
+        self.assertEqual(out["status"], "skipped")
+        self.session.expire_all()
+        self.assertEqual((self.dp.value, self.dp.unit,
+                          self.dp.ref_low, self.dp.ref_high),
+                         (5.2, "g/l", 4.0, 6.0))
+        self.assertFalse(bool(self.dp.is_corrected))
+
     def test_unit_edit_relables_when_value_implausible_under_old_unit(self):
         # ALT stored in mg/dl (a category error): value 33 is enzyme-scale,
         # converting would invent a wrong number → relabel keeps it.
@@ -14069,6 +14179,364 @@ class TestUpdateDataPoint(unittest.TestCase):
         self.assertEqual(self.dp.ref_high, 10.0)
 
 
+class TestDataIntegrityRegressions(unittest.TestCase):
+    """Regressions for the 2026-12-23 code-review data-integrity findings.
+
+    Each test gets a fresh database so the migration, finding, and patient
+    merge tests cannot influence one another.  The extraction tests use the
+    same mocked LLM boundary as the existing extractor tests.
+    """
+
+    def setUp(self):
+        self.session = _fresh_db(f"review_reg_{self._testMethodName}.db")
+        self.patient = database.get_or_create_patient(self.session, "Review Regression")
+        self.report = database.Report(
+            patient_id=self.patient.id, filename="review.pdf",
+            file_hash="review_hash", report_date=datetime(2024, 1, 1),
+        )
+        self.session.add(self.report)
+        self.session.commit()
+
+    def tearDown(self):
+        self.session.close()
+
+    def _dp(self, name="Glukose (nüchtern)", value=100.0, unit="mg/dl",
+            low=70.0, high=100.0, report=None, needs_review=False,
+            is_abnormal=False):
+        dp = database.DataPoint(
+            report_id=(report or self.report).id, canonical_name=name,
+            original_name=name, value=value, unit=unit,
+            ref_low=low, ref_high=high, needs_review=needs_review,
+            is_abnormal=is_abnormal,
+        )
+        self.session.add(dp)
+        self.session.commit()
+        return dp
+
+    def _finding(self, action, params, dp_ids):
+        finding = database.DataQualityFinding(
+            patient_id=self.patient.id, category="unit" if action == "set_unit" else "ref_range",
+            target_type="data_point", biomarker="Glukose (nüchtern)",
+            data_point_ids=json.dumps(dp_ids), description="regression",
+            action=action, params_json=json.dumps(params), status="pending",
+        )
+        self.session.add(finding)
+        self.session.commit()
+        return finding.id
+
+    def _second_report(self):
+        report = database.Report(
+            patient_id=self.patient.id, filename="review-second.pdf",
+            file_hash="review_hash_second", report_date=datetime(2024, 2, 1),
+        )
+        self.session.add(report)
+        self.session.commit()
+        return report
+
+    def test_severe_low_valid_row_survives_legacy_migration(self):
+        dp = self._dp(name="Leukozyten", value=0.5, unit="10³/µl",
+                      low=4.0, high=10.0, is_abnormal=True)
+        database._migrate_fix_implausible_ref_ranges(database._engine)
+        self.session.expire_all()
+        self.assertEqual((dp.value, dp.ref_low, dp.ref_high, dp.is_abnormal),
+                         (0.5, 4.0, 10.0, True))
+
+    def test_manual_unit_qualified_range_is_converted(self):
+        dp = self._dp()
+        out = database.update_data_point(
+            self.session, dp.id, self.patient.id, ref_range="4-6 mmol/l")
+        self.assertEqual(out["status"], "applied")
+        self.session.expire_all()
+        self.assertEqual(dp.unit, "mg/dl")
+        self.assertAlmostEqual(dp.ref_low, 72.0)
+        self.assertAlmostEqual(dp.ref_high, 108.0)
+        self.assertEqual(dp.value, 100.0)
+
+    def test_manual_unit_qualified_range_requires_target_unit(self):
+        dp = self._dp(value=5.0, unit=None, low=None, high=None)
+        out = database.update_data_point(
+            self.session, dp.id, self.patient.id, ref_range="4-6 mmol/l")
+        self.assertEqual(out["status"], "skipped")
+        self.session.expire_all()
+        self.assertIsNone(dp.unit)
+        self.assertIsNone(dp.ref_low)
+        self.assertIsNone(dp.ref_high)
+
+    def test_simultaneous_unit_value_and_range_use_target_unit(self):
+        dp = self._dp()
+        out = database.update_data_point(
+            self.session, dp.id, self.patient.id, unit="mmol/l",
+            value="5.5", ref_range="4-6 mmol/l")
+        self.assertEqual(out["status"], "applied")
+        self.session.expire_all()
+        self.assertEqual((dp.value, dp.unit, dp.ref_low, dp.ref_high),
+                         (5.5, "mmol/l", 4.0, 6.0))
+
+    def test_review_correction_converts_unit_qualified_range(self):
+        entry = database.ExtractionEntry(
+            patient_id=self.patient.id, report_id=self.report.id,
+            entry_uid="review-correction:0:0", original_name="Glukose",
+            canonical_name="Glukose (nüchtern)", value=100.0, unit="mg/dl",
+            ref_low=70.0, ref_high=100.0, review_status="pending",
+        )
+        self.session.add(entry)
+        self.session.commit()
+        out = database.review_extraction_entry(
+            self.session, entry.id, self.patient.id, "correct",
+            ref_range="4-6 mmol/l")
+        self.assertEqual(out["status"], "applied")
+        self.session.expire_all()
+        self.assertEqual(entry.unit, "mg/dl")
+        self.assertAlmostEqual(entry.ref_low, 72.0)
+        self.assertAlmostEqual(entry.ref_high, 108.0)
+
+    def test_review_simultaneous_edits_convert_old_unit_range(self):
+        entry = database.ExtractionEntry(
+            patient_id=self.patient.id, report_id=self.report.id,
+            entry_uid="review-simultaneous:0:0", original_name="Glukose",
+            canonical_name="Glukose (nüchtern)", value=100.0, unit="mg/dl",
+            ref_low=70.0, ref_high=100.0, review_status="pending",
+        )
+        self.session.add(entry)
+        self.session.commit()
+        out = database.review_extraction_entry(
+            self.session, entry.id, self.patient.id, "correct",
+            unit="mmol/l", value="5.5", ref_range="70-100 mg/dl")
+        self.assertEqual(out["status"], "applied")
+        self.session.expire_all()
+        self.assertEqual((entry.value, entry.unit), (5.5, "mmol/l"))
+        self.assertAlmostEqual(entry.ref_low, 70.0 / 18.0)
+        self.assertAlmostEqual(entry.ref_high, 100.0 / 18.0)
+
+    def test_review_simultaneous_edits_replace_unsupported_stored_fields(self):
+        entry = database.ExtractionEntry(
+            patient_id=self.patient.id, report_id=self.report.id,
+            entry_uid="review-unsupported:0:0", original_name="CRP",
+            canonical_name="CRP", value=5.2, unit="g/l",
+            ref_low=4.0, ref_high=6.0, review_status="pending",
+        )
+        self.session.add(entry)
+        self.session.commit()
+        out = database.review_extraction_entry(
+            self.session, entry.id, self.patient.id, "correct",
+            unit="mmol/l", value="5.5", ref_range="4-6 mmol/l")
+        self.assertEqual(out["status"], "applied")
+        self.session.expire_all()
+        self.assertEqual((entry.value, entry.unit,
+                          entry.ref_low, entry.ref_high),
+                         (5.5, "mmol/l", 4.0, 6.0))
+
+    def test_multirow_set_unit_rolls_back_every_row(self):
+        first = self._dp(needs_review=True)
+        second = self._dp(value=5.0, unit=None, low=3.9, high=5.6,
+                          needs_review=True)
+        fid = self._finding("set_unit", {"unit": "mmol/l"},
+                            [first.id, second.id])
+        out = database.apply_data_quality_finding(self.session, fid)
+        self.assertEqual(out["status"], "skipped")
+        self.session.expire_all()
+        self.assertEqual((first.value, first.unit, first.needs_review),
+                         (100.0, "mg/dl", True))
+        self.assertEqual((second.value, second.unit, second.needs_review),
+                         (5.0, None, True))
+        self.assertEqual(self.session.get(database.DataQualityFinding, fid).status,
+                         "pending")
+
+    def _assert_atomic_range_action(self, action):
+        first = self._dp(needs_review=True)
+        second = self._dp(value=5.0, unit="g/l", low=None, high=None,
+                          needs_review=True)
+        params = {"low": 4.0, "high": 6.0, "unit": "mg/dl"}
+        if action == "swap_value_ref_range":
+            params["value"] = 5.0
+        fid = self._finding(action, params, [first.id, second.id])
+        out = database.apply_data_quality_finding(self.session, fid)
+        self.assertEqual(out["status"], "skipped")
+        self.session.expire_all()
+        self.assertEqual((first.value, first.ref_low, first.ref_high,
+                          first.needs_review), (100.0, 70.0, 100.0, True))
+        self.assertEqual((second.value, second.unit, second.needs_review),
+                         (5.0, "g/l", True))
+        self.assertEqual(self.session.get(database.DataQualityFinding, fid).status,
+                         "pending")
+
+    def test_multirow_set_ref_range_rolls_back_every_row(self):
+        self._assert_atomic_range_action("set_ref_range")
+
+    def test_multirow_swap_rolls_back_every_row(self):
+        self._assert_atomic_range_action("swap_value_ref_range")
+
+    def test_missing_unit_range_fixes_are_atomic(self):
+        for action in ("set_ref_range", "swap_value_ref_range"):
+            with self.subTest(action=action):
+                first = self._dp(needs_review=True)
+                second = self._dp(value=5.0, unit=None, low=None, high=None,
+                                  needs_review=True)
+                first_id, second_id = first.id, second.id
+                params = {"low": 4.0, "high": 6.0, "unit": "mg/dl"}
+                if action == "swap_value_ref_range":
+                    params["value"] = 5.0
+                fid = self._finding(action, params, [first_id, second_id])
+                out = database.apply_data_quality_finding(self.session, fid)
+                self.assertEqual(out["status"], "skipped")
+                self.session.expire_all()
+                first = self.session.get(database.DataPoint, first_id)
+                second = self.session.get(database.DataPoint, second_id)
+                self.assertEqual((first.value, first.ref_low, first.ref_high,
+                                  first.needs_review), (100.0, 70.0, 100.0, True))
+                self.assertEqual((second.value, second.unit, second.needs_review),
+                                 (5.0, None, True))
+
+    def test_qualitative_set_unit_relabels(self):
+        dp = self._dp(name="ALT (GPT)", value=None, unit="mg/dl",
+                      low=None, high=None, needs_review=True)
+        fid = self._finding("set_unit", {"unit": "U/l"}, [dp.id])
+        out = database.apply_data_quality_finding(self.session, fid)
+        self.assertEqual(out["status"], "applied")
+        self.session.expire_all()
+        self.assertEqual((dp.value, dp.unit, dp.needs_review),
+                         (None, "U/l", False))
+
+    def _assert_blank_extraction_fails(self, blank_name):
+        import extractor
+        from schemas import BiomarkerEntry, ExtractedPage
+
+        pdf_dir = _fixture_pdf_dir(1)
+        pdf_path = next(pdf_dir.glob("*.pdf"))
+        database.add_pending_upload(self.session, pdf_path.name, self.patient.id)
+        before_reports = self.session.query(database.Report).count()
+        page = ExtractedPage(entries=[BiomarkerEntry(name=blank_name, value=123.0)])
+        with patch("extractor.REPORTS_DIR", str(pdf_dir)), \
+             patch("extractor._build_client", return_value=_MockLLM("{}")), \
+             patch("extractor.pdf_to_base64_jpeg", return_value=["fake"]), \
+             patch("extractor._extract_report_pages", return_value=[page]):
+            processed, errors = extractor.process_new_pdfs(
+                self.session, patient_id=self.patient.id, dpi=100,
+                batch_size=0, lang="de")
+        self.assertEqual(processed, [])
+        self.assertTrue(any("blank name" in error for error in errors), errors)
+        self.assertEqual(self.session.query(database.Report).count(), before_reports)
+        self.assertEqual(len(database.list_pending_uploads(
+            self.session, self.patient.id)), 1)
+
+    def test_empty_extraction_name_fails_and_keeps_upload(self):
+        self._assert_blank_extraction_fails("")
+
+    def test_whitespace_extraction_name_fails_and_keeps_upload(self):
+        self._assert_blank_extraction_fails("   ")
+
+    def test_matrix_keeps_duplicate_measurements_and_their_ranges(self):
+        second = self._second_report()
+        first = self._dp(value=10.0, low=70.0, high=100.0)
+        duplicate = self._dp(value=20.0, low=70.0, high=100.0)
+        later = self._dp(value=30.0, low=80.0, high=90.0, report=second)
+        from ui import queries
+        queries._matrix_rows.clear()
+        lookup, _disabled, refs, _columns, _labels = queries.measurement_matrix(
+            self.patient.id)
+        self.assertEqual(len(lookup), 3)
+        by_id = {key[3]: key for key in lookup}
+        self.assertEqual({lookup[by_id[dp.id]] for dp in (first, duplicate, later)},
+                         {10.0, 20.0, 30.0})
+        self.assertEqual(refs[by_id[first.id]], (70.0, 100.0))
+        self.assertEqual(refs[by_id[duplicate.id]], (70.0, 100.0))
+        self.assertEqual(refs[by_id[later.id]], (80.0, 90.0))
+
+    def test_xlsx_uses_each_cells_own_reference_range(self):
+        import io
+        import pandas as pd
+        from openpyxl import load_workbook
+        from ui.tabs.all_values import _build_xlsx_bytes
+
+        first_date, second_date = "01.01.2024", "01.02.2024"
+        frame = pd.DataFrame([{
+            "Marker": "Glukose", "Ref min": None, "Ref max": None,
+            first_date: 95.0, second_date: 95.0,
+        }])
+        payload = _build_xlsx_bytes(
+            frame, [first_date, second_date], "Marker", "Sheet",
+            {(0, first_date): (70.0, 100.0, False),
+             (0, second_date): (80.0, 90.0, False)},
+            "Ref min", "Ref max")
+        sheet = load_workbook(io.BytesIO(payload)).active
+        # 95 is inside the historical 70–100 range, but above the later 80–90
+        # range.  The first cell must not inherit the later range.
+        self.assertIsNone(sheet.cell(row=2, column=4).fill.fill_type)
+        self.assertTrue(sheet.cell(row=2, column=5).fill.start_color.rgb.endswith(
+            "C0392B"))
+
+    def test_collision_aware_labels_keep_pairs_distinct(self):
+        from ui.helpers import marker_label, marker_label_map, resolve_marker_labels
+        pairs = [("HbA1c (%)", None), ("HbA1c (%)", "%"),
+                 ("HbA1c (%)", "mmol/mol"), ("CRP", "mg/l")]
+        labels = marker_label_map(pairs)
+        self.assertEqual(len(set(labels.values())), len(pairs))
+        self.assertEqual(labels[("CRP", "mg/l")], marker_label("CRP", "mg/l"))
+        self.assertEqual(resolve_marker_labels(["CRP (mg/l)"], pairs),
+                         ["CRP (mg/l)"])
+        # No colliding pair keeps the ambiguous bare label. In particular, an
+        # old HbA1c (%) favorite must not silently select the preferred % row.
+        self.assertNotEqual(labels[("HbA1c (%)", "%")],
+                            marker_label("HbA1c (%)", "%"))
+        self.assertEqual(resolve_marker_labels(["HbA1c (%)"], pairs), [])
+        preferred_label = labels[("HbA1c (%)", "%")]
+        self.assertEqual(resolve_marker_labels([preferred_label], pairs),
+                         [preferred_label])
+
+    def test_disabling_one_artifact_preserves_sibling_and_ambiguous_flags(self):
+        first = database.ReportArtifact(
+            report_id=self.report.id, category="clinical_observation", text="first")
+        second = database.ReportArtifact(
+            report_id=self.report.id, category="clinical_observation", text="second")
+        self.session.add_all([first, second])
+        self.session.flush()
+        first_flag = database.RiskFlag(
+            report_id=self.report.id, artifact_id=first.id,
+            category="report_artifact", description="first flag")
+        second_flag = database.RiskFlag(
+            report_id=self.report.id, artifact_id=second.id,
+            category="report_artifact", description="second flag")
+        legacy_flag = database.RiskFlag(
+            report_id=self.report.id, category="report_artifact",
+            description="legacy ambiguous flag")
+        self.session.add_all([first_flag, second_flag, legacy_flag])
+        self.session.commit()
+        first_flag_id = first_flag.id
+        second_flag_id = second_flag.id
+        legacy_flag_id = legacy_flag.id
+
+        database.set_report_artifact_disabled(
+            self.session, first.id, True, patient_id=self.patient.id)
+        self.assertIsNone(self.session.get(database.RiskFlag, first_flag_id))
+        self.assertIsNotNone(self.session.get(database.RiskFlag, second_flag_id))
+        self.assertIsNotNone(self.session.get(database.RiskFlag, legacy_flag_id))
+
+        database.set_report_artifact_disabled(
+            self.session, second.id, True, patient_id=self.patient.id)
+        self.assertIsNone(self.session.get(database.RiskFlag, second_flag_id))
+        # With two artifacts a NULL artifact_id cannot be attributed safely.
+        self.assertIsNotNone(self.session.get(database.RiskFlag, legacy_flag_id))
+
+    def test_same_patient_merge_is_refused_without_deleting(self):
+        patient_id = self.patient.id
+        out = database.merge_patients(self.session, patient_id, patient_id)
+        self.assertEqual(out["error"], "source_and_target_are_identical")
+        self.assertFalse(out["source_deleted"])
+        self.assertIsNotNone(self.session.get(database.Patient, patient_id))
+
+    def test_backfill_skips_missing_unit_and_preserves_partial_range(self):
+        missing = self._dp(value=5.0, unit=None, low=None, high=None)
+        partial = self._dp(value=90.0, unit="mg/dl", low=70.0, high=None)
+        result = database.backfill_reference_ranges(
+            self.session, patient_id=self.patient.id)
+        self.session.expire_all()
+        self.assertEqual(result["skipped_missing_unit"], 1)
+        self.assertEqual(result["updated"], 1)
+        self.assertIsNone(missing.ref_low)
+        self.assertIsNone(missing.ref_high)
+        self.assertEqual((partial.ref_low, partial.ref_high), (70.0, 100.0))
+
+
 def tearDownModule():
     """Clean up test artifacts (temp directory and files)."""
     if TEST_DIR.exists():
@@ -14154,6 +14622,7 @@ if __name__ == "__main__":
     # Manual-edit feature: the update_data_point write primitive behind the
     # Mapping tab data editor (the reprocess side is covered in TestReprocessPdfs).
     suite.addTests(loader.loadTestsFromTestCase(TestUpdateDataPoint))
+    suite.addTests(loader.loadTestsFromTestCase(TestDataIntegrityRegressions))
 
     runner = unittest.TextTestRunner(verbosity=2)
     result = runner.run(suite)
