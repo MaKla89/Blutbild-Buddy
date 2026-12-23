@@ -10,6 +10,7 @@ from config import (
     REPORTS_DIR, resolve_canonical, get_default_ref_range,
     sanitize_unit, canonicalize_unit, unit_known_for_marker,
     resolve_unit_qualified_variant, STRUCTURAL_REVIEW_REASONS,
+    _norm_unit, _convert_ref_range,
 )
 from database import (
     Report, DataPoint, Patient, ReportArtifact, DataQualityFinding, PendingUpload,
@@ -21,7 +22,9 @@ from llm_client import (
     _build_client, extract_page, extract_pages_batch, is_job_aborted,
     normalize_names, LLMBatchOrderError,
 )
-from schemas import bare_number, looks_like_range, parse_range_parts
+from schemas import (
+    bare_number, looks_like_range, parse_range_parts, value_comparison_operator,
+)
 from translations import t, _get_lang
 
 
@@ -72,6 +75,77 @@ def _parse_reference_range(ref_str: str | None, unit: str | None = None) -> tupl
     if parts is None:
         return None, None
     return parts[0], parts[1]
+
+
+def _qualitative_reading(entry) -> bool:
+    """Whether an entry is a qualitative result rather than a lost number."""
+    if entry.value is not None:
+        return False
+    raw = (entry.value_raw or "").strip()
+    if not raw:
+        return True
+    if re.fullmatch(r"\d+\s*\++", raw):
+        return True
+    return not any(char.isdigit() for char in raw)
+
+
+def _reference_details(entry, canonical: str | None, unit: str | None) -> dict:
+    """Return printed reference metadata and bounds safe for this measurement.
+
+    Bounds are converted to the measurement unit when the printed reference
+    carries another unit.  If that conversion is unsupported, or the measurement
+    itself has no unit, the numeric bounds are withheld and an issue is returned
+    for review.  The raw reference and its printed status remain available for
+    audit even when no numeric comparison is safe.
+    """
+    raw = (entry.reference_raw or entry.reference_range or "").strip() or None
+    status = entry.reference_status or "missing"
+    parsed = parse_range_parts(raw, entry.reference_unit or unit)
+    low, high = (parsed[0], parsed[1]) if parsed else (None, None)
+    # The schema has already normalised structured bounds.  Prefer a supplied
+    # bound over the raw text, while retaining a one-sided None bound.
+    if entry.reference_low is not None:
+        low = entry.reference_low
+    if entry.reference_high is not None:
+        high = entry.reference_high
+    printed_unit = entry.reference_unit or (parsed[2] if parsed else None)
+    reference_unit = sanitize_unit(printed_unit) if printed_unit else None
+    has_numeric = low is not None or high is not None
+    printed = bool(raw) or status in {"qualitative", "unparseable"}
+    issue = None
+    if printed_unit and reference_unit is None:
+        issue = "reference_unit"
+    if has_numeric:
+        if not unit:
+            issue = "missing_unit"
+        elif reference_unit is None:
+            # Legacy/reference text without a suffix uses the measurement unit.
+            reference_unit = unit
+        elif _norm_unit(reference_unit) != _norm_unit(unit):
+            converted_low, converted_high = _convert_ref_range(
+                canonical, low, high, reference_unit, unit)
+            if converted_low is None and converted_high is None:
+                issue = "reference_unit"
+            else:
+                low, high = converted_low, converted_high
+    elif printed and not _qualitative_reading(entry):
+        issue = ("reference_qualitative" if status == "qualitative"
+                 else "reference_unparseable")
+    elif not printed and not _qualitative_reading(entry) and not unit:
+        issue = "missing_unit"
+    if has_numeric and issue is None:
+        status = "numeric"
+    return {
+        "low": low if issue is None else None,
+        "high": high if issue is None else None,
+        "raw": raw,
+        "status": status,
+        "reference_unit": reference_unit,
+        "printed": printed,
+        "had_numeric": has_numeric,
+        "usable_printed": has_numeric and issue is None,
+        "issue": issue,
+    }
 
 
 def _is_value_abnormal(value: float | None, ref_low: float | None, ref_high: float | None) -> bool:
@@ -127,6 +201,11 @@ _LOW_CONFIDENCE_THRESHOLD = 0.5
 # summaries, chat or exports again. The row stays disabled and quarantined
 # until the staged review API explicitly confirms/corrects it.
 _DISABLED_QUARANTINE_REASONS = STRUCTURAL_REVIEW_REASONS
+
+# These findings concern the measurement or its series/layout identity. Even
+# when an individual rule does not spell out a quarantine key, accepting or
+# dismissing one must not silently make an unreviewed value active.
+_QUARANTINE_CATEGORIES = frozenset({"column_swap", "column_layout"})
 
 
 def _fmt_reading(entry) -> str:
@@ -254,6 +333,7 @@ def _column_findings(
     page, layout: dict, entries: list, canonicals: list[str | None],
     units: list[str | None], ref_pairs: list[tuple[float | None, float | None]],
     from_pdf_ref: list[bool], registry: dict, lang: str,
+    reference_issues: list[str | None] | None = None,
 ) -> list[dict]:
     """Deterministic column-confusion checks for ONE page.
 
@@ -289,9 +369,15 @@ def _column_findings(
     # mislabelled a result column as the reference — every range on the page is
     # then suspect.
     if len(layout.get("ref_indexes") or []) > 1:
+        # This is page-wide evidence: every range on the page is suspect, so
+        # attach it to every named row rather than leaving a report-level hint
+        # that no measurement is quarantined by.
+        positions = [pos for pos, entry in enumerate(entries)
+                     if (entry.name or "").strip()]
         findings.append({
             "category": "column_layout",
-            "entry_positions": [],
+            "entry_positions": positions,
+            "quarantine": "multiple_reference_columns",
             "description": t("dq_multiple_reference_columns", lang=lang,
                              indexes=", ".join(str(i) for i in layout["ref_indexes"])),
             "action": "acknowledge", "params": {},
@@ -302,8 +388,41 @@ def _column_findings(
         if not name:
             continue
         canonical = canonicals[pos]
-        ref_text = (entry.reference_range or "").strip()
+        ref_text = (entry.reference_raw or entry.reference_range or "").strip()
         low, high = ref_pairs[pos]
+
+        # A comparison prefix is not an exact measurement.  Keep the raw text
+        # for review but never let the numeric part be classified as normal.
+        operator = (value_comparison_operator(entry.value, entry.value_raw)
+                    or entry.value_operator)
+        if operator:
+            findings.append({
+                "category": "value",
+                "entry_positions": [pos],
+                "quarantine": "comparison_value",
+                "description": t("dq_comparison_value", lang=lang,
+                                 name=name, raw=entry.value_raw or str(entry.value),
+                                 operator=operator),
+                "action": "acknowledge", "params": {},
+            })
+            continue
+
+        issue = reference_issues[pos] if reference_issues and pos < len(reference_issues) else None
+        # These two shapes already have a precise, deterministic swap finding
+        # below.  Do not replace that actionable correction with a generic
+        # "unparseable reference" hint.
+        dedicated_swap_shape = looks_like_range(entry.value_raw or "") or (
+            layout.get("has_ref") and bare_number(ref_text, units[pos]) is not None)
+        if issue and not dedicated_swap_shape:
+            findings.append({
+                "category": "reference" if issue != "missing_unit" else "unit",
+                "entry_positions": [pos],
+                "quarantine": issue,
+                "description": t(f"dq_{issue}", lang=lang, name=name,
+                                 raw=ref_text or (entry.value_raw or "—")),
+                "action": "acknowledge", "params": {},
+            })
+            continue
 
         # (1) The value field holds a range ("4.2-6.1"): _parse_value coerced it
         # to None and kept the text in value_raw. A result cell is never a range,
@@ -316,6 +435,7 @@ def _column_findings(
             findings.append({
                 "category": "column_swap",
                 "entry_positions": [pos],
+                "quarantine": "column_swap",
                 "description": t("dq_swap_value_is_range", lang=lang,
                                  name=name, raw=entry.value_raw),
                 "action": "swap_value_ref_range",
@@ -362,6 +482,7 @@ def _column_findings(
             findings.append({
                 "category": "column_swap",
                 "entry_positions": [pos],
+                "quarantine": "column_swap",
                 "description": t("dq_swap_ref_holds_result", lang=lang,
                                  name=name, ref=ref_text),
                 **fix,
@@ -379,6 +500,7 @@ def _column_findings(
             findings.append({
                 "category": "column_swap",
                 "entry_positions": [pos],
+                "quarantine": "column_swap",
                 "description": t("dq_degenerate_ref_range", lang=lang, name=name, value=low),
                 **fix,
             })
@@ -416,6 +538,7 @@ def _column_findings(
                 findings.append({
                     "category": "unit",
                     "entry_positions": [pos],
+                    "quarantine": "unit_mismatch",
                     "description": t("dq_unit_mismatch", lang=lang,
                                      name=name, unit=marker_unit,
                                      expected=", ".join(reg_units)),
@@ -458,6 +581,7 @@ def _column_findings(
                 findings.append({
                     "category": "column_layout",
                     "entry_positions": positions,
+                    "quarantine": "missing_result_column",
                     "description": t("dq_missing_result_column", lang=lang,
                                      name=entries[positions[0]].name,
                                      found=len(positions), expected=n_result),
@@ -566,6 +690,7 @@ def _column_findings(
         findings.append({
             "category": "column_swap",
             "entry_positions": bound_hits,
+            "quarantine": "column_swap",
             "description": t("dq_value_matches_ref_bound", lang=lang,
                              count=len(bound_hits), total=ref_rows, names=sample),
             "action": "acknowledge", "params": {},
@@ -1121,6 +1246,7 @@ def process_new_pdfs(session: SASession, progress_callback=None, dpi: int | None
                 units: list[str | None] = []
                 ref_pairs: list[tuple[float | None, float | None]] = []
                 from_pdf_ref: list[bool] = []
+                reference_issues: list[str | None] = []
                 dp_by_pos: dict[int, DataPoint] = {}
 
                 for pos, entry in enumerate(entries):
@@ -1129,15 +1255,17 @@ def process_new_pdfs(session: SASession, progress_callback=None, dpi: int | None
                         units.append(None)
                         ref_pairs.append((None, None))
                         from_pdf_ref.append(False)
+                        reference_issues.append(None)
                         continue
                     # Sanitize the extracted unit at ingestion: collapse stray
                     # internal whitespace ('ml/ min' → 'ml/min') AND drop garbage
                     # the vision model emits — a leaked column-header word
                     # ("Unit", "Einheit", "Referenzbereich") or a punctuation-only
                     # placeholder. A header word is never a real unit, so dropping
-                    # it to None lets the registry default range apply, which is
-                    # exactly what a missing unit should do. (The live DB had the
-                    # literal string "Unit" stored as a unit.)
+                    # it to None is safe only for the label: a numeric reading then
+                    # goes through _reference_details and is quarantined rather
+                    # than receiving a unit-qualified registry default.
+                    # (The live DB had the literal string "Unit" stored as a unit.)
                     unit = sanitize_unit(entry.unit)
                     # Deterministic registry resolution only — the LLM name mapping
                     # happens once for ALL reports in Phase 2, not once per PDF.
@@ -1163,19 +1291,44 @@ def process_new_pdfs(session: SASession, progress_callback=None, dpi: int | None
                     if snapped != canonical:
                         canonical = snapped
                         unit = canonicalize_unit(canonical, unit, registry=registry)
-                    ref_low, ref_high = _parse_reference_range(entry.reference_range, entry.unit)
-                    had_pdf_ref = ref_low is not None or ref_high is not None
+                    comparison_operator = (
+                        value_comparison_operator(entry.value, entry.value_raw)
+                        or entry.value_operator)
+                    # Do not store a comparison as an exact numeric measurement.
+                    # The raw text remains on the row/review entry for correction.
+                    # If the model supplied a structured operator but no raw
+                    # string, reconstruct the qualifier so the audit row does
+                    # not lose the fact that this was a bound, not a measurement.
+                    stored_value_raw = entry.value_raw or None
+                    if comparison_operator and (
+                            not stored_value_raw
+                            or value_comparison_operator(stored_value_raw) is None):
+                        numeric_text = (
+                            f"{entry.value:g}" if entry.value is not None
+                            else (stored_value_raw or ""))
+                        stored_value_raw = (
+                            f"{comparison_operator}{numeric_text}".strip()
+                            or None)
+                    stored_value = None if comparison_operator else entry.value
+                    reference = _reference_details(entry, canonical, unit)
+                    ref_low, ref_high = reference["low"], reference["high"]
+                    had_pdf_ref = reference["usable_printed"]
+                    reference_issue = reference["issue"]
 
-                    # Fallback to default reference ranges (active DB registry) when PDF omits them
-                    if ref_low is None and ref_high is None:
-                        def_ref_low, def_ref_high, def_unit = get_default_ref_range(canonical, unit, registry=registry)
+                    # A registry default is a fallback only for a genuinely
+                    # absent reference, a numeric reading, and a compatible unit.
+                    # Printed qualitative/unparseable references and unitless
+                    # numeric readings never receive an invented default.
+                    if not reference["printed"] and not reference["had_numeric"] \
+                            and stored_value is not None and unit and reference_issue is None:
+                        def_ref_low, def_ref_high, _def_unit = get_default_ref_range(
+                            canonical, unit, registry=registry)
                         if def_ref_low is not None or def_ref_high is not None:
-                            ref_low = def_ref_low
-                            ref_high = def_ref_high
+                            ref_low, ref_high = def_ref_low, def_ref_high
 
                     # One-sided bounds count too (R3-08): "< 5.2" → high only,
                     # "> 120" → low only. A value beyond the single bound is abnormal.
-                    is_abnormal = _is_value_abnormal(entry.value, ref_low, ref_high)
+                    is_abnormal = _is_value_abnormal(stored_value, ref_low, ref_high)
 
                     # Which measurement series this value belongs to, from the
                     # page's declared layout. (None, None) for the ordinary
@@ -1195,11 +1348,14 @@ def process_new_pdfs(session: SASession, progress_callback=None, dpi: int | None
                             column_label=series_label,
                             original_name=entry.name,
                             canonical_name=canonical,
-                            value_raw=(entry.value_raw or None),
-                            value=entry.value,
+                            value_raw=stored_value_raw,
+                            value=stored_value,
                             unit=unit,
                             ref_low=ref_low,
                             ref_high=ref_high,
+                            reference_raw=reference["raw"],
+                            reference_unit=reference["reference_unit"],
+                            reference_status=reference["status"],
                             confidence=entry.confidence,
                             review_status="pending",
                         )
@@ -1210,7 +1366,7 @@ def process_new_pdfs(session: SASession, progress_callback=None, dpi: int | None
                             report_id=report.id,
                             canonical_name=canonical,
                             original_name=entry.name,
-                            value=entry.value,
+                            value=stored_value,
                             unit=unit,
                             ref_low=ref_low,
                             ref_high=ref_high,
@@ -1228,7 +1384,10 @@ def process_new_pdfs(session: SASession, progress_callback=None, dpi: int | None
                             # confidence = the model did not rate this cell —
                             # unknown, deliberately NOT treated as a clean read.
                             confidence=entry.confidence,
-                            value_raw=(entry.value_raw or None),
+                            value_raw=stored_value_raw,
+                            reference_raw=reference["raw"],
+                            reference_unit=reference["reference_unit"],
+                            reference_status=reference["status"],
                         )
                         session.add(dp)
                         dp_by_pos[pos] = dp
@@ -1237,6 +1396,7 @@ def process_new_pdfs(session: SASession, progress_callback=None, dpi: int | None
                     units.append(unit)
                     ref_pairs.append((ref_low, ref_high))
                     from_pdf_ref.append(had_pdf_ref)
+                    reference_issues.append(reference_issue)
 
                     # Deduplicate by (name case-insensitive, cleaned unit or "") so
                     # the LLM sees units — needed to disambiguate unit-qualified
@@ -1261,6 +1421,7 @@ def process_new_pdfs(session: SASession, progress_callback=None, dpi: int | None
                     page_findings = _column_findings(
                         pages_entries[page_idx], layout, entries, canonicals, units,
                         ref_pairs, from_pdf_ref, registry, lang,
+                        reference_issues=reference_issues,
                     )
                 except Exception as exc:
                     # A broken check must never lose a report — but it must not
@@ -1313,12 +1474,20 @@ def process_new_pdfs(session: SASession, progress_callback=None, dpi: int | None
                     errors.append(
                         f"{pdf_path.name}: page {page_idx + 1} validation failed: {exc}")
                 for fdef in page_findings:
+                    # A measurement/layout finding with no explicit positions
+                    # is page-wide evidence. Attach it to the page's rows so it
+                    # cannot remain a report-only hint while values stay active.
+                    positions = list(fdef["entry_positions"])
+                    if not positions and fdef["category"] in _QUARANTINE_CATEGORIES:
+                        positions = list(dp_by_pos)
+                    qreason = fdef.get("quarantine")
+                    if not qreason and fdef["category"] in _QUARANTINE_CATEGORIES:
+                        qreason = fdef["category"]
                     if staged:
-                        rows = [dp_by_pos[p] for p in fdef["entry_positions"]
+                        rows = [dp_by_pos[p] for p in positions
                                 if p in dp_by_pos and dp_by_pos[p].id is not None]
-                        qreason = fdef.get("quarantine")
-                        biomarker = (entries[fdef["entry_positions"][0]].name
-                                     if fdef["entry_positions"]
+                        biomarker = (entries[positions[0]].name
+                                     if positions and positions[0] < len(entries)
                                      else (panel_type or pdf_path.name))
                         # One entry-linked finding per affected row keeps each
                         # review decision independent of its siblings.
@@ -1355,18 +1524,19 @@ def process_new_pdfs(session: SASession, progress_callback=None, dpi: int | None
                                 status="pending",
                             ))
                         continue
-                    ids = [dp_by_pos[p].id for p in fdef["entry_positions"]
+                    ids = [dp_by_pos[p].id for p in positions
                            if p in dp_by_pos and dp_by_pos[p].id is not None]
                     # A finding carrying a "quarantine" reason marks the
                     # affected rows as needing review: they stay OUT of every
                     # chart, risk analysis, summary, chat and export until the
-                    # user resolves the finding. Ordinary findings may be
-                    # dismissed or hand-edited; structural column errors keep
-                    # the flag until an explicit staged-review verdict. The
-                    # value itself is still stored for Mapping/review display.
-                    qreason = fdef.get("quarantine")
+                    # user resolves the finding. Column/layout findings get the
+                    # same fail-closed default even without an explicit key.
+                    # Ordinary findings may be dismissed or hand-edited;
+                    # structural column errors keep the flag until an explicit
+                    # staged-review verdict. The value itself is still stored
+                    # for Mapping/review display.
                     if qreason:
-                        for p in fdef["entry_positions"]:
+                        for p in positions:
                             dp = dp_by_pos.get(p)
                             if dp is not None:
                                 dp.needs_review = True
@@ -1387,7 +1557,8 @@ def process_new_pdfs(session: SASession, progress_callback=None, dpi: int | None
                         patient_id=patient.id,
                         category=fdef["category"],
                         target_type="data_point" if ids else "report",
-                        biomarker=(entries[fdef["entry_positions"][0]].name if fdef["entry_positions"]
+                        biomarker=(entries[positions[0]].name
+                                   if positions and positions[0] < len(entries)
                                    else (panel_type or pdf_path.name)),
                         report_id=report.id,
                         data_point_ids=json.dumps(ids) if ids else None,

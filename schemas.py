@@ -234,6 +234,11 @@ def _parse_value(v: str | float | None, unit: str | None = None) -> float | None
     The LLM sometimes returns values with German comma decimals, thousands
     dots ('250.000') or with comparison prefixes (<, >, <=, >=, ≤, ≥) that
     should be stripped. ``unit`` disambiguates '7.500' (see parse_number).
+
+    This helper intentionally retains its historical numeric return value for
+    callers that only need a number.  Extraction must additionally inspect
+    :func:`value_comparison_operator`: a comparison is not an exact measurement
+    and must be quarantined rather than silently classified as one.
     """
     if v is None:
         return None
@@ -248,6 +253,79 @@ def _parse_value(v: str | float | None, unit: str | None = None) -> float | None
     s = s.lstrip("<>=≤≥").strip()
 
     return parse_number(s, unit)
+
+
+_COMPARISON_PREFIX = re.compile(r"^\s*(<=|>=|=<|=>|≤|≥|<|>)\s*")
+
+
+def value_comparison_operator(value: object, raw: object = None) -> str | None:
+    """Return the comparison operator printed on a measurement, if any.
+
+    ``raw`` is the uncoerced LLM string and is preferred because ``value`` may
+    already have been converted to a float.  The operator is kept as ``<``,
+    ``>``, ``<=`` or ``>=`` (with the common ``=<``/``=>`` spellings normalised).
+    A plain number returns None.  The extractor uses this to fail closed: the
+    numeric part may be useful for review, but it is not an exact result.
+    """
+    text = raw if raw is not None else value
+    if text is None or isinstance(text, (int, float, bool)):
+        return None
+    match = _COMPARISON_PREFIX.match(str(text))
+    if not match:
+        return None
+    operator = match.group(1)
+    return {"=<": "<=", "=>": ">="}.get(operator, operator)
+
+
+_QUALITATIVE_REFERENCE_WORDS = {
+    "negativ", "negative", "positiv", "positive", "normal", "unauffällig",
+    "unauffaellig", "nicht erkannt", "nicht nachweisbar", "kein befund",
+    "kein befund vorhanden", "ohne befund", "nicht bestimmbar",
+}
+_UNPARSEABLE_REFERENCE_WORDS = {
+    "n.a.", "n.a", "n/a", "na", "keine angabe", "keine angaben",
+    "unbekannt", "nicht angegeben", "—", "-", "..",
+}
+
+
+def _reference_bound(raw: object, unit: str | None) -> float | None:
+    if raw is None or isinstance(raw, bool):
+        return None
+    if isinstance(raw, (int, float)):
+        return float(raw)
+    return parse_number(str(raw).strip(), unit)
+
+
+def _normalise_reference_status(raw: object, low: float | None,
+                                high: float | None, invalid: bool = False) -> str:
+    """Classify a printed reference without confusing it with an absent one."""
+    if raw is not None:
+        status = str(raw).strip().lower().replace("_", "-")
+        aliases = {
+            "normal": "numeric", "numeric": "numeric", "number": "numeric",
+            "numeric-range": "numeric", "one-sided": "numeric",
+            "missing": "missing", "none": "missing", "absent": "missing",
+            "qualitative": "qualitative", "qualitativ": "qualitative",
+            "unparseable": "unparseable", "unparseable-range": "unparseable",
+        }
+        if status in aliases:
+            return aliases[status]
+    if invalid:
+        return "unparseable"
+    if low is not None or high is not None:
+        return "numeric"
+    text = "" if raw is None else str(raw).strip()
+    if not text:
+        return "missing"
+    compact = re.sub(r"\s+", " ", text.lower())
+    if compact in _QUALITATIVE_REFERENCE_WORDS:
+        return "qualitative"
+    if compact in _UNPARSEABLE_REFERENCE_WORDS:
+        return "unparseable"
+    # A non-empty reference that did not yield numeric bounds is printed
+    # reference information, not a missing reference.  Keep it distinguishable
+    # so ingestion never replaces it with a registry default.
+    return "unparseable"
 
 
 def _normalise_confidence(raw: object) -> float | None:
@@ -316,6 +394,17 @@ class BiomarkerEntry(BaseModel):
     value: float | None = Field(default=None, description="Numeric value of the result")
     unit: str | None = Field(default=None, description="Unit of measurement (e.g. g/dl, U/l)")
     reference_range: str | None = Field(default=None, description="Reference range as string, e.g. '4.2-6.1' or '< 5.2'")
+    # Structured reference fields are optional so older models and the existing
+    # raw range representation remain valid.  They let the extractor distinguish
+    # a genuinely missing reference from a printed qualitative/unparseable one.
+    reference_low: float | None = Field(default=None, description="Lower reference bound when supplied structurally")
+    reference_high: float | None = Field(default=None, description="Upper reference bound when supplied structurally")
+    reference_unit: str | None = Field(default=None, description="Unit printed with the reference range")
+    reference_raw: str | None = Field(default=None, description="Verbatim reference cell/text before parsing")
+    reference_status: str | None = Field(
+        default=None,
+        description="missing | qualitative | unparseable | numeric; null is normalised by the schema",
+    )
     # Which declared result column this entry was read from. None when the page
     # declared no layout at all (single-column tables, older models) — the
     # extractor only validates it when a layout IS declared.
@@ -337,6 +426,9 @@ class BiomarkerEntry(BaseModel):
         default=None,
         description="Model self-reported confidence 0..1 that this value was read "
                     "correctly; null when the model did not report one")
+    value_operator: str | None = Field(
+        default=None,
+        description="Comparison printed on the measurement (<, >, <=, >=), when applicable")
 
     @model_validator(mode="before")
     @classmethod
@@ -351,6 +443,55 @@ class BiomarkerEntry(BaseModel):
                 if text:
                     data["value_raw"] = text
                 data["value"] = _parse_value(raw, data.get("unit"))
+            operator = value_comparison_operator(data.get("value"), data.get("value_raw"))
+            if operator:
+                data["value_operator"] = operator
+            elif data.get("value_operator") is not None:
+                data["value_operator"] = value_comparison_operator(data.get("value_operator"))
+
+            # Accept either the old raw range field or the new structured
+            # fields. Keep the printed text even when it cannot be parsed.
+            raw_reference = data.get("reference_raw")
+            range_reference = data.get("reference_range")
+            if raw_reference is None and range_reference is not None:
+                raw_reference = str(range_reference).strip() or None
+                data["reference_raw"] = raw_reference
+            if range_reference is None and raw_reference is not None:
+                data["reference_range"] = str(raw_reference)
+            reference_unit = data.get("reference_unit")
+            if reference_unit is not None:
+                reference_unit = str(reference_unit).strip() or None
+                data["reference_unit"] = reference_unit
+            unit_for_reference = reference_unit or data.get("unit")
+
+            invalid_reference = False
+            for field in ("reference_low", "reference_high"):
+                supplied = data.get(field)
+                parsed = _reference_bound(supplied, unit_for_reference)
+                if supplied is not None and parsed is None:
+                    invalid_reference = True
+                data[field] = parsed
+
+            parsed_range = parse_range_parts(data.get("reference_range"), unit_for_reference)
+            if parsed_range is not None:
+                low, high, trailing = parsed_range
+                # Explicit structural bounds win when supplied; otherwise use
+                # the parsed printed range. A one-sided range keeps its None
+                # bound rather than being turned into a two-sided default.
+                if data.get("reference_low") is None:
+                    data["reference_low"] = low
+                if data.get("reference_high") is None:
+                    data["reference_high"] = high
+                if not reference_unit and trailing:
+                    data["reference_unit"] = trailing
+
+            status_source = data.get("reference_status")
+            if status_source is None:
+                status_source = data.get("reference_raw")
+            data["reference_status"] = _normalise_reference_status(
+                status_source, data.get("reference_low"),
+                data.get("reference_high"), invalid_reference,
+            )
             if "confidence" in data:
                 data["confidence"] = _normalise_confidence(data.get("confidence"))
         return data

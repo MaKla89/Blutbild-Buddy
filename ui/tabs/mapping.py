@@ -324,7 +324,7 @@ def _render_review_entry_fields(entry, findings, apply_decision):
     # extraction and Correct saves the edit through the review API.
     current_value = "" if entry.value is None else _fmt_num(entry.value)
     current_unit = entry.unit or ""
-    current_ref = _ref_bounds(entry.ref_low, entry.ref_high)
+    current_ref = _ref_bounds(entry.ref_low, entry.ref_high) or (entry.reference_raw or "")
     widths = [1.5, 1.0, 1.0, 1.3]
     headers = st.columns(widths)
     for column, label_text in zip(headers, (
@@ -348,6 +348,8 @@ def _render_review_entry_fields(entry, findings, apply_decision):
         t("col_reference"), value=current_ref,
         key=f"review_ref_{entry.id}", label_visibility="collapsed",
         help=t("help_edit_reference"))
+    if entry.reference_raw and entry.reference_raw != current_ref:
+        ref_col.caption(f"{t('label_printed_reference')}: {entry.reference_raw}")
 
     confirm_col, correct_col, reject_col = st.columns(3)
     if confirm_col.button(
@@ -384,7 +386,7 @@ def _render_review_dp_fields(session, patient, dp, findings, single_dp) -> bool:
 
     current_value = "" if dp.value is None else _fmt_num(dp.value)
     current_unit = dp.unit or ""
-    current_ref = _ref_bounds(dp.ref_low, dp.ref_high)
+    current_ref = _ref_bounds(dp.ref_low, dp.ref_high) or (dp.reference_raw or "")
     widths = [1.5, 1.0, 1.0, 1.3]
     headers = st.columns(widths)
     for column, label_text in zip(headers, (
@@ -419,6 +421,8 @@ def _render_review_dp_fields(session, patient, dp, findings, single_dp) -> bool:
     new_ref = ref_col.text_input(
         t("col_reference"), value=current_ref, key=ref_key,
         label_visibility="collapsed", help=t("help_edit_reference"))
+    if dp.reference_raw and dp.reference_raw != current_ref:
+        ref_col.caption(f"{t('label_printed_reference')}: {dp.reference_raw}")
 
     if not st.button(t("btn_save_finding_correction"), key=save_key):
         return False
@@ -876,7 +880,7 @@ def render_mapping_tab(session, patient, patient_reports):
         unregistered_lower = {n.lower() for n in unregistered}
 
         def _ref_text(dp) -> str:
-            return _ref_bounds(dp.ref_low, dp.ref_high)
+            return _ref_bounds(dp.ref_low, dp.ref_high) or (dp.reference_raw or "")
 
         mapping_rows = []
         for dp in dp_results:

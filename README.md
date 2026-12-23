@@ -113,7 +113,7 @@ Run both commands from the project root; they use different test ordering:
 .venv/bin/python -m unittest test_blutbild_buddy
 ```
 
-Tests use `unittest` and mock LLM calls for the extractor and analyzer tests. The v0.8.6 review draft passes **670 tests, 0 failures, 3 skipped** in both orders; the committed `HEAD` passes **645 tests** in both orders. See `CHANGELOG.md` for the remaining release-candidate follow-ups.
+Tests use `unittest` and mock LLM calls for the extractor and analyzer tests. The v0.8.6 working-tree draft, including Phase 9 extraction/review safety, passes **688 tests, 0 failures, 3 skipped** in both orders; the committed `HEAD` passes **645 tests** in both orders. See `CHANGELOG.md` for the remaining release-candidate follow-ups.
 
 ## Development documentation
 

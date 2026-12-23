@@ -4927,6 +4927,67 @@ class TestReprocessPdfs(unittest.TestCase):
         # Result text carries the before/after diff summary.
         self.assertIn("neu extrahiert", stored.result_text or "")
 
+    def test_report_null_check_finding_cannot_edit_replacement(self):
+        report = self.session.query(database.Report).filter(
+            database.Report.filename == "reproc.pdf").one()
+        old_dp = self.session.query(database.DataPoint).filter(
+            database.DataPoint.report_id == report.id).one()
+        stale = database.DataQualityFinding(
+            patient_id=self.patient.id, category="value",
+            target_type="data_point", biomarker="A", report_id=None,
+            data_point_ids=json.dumps([old_dp.id]), description="stale check",
+            action="set_value", params_json=json.dumps({"value": 999}),
+            source="check", status="pending")
+        self.session.add(stale)
+        self.session.commit()
+        stale_id = stale.id
+
+        job = self._run_reprocess(patient_id=self.patient.id)
+        self.session.expire_all()
+        self.assertEqual(database.get_llm_job(self.session, job.id).status, "done")
+        replacement_report = self.session.query(database.Report).filter(
+            database.Report.filename == "reproc.pdf").one()
+        replacement = self.session.query(database.DataPoint).filter(
+            database.DataPoint.report_id == replacement_report.id).one()
+        self.assertNotEqual(replacement.value, 999.0)
+        # The old finding was removed, not left with a reusable bare rowid.
+        self.assertIsNone(self.session.get(database.DataQualityFinding, stale_id))
+        result = database.apply_data_quality_finding(
+            self.session, stale_id, patient_id=self.patient.id)
+        self.assertEqual(result["status"], "skipped")
+        self.session.expire_all()
+        self.assertNotEqual(replacement.value, 999.0)
+
+    def test_failed_reprocess_restores_orphan_finding_with_new_ids(self):
+        report = self.session.query(database.Report).filter(
+            database.Report.filename == "reproc.pdf").one()
+        old_dp = self.session.query(database.DataPoint).filter(
+            database.DataPoint.report_id == report.id).one()
+        orphan = database.DataQualityFinding(
+            patient_id=self.patient.id, category="value",
+            target_type="data_point", biomarker="A", report_id=None,
+            data_point_ids=json.dumps([old_dp.id]), description="orphan check",
+            action="set_value", params_json=json.dumps({"value": 999}),
+            source="check", status="pending")
+        self.session.add(orphan)
+        self.session.commit()
+        orphan_id = orphan.id
+
+        job = self._run_reprocess(patient_id=self.patient.id,
+                                  extract_error=RuntimeError("LLM down"))
+        self.session.expire_all()
+        self.assertEqual(database.get_llm_job(self.session, job.id).status, "error")
+        restored = self.session.get(database.DataQualityFinding, orphan_id)
+        restored_report = self.session.query(database.Report).filter(
+            database.Report.filename == "reproc.pdf").one()
+        restored_dp = self.session.query(database.DataPoint).filter(
+            database.DataPoint.report_id == restored_report.id).one()
+        self.assertIsNotNone(restored)
+        self.assertIsNone(restored.report_id)
+        self.assertEqual(json.loads(restored.data_point_ids), [restored_dp.id])
+        self.session.delete(restored)
+        self.session.commit()
+
     def test_reprocess_restores_review_entries(self):
         """A failed reprocess must bring the Phase 3 review records back too.
 
@@ -8733,9 +8794,14 @@ class TestColumnConfusion(unittest.TestCase):
         self.assertEqual(params["high"], 6.1)
 
         # The stored data point is still wrong (value coerced to None) — the
-        # finding is a REVIEW hint, not an auto-fix.
+        # finding is a REVIEW hint, not an auto-fix. While it is pending the
+        # row must be quarantined, not silently enter analysis queries.
         dp = self.session.query(database.DataPoint).first()
         self.assertIsNone(dp.value)
+        self.assertTrue(dp.needs_review)
+        self.assertEqual(dp.review_reason, "column_swap")
+        from ui import queries
+        self.assertEqual(queries.patient_values(dp.report.patient_id), [])
 
         # Accepting the finding repairs it: range from the misread cell, value
         # from the displaced number.
@@ -8746,6 +8812,8 @@ class TestColumnConfusion(unittest.TestCase):
         self.assertEqual(dp.value, 5.2)
         self.assertEqual(dp.ref_low, 4.2)
         self.assertEqual(dp.ref_high, 6.1)
+        self.assertFalse(dp.needs_review)
+        self.assertEqual(len(queries.patient_values(dp.report.patient_id)), 1)
 
     # ── (2) reference field holds a bare number ───────────────────────────
     def test_ref_holds_bare_number_uses_registry_default(self):
@@ -8853,6 +8921,35 @@ class TestColumnConfusion(unittest.TestCase):
         self.assertEqual(len(findings), 1)
         self.assertEqual(findings[0].category, "column_layout")
         self.assertEqual(findings[0].action, "acknowledge")
+        dp = self.session.query(database.DataPoint).one()
+        self.assertTrue(dp.needs_review)
+        self.assertEqual(dp.review_reason, "missing_result_column")
+
+    def test_multiple_reference_columns_quarantine_the_whole_page(self):
+        page = {
+            "patient_name": "ColConf", "report_date": "2024-05-01",
+            "panel_type": "Blutbild",
+            "columns": [
+                {"index": 0, "role": "name"},
+                {"index": 1, "role": "result", "header": "Messwert"},
+                {"index": 2, "role": "reference"},
+                {"index": 3, "role": "reference"},
+            ],
+            "entries": [
+                {"name": "CRP", "value": 1.0, "unit": "mg/l",
+                 "reference_range": "0-5", "column_index": 1},
+                {"name": "Hb", "value": 15.0, "unit": "g/dl",
+                 "reference_range": "14-18", "column_index": 1},
+            ],
+        }
+        self._extract(page)
+        findings = self._findings()
+        self.assertEqual(len(findings), 1)
+        self.assertEqual(findings[0].category, "column_layout")
+        self.assertEqual(len(json.loads(findings[0].data_point_ids)), 2)
+        dps = self.session.query(database.DataPoint).all()
+        self.assertTrue(all(dp.needs_review for dp in dps))
+        self.assertTrue(all(dp.review_reason == "multiple_reference_columns" for dp in dps))
 
     def test_entry_pointing_at_reference_column_flagged(self):
         page = {
@@ -9461,6 +9558,165 @@ class TestMalformedAndValidatorErrors(unittest.TestCase):
         self.assertFalse(self._dps()[0].needs_review)
 
 
+class TestPhase9ExtractionSemantics(unittest.TestCase):
+    """Phase 9: comparisons and printed references fail closed."""
+
+    def setUp(self):
+        import streamlit as st
+        st.session_state.pdf_dpi = 100
+        st.session_state.pdf_batch_size = 0
+        self.session = _fresh_db(f"phase9_{self._testMethodName}.db")
+
+    def tearDown(self):
+        self.session.close()
+
+    def _extract(self, entry):
+        from schemas import ExtractedPage, NormalizationMapping
+        import extractor
+        page = {
+            "patient_name": "Phase9", "report_date": "2024-05-01",
+            "panel_type": "Blutbild", "entries": [entry],
+        }
+        with patch("extractor.REPORTS_DIR", str(_single_page_pdf_dir())), \
+             patch("extractor.pdf_to_base64_jpeg", return_value=["fake_b64"]), \
+             patch("extractor.extract_page", return_value=ExtractedPage(**page)), \
+             patch("extractor.normalize_names",
+                   return_value=NormalizationMapping(mappings=[])):
+            return extractor.process_new_pdfs(self.session, lang="de")
+
+    def _dp(self):
+        return self.session.query(database.DataPoint).one()
+
+    def _findings(self):
+        return self.session.query(database.DataQualityFinding).filter(
+            database.DataQualityFinding.source == "extraction").all()
+
+    def test_comparison_reading_is_quarantined_not_classified_normal(self):
+        processed, errors = self._extract({
+            "name": "CRP", "value": ">100", "unit": "mg/l",
+            "reference_range": "0-100",
+        })
+        self.assertEqual(len(processed), 1)
+        self.assertEqual(errors, [])
+        dp = self._dp()
+        self.assertIsNone(dp.value)
+        self.assertEqual(dp.value_raw, ">100")
+        self.assertTrue(dp.needs_review)
+        self.assertEqual(dp.review_reason, "comparison_value")
+        self.assertFalse(dp.is_abnormal)
+        findings = self._findings()
+        self.assertEqual(len(findings), 1)
+        self.assertEqual(findings[0].category, "value")
+        self.assertEqual(findings[0].action, "acknowledge")
+
+    def test_structured_comparison_operator_is_quarantined_with_raw_text(self):
+        self._extract({
+            "name": "CRP", "value": 100, "value_operator": ">",
+            "unit": "mg/l", "reference_range": "0-100",
+        })
+        dp = self._dp()
+        self.assertIsNone(dp.value)
+        self.assertEqual(dp.value_raw, ">100")
+        self.assertTrue(dp.needs_review)
+        self.assertEqual(dp.review_reason, "comparison_value")
+
+    def test_missing_unit_does_not_receive_registry_default(self):
+        _processed, errors = self._extract({
+            "name": "Glukose (nüchtern)", "value": 5.5, "unit": None,
+            "reference_range": None,
+        })
+        self.assertEqual(errors, [])
+        dp = self._dp()
+        self.assertIsNone(dp.ref_low)
+        self.assertIsNone(dp.ref_high)
+        self.assertTrue(dp.needs_review)
+        self.assertEqual(dp.review_reason, "missing_unit")
+        self.assertEqual(len(self._findings()), 1)
+
+    def test_unparseable_printed_reference_does_not_fall_back(self):
+        _processed, errors = self._extract({
+            "name": "CRP", "value": 3.0, "unit": "mg/l",
+            "reference_range": "n.a.",
+        })
+        self.assertEqual(errors, [])
+        dp = self._dp()
+        self.assertIsNone(dp.ref_low)
+        self.assertIsNone(dp.ref_high)
+        self.assertTrue(dp.needs_review)
+        self.assertEqual(dp.review_reason, "reference_unparseable")
+        self.assertEqual(self._findings()[0].category, "reference")
+
+    def test_trailing_reference_unit_is_retained_and_converted(self):
+        from schemas import BiomarkerEntry
+        from extractor import _reference_details
+        entry = BiomarkerEntry(
+            name="Glukose (nüchtern)", value=5.5, unit="mmol/l",
+            reference_range="70-100 mg/dl",
+        )
+        self.assertEqual(entry.reference_unit, "mg/dl")
+        details = _reference_details(entry, "Glukose (nüchtern)", "mmol/l")
+        self.assertIsNone(details["issue"])
+        self.assertAlmostEqual(details["low"], 70 / 18)
+        self.assertAlmostEqual(details["high"], 100 / 18)
+        self.assertEqual(details["raw"], "70-100 mg/dl")
+
+    def test_reference_metadata_is_persisted_on_both_row_types(self):
+        self._extract({
+            "name": "Glukose (nüchtern)", "value": 5.5, "unit": "mmol/l",
+            "reference_range": "70-100 mg/dl",
+        })
+        dp = self._dp()
+        self.assertEqual(dp.reference_raw, "70-100 mg/dl")
+        self.assertEqual(dp.reference_unit, "mg/dl")
+        self.assertEqual(dp.reference_status, "numeric")
+        self.assertAlmostEqual(dp.ref_low, 70 / 18)
+        self.assertAlmostEqual(dp.ref_high, 100 / 18)
+        database.backfill_extraction_entries(
+            self.session, patient_id=dp.report.patient_id)
+        self.session.commit()
+        entry = self.session.query(database.ExtractionEntry).one()
+        self.assertEqual(entry.reference_raw, dp.reference_raw)
+        self.assertEqual(entry.reference_unit, dp.reference_unit)
+        self.assertEqual(entry.reference_status, dp.reference_status)
+
+    def test_structured_one_sided_reference_fields(self):
+        from schemas import BiomarkerEntry
+        upper = BiomarkerEntry(
+            name="CRP", value=4, unit="mg/l", reference_range="< 5 mg/l")
+        self.assertIsNone(upper.reference_low)
+        self.assertEqual(upper.reference_high, 5)
+        lower = BiomarkerEntry(
+            name="CRP", value=130, unit="mg/l", reference_low=120,
+            reference_high=None, reference_raw="> 120 mg/dl",
+            reference_unit="mg/dl",
+        )
+        self.assertEqual(lower.reference_low, 120)
+        self.assertIsNone(lower.reference_high)
+        self.assertEqual(lower.reference_status, "numeric")
+
+    def test_backfill_does_not_replace_printed_reference(self):
+        self._extract({
+            "name": "CRP", "value": 3.0, "unit": "mg/l",
+            "reference_range": "n.a.",
+        })
+        dp = self._dp()
+        result = database.backfill_reference_ranges(
+            self.session, patient_id=dp.report.patient_id)
+        self.session.refresh(dp)
+        self.assertIsNone(dp.ref_low)
+        self.assertIsNone(dp.ref_high)
+        self.assertEqual(result["skipped_reference"], 1)
+
+    def test_malformed_numeric_control_remains_quarantined(self):
+        _processed, errors = self._extract({
+            "name": "CRP", "value": "13.18.5", "unit": "mg/l",
+            "reference_range": "0-5",
+        })
+        self.assertEqual(errors, [])
+        self.assertTrue(self._dp().needs_review)
+        self.assertEqual(self._dp().review_reason, "malformed_value")
+
+
 class TestConfidencePersistence(unittest.TestCase):
     """Phase 2.3 — confidence is persisted, quarantined, and never anchored.
 
@@ -9656,6 +9912,59 @@ class TestColumnFixActions(unittest.TestCase):
         fid = self._finding("swap_value_ref_range", {}, [dp.id])
         res = database.apply_data_quality_finding(self.session, fid)
         self.assertEqual(res["status"], "skipped")
+
+    def test_range_fix_preserves_printed_reference_audit_metadata(self):
+        dp = self._dp("CRP", 5.2, "mg/l", low=None, high=None)
+        dp.reference_raw = "n.a."
+        dp.reference_status = "unparseable"
+        self.session.commit()
+        fid = self._finding("set_ref_range", {
+            "low": 0.0, "high": 5.0, "unit": "mg/l",
+        }, [dp.id])
+        res = database.apply_data_quality_finding(self.session, fid)
+        self.assertEqual(res["status"], "applied")
+        self.session.expire_all()
+        dp = self.session.get(database.DataPoint, dp.id)
+        self.assertEqual((dp.ref_low, dp.ref_high), (0.0, 5.0))
+        # The printed cell was n.a.; the corrected bounds must not rewrite that
+        # source evidence into a fictional numeric printed range.
+        self.assertEqual(dp.reference_raw, "n.a.")
+        self.assertEqual(dp.reference_status, "unparseable")
+        self.assertIsNone(dp.reference_unit)
+
+    def test_clear_range_preserves_printed_reference_audit_metadata(self):
+        dp = self._dp("CRP", 5.2, "mg/l", low=8.0, high=None)
+        dp.reference_raw = "8.0"
+        dp.reference_unit = "mg/l"
+        dp.reference_status = "numeric"
+        self.session.commit()
+        fid = self._finding("clear_ref_range", {}, [dp.id])
+        res = database.apply_data_quality_finding(self.session, fid)
+        self.assertEqual(res["status"], "applied")
+        self.session.expire_all()
+        dp = self.session.get(database.DataPoint, dp.id)
+        self.assertIsNone(dp.ref_low)
+        self.assertIsNone(dp.ref_high)
+        self.assertEqual(dp.reference_raw, "8.0")
+        self.assertEqual(dp.reference_unit, "mg/l")
+        self.assertEqual(dp.reference_status, "numeric")
+
+    def test_unit_fix_preserves_printed_reference_metadata(self):
+        dp = self._dp("Glukose (nüchtern)", 100.0, "mg/dl", low=70.0, high=100.0)
+        dp.reference_raw = "70-100 mg/dl"
+        dp.reference_unit = "mg/dl"
+        dp.reference_status = "numeric"
+        self.session.commit()
+        fid = self._finding("set_unit", {"unit": "mmol/l"}, [dp.id])
+        res = database.apply_data_quality_finding(self.session, fid)
+        self.assertEqual(res["status"], "applied")
+        self.session.expire_all()
+        dp = self.session.get(database.DataPoint, dp.id)
+        self.assertAlmostEqual(dp.ref_low, 70.0 / 18.0)
+        self.assertAlmostEqual(dp.ref_high, 100.0 / 18.0)
+        self.assertEqual(dp.reference_raw, "70-100 mg/dl")
+        self.assertEqual(dp.reference_unit, "mg/dl")
+        self.assertEqual(dp.reference_status, "numeric")
 
 
 class TestVerifyExtraction(unittest.TestCase):
@@ -11552,9 +11861,8 @@ class TestUiBehaviourAppTest(unittest.TestCase):
             self.assertIn(f'_show_flash("{key}")', src, f"{src_name}: result never replayed")
 
     def test_risk_cards_and_table_render(self):
-        """The Risks tab was rewritten onto the cached flat row shape. With an LLM
-        ranking present only the explained flags become cards (the rest would be
-        unexplained noise) while the table below keeps every flag."""
+        """Cards and the table use the same visibility rule, and severity is
+        retained in both representations."""
         p = self._seed_patient()
         report = self.session.query(database.Report).filter(
             database.Report.patient_id == p.id).order_by(
@@ -11576,8 +11884,8 @@ class TestUiBehaviourAppTest(unittest.TestCase):
         # the card div specifically).
         cards = [m.value for m in at.markdown
                  if str(m.value).startswith("<div class='bb-card bb-card--")]
-        self.assertEqual(len(cards), 1,
-                         "only the LLM-explained flag should be shown as a card")
+        self.assertEqual(len(cards), 2,
+                         "LLM leftovers must not disappear from the cards")
         self.assertIn("Deutlich erh\u00f6ht", cards[0])
         # HTML-derived text must be escaped: the analyzer writes "CRP < 5" style
         # descriptions and an unescaped < would corrupt the markup.
@@ -11588,8 +11896,8 @@ class TestUiBehaviourAppTest(unittest.TestCase):
                   if _t("col_description") in list(d.value.columns)]
         self.assertEqual(len(tables), 1, "expected exactly one all-flags table")
         self.assertEqual(len(tables[0]), 2, "table must list every flag, LLM leftovers included")
-        # The severity column is display-only on the cards and dropped from the table.
-        self.assertNotIn(_t("col_severity"), list(tables[0].columns))
+        # Severity remains visible in the table as well as on the cards.
+        self.assertIn(_t("col_severity"), list(tables[0].columns))
 
     # ── cached query layer ───────────────────────────────────────────────────
 
@@ -12066,6 +12374,44 @@ class TestUiBehaviourAppTest(unittest.TestCase):
         self._assert_clean(at)
         self.session.expire_all()
         self.assertTrue(self.session.get(database.DataPoint, dp.id).is_disabled)
+
+    def test_detail_quarantines_review_rows_out_of_active_editor(self):
+        """A fail-closed reading stays visible with its raw evidence, but only
+        normal rows remain in the editable active-state table."""
+        patient = self._seed_patient(
+            reports=1, markers=(("CRP", "mg/l", 0.0, 5.0),
+                                ("Glukose", "mg/dl", 70.0, 100.0)))
+        dps = sorted(patient.reports[0].data_points, key=lambda dp: dp.id)
+        quarantined, normal = dps
+        quarantined.needs_review = True
+        quarantined.review_reason = "comparison_value"
+        quarantined.value = None
+        quarantined.value_raw = "< 0,5"
+        quarantined.ref_low = None
+        quarantined.ref_high = None
+        quarantined.reference_raw = "< 5 mg/l"
+        quarantined.reference_status = "one_sided"
+        self.session.commit()
+
+        at = self._run_app()
+        self._assert_clean(at)
+        editors = [
+            element for element in at.dataframe
+            if (element.key or "").startswith("dp_editor_")
+        ]
+        self.assertEqual(len(editors), 1)
+        active_table = str(editors[0].value)
+        self.assertIn(normal.canonical_name, active_table)
+        self.assertNotIn(quarantined.canonical_name, active_table)
+
+        review_table = next(
+            element for element in at.dataframe
+            if "⏳ CRP" in str(element.value)
+        )
+        self.assertFalse((review_table.key or "").startswith("dp_editor_"))
+        rendered = str(review_table.value)
+        self.assertIn("< 0,5", rendered)
+        self.assertIn("< 5 mg/l", rendered)
 
 
 class TestPatientIsolation(unittest.TestCase):
@@ -13851,6 +14197,29 @@ class TestSourcePageMigration(unittest.TestCase):
         cols = [c["name"] for c in _inspect(engine).get_columns("data_quality_findings")]
         self.assertIn("source_page", cols)
 
+    def test_reference_metadata_migration_preserves_legacy_nulls(self):
+        from sqlalchemy import create_engine, inspect, text
+        db_path = TEST_DIR / f"reference_meta_{self._testMethodName}.db"
+        engine = create_engine(f"sqlite:///{db_path}")
+        with engine.connect() as conn:
+            conn.execute(text("CREATE TABLE data_points (id INTEGER PRIMARY KEY)"))
+            conn.execute(text("CREATE TABLE extraction_entries (id INTEGER PRIMARY KEY)"))
+            conn.execute(text("INSERT INTO data_points (id) VALUES (1)"))
+            conn.execute(text("INSERT INTO extraction_entries (id) VALUES (1)"))
+            conn.commit()
+        database._migrate_reference_metadata(engine)
+        database._migrate_reference_metadata(engine)  # idempotent
+        for table in ("data_points", "extraction_entries"):
+            columns = {c["name"] for c in inspect(engine).get_columns(table)}
+            self.assertTrue({"reference_raw", "reference_unit", "reference_status"}
+                            <= columns)
+            with engine.connect() as check_conn:
+                row = check_conn.execute(text(
+                    f"SELECT reference_raw, reference_unit, reference_status "
+                    f"FROM {table} WHERE id=1")).one()
+            self.assertEqual(tuple(row), (None, None, None))
+        engine.dispose()
+
     def test_unit_notation_migration_is_value_preserving(self):
         patient = database.get_or_create_patient(self.session, "NotationMig")
         report = database.Report(patient_id=patient.id, filename="nm.pdf",
@@ -14252,6 +14621,22 @@ class TestDataIntegrityRegressions(unittest.TestCase):
         self.assertAlmostEqual(dp.ref_high, 108.0)
         self.assertEqual(dp.value, 100.0)
 
+    def test_manual_unit_conversion_preserves_printed_reference_metadata(self):
+        dp = self._dp()
+        dp.reference_raw = "70-100 mg/dl"
+        dp.reference_unit = "mg/dl"
+        dp.reference_status = "numeric"
+        self.session.commit()
+        out = database.update_data_point(
+            self.session, dp.id, self.patient.id, unit="mmol/l")
+        self.assertEqual(out["status"], "applied")
+        self.session.expire_all()
+        self.assertAlmostEqual(dp.ref_low, 70.0 / 18.0)
+        self.assertAlmostEqual(dp.ref_high, 100.0 / 18.0)
+        self.assertEqual(dp.reference_raw, "70-100 mg/dl")
+        self.assertEqual(dp.reference_unit, "mg/dl")
+        self.assertEqual(dp.reference_status, "numeric")
+
     def test_manual_unit_qualified_range_requires_target_unit(self):
         dp = self._dp(value=5.0, unit=None, low=None, high=None)
         out = database.update_data_point(
@@ -14604,6 +14989,7 @@ if __name__ == "__main__":
     suite.addTests(loader.loadTestsFromTestCase(TestColumnConfusion))
     suite.addTests(loader.loadTestsFromTestCase(TestMultiColumnValidation))
     suite.addTests(loader.loadTestsFromTestCase(TestMalformedAndValidatorErrors))
+    suite.addTests(loader.loadTestsFromTestCase(TestPhase9ExtractionSemantics))
     suite.addTests(loader.loadTestsFromTestCase(TestConfidencePersistence))
     suite.addTests(loader.loadTestsFromTestCase(TestColumnFixActions))
     suite.addTests(loader.loadTestsFromTestCase(TestVerifyExtraction))

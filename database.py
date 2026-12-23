@@ -259,6 +259,12 @@ class DataPoint(Base):
     # scan shows beside the parsed number — and so a malformed reading stays
     # recoverable after the row is re-saved.
     value_raw = Column(String(120), nullable=True)
+    # Printed reference metadata is kept separately from the numeric bounds:
+    # bounds may be converted to the measurement unit, while these fields retain
+    # exactly what the report said (including qualitative/unparseable text).
+    reference_raw = Column(Text, nullable=True)
+    reference_unit = Column(String(100), nullable=True)
+    reference_status = Column(String(20), nullable=True)
 
     report = relationship("Report", back_populates="data_points")
     risk_flags = relationship("RiskFlag", back_populates="data_point", cascade="all, delete-orphan")
@@ -579,6 +585,9 @@ class ExtractionEntry(Base):
     unit = Column(String(100), nullable=True)
     ref_low = Column(Float, nullable=True)
     ref_high = Column(Float, nullable=True)
+    reference_raw = Column(Text, nullable=True)
+    reference_unit = Column(String(100), nullable=True)
+    reference_status = Column(String(20), nullable=True)
     # The model's self-reported confidence (0..1); NULL = unknown, NOT clean.
     confidence = Column(Float, nullable=True)
     # pending | confirmed | corrected | rejected | legacy — see docstring.
@@ -682,6 +691,9 @@ def init_db():
     engine = _ensure_engine()
     _engine_db_path = db_path
     Base.metadata.create_all(engine)
+    # This migration uses raw SQL only and runs before any ORM backfill: old
+    # databases do not yet have these columns, while the models do.
+    _migrate_reference_metadata(engine)
     _migrate_risk_flags_explanation(engine)
     _migrate_risk_flags_criticality_score(engine)
     _migrate_risk_flags_rank(engine)
@@ -711,6 +723,39 @@ def init_db():
     # Invalidate the registry cache — init_db() may have pointed the engine
     # at a different DB file (tests create several temp DBs per process).
     _registry_cache_invalidate()
+
+
+def _migrate_reference_metadata(engine):
+    """Add printed-reference metadata without guessing legacy values.
+
+    Runs before ORM migrations/backfills because the mapped models already
+    contain these attributes.  Existing rows deliberately keep NULL raw text,
+    unit and status; their numeric bounds remain untouched.
+    """
+    inspector = inspect(engine)
+    tables = set(inspector.get_table_names())
+    definitions = {
+        "data_points": {
+            "reference_raw": "TEXT",
+            "reference_unit": "VARCHAR(100)",
+            "reference_status": "VARCHAR(20)",
+        },
+        "extraction_entries": {
+            "reference_raw": "TEXT",
+            "reference_unit": "VARCHAR(100)",
+            "reference_status": "VARCHAR(20)",
+        },
+    }
+    with engine.connect() as conn:
+        for table, fields in definitions.items():
+            if table not in tables:
+                continue
+            columns = {c["name"] for c in inspector.get_columns(table)}
+            for name, ddl_type in fields.items():
+                if name not in columns:
+                    conn.execute(text(
+                        f"ALTER TABLE {table} ADD COLUMN {name} {ddl_type}"))
+        conn.commit()
 
 
 def _migrate_risk_flags_explanation(engine):
@@ -930,6 +975,9 @@ def backfill_extraction_entries(session: SASession, patient_id: int | None = Non
             unit=dp.unit,
             ref_low=dp.ref_low,
             ref_high=dp.ref_high,
+            reference_raw=dp.reference_raw,
+            reference_unit=dp.reference_unit,
+            reference_status=dp.reference_status,
             confidence=dp.confidence,
             review_status="pending" if dp.needs_review else "legacy",
             review_reason=dp.review_reason,
@@ -1717,8 +1765,14 @@ def update_data_point(session: SASession, dp_id: int, patient_id: int, *,
     target_unit = dp.unit if new_unit is _UNSET else new_unit
 
     new_range = _UNSET
+    new_reference_raw = dp.reference_raw
+    new_reference_unit = dp.reference_unit
+    new_reference_status = dp.reference_status
     if ref_range is not _UNSET:
         low = high = None
+        new_reference_raw = None
+        new_reference_unit = None
+        new_reference_status = "missing" if ref_range is None else "numeric"
         if isinstance(ref_range, (tuple, list)):
             low, high = (list(ref_range) + [None, None])[:2]
         else:
@@ -1729,6 +1783,8 @@ def update_data_point(session: SASession, dp_id: int, patient_id: int, *,
                     return {"status": "skipped",
                             "detail": f"could not read a range from '{raw.strip()}'",
                             "changed": changed}
+                new_reference_raw = raw
+                new_reference_unit = range_unit
                 if range_unit:
                     if not target_unit:
                         return {"status": "skipped",
@@ -1792,9 +1848,17 @@ def update_data_point(session: SASession, dp_id: int, patient_id: int, *,
 
     if new_range is not _UNSET:
         low, high = new_range
-        if (dp.ref_low, dp.ref_high) != (low, high):
+        reference_changed = (
+            dp.reference_raw != new_reference_raw
+            or dp.reference_unit != new_reference_unit
+            or dp.reference_status != new_reference_status
+        )
+        if (dp.ref_low, dp.ref_high) != (low, high) or reference_changed:
             dp.ref_low = float(low) if low is not None else None
             dp.ref_high = float(high) if high is not None else None
+            dp.reference_raw = new_reference_raw
+            dp.reference_unit = new_reference_unit
+            dp.reference_status = new_reference_status
             changed.append("ref_range")
 
     if new_value is not _UNSET:
@@ -1987,8 +2051,9 @@ def _review_corrected_values(session: SASession, entry: ExtractionEntry,
     range is converted into that target unit (or rejected when the conversion
     is unsupported).  A transient DataPoint lets unit changes use
     ``_set_dp_unit`` without mutating the entry or an active row before every
-    field has passed validation.  Returns ((value, unit, low, high), error);
-    on error nothing on the entry is touched.
+    field has passed validation.  Returns
+    ((value, unit, low, high, reference_raw, reference_unit, reference_status),
+    error); on error nothing on the entry is touched.
     """
     probe = DataPoint(
         canonical_name=entry.canonical_name or entry.original_name or "",
@@ -2014,8 +2079,14 @@ def _review_corrected_values(session: SASession, entry: ExtractionEntry,
     # happens to be stored after the unit conversion below.
     target_unit = probe.unit if new_unit is _UNSET else new_unit
     new_range = _UNSET
+    new_reference_raw = entry.reference_raw
+    new_reference_unit = entry.reference_unit
+    new_reference_status = entry.reference_status
     if ref_range is not _UNSET:
         low = high = None
+        new_reference_raw = None
+        new_reference_unit = None
+        new_reference_status = "missing" if ref_range is None else "numeric"
         if isinstance(ref_range, (tuple, list)):
             low, high = (list(ref_range) + [None, None])[:2]
         else:
@@ -2024,6 +2095,8 @@ def _review_corrected_values(session: SASession, entry: ExtractionEntry,
                 low, high, range_unit = _parse_ref_range(raw, target_unit)
                 if low is None and high is None:
                     return None, f"could not read a range from '{raw.strip()}'"
+                new_reference_raw = raw
+                new_reference_unit = range_unit
                 if range_unit:
                     if not target_unit:
                         return None, ("the range names a unit but the measurement "
@@ -2067,7 +2140,8 @@ def _review_corrected_values(session: SASession, entry: ExtractionEntry,
     if new_range is not _UNSET:
         probe.ref_low = float(new_range[0]) if new_range[0] is not None else None
         probe.ref_high = float(new_range[1]) if new_range[1] is not None else None
-    return (probe.value, probe.unit, probe.ref_low, probe.ref_high), None
+    return (probe.value, probe.unit, probe.ref_low, probe.ref_high,
+            new_reference_raw, new_reference_unit, new_reference_status), None
 
 
 def _apply_review_decision(session: SASession, entry_id: int, patient_id: int,
@@ -2117,6 +2191,9 @@ def _apply_review_decision(session: SASession, entry_id: int, patient_id: int,
             dp.unit = entry.unit
             dp.ref_low = entry.ref_low
             dp.ref_high = entry.ref_high
+            dp.reference_raw = entry.reference_raw
+            dp.reference_unit = entry.reference_unit
+            dp.reference_status = entry.reference_status
             dp.result_date = entry.result_date
             dp.column_label = entry.column_label
             dp.confidence = entry.confidence
@@ -2133,7 +2210,9 @@ def _apply_review_decision(session: SASession, entry_id: int, patient_id: int,
                 "data_point_id": dp.id if dp is not None else None}
 
     if corrected_values is not None:
-        entry.value, entry.unit, entry.ref_low, entry.ref_high = corrected_values
+        (entry.value, entry.unit, entry.ref_low, entry.ref_high,
+         entry.reference_raw, entry.reference_unit,
+         entry.reference_status) = corrected_values
         if value is not _UNSET:
             entry.value_raw = None if value is None else str(value)
 
@@ -2146,6 +2225,9 @@ def _apply_review_decision(session: SASession, entry_id: int, patient_id: int,
             unit=entry.unit,
             ref_low=entry.ref_low,
             ref_high=entry.ref_high,
+            reference_raw=entry.reference_raw,
+            reference_unit=entry.reference_unit,
+            reference_status=entry.reference_status,
             result_date=entry.result_date,
             column_label=entry.column_label,
             entry_uid=entry.entry_uid,
@@ -2164,6 +2246,9 @@ def _apply_review_decision(session: SASession, entry_id: int, patient_id: int,
         dp.unit = entry.unit
         dp.ref_low = entry.ref_low
         dp.ref_high = entry.ref_high
+        dp.reference_raw = entry.reference_raw
+        dp.reference_unit = entry.reference_unit
+        dp.reference_status = entry.reference_status
         dp.result_date = entry.result_date
         dp.column_label = entry.column_label
         dp.confidence = entry.confidence
@@ -4209,9 +4294,11 @@ def backfill_reference_ranges(session: SASession, patient_id: int | None = None)
     Applies the default_ref range (with unit conversion if needed).
 
     Returns a dict with 'updated', 'skipped_unknown', 'skipped_no_range',
-    'skipped_unconvertible', and 'skipped_missing_unit'. A missing unit is not
-    enough context to assume the registry's default unit, so those rows stay
-    untouched rather than receiving potentially false abnormal flags.
+    'skipped_unconvertible', 'skipped_missing_unit', and 'skipped_reference'.
+    A missing unit is not enough context to assume the registry's default unit,
+    so those rows stay untouched rather than receiving potentially false abnormal
+    flags.  Printed numeric, qualitative, unparseable and one-sided references
+    are also left alone: a default must never overwrite their semantics.
     """
     import config as _config
 
@@ -4221,6 +4308,7 @@ def backfill_reference_ranges(session: SASession, patient_id: int | None = None)
     skipped_no_range = 0
     skipped_unconvertible = 0
     skipped_missing_unit = 0
+    skipped_reference = 0
 
     # Find all DataPoints where EITHER ref_low OR ref_high is NULL
     missing_q = session.query(DataPoint).filter(
@@ -4233,6 +4321,21 @@ def backfill_reference_ranges(session: SASession, patient_id: int | None = None)
     missing_dps = missing_q.all()
 
     for dp in missing_dps:
+        # A printed reference is evidence, not a missing value waiting for a
+        # registry fallback.  This includes structured one-sided bounds (raw
+        # text may be NULL), and a missing reference whose default already
+        # supplied one bound.  Legacy rows have no status/raw metadata and keep
+        # the historical backfill behavior.
+        printed_reference = (
+            dp.reference_raw is not None
+            or dp.reference_status in {"numeric", "qualitative", "unparseable"}
+            or (dp.reference_status == "missing"
+                and (dp.ref_low is not None or dp.ref_high is not None))
+        )
+        if printed_reference:
+            skipped_reference += 1
+            continue
+
         # Try flexible lookup: exact match, alias match, or partial match
         info = _find_biomarker_info(dp.canonical_name, registry)
         if not info:
@@ -4292,6 +4395,7 @@ def backfill_reference_ranges(session: SASession, patient_id: int | None = None)
         "skipped_no_range": skipped_no_range,
         "skipped_unconvertible": skipped_unconvertible,
         "skipped_missing_unit": skipped_missing_unit,
+        "skipped_reference": skipped_reference,
     }
 
 
@@ -4600,6 +4704,12 @@ def _apply_data_point_fix(session: SASession, finding: DataQualityFinding, param
         is_abnormal afterwards.
       - disable_value: mark the measurements disabled so they are excluded from
         charts and analyses; their risk flags are removed immediately.
+
+    ``reference_raw``/``reference_unit``/``reference_status`` describe what the
+    source report printed; they are deliberately NOT rewritten when a finding
+    corrects ``ref_low``/``ref_high`` or converts a unit. The corrected numeric
+    bounds and the original printed evidence answer different questions, and
+    the report's raw extraction JSON remains the audit trail for both.
     """
     action = finding.action
     try:

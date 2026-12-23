@@ -591,6 +591,40 @@ def _reprocess_manual_records(value, corrected: bool):
     return records
 
 
+def _finding_snapshot(finding) -> dict:
+    """Complete restore payload for one data-quality finding."""
+    return {
+        "id": finding.id, "category": finding.category,
+        "target_type": finding.target_type, "biomarker": finding.biomarker,
+        "report_id": finding.report_id,
+        "data_point_ids": finding.data_point_ids,
+        "source_page": finding.source_page,
+        "extraction_entry_id": finding.extraction_entry_id,
+        "description": finding.description, "action": finding.action,
+        "params_json": finding.params_json, "source": finding.source,
+        "status": finding.status, "created_at": finding.created_at,
+    }
+
+
+def _finding_target_ids(finding) -> set[int]:
+    """Return numeric data-point ids named by a finding, if well formed."""
+    raw = (finding.get("data_point_ids") if isinstance(finding, dict)
+           else finding.data_point_ids)
+    try:
+        ids = json.loads(raw) if raw else []
+    except (json.JSONDecodeError, TypeError):
+        return set()
+    if not isinstance(ids, list):
+        return set()
+    result = set()
+    for value in ids:
+        try:
+            result.add(int(value))
+        except (TypeError, ValueError):
+            continue
+    return result
+
+
 def _snapshot_reprocess(session, patient_id: int | None) -> dict:
     """Snapshot the data a reprocess is about to replace.
 
@@ -631,6 +665,9 @@ def _snapshot_reprocess(session, patient_id: int | None) -> dict:
                 "original_name": dp.original_name, "canonical_name": dp.canonical_name,
                 "value": dp.value, "unit": dp.unit, "ref_low": dp.ref_low,
                 "ref_high": dp.ref_high, "is_abnormal": dp.is_abnormal,
+                "reference_raw": dp.reference_raw,
+                "reference_unit": dp.reference_unit,
+                "reference_status": dp.reference_status,
                 "is_disabled": dp.is_disabled, "is_corrected": dp.is_corrected,
                 "result_date": dp.result_date, "column_label": dp.column_label,
                 "needs_review": dp.needs_review, "review_reason": dp.review_reason,
@@ -687,7 +724,11 @@ def _snapshot_reprocess(session, patient_id: int | None) -> dict:
                  "column_label": e.column_label, "original_name": e.original_name,
                  "canonical_name": e.canonical_name, "value_raw": e.value_raw,
                  "value": e.value, "unit": e.unit, "ref_low": e.ref_low,
-                 "ref_high": e.ref_high, "confidence": e.confidence,
+                 "ref_high": e.ref_high,
+                 "reference_raw": e.reference_raw,
+                 "reference_unit": e.reference_unit,
+                 "reference_status": e.reference_status,
+                 "confidence": e.confidence,
                  "review_status": e.review_status, "review_reason": e.review_reason,
                  "reviewed_at": e.reviewed_at,
                  "activated_dp_id": e.activated_data_point_id}
@@ -704,8 +745,23 @@ def _snapshot_reprocess(session, patient_id: int | None) -> dict:
                 {"id": f.id, "entry_id": f.extraction_entry_id}
                 for f in session.query(DataQualityFinding)
                 .filter(DataQualityFinding.report_id == r.id,
-                        DataQualityFinding.extraction_entry_id.isnot(None),
+                        DataQualityFinding.data_point_ids.isnot(None),
                         ~DataQualityFinding.source.in_(["extraction", "verify"])).all()
+                if {str(dp["id"]) for dp in dp_rows if dp.get("id") is not None}
+                & {str(i) for i in _finding_target_ids(f)}
+            ],
+            # On-demand check findings commonly have report_id=NULL.  They
+            # are not deleted by the report-scoped cleanup below, so capture
+            # them explicitly: otherwise their bare ids can be reused by a
+            # replacement DataPoint and accepting the old finding edits it.
+            "orphan_findings": [
+                _finding_snapshot(f)
+                for f in session.query(DataQualityFinding)
+                .filter(DataQualityFinding.patient_id == r.patient_id,
+                        DataQualityFinding.report_id.is_(None),
+                        DataQualityFinding.data_point_ids.isnot(None)).all()
+                if {str(dp["id"]) for dp in dp_rows if dp.get("id") is not None}
+                & {str(i) for i in _finding_target_ids(f)}
             ],
             # Extraction and verify findings are deleted with the old report.
             # Keep their complete rows as restore evidence for a failed
@@ -780,7 +836,10 @@ def _snapshot_reprocess(session, patient_id: int | None) -> dict:
     corrected = [
         {"file_hash": fhash, "dp": dp,
          "fix": {"value": dp["value"], "unit": dp["unit"],
-                 "ref_low": dp["ref_low"], "ref_high": dp["ref_high"]}}
+                 "ref_low": dp["ref_low"], "ref_high": dp["ref_high"],
+                 "reference_raw": dp.get("reference_raw"),
+                 "reference_unit": dp.get("reference_unit"),
+                 "reference_status": dp.get("reference_status")}}
         for fhash, info in reports.items() for dp in info["dp_rows"]
         if dp.get("is_corrected")
     ]
@@ -872,6 +931,9 @@ def _restore_reports(session, before: dict, hashes: list[str]) -> int:
                 report_id=r.id, canonical_name=dp["canonical_name"],
                 original_name=dp["original_name"], value=dp["value"],
                 unit=dp["unit"], ref_low=dp["ref_low"], ref_high=dp["ref_high"],
+                reference_raw=dp.get("reference_raw"),
+                reference_unit=dp.get("reference_unit"),
+                reference_status=dp.get("reference_status"),
                 is_abnormal=dp["is_abnormal"], is_disabled=dp["is_disabled"],
                 is_corrected=dp.get("is_corrected", False),
                 result_date=dp.get("result_date"), column_label=dp.get("column_label"),
@@ -908,7 +970,11 @@ def _restore_reports(session, before: dict, hashes: list[str]) -> int:
                 canonical_name=entry.get("canonical_name"),
                 value_raw=entry.get("value_raw"), value=entry.get("value"),
                 unit=entry.get("unit"), ref_low=entry.get("ref_low"),
-                ref_high=entry.get("ref_high"), confidence=entry.get("confidence"),
+                ref_high=entry.get("ref_high"),
+                reference_raw=entry.get("reference_raw"),
+                reference_unit=entry.get("reference_unit"),
+                reference_status=entry.get("reference_status"),
+                confidence=entry.get("confidence"),
                 review_status=entry.get("review_status", "pending"),
                 review_reason=entry.get("review_reason"),
                 reviewed_at=entry.get("reviewed_at"),
@@ -923,8 +989,16 @@ def _restore_reports(session, before: dict, hashes: list[str]) -> int:
                     restored_dp.entry_uid = new_entry.entry_uid
         for finding in info.get("entry_findings", []):
             stored = session.get(DataQualityFinding, finding["id"])
+            if stored is None:
+                continue
             new_entry_id = entry_id_by_old_id.get(finding["entry_id"])
-            if stored is None or new_entry_id is None:
+            old_entry_id = finding.get("entry_id")
+            if old_entry_id is not None and new_entry_id is None:
+                session.delete(stored)
+                continue
+            old_ids = _finding_target_ids(stored)
+            if old_ids and not old_ids.issubset(dp_id_by_old_id):
+                session.delete(stored)
                 continue
             stored.extraction_entry_id = new_entry_id
             stored.report_id = r.id
@@ -951,6 +1025,35 @@ def _restore_reports(session, before: dict, hashes: list[str]) -> int:
                 target_type=finding.get("target_type"),
                 biomarker=finding.get("biomarker"),
                 data_point_ids=dp_ids,
+                source_page=finding.get("source_page"),
+                extraction_entry_id=new_entry_id,
+                description=finding["description"],
+                action=finding.get("action"),
+                params_json=finding.get("params_json"),
+                source=finding["source"],
+                status=finding.get("status", "pending"),
+                created_at=finding.get("created_at"),
+            ))
+        # Report-NULL/check findings were removed before the old rows were
+        # deleted.  Restore them only when the complete target set is known;
+        # a partial remap could otherwise make one finding edit unrelated rows.
+        for finding in info.get("orphan_findings", []):
+            old_ids = _finding_target_ids(finding)
+            if not old_ids or not old_ids.issubset(dp_id_by_old_id):
+                continue
+            old_entry_id = finding.get("extraction_entry_id")
+            new_entry_id = entry_id_by_old_id.get(old_entry_id)
+            if old_entry_id is not None and new_entry_id is None:
+                continue
+            if session.get(DataQualityFinding, finding["id"]) is not None:
+                continue
+            session.add(DataQualityFinding(
+                patient_id=r.patient_id, report_id=None,
+                category=finding["category"],
+                target_type=finding.get("target_type"),
+                biomarker=finding.get("biomarker"),
+                data_point_ids=_remap_reprocess_dp_ids(
+                    finding.get("data_point_ids"), dp_id_by_old_id),
                 source_page=finding.get("source_page"),
                 extraction_entry_id=new_entry_id,
                 description=finding["description"],
@@ -1137,6 +1240,9 @@ def _reapply_corrections(session, corrected, hashes=None) -> tuple[int, int]:
             dp.unit = fix.get("unit")
             dp.ref_low = fix.get("ref_low")
             dp.ref_high = fix.get("ref_high")
+            dp.reference_raw = fix.get("reference_raw")
+            dp.reference_unit = fix.get("reference_unit")
+            dp.reference_status = fix.get("reference_status")
             dp.is_corrected = True
             if dp.value is not None and (dp.ref_low is not None or dp.ref_high is not None):
                 dp.is_abnormal = (
@@ -1277,7 +1383,21 @@ def _reapply_review_decisions(session, before: dict, hashes: list[str]) -> tuple
             dp.entry_uid: dp.id for dp in session.query(DataPoint).filter(
                 DataPoint.report_id == r.id).all() if dp.entry_uid
         }
+        # Build the measurement map independently of review-entry matching.
+        # On-demand findings need it even when their source row has no entry.
+        new_dps = (
+            session.query(DataPoint).filter(DataPoint.report_id == r.id)
+            .order_by(DataPoint.id).all()
+        )
+        used_dp_ids = set()
         dp_id_map = {}
+        for old_dp in info.get("dp_rows", []):
+            if old_dp.get("id") is None:
+                continue
+            new_dp = _match_reprocess_dp(old_dp, new_dps, used_dp_ids)
+            if new_dp is not None:
+                used_dp_ids.add(new_dp.id)
+                dp_id_map[old_dp["id"]] = new_dp.id
         matched_entry_ids = {}
         for old, new in matches:
             matched_entry_ids[old["id"]] = new.id
@@ -1287,7 +1407,8 @@ def _reapply_review_decisions(session, before: dict, hashes: list[str]) -> tuple
                 # a fresh LLM value must not overwrite a confirmed/corrected
                 # medical value merely because reprocess was requested.
                 for field in ("value_raw", "value", "unit", "ref_low",
-                              "ref_high", "confidence"):
+                              "ref_high", "reference_raw", "reference_unit",
+                              "reference_status", "confidence"):
                     setattr(new, field, old.get(field))
                 new.review_status = "pending"
                 new.review_reason = None
@@ -1320,11 +1441,21 @@ def _reapply_review_decisions(session, before: dict, hashes: list[str]) -> tuple
                 dp_id_map[old_dp_by_uid[old["entry_uid"]]] = new_dp_by_uid[new.entry_uid]
 
         # Check-source findings survive the deletion with a NULL entry link.
-        # Reattach only findings whose old entry was actually matched.
+        # Reattach only when both the entry and every target measurement have
+        # an unambiguous replacement.  Never leave a bare old id behind: SQLite
+        # may have reused it for a different row in the meantime.
         for finding in info.get("entry_findings", []):
-            new_entry_id = matched_entry_ids.get(finding["entry_id"])
             stored = session.get(DataQualityFinding, finding["id"])
-            if stored is None or new_entry_id is None:
+            if stored is None:
+                continue
+            old_entry_id = finding.get("entry_id")
+            new_entry_id = matched_entry_ids.get(old_entry_id)
+            if old_entry_id is not None and new_entry_id is None:
+                session.delete(stored)
+                continue
+            old_ids = _finding_target_ids(stored)
+            if old_ids and not old_ids.issubset(dp_id_map):
+                session.delete(stored)
                 continue
             stored.extraction_entry_id = new_entry_id
             stored.report_id = r.id
@@ -1482,6 +1613,19 @@ def _job_reprocess_pdfs(session, cfg, lang, params):
                 DataQualityFinding.report_id.in_(report_ids),
                 DataQualityFinding.source.in_(["extraction", "verify"]),
             ).delete(synchronize_session=False)
+            # A report-NULL on-demand finding has no report ownership check to
+            # protect a reused rowid.  Remove exactly the findings captured in
+            # the snapshot before the old measurements disappear.  They are
+            # recreated by _restore_reports only for a failed extraction, and
+            # only when every target id can be mapped to a restored row.
+            orphan_ids = [
+                f["id"] for info in before["reports"].values()
+                for f in info.get("orphan_findings", [])
+            ]
+            if orphan_ids:
+                session.query(DataQualityFinding).filter(
+                    DataQualityFinding.id.in_(orphan_ids)).delete(
+                        synchronize_session=False)
             session.query(Report).filter(Report.id.in_(report_ids)).delete()
             session.commit()
 
@@ -2081,12 +2225,13 @@ def _job_backfill(session, cfg, lang, params):
     if result["updated"] > 0:
         return "success", t("msg_backfill_complete", lang=lang, n=result["updated"])
     if (result["skipped_unknown"] or result["skipped_no_range"]
-            or result["skipped_unconvertible"]):
+            or result["skipped_unconvertible"] or result["skipped_reference"]):
         return "info", t(
             "msg_backfill_skipped", lang=lang,
             unknown=result["skipped_unknown"],
             unconvertible=result["skipped_unconvertible"],
             no_range=result["skipped_no_range"],
+            reference=result["skipped_reference"],
         )
     return "info", t("msg_no_backfill_needed", lang=lang)
 

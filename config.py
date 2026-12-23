@@ -310,8 +310,10 @@ def resolve_canonical(name: str, unit: str | None = None, registry: dict | None 
 def get_default_ref_range(canonical_name: str, unit: str | None = None, registry: dict | None = None) -> tuple[float | None, float | None, str | None]:
     """Return (ref_low, ref_high, unit) from the default reference range for a biomarker.
 
-    If the biomarker has no default_ref or the provided unit doesn't match the
-    stored unit, returns (None, None, None).
+    If the biomarker has no default_ref, no unit was supplied, or the provided
+    unit doesn't match the stored unit, returns (None, None, None). A unitless
+    measurement has no safe context for a unit-qualified registry range; callers
+    must not compare its number with those bounds.
 
     ``registry`` defaults to the static config baseline; pass the active
     DB registry (database.get_registry) to honor accepted proposals.
@@ -343,8 +345,13 @@ def get_default_ref_range(canonical_name: str, unit: str | None = None, registry
     ref_low = default_ref.get("low")
     ref_high = default_ref.get("high")
 
-    if unit is None or _norm_unit(unit) == _norm_unit(ref_unit):
-        # Unit matches (or no unit specified) — return as-is
+    if unit is None or not str(unit).strip():
+        # A number without a unit cannot be compared with a unit-qualified
+        # registry range.  The extractor/backfill must leave the bounds unknown
+        # instead of inventing a unit context.
+        return None, None, None
+    if _norm_unit(unit) == _norm_unit(ref_unit):
+        # Unit matches — return as-is.
         return ref_low, ref_high, ref_unit
 
     # Attempt unit conversion (name-aware). If unsupported, return no range

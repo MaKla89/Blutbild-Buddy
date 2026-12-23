@@ -1,12 +1,15 @@
 # Implementation plan — extraction safety and human review
 
-Status: **Phases 1–6 complete; Phase 7 proposed for `main`**
-Baseline: `54dce3c`
+Status: **Phases 1–6 complete; Phase 9 implemented in the working tree**
+Baseline: `54dce3c` (historical phase baseline)
+Current review baseline: `1b90abd`
 Last updated: 2026-12-23
 
-Main cleanup on 2026-12-23: the `overhaul/consumer-ux-review` branch was removed. Only five advanced-app safety commits were retained (`ee0ca05`, `ce1604c`, `c9d423c`, `f1ef51e`, `9381eb5`). The consumer frontend, consumer navigation, and overhaul-only page-review/evidence implementation were not carried over. Phases 7 and 8 below are proposed work for the existing single `app.py` interface.
+Main cleanup on 2026-12-23: the `overhaul/consumer-ux-review` branch was removed. Only five advanced-app safety commits were retained (`ee0ca05`, `ce1604c`, `c9d423c`, `f1ef51e`, `9381eb5`). The consumer frontend, consumer navigation, and overhaul-only page-review/evidence implementation were not carried over. The Phase 9 work below is implemented in the existing single `app.py` interface.
 
-Cleaned-main validation: **645 tests, 0 failures/errors, 3 skipped** in both required orders.
+Historical cleaned-main validation: **645 tests, 0 failures/errors, 3 skipped** in both required orders.
+Current review validation on clean `1b90abd`: **670 tests, 0 failures/errors, 3 skipped** in both required orders.
+Phase 9 working-tree validation: **688 tests, 0 failures/errors, 3 skipped** in both required orders.
 
 Phase 1 verification: **516 tests, 0 failures, 3 skipped** in both required orders.
 Phase 2 verification: **543 tests, 0 failures, 3 skipped** in both required orders.
@@ -194,34 +197,51 @@ Status: **complete**
 - [x] Add and register regressions for series/Chat/matrix dates, analyzer latest values, historical summaries, undated reports, report-date fallback, and empty-window Chat recovery.
 - Verification: both required orders pass with **637 tests, 0 failures, 3 skipped** (explicit suite and unittest discovery). Focused analyzer, historical-data, job, Chat, and AppTest suites also pass; `git diff --check` is clean.
 
-## Phase 7 — Single-frontend extraction evidence (proposed)
+## Phase 9 — Extraction semantics and review lifecycle (implemented in working tree)
 
-Status: **not started**
+Status: **complete in the working tree; not committed**
 
-Scope: implement only in the existing advanced `app.py` interface and its Mapping/Data Quality review workspace. Do **not** add `consumer_app.py`, `ui/consumer.py`, consumer mode, a second Compose frontend, or any parallel navigation.
+Review baseline: clean commit `1b90abd`; both required test orders passed with **670 tests, 0 failures/errors, 3 skipped** on 2026-12-23. Severities below are absolute, not relative to other findings. All seven review findings are addressed in the current working tree; no Phase 9 commit has been created.
 
-- [ ] Add conservative digital-PDF text-layer cross-checks where text is available. Mismatches become pending review evidence, never automatic replacements; empty, scanned, or unreadable text means “unknown”, not “verified”.
-- [ ] Add cautious missing/duplicate row/column and related-marker consistency hints. Use the same report/series identity and avoid ambiguous comparisons.
-- [ ] Add historical adjacent-digit transposition and magnitude-outlier hints. Compare only compatible normalized units, require a stable earlier baseline for outliers, and never convert values automatically.
-- [ ] Add an explicit not-auditable state and, only where it fits the existing advanced review APIs, a guided single-report reprocess path. Enforce patient and report ownership, bound snapshots/backfills to the target, and preserve manual corrections and pending decisions.
-- [ ] Validate representative synthetic digital, image-only/scanned, multi-column, German, and English reports. Missing audit coverage must not be presented as verification.
+### 9.1 Reference-range input and storage model
 
-## Phase 8 — Main validation and rollout (proposed)
+The database already has nullable `DataPoint.ref_low` and `DataPoint.ref_high`; the proposed change is primarily to the LLM/input schema and parsing policy, not a mandatory storage rewrite.
 
-Status: **not started**
+- [x] Accept optional `reference_low` and `reference_high` fields in addition to the existing raw range text. Map them to the existing nullable bounds; support two-sided and one-sided ranges.
+- [x] Add optional `reference_unit` and `reference_raw`; preserve the printed reference for audit/display and retain a trailing unit instead of discarding it.
+- [x] Add optional `reference_status`: `missing` only when the report genuinely omits a reference, plus `qualitative` and `unparseable` (and a normal/numeric state if needed). Do not collapse these states into "no reference".
+- [x] Preserve one-sided semantics: `< 5` → `reference_low=None`, `reference_high=5`; `> 120` → `reference_low=120`, `reference_high=None`. Keep the raw text and expose the bounds in review UI.
+- [x] Do not use a registry default for a qualitative or unparseable printed reference. Use a default only when the reference is genuinely absent and the marker/unit context is compatible; otherwise leave bounds unknown and require review. Apply the same policy to extraction, manual edits, backfills, and reprocessing.
+- [x] Preserve measurement comparison semantics separately from range parsing. An operator such as `>100` must not be silently coerced to `100.0` and then classified as normal; store an explicit operator/qualifier or quarantine the value with a finding.
 
-- [ ] Add focused regressions and register every new TestCase in the explicit suite as well as unittest discovery.
-- [ ] After each increment, run `.venv/bin/python test_blutbild_buddy.py` and `.venv/bin/python -m unittest test_blutbild_buddy`; record the exact counts and skips.
-- [ ] Inspect the existing app with AppTest/browser checks and keep `git diff --check` clean.
-- [ ] Update README quick start, privacy/setup guidance, CHANGELOG, and this plan for the single existing frontend; do not document a consumer entry point.
-- [ ] Keep staged review opt-in and off by default until page-level review is efficient.
-- [ ] Pilot with non-technical users before enabling broader staged review or presenting the tool as a general medical service.
+Delivered: the extraction schema and prompts carry raw/comparison readings and structured reference metadata; `DataPoint`/`ExtractionEntry` persist the reference audit fields, with migrations, backfill projection, manual-edit handling, and reprocess snapshot/restore.
+
+### 9.2 Confirmed findings and required fixes
+
+1. **Critical — measurement comparison operators are discarded.** `schemas.py:_parse_value` strips `<`, `>`, `<=`, `>=`, `≤`, and `≥`. Reproduction: `>100` with `mg/dl` and reference `70-100` was stored as `100.0`, `is_abnormal=False`, with no finding. **Required fix:** preserve the operator/qualifier or fail closed to review; add the regression above. **Range split:** does not fix this; it concerns the measurement value, not the reference range.
+2. **Critical — unitless measurements can receive unit-qualified defaults.** The extraction fallback can call `config.get_default_ref_range` with `unit=None` and still use registry numeric bounds/default unit. Reproduction: glucose `5.5`, no unit/reference, stored bounds `70–100`, `is_abnormal=True`, no finding. **Required fix:** make fallback unit-aware and consistent with `backfill_reference_ranges`; do not compare a unitless value with a unit-qualified default. **Range split:** helps only together with explicit unit/status handling; splitting alone does not fix it.
+3. **High — printed reference information is lost or misclassified.** Qualitative/unparseable text such as `n.a.` is treated as missing and replaced by defaults; a trailing unit in `70-100 mg/dl` is discarded. **Required fix:** implement `reference_raw`, `reference_status`, and `reference_unit`; never silently substitute a default for a printed but unusable reference. **Range split:** directly supports the raw/status/unit representation and one-sided bounds, but still needs the fallback policy change.
+4. **High — pending column/layout findings fail open.** A pending `column_swap`/`set_ref_range` finding can leave `needs_review=False`; `queries.patient_values()` then includes the affected abnormal rows. **Required fix:** enforce a fail-closed quarantine policy for pending findings that affect measurement/layout interpretation and exclude quarantined rows from every analysis path. **Range split:** unrelated.
+5. **High — reprocessing leaves stale on-demand findings that can edit replacement rows.** `_job_reprocess_pdfs` deletes old `DataPoint` rows but only removes findings matching report IDs and `source in ("extraction", "verify")`. A pending `source="check"`, `report_id=NULL` finding retains old `data_point_ids`. Reproduction: after replacement row reused ID `1`, accepting `set_value=999` changed the new row to `999.0`. **Required fix:** remove or explicitly remap every finding targeting deleted report measurements, including report-NULL/check findings, in the same lifecycle transaction; prove accepting a stale finding cannot affect a replacement. **Range split:** unrelated.
+6. **Medium — quarantined measurements can appear active in Detail.** `ui/tabs/detail.py` uses `not dp.is_disabled` for the active checkbox/snapshot, while analysis queries exclude `needs_review=True`. **Required fix:** make the control reflect quarantine/review state or disable/label it consistently; add AppTest coverage. **Range split:** unrelated.
+7. **Medium — risk-flag visibility and severity are inconsistent.** In `ui/tabs/risks.py`, once any flag has an LLM explanation, unselected flags disappear from cards but remain in a table that drops the severity column. **Required fix:** use one visibility rule and retain severity in the table; add UI regression coverage. **Range split:** unrelated.
+
+### 9.3 Regression and delivery checklist
+
+- [x] Add focused tests for the exact reproductions above, including one-sided ranges, trailing reference units, qualitative references, missing units, comparison prefixes, and the malformed-value control `13.18.5` (which must remain quarantined).
+- [x] Add a reprocess regression with a report-NULL `source="check"` finding targeting the old data-point ID; verify it is removed/remapped and cannot modify the replacement row.
+- [x] Verify pending column/layout findings are excluded from Detail/Overview/Trends/All Values/Chat/analyzer paths as intended, and add Detail/risk UI tests. The new AppTest also proves mixed quarantined/normal reports keep quarantined rows read-only and out of the active editor.
+- [x] Register every new `TestCase` in the explicit suite in `test_blutbild_buddy.py` as well as unittest discovery.
+- [x] Run `.venv/bin/python test_blutbild_buddy.py` and `.venv/bin/python -m unittest test_blutbild_buddy`; record the exact counts and skips, inspect the diff, and keep `git diff --check` clean. Both orders: **688 tests, 0 failures/errors, 3 skipped**.
+- [x] Update README/CHANGELOG/translations only when the corresponding behavior is implemented; keep staged review opt-in/off by default unless the product decision changes.
+
+**Delivery note:** the critical value/unit semantics and reprocess finding lifecycle were implemented together with the range-schema representation. The original review findings above remain as the audit record; their required fixes are now reflected in the working tree.
 
 ## Resume notes
 
-- Current phase: **Phase 7 proposed; no Phase 7 implementation has been started on `main`.** Phases 1–6 remain the historical completed plan. The five retained safety commits are validated on cleaned `main` with 645 tests, 0 failures/errors, and 3 skips in both orders.
-- Next action: **Implement Phase 7 only in the existing advanced app if desired.** Do not resurrect the consumer frontend or the abandoned overhaul branch.
-- The v0.8.6 working-tree draft now preserves duplicate All-Values readings and per-cell reference ranges in the matrix and XLSX export. Both former edge cases are implemented: simultaneous manual/staged-review edits selectively convert only unreplaced stored fields, and every colliding favorite label is disambiguated while ambiguous legacy labels require explicit reselection. The draft passes 670 tests in both orders. Missing-confidence semantics from Phases 1–4 remain unchanged: missing confidence is unknown, and bulk confirmation still requires explicit confidence >= 0.5.
+- Current phase: **Phase 9 is implemented in the working tree but not committed.** Phases 1–6 remain the historical completed plan. The five retained safety commits are validated on cleaned `main` with 645 tests, 0 failures/errors, and 3 skips in both orders. The clean `1b90abd` review baseline passed 670 tests; the Phase 9 working tree passes **688 tests, 0 failures/errors, and 3 skips** in both orders.
+- Next action: **Review and commit the Phase 9 working tree in the existing advanced app.**
+- The v0.8.6 working-tree draft now also preserves comparison/raw readings and printed-reference metadata, fails closed for ambiguous column/layout readings, cleans stale reprocess findings, and keeps quarantined Detail rows read-only. Earlier draft safeguards remain intact: duplicate All-Values readings/per-cell ranges, selective manual/staged-review conversion, and disambiguated favorite labels. Missing-confidence semantics from Phases 1–4 remain unchanged: missing confidence is unknown, and bulk confirmation still requires explicit confidence >= 0.5.
 - Step 2.5 delivered: (a) `llm_client.LLMBatchOrderError(LLMResponseError)` — `extract_pages_batch` now raises when a multi-page batch returns no page indices, mixed indices, or a count/index mismatch (empty `pages` → plain `LLMResponseError`); `extractor._extract_report_pages` catches it on both the whole-report batch and per-chunk batches and retries page-by-page via `extract_page`. Tests: `test_no_index_matching_count_ok` replaced by `test_no_index_multi_page_raises` + `test_no_index_single_page_ok`; `test_batch_order_error_retries_page_by_page`. (b) `_apply_global_normalization` returns `(changed, norm_errors, unresolved)` — a failed normalize chunk is recorded (`chunk k/n: <err>`) and appended to the job's `errors` (→ partial), never swallowed; new `_unresolved_canonical_names` (mirrors the Mapping tab's `_unregistered_markers` tiers) feeds `msg_norm_unresolved` notes through the new `process_new_pdfs(notes_out=)` param → job text `ℹ️` lines (same for reprocess). (c) rename re-validation: after a canonical rename inside `_apply_global_normalization`, `unit_known_for_marker(new_canon, dp.unit, registry)` re-runs and a category error creates a pending `set_unit` finding (`source="extraction"`, deduped against existing pending findings via `already_flagged`) — test `test_rename_exposing_unit_error_creates_set_unit_finding`. (d) Job status "partial": `_run_job` maps work-fn level "warning"→`partial` (was: anything not error → done); `_job_process_pdfs`/`_job_reprocess_pdfs`/`_job_data_quality_check` return "warning" on partial failure (process_pdfs partial text now lists each error, not just the count); `_bulk_result` deliberately keeps "success" (optional enrichment, pinned by `test_bulk_job_per_item_isolation`). UI/plumbing: `job_status_partial` translations, `ui/tabs/llm_jobs.py` transition/flash/render tuples include "partial", `clear_finished_llm_jobs` + `_risk_flags_updated_at` treat it as finished. New tests: `test_process_pdfs_partial_is_not_reported_as_done`, `test_partial_status_is_clearable_as_finished` (TestLlmJobs), partial-status expectations in the two data-quality tests.
 - Step 2.4 delivered: `_job_verify_extraction` — (1) `skip_dp_ids` skips only pending extraction findings WITH a machine fix (`action != "acknowledge"`); acknowledge-flagged rows (low confidence, malformed) now get the auditor's independent evidence; (2) per-scope replacement: `failed_report_ids` + `ok_pages_by_report` track what was actually re-audited; the write phase deletes verify findings only per re-audited page (NULL-source_page findings only when the whole report was re-audited; a render-failed report is skipped entirely) — a failed page never erases last run's findings; (3) any failed page → job level "error" (was "warning" → green done). 2 new tests in `TestVerifyExtraction` (7 total).
 - Step 2.3 delivered: `DataPoint.confidence`/`value_raw` (+ migration in `_migrate_data_point_review`); check (C) low confidence now quarantines (reason "low_confidence", threshold kept at 0.5); both extraction prompts: JSON example is a clean read WITHOUT `"confidence"` (the old `0.4` example anchored the model) + honest-scale prose (0.9/0.7/0.4, below 0.5 shown for review); unreported confidence stays NULL = unknown, never treated as clean; Mapping tab shows a Confidence % column; reprocess snapshot/restore carries both fields; `TestConfidencePersistence` (5 tests, registered). NOTE: memory note `confidence-threshold.md` described a 0.8 threshold + prompt fix that was never committed (lost work) — memory corrected; threshold deliberately kept at 0.5.

@@ -121,10 +121,23 @@ common extraction error, so first establish the layout and write it into "column
 
 STEP 2 — ROWS: read the table cell by cell, row by row. For each test provide:
 - name (the test name exactly as printed)
-- value (numeric value from a "result" column — if the value is a non-numeric
+- value (numeric part from a "result" column — if the value is a non-numeric
   result like "negativ" or "nicht erhöht" set value to null)
+- value_operator (OPTIONAL: the printed comparison <, >, <= or >= when the
+  result is a bound rather than an exact measurement. Never discard it; the
+  extractor quarantines comparison readings instead of treating them as exact.)
+- value_raw (OPTIONAL: verbatim result-cell text for a comparison, qualitative
+  result, or uncertain reading; omit it for an ordinary clean numeric read)
 - unit (measurement unit, e.g. g/dl, U/l, mmol/l)
 - reference_range (the reference range exactly as printed, e.g. "4.2-6.1" or "< 5.2" or "negativ")
+- reference_raw (OPTIONAL: verbatim reference-cell text; use this when structured
+  bounds cannot represent it)
+- reference_low and reference_high (OPTIONAL numeric bounds when clear; for a
+  one-sided reference set only the corresponding bound and leave the other null)
+- reference_unit (OPTIONAL unit printed with the reference, if different from
+  the measurement unit)
+- reference_status ("missing" only when the reference is genuinely absent,
+  otherwise "numeric", "qualitative", or "unparseable" as appropriate)
 - column_index (the "index" of the "result" column this value was read from —
   REQUIRED whenever you declared columns; one entry per result column per row)
 - confidence (OPTIONAL, only when unsure): a number 0..1 for how sure you are
@@ -145,6 +158,10 @@ THE REFERENCE COLUMN MUST NEVER BE MIXED UP WITH A RESULT COLUMN:
   result, you have almost certainly read the wrong column — re-read the row.
 - If you cannot tell which column is the reference column, set reference_range
   to null. A missing range is recoverable; a swapped one is a wrong diagnosis.
+- Preserve the printed reference semantics: qualitative or unreadable reference
+  text stays in reference_raw with reference_status "qualitative" or
+  "unparseable" and null numeric bounds. Do not invent a range or substitute a
+  default. For an absent reference use reference_status "missing".
 
 STEP 3 — SELF-CHECK before answering: for every row, the number of entries must
 equal the number of result columns you declared, and every entry's
@@ -162,7 +179,7 @@ Also extract NON-NUMERIC findings from the report's WRITTEN TEXT (not the numeri
 Return an empty "artifacts" list if the report contains no such written-text findings.
 
 Return ONLY valid JSON matching this structure, no markdown or explanation — the example entry below is a CLEAN read, so it carries no "confidence" field (add one only for a guessed cell, as described above):
-{"patient_name": "... or null", "report_date": "... or null", "panel_type": "... or null", "columns": [{"index": 0, "header": "...", "role": "name", "result_date": null}, {"index": 1, "header": "02.05.2024", "role": "result", "result_date": "2024-05-02"}, {"index": 2, "header": "Referenzbereich", "role": "reference", "result_date": null}], "entries": [{"name": "...", "value": number or null, "unit": "... or null", "reference_range": "... or null", "column_index": 1}], "artifacts": [{"category": "...", "text": "...", "source_excerpt": "... or null"}]}"""
+{"patient_name": "... or null", "report_date": "... or null", "panel_type": "... or null", "columns": [{"index": 0, "header": "...", "role": "name", "result_date": null}, {"index": 1, "header": "02.05.2024", "role": "result", "result_date": "2024-05-02"}, {"index": 2, "header": "Referenzbereich", "role": "reference", "result_date": null}], "entries": [{"name": "...", "value": number or null, "value_operator": null, "value_raw": null, "unit": "... or null", "reference_range": "... or null", "reference_raw": null, "reference_low": null, "reference_high": null, "reference_unit": null, "reference_status": "missing", "column_index": 1}], "artifacts": [{"category": "...", "text": "...", "source_excerpt": "... or null"}]}"""
 
 EXTRACTION_SYSTEM_PROMPT_BATCH = """You are a medical data extraction assistant. Your task is to extract structured data from lab report PDF page images. You will receive multiple page images in a single request.
 
@@ -187,10 +204,23 @@ page's results table and write it into "columns":
 
 STEP 2 — ROWS: read that page's table cell by cell, row by row. For each test provide:
 - name (the test name exactly as printed)
-- value (numeric value from a "result" column — if the value is a non-numeric
+- value (numeric part from a "result" column — if the value is a non-numeric
   result like "negativ" or "nicht erhöht" set value to null)
+- value_operator (OPTIONAL: the printed comparison <, >, <= or >= when the
+  result is a bound rather than an exact measurement. Never discard it; the
+  extractor quarantines comparison readings instead of treating them as exact.)
+- value_raw (OPTIONAL: verbatim result-cell text for a comparison, qualitative
+  result, or uncertain reading; omit it for an ordinary clean numeric read)
 - unit (measurement unit, e.g. g/dl, U/l, mmol/l)
 - reference_range (the reference range exactly as printed, e.g. "4.2-6.1" or "< 5.2" or "negativ")
+- reference_raw (OPTIONAL: verbatim reference-cell text; use this when structured
+  bounds cannot represent it)
+- reference_low and reference_high (OPTIONAL numeric bounds when clear; for a
+  one-sided reference set only the corresponding bound and leave the other null)
+- reference_unit (OPTIONAL unit printed with the reference, if different from
+  the measurement unit)
+- reference_status ("missing" only when the reference is genuinely absent,
+  otherwise "numeric", "qualitative", or "unparseable" as appropriate)
 - column_index (the "index" of the "result" column this value was read from —
   REQUIRED whenever you declared columns; one entry per result column per row)
 - confidence (OPTIONAL, only when unsure): a number 0..1 for how sure you are
@@ -211,6 +241,10 @@ THE REFERENCE COLUMN MUST NEVER BE MIXED UP WITH A RESULT COLUMN:
   result, you have almost certainly read the wrong column — re-read the row.
 - If you cannot tell which column is the reference column, set reference_range
   to null. A missing range is recoverable; a swapped one is a wrong diagnosis.
+- Preserve the printed reference semantics: qualitative or unreadable reference
+  text stays in reference_raw with reference_status "qualitative" or
+  "unparseable" and null numeric bounds. Do not invent a range or substitute a
+  default. For an absent reference use reference_status "missing".
 
 STEP 3 — SELF-CHECK per page: for every row, the number of entries must equal
 the number of result columns you declared for that page, and every entry's
@@ -229,7 +263,7 @@ Also extract NON-NUMERIC findings from each page's WRITTEN TEXT (not the numeric
 Return an empty "artifacts" list for a page with no such findings.
 
 Return ONLY valid JSON matching this structure, no markdown or explanation — the example entry below is a CLEAN read, so it carries no "confidence" field (add one only for a guessed cell, as described above):
-{"pages": [{"page_index": 0, "patient_name": "... or null", "report_date": "... or null", "panel_type": "... or null", "columns": [{"index": 0, "header": "...", "role": "name", "result_date": null}, {"index": 1, "header": "02.05.2024", "role": "result", "result_date": "2024-05-02"}, {"index": 2, "header": "Referenzbereich", "role": "reference", "result_date": null}], "entries": [{"name": "...", "value": number or null, "unit": "... or null", "reference_range": "... or null", "column_index": 1}], "artifacts": [{"category": "...", "text": "...", "source_excerpt": "... or null"}]}]}"""
+{"pages": [{"page_index": 0, "patient_name": "... or null", "report_date": "... or null", "panel_type": "... or null", "columns": [{"index": 0, "header": "...", "role": "name", "result_date": null}, {"index": 1, "header": "02.05.2024", "role": "result", "result_date": "2024-05-02"}, {"index": 2, "header": "Referenzbereich", "role": "reference", "result_date": null}], "entries": [{"name": "...", "value": number or null, "value_operator": null, "value_raw": null, "unit": "... or null", "reference_range": "... or null", "reference_raw": null, "reference_low": null, "reference_high": null, "reference_unit": null, "reference_status": "missing", "column_index": 1}], "artifacts": [{"category": "...", "text": "...", "source_excerpt": "... or null"}]}]}"""
 
 # Second pass over an already-extracted page: the model sees the page image
 # AGAIN plus its own previous output and only has to judge whether each value

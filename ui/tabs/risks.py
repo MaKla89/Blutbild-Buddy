@@ -3,9 +3,9 @@
 Renders the patient Risks tab: LLM-ranked risk cards and the flags dataframe.
 Ranking, urgency classification and explanations come from the LLM assessment
 (analyzer.refresh_risk_flags); without an LLM all flags are shown in random
-order without explanations. When the LLM was used, only the findings it
-selected (up to 10) are displayed — unselected leftovers have no explanation
-and are hidden instead of being shown as unexplained cards.
+order without explanations. Every stored flag remains visible in both the
+cards and the table, including LLM leftovers without an explanation: hiding a
+clinical finding because the ranker did not select it would be unsafe.
 """
 
 import html
@@ -42,16 +42,10 @@ def render_risks_tab(session, patient, patient_reports, lang):
     patient_flags = queries.risk_flags(patient.id)
 
     if patient_flags:
-        # When the LLM ranked the flags, it selected at most 10 findings and
-        # wrote an explanation for each of them. Flags it did not select are
-        # leftovers without an explanation — show those only in the table
-        # below, not as unexplained cards. Without an LLM assessment no flag
-        # has an explanation; show all of them as cards.
-        llm_ranked = any(rf.explanation is not None for rf in patient_flags)
-        shown = (
-            [rf for rf in patient_flags if rf.explanation is not None]
-            if llm_ranked else patient_flags
-        )
+        # Use one visibility rule for cards and table: every flag remains
+        # visible. An LLM explanation is optional context, never a reason to
+        # hide an unselected clinical finding.
+        shown = patient_flags
 
         c_rank, c_severity, c_category = t("col_rank"), t("col_severity"), t("col_category")
         c_date, c_marker, c_description = t("col_date"), t("col_marker"), t("col_description")
@@ -128,9 +122,8 @@ def render_risks_tab(session, patient, patient_reports, lang):
         st.divider()
         st.subheader(t("subheader_all_flags"))
         # The table below keeps showing every flag, LLM leftovers included.
-        st.dataframe(pd.DataFrame([
-            {k: v for k, v in _row(rf).items() if k != c_severity} for rf in patient_flags
-        ]), width='stretch', hide_index=True)
+        st.dataframe(pd.DataFrame([_row(rf) for rf in patient_flags]),
+                     width='stretch', hide_index=True)
 
         st.caption(t("caption_disclaimer"))
 

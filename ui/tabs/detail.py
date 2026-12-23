@@ -85,9 +85,9 @@ def render_detail_tab(session, patient, patient_reports):
         )
         selected_report = report_options[selected_report_id]
 
-        dps_detail = queries.report_values(selected_report.id, patient_id=patient.id)
+        all_dps_detail = queries.report_values(selected_report.id, patient_id=patient.id)
 
-        if dps_detail:
+        if all_dps_detail:
             st.caption(t("caption_disabled_values"))
             # One compact table instead of ~40 stacked rows. The "active"
             # checkbox column is the only editable one; every other column
@@ -98,108 +98,146 @@ def render_detail_tab(session, patient, patient_reports):
                 t("col_reference"), t("col_original"), t("col_active"))
             # A PDF with several result columns repeats every marker once per
             # series; only then is a series column needed to tell the rows apart.
-            series_labels = _series_labels(dps_detail)
+            series_labels = _series_labels(all_dps_detail)
             c_series = t("col_series") if series_labels else None
-            rows = []
-            for dp in dps_detail:
-                ref_str = (
-                    f"{dp.ref_low}–{dp.ref_high}"
-                    if dp.ref_low is not None and dp.ref_high is not None
-                    else "—"
-                )
-                status = "🟢" if not dp.is_abnormal else "🔴"
-                marker_name = (
-                    f"⛔ {dp.canonical_name}" if dp.is_disabled else dp.canonical_name
-                )
-                value_str = (
-                    f"{dp.value} {dp.unit or ''}".strip() if dp.value is not None else "—"
-                )
+
+            def _detail_row(dp):
+                if dp.ref_low is not None and dp.ref_high is not None:
+                    ref_str = f"{dp.ref_low}–{dp.ref_high}"
+                elif dp.ref_high is not None:
+                    ref_str = f"< {dp.ref_high}"
+                elif dp.ref_low is not None:
+                    ref_str = f"> {dp.ref_low}"
+                elif dp.reference_raw:
+                    # A qualitative/unparseable printed reference is still
+                    # useful evidence even when no numeric bounds are safe.
+                    ref_str = dp.reference_raw
+                else:
+                    ref_str = "—"
+                if dp.needs_review:
+                    status = "⏳"
+                    marker_name = f"⏳ {dp.canonical_name}"
+                else:
+                    status = "🟢" if not dp.is_abnormal else "🔴"
+                    marker_name = (
+                        f"⛔ {dp.canonical_name}" if dp.is_disabled else dp.canonical_name
+                    )
+                if dp.value is not None:
+                    value_str = f"{dp.value} {dp.unit or ''}".strip()
+                elif dp.value_raw:
+                    # Comparison/malformed readings are quarantined with a
+                    # NULL numeric value; show the reading that needs review.
+                    value_str = dp.value_raw
+                else:
+                    value_str = "—"
                 original = (
                     dp.original_name
                     if dp.original_name and dp.original_name != dp.canonical_name
                     else ""
                 )
-                rows.append({
+                row = {
                     c_status: status,
                     c_marker: marker_name,
                     c_value: value_str,
                     c_reference: ref_str,
-                })
+                }
                 if c_series:
-                    rows[-1][c_series] = series_labels.get(dp.id, "")
-                rows[-1][c_original] = original
-                rows[-1][c_active] = not dp.is_disabled
-            df = pd.DataFrame(rows)
+                    row[c_series] = series_labels.get(dp.id, "")
+                row[c_original] = original
+                # Quarantined rows are read-only below and can never look
+                # active merely because is_disabled is still False.
+                row[c_active] = not dp.is_disabled and not dp.needs_review
+                return row
 
-            # Snapshot of the enabled state from the previous run.  Key both
-            # widgets by a revision of THIS report's rows, not by the global
-            # database cache token: an unrelated commit must not recreate the
-            # editor and discard the checkbox event before the diff below.
-            # A real change to any displayed row (including is_disabled)
-            # changes the revision and rebuilds both widgets from DB truth.
-            _revision = _editor_revision(dps_detail)
-            snap_key = f"dp_snapshot_{selected_report.id}_{_revision}"
-            prev_enabled = st.session_state.get(snap_key)
+            # Keep quarantined measurements visible beside the source report,
+            # but do not put them in the editable active-state editor. Their
+            # review verdict belongs in Mapping/staged review, not a checkbox
+            # that could silently bypass the fail-closed policy.
+            quarantined_detail = [dp for dp in all_dps_detail if dp.needs_review]
+            dps_detail = [dp for dp in all_dps_detail if not dp.needs_review]
+            if quarantined_detail:
+                st.markdown(f"**{t('subheader_quarantined_values')}**")
+                st.caption(t("caption_quarantined_values"))
+                st.dataframe(
+                    pd.DataFrame([_detail_row(dp) for dp in quarantined_detail]),
+                    hide_index=True, width='stretch',
+                )
 
-            editor_df = st.data_editor(
-                df,
-                key=f"dp_editor_{selected_report.id}_{_revision}",
-                hide_index=True,
-                num_rows="fixed",
-                column_config={
-                    c_status: st.column_config.TextColumn(disabled=True),
-                    c_marker: st.column_config.TextColumn(disabled=True),
-                    c_value: st.column_config.TextColumn(disabled=True),
-                    c_reference: st.column_config.TextColumn(disabled=True),
-                    **({c_series: st.column_config.TextColumn(disabled=True)}
-                       if c_series else {}),
-                    c_original: st.column_config.TextColumn(disabled=True),
-                },
-            )
+            if dps_detail:
+                rows = [_detail_row(dp) for dp in dps_detail]
+                df = pd.DataFrame(rows)
 
-            if prev_enabled is not None and len(editor_df) == len(dps_detail):
-                # Diff old vs new checkbox state. Rows are matched by position:
-                # the editor keeps row order (num_rows="fixed", no reordering),
-                # so editor row i corresponds to dps_detail[i].
-                changed = False
-                for idx, (_, row) in enumerate(editor_df.iterrows()):
-                    dp = dps_detail[idx]
-                    was_enabled = prev_enabled.get(dp.id)
-                    if was_enabled is None:
-                        continue
-                    now_enabled = bool(row[c_active])
-                    if was_enabled == now_enabled:
-                        continue
-                    updated = set_data_point_disabled(
-                        session, dp.id, not now_enabled, patient_id=patient.id)
-                    if updated is not None:
-                        # The targeted delete inside set_data_point_disabled
-                        # matches data_point_id only — flags reassigned to a
-                        # different data point by _dedup_by_biomarker would
-                        # survive. Rebuild this patient's flags instead.
-                        refresh_patient_risk_flags(session, patient.id)
-                    msg = (
-                        t("msg_value_enabled")
-                        if now_enabled
-                        else t("msg_value_disabled")
-                    )
-                    _flash("dp_toggle", "success", f"{msg} ({dp.canonical_name})")
-                    changed = True
+                # Snapshot of the enabled state from the previous run.  Key both
+                # widgets by a revision of THIS report's rows, not by the global
+                # database cache token: an unrelated commit must not recreate the
+                # editor and discard the checkbox event before the diff below.
+                # A real change to any displayed row (including is_disabled)
+                # changes the revision and rebuilds both widgets from DB truth.
+                _revision = _editor_revision(dps_detail)
+                snap_key = f"dp_snapshot_{selected_report.id}_{_revision}"
+                prev_enabled = st.session_state.get(snap_key)
 
-                # Update the snapshot to the new state BEFORE the rerun so
-                # the next run diffs against what was just applied.
-                st.session_state[snap_key] = {
-                    dps_detail[idx].id: bool(row[c_active])
-                    for idx, (_, row) in enumerate(editor_df.iterrows())
-                }
-                if changed:
-                    st.session_state._rerun_requested = True
-            else:
-                # First render of this report (or unexpected shape change):
-                # seed the snapshot from the DB state.
-                st.session_state[snap_key] = {
-                    dp.id: not dp.is_disabled for dp in dps_detail
-                }
+                editor_df = st.data_editor(
+                    df,
+                    key=f"dp_editor_{selected_report.id}_{_revision}",
+                    hide_index=True,
+                    num_rows="fixed",
+                    column_config={
+                        c_status: st.column_config.TextColumn(disabled=True),
+                        c_marker: st.column_config.TextColumn(disabled=True),
+                        c_value: st.column_config.TextColumn(disabled=True),
+                        c_reference: st.column_config.TextColumn(disabled=True),
+                        **({c_series: st.column_config.TextColumn(disabled=True)}
+                           if c_series else {}),
+                        c_original: st.column_config.TextColumn(disabled=True),
+                    },
+                )
+
+                if prev_enabled is not None and len(editor_df) == len(dps_detail):
+                    # Diff old vs new checkbox state. Rows are matched by position:
+                    # the editor keeps row order (num_rows="fixed", no reordering),
+                    # so editor row i corresponds to dps_detail[i].
+                    changed = False
+                    for idx, (_, row) in enumerate(editor_df.iterrows()):
+                        dp = dps_detail[idx]
+                        was_enabled = prev_enabled.get(dp.id)
+                        if was_enabled is None:
+                            continue
+                        now_enabled = bool(row[c_active])
+                        if was_enabled == now_enabled:
+                            continue
+                        updated = set_data_point_disabled(
+                            session, dp.id, not now_enabled, patient_id=patient.id)
+                        if updated is not None:
+                            # The targeted delete inside set_data_point_disabled
+                            # matches data_point_id only — flags reassigned to a
+                            # different data point by _dedup_by_biomarker would
+                            # survive. Rebuild this patient's flags instead.
+                            refresh_patient_risk_flags(session, patient.id)
+                        msg = (
+                            t("msg_value_enabled")
+                            if now_enabled
+                            else t("msg_value_disabled")
+                        )
+                        _flash("dp_toggle", "success", f"{msg} ({dp.canonical_name})")
+                        changed = True
+
+                    # Update the snapshot to the new state BEFORE the rerun so
+                    # the next run diffs against what was just applied.
+                    st.session_state[snap_key] = {
+                        dps_detail[idx].id: bool(row[c_active])
+                        for idx, (_, row) in enumerate(editor_df.iterrows())
+                    }
+                    if changed:
+                        st.session_state._rerun_requested = True
+                else:
+                    # First render of this report (or unexpected shape change):
+                    # seed the snapshot from the DB state.
+                    st.session_state[snap_key] = {
+                        dp.id: not dp.is_disabled for dp in dps_detail
+                    }
+            elif not quarantined_detail:
+                st.info(t("info_no_data_points"))
         else:
             st.info(t("info_no_data_points"))
 

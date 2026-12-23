@@ -3,7 +3,29 @@
 All notable changes to Blutbild-Buddy are documented here.
 This project adheres to [Semantic Versioning](https://semver.org/).
 
-## [v0.8.6] — 2026-12-23 (release-candidate draft)
+## [v0.8.7] — 2026-12-23 (release-candidate draft)
+
+*Safer extraction semantics, review quarantine, and reprocess lifecycle.*
+
+### Added
+
+- Extraction now preserves comparison operators and raw readings, plus structured printed-reference metadata (raw text, unit, status, and one-sided bounds) for audit and review.
+- Quarantined Detail rows remain visible with their raw evidence in a read-only review table; Mapping exposes printed references, and Risks uses consistent card/table visibility with severity retained.
+
+### Fixed
+
+- Comparison readings and ambiguous column/layout findings fail closed to review instead of entering analyses as normal values; unitless measurements no longer receive unit-qualified registry defaults, and qualitative or unparseable printed references are not replaced by defaults.
+- Reprocess now removes or explicitly remaps stale report-NULL/on-demand findings so they cannot edit replacement measurements; printed-reference audit metadata is preserved through manual and machine corrections.
+
+### Tests
+
+- Full verification: **688 tests, 0 failures, 3 skipped** in both required test orders; `git diff --check` is clean.
+
+### Remaining follow-up before tagging
+
+- The Phase 9 changes are still uncommitted; commit and re-run both suites before tagging v0.8.7.
+
+## [v0.8.6] — 2026-12-23
 
 *Safer patient-scoped edits, extraction ownership, and lossless measurement views.*
 
@@ -26,12 +48,7 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Tests
 
-- Committed `HEAD`: **645 tests, 0 failures, 3 skipped** in both required test orders.
-- Working-tree review draft: **670 tests, 0 failures, 3 skipped** in both required test orders; `git diff --check` is clean.
-
-### Remaining follow-up before tagging
-
-- The application fixes in this draft are still uncommitted; commit and re-run both suites before tagging v0.8.6.
+- Release verification: **645 tests, 0 failures, 3 skipped** in both required test orders.
 
 ## [v0.8.5] — 2026-12-22
 
