@@ -78,6 +78,16 @@ def _ref_bounds(low, high) -> str:
     return f"> {_fmt_num(low)}"
 
 
+def _value_text(row) -> str:
+    """Editable result text, including canonical qualitative readings."""
+    if getattr(row, "value", None) is not None:
+        return _fmt_num(row.value)
+    qualitative = getattr(row, "qualitative_value", None)
+    if qualitative:
+        return getattr(row, "value_raw", None) or qualitative
+    return ""
+
+
 def _series_caption(dp) -> str:
     """Human label for which measurement series a data point belongs to.
 
@@ -322,17 +332,18 @@ def _render_review_entry_fields(entry, findings, apply_decision):
     # Keep the model's verbatim reading visible next to the parsed value. The
     # editable fields start from the parsed reading; Confirm activates the
     # extraction and Correct saves the edit through the review API.
-    current_value = "" if entry.value is None else _fmt_num(entry.value)
+    current_value = _value_text(entry)
     current_unit = entry.unit or ""
-    current_ref = _ref_bounds(entry.ref_low, entry.ref_high) or (entry.reference_raw or "")
-    widths = [1.5, 1.0, 1.0, 1.3]
+    current_low = _fmt_num(entry.ref_low)
+    current_high = _fmt_num(entry.ref_high)
+    widths = [1.5, 1.0, 1.0, 1.0, 1.0]
     headers = st.columns(widths)
     for column, label_text in zip(headers, (
         t("label_review_raw_and_parsed"), t("col_value"),
-        t("col_unit"), t("col_reference"),
+        t("col_unit"), t("col_reference_min"), t("col_reference_max"),
     )):
         column.markdown(f"**{label_text}**")
-    raw_col, value_col, unit_col, ref_col = st.columns(widths)
+    raw_col, value_col, unit_col, low_col, high_col = st.columns(widths)
     raw_col.markdown(entry.value_raw or "—")
     raw_col.caption(t("label_review_parsed",
                       value=current_value or "—", unit=current_unit or "—"))
@@ -344,12 +355,18 @@ def _render_review_entry_fields(entry, findings, apply_decision):
         t("col_unit"), value=current_unit,
         key=f"review_unit_{entry.id}", label_visibility="collapsed",
         help=t("help_edit_unit"))
-    new_ref = ref_col.text_input(
-        t("col_reference"), value=current_ref,
-        key=f"review_ref_{entry.id}", label_visibility="collapsed",
+    new_low = low_col.text_input(
+        t("col_reference_min"), value=current_low,
+        key=f"review_ref_low_{entry.id}", label_visibility="collapsed",
         help=t("help_edit_reference"))
-    if entry.reference_raw and entry.reference_raw != current_ref:
-        ref_col.caption(f"{t('label_printed_reference')}: {entry.reference_raw}")
+    new_high = high_col.text_input(
+        t("col_reference_max"), value=current_high,
+        key=f"review_ref_high_{entry.id}", label_visibility="collapsed",
+        help=t("help_edit_reference"))
+    printed_ref = entry.reference_raw
+    if printed_ref and (entry.ref_low is None and entry.ref_high is None
+                        or printed_ref != _ref_bounds(entry.ref_low, entry.ref_high)):
+        low_col.caption(f"{t('label_printed_reference')}: {printed_ref}")
 
     confirm_col, correct_col, reject_col = st.columns(3)
     if confirm_col.button(
@@ -358,8 +375,12 @@ def _render_review_entry_fields(entry, findings, apply_decision):
         apply_decision(entry, "confirm")
     if correct_col.button(
         t("btn_review_correct"), key=f"review_correct_{entry.id}"):
-        apply_decision(entry, "correct", value=new_value,
-                       unit=new_unit, ref_range=new_ref)
+        kwargs = {"value": new_value, "unit": new_unit}
+        if new_low.strip() != current_low:
+            kwargs["ref_low"] = new_low
+        if new_high.strip() != current_high:
+            kwargs["ref_high"] = new_high
+        apply_decision(entry, "correct", **kwargs)
     if reject_col.button(
         t("btn_review_reject"), key=f"review_reject_{entry.id}"):
         apply_decision(entry, "reject")
@@ -384,17 +405,18 @@ def _render_review_dp_fields(session, patient, dp, findings, single_dp) -> bool:
     if reason:
         st.caption(t("caption_review_reason", reason=reason))
 
-    current_value = "" if dp.value is None else _fmt_num(dp.value)
+    current_value = _value_text(dp)
     current_unit = dp.unit or ""
-    current_ref = _ref_bounds(dp.ref_low, dp.ref_high) or (dp.reference_raw or "")
-    widths = [1.5, 1.0, 1.0, 1.3]
+    current_low = _fmt_num(dp.ref_low)
+    current_high = _fmt_num(dp.ref_high)
+    widths = [1.5, 1.0, 1.0, 1.0, 1.0]
     headers = st.columns(widths)
     for column, label_text in zip(headers, (
         t("label_review_raw_and_parsed"), t("col_value"),
-        t("col_unit"), t("col_reference"),
+        t("col_unit"), t("col_reference_min"), t("col_reference_max"),
     )):
         column.markdown(f"**{label_text}**")
-    raw_col, value_col, unit_col, ref_col = st.columns(widths)
+    raw_col, value_col, unit_col, low_col, high_col = st.columns(widths)
     raw_col.markdown(dp.value_raw or "—")
     raw_col.caption(t("label_review_parsed",
                       value=current_value or "—", unit=current_unit or "—"))
@@ -404,13 +426,15 @@ def _render_review_dp_fields(session, patient, dp, findings, single_dp) -> bool:
     if first_finding is not None:
         value_key = f"fix_val_{first_finding.id}_{dp.id}"
         unit_key = f"fix_unit_{first_finding.id}_{dp.id}"
-        ref_key = f"fix_ref_{first_finding.id}_{dp.id}"
+        low_key = f"fix_ref_low_{first_finding.id}_{dp.id}"
+        high_key = f"fix_ref_high_{first_finding.id}_{dp.id}"
         save_key = (f"fix_save_{first_finding.id}" if single_dp
                     else f"fix_save_{first_finding.id}_{dp.id}")
     else:
         value_key = f"review_dp_value_{dp.id}"
         unit_key = f"review_dp_unit_{dp.id}"
-        ref_key = f"review_dp_ref_{dp.id}"
+        low_key = f"review_dp_ref_low_{dp.id}"
+        high_key = f"review_dp_ref_high_{dp.id}"
         save_key = f"review_dp_save_{dp.id}"
     new_value = value_col.text_input(
         t("col_value"), value=current_value, key=value_key,
@@ -418,11 +442,15 @@ def _render_review_dp_fields(session, patient, dp, findings, single_dp) -> bool:
     new_unit = unit_col.text_input(
         t("col_unit"), value=current_unit, key=unit_key,
         label_visibility="collapsed", help=t("help_edit_unit"))
-    new_ref = ref_col.text_input(
-        t("col_reference"), value=current_ref, key=ref_key,
+    new_low = low_col.text_input(
+        t("col_reference_min"), value=current_low, key=low_key,
         label_visibility="collapsed", help=t("help_edit_reference"))
-    if dp.reference_raw and dp.reference_raw != current_ref:
-        ref_col.caption(f"{t('label_printed_reference')}: {dp.reference_raw}")
+    new_high = high_col.text_input(
+        t("col_reference_max"), value=current_high, key=high_key,
+        label_visibility="collapsed", help=t("help_edit_reference"))
+    if dp.reference_raw and (dp.ref_low is None and dp.ref_high is None
+                             or dp.reference_raw != _ref_bounds(dp.ref_low, dp.ref_high)):
+        low_col.caption(f"{t('label_printed_reference')}: {dp.reference_raw}")
 
     if not st.button(t("btn_save_finding_correction"), key=save_key):
         return False
@@ -431,8 +459,10 @@ def _render_review_dp_fields(session, patient, dp, findings, single_dp) -> bool:
         kwargs["value"] = new_value
     if new_unit.strip() != current_unit:
         kwargs["unit"] = new_unit
-    if new_ref.strip() != current_ref:
-        kwargs["ref_range"] = new_ref
+    if new_low.strip() != current_low:
+        kwargs["ref_low"] = new_low
+    if new_high.strip() != current_high:
+        kwargs["ref_high"] = new_high
     if not kwargs:
         st.info(t("msg_finding_correction_nothing"))
         return False
@@ -870,7 +900,8 @@ def render_mapping_tab(session, patient, patient_reports):
         # language, which measurably dominates the rerun.
         c_date, c_report = t("col_date"), t("col_report")
         c_original, c_canonical = t("col_original"), t("col_canonical")
-        c_value, c_unit, c_reference = t("col_value"), t("col_unit"), t("col_reference")
+        c_value, c_unit = t("col_value"), t("col_unit")
+        c_ref_min, c_ref_max = t("col_reference_min"), t("col_reference_max")
         c_registered = t("col_registered")
         c_corrected = t("col_corrected")
         c_review = t("col_review")
@@ -879,9 +910,6 @@ def render_mapping_tab(session, patient, patient_reports):
         badge_corrected = t("badge_corrected")
         badge_review = t("badge_review")
         unregistered_lower = {n.lower() for n in unregistered}
-
-        def _ref_text(dp) -> str:
-            return _ref_bounds(dp.ref_low, dp.ref_high) or (dp.reference_raw or "")
 
         mapping_rows = []
         for dp in dp_results:
@@ -893,10 +921,11 @@ def render_mapping_tab(session, patient, patient_reports):
                 c_original: dp.original_name or "—",
                 c_canonical: dp.canonical_name,
                 # Editable cells stay plain strings: the user may type a German
-                # decimal ('13,18') and a float column would silently drop it.
-                c_value: "" if dp.value is None else _fmt_num(dp.value),
+                # decimal ('13,18') or a qualitative result such as 'negativ'.
+                c_value: _value_text(dp),
                 c_unit: dp.unit or "",
-                c_reference: _ref_text(dp),
+                c_ref_min: _fmt_num(dp.ref_low),
+                c_ref_max: _fmt_num(dp.ref_high),
                 c_registered: badge_unregistered if dp.canonical_name.lower() in unregistered_lower else "",
                 c_corrected: badge_corrected if dp.is_corrected else "",
                 # A quarantined row (a deterministic check could not clear it) is
@@ -962,8 +991,10 @@ def render_mapping_tab(session, patient, patient_reports):
                     c_value, help=t("help_edit_value")),
                 c_unit: st.column_config.TextColumn(
                     c_unit, help=t("help_edit_unit")),
-                c_reference: st.column_config.TextColumn(
-                    c_reference, help=t("help_edit_reference")),
+                c_ref_min: st.column_config.TextColumn(
+                    c_ref_min, help=t("help_edit_reference")),
+                c_ref_max: st.column_config.TextColumn(
+                    c_ref_max, help=t("help_edit_reference")),
                 c_registered: st.column_config.TextColumn(disabled=True),
                 c_corrected: st.column_config.TextColumn(disabled=True),
                 c_review: st.column_config.TextColumn(disabled=True),
@@ -981,27 +1012,31 @@ def render_mapping_tab(session, patient, patient_reports):
             p[0] != dp.id for p, dp in zip(prev, dp_results)
         ):
             st.session_state[snap_key] = [
-                (dp.id, "" if dp.value is None else _fmt_num(dp.value),
-                 dp.unit or "", _ref_text(dp))
+                (dp.id, _value_text(dp), dp.unit or "",
+                 _fmt_num(dp.ref_low), _fmt_num(dp.ref_high))
                 for dp in dp_results
             ]
         else:
             applied = rejected = 0
             for idx, dp in enumerate(dp_results):
                 row = edited_df.iloc[idx]
-                _old_id, old_val, old_unit, old_ref = prev[idx]
+                _old_id, old_val, old_unit, old_low, old_high = prev[idx]
                 new_val = str(row[c_value] or "").strip()
                 new_unit = str(row[c_unit] or "").strip()
-                new_ref = str(row[c_reference] or "").strip()
-                if new_val == old_val and new_unit == old_unit and new_ref == old_ref:
+                new_low = str(row[c_ref_min] or "").strip()
+                new_high = str(row[c_ref_max] or "").strip()
+                if (new_val == old_val and new_unit == old_unit
+                        and new_low == old_low and new_high == old_high):
                     continue
                 kwargs = {}
                 if new_val != old_val:
                     kwargs["value"] = new_val
                 if new_unit != old_unit:
                     kwargs["unit"] = new_unit
-                if new_ref != old_ref:
-                    kwargs["ref_range"] = new_ref
+                if new_low != old_low:
+                    kwargs["ref_low"] = new_low
+                if new_high != old_high:
+                    kwargs["ref_high"] = new_high
                 outcome = update_data_point(session, dp.id, patient.id, **kwargs)
                 if outcome["status"] == "applied":
                     applied += 1

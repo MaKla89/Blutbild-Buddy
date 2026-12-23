@@ -48,7 +48,7 @@ ValueRow = namedtuple(
     "ValueRow",
     "id report_id canonical_name original_name value unit ref_low ref_high is_abnormal "
     "is_disabled column_label result_date value_raw needs_review review_reason "
-    "reference_raw reference_unit reference_status",
+    "reference_raw reference_unit reference_status qualitative_value value_kind",
 )
 # ``report_date`` is retained as the public field name for compatibility with
 # the existing Trends/Overview call sites.  It contains the effective
@@ -63,7 +63,8 @@ MappingRow = namedtuple(
     "MappingRow",
     "id report_date filename original_name canonical_name value unit ref_low ref_high "
     "is_disabled is_corrected needs_review review_reason confidence value_raw "
-    "result_date column_label reference_raw reference_unit reference_status",
+    "result_date column_label reference_raw reference_unit reference_status "
+    "qualitative_value value_kind",
 )
 # The measurements a data-point finding points at, for the Mapping tab's review
 # row: the user needs to SEE the current stored value beside the source-page
@@ -72,7 +73,7 @@ MappingRow = namedtuple(
 FindingValueRow = namedtuple(
     "FindingValueRow",
     "id canonical_name original_name value unit ref_low ref_high result_date column_label "
-    "value_raw reference_raw reference_unit reference_status",
+    "value_raw reference_raw reference_unit reference_status qualitative_value value_kind",
 )
 ReviewFindingRow = namedtuple(
     "ReviewFindingRow",
@@ -83,7 +84,8 @@ ReviewEntryRow = namedtuple(
     "id report_id filename report_date panel_type entry_uid page_idx position "
     "column_index result_date column_label original_name canonical_name value_raw "
     "value unit ref_low ref_high confidence review_status review_reason "
-    "activated_data_point_id reference_raw reference_unit reference_status findings",
+    "activated_data_point_id reference_raw reference_unit reference_status "
+    "qualitative_value value_kind findings",
 )
 
 
@@ -235,7 +237,7 @@ def _patient_values(token, patient_id: int):
                      dp.unit, dp.ref_low, dp.ref_high, dp.is_abnormal, dp.is_disabled,
                      dp.column_label, dp.result_date, dp.value_raw, dp.needs_review,
                      dp.review_reason, dp.reference_raw, dp.reference_unit,
-                     dp.reference_status)
+                     dp.reference_status, dp.qualitative_value, dp.value_kind)
             for dp in s.query(DataPoint)
             .join(Report)
             .filter(Report.patient_id == patient_id,
@@ -258,7 +260,7 @@ def _report_values(token, report_id: int, patient_id: int):
                      dp.unit, dp.ref_low, dp.ref_high, dp.is_abnormal, dp.is_disabled,
                      dp.column_label, dp.result_date, dp.value_raw, dp.needs_review,
                      dp.review_reason, dp.reference_raw, dp.reference_unit,
-                     dp.reference_status)
+                     dp.reference_status, dp.qualitative_value, dp.value_kind)
             for dp in s.query(DataPoint)
             .join(Report, DataPoint.report_id == Report.id)
             .filter(DataPoint.report_id == report_id,
@@ -408,7 +410,8 @@ def _mapping_rows(token, patient_id: int, report_id):
                     DataPoint.confidence, DataPoint.value_raw,
                     DataPoint.result_date, DataPoint.column_label,
                     DataPoint.reference_raw, DataPoint.reference_unit,
-                    DataPoint.reference_status)
+                    DataPoint.reference_status, DataPoint.qualitative_value,
+                    DataPoint.value_kind)
             .join(Report, DataPoint.report_id == Report.id)
             .filter(Report.patient_id == patient_id)
         )
@@ -487,6 +490,7 @@ def _review_entries(token, patient_id: int, report_id, status):
                 entry.ref_low, entry.ref_high, entry.confidence, entry.review_status,
                 entry.review_reason, entry.activated_data_point_id,
                 entry.reference_raw, entry.reference_unit, entry.reference_status,
+                entry.qualitative_value, entry.value_kind,
                 tuple(findings_by_entry.get(entry.id, [])),
             ))
         return rows
@@ -529,6 +533,7 @@ def _finding_data_points(token, finding_id: int, patient_id: int):
                 dp.id, dp.canonical_name, dp.original_name, dp.value, dp.unit,
                 dp.ref_low, dp.ref_high, dp.result_date, dp.column_label,
                 dp.value_raw, dp.reference_raw, dp.reference_unit, dp.reference_status,
+                dp.qualitative_value, dp.value_kind,
             ))
         return rows
 

@@ -670,6 +670,8 @@ def _snapshot_reprocess(session, patient_id: int | None) -> dict:
                 "entry_uid": dp.entry_uid,
                 "page_idx": info["page_idx"], "position": info["position"],
                 "confidence": dp.confidence, "value_raw": dp.value_raw,
+                "qualitative_value": dp.qualitative_value,
+                "value_kind": dp.value_kind,
                 "legacy_ambiguous": False,
             })
         # A legacy row is ambiguous when ANY old row has the same fallback
@@ -721,6 +723,8 @@ def _snapshot_reprocess(session, patient_id: int | None) -> dict:
                  "canonical_name": e.canonical_name, "value_raw": e.value_raw,
                  "value": e.value, "unit": e.unit, "ref_low": e.ref_low,
                  "ref_high": e.ref_high,
+                 "qualitative_value": e.qualitative_value,
+                 "value_kind": e.value_kind,
                  "reference_raw": e.reference_raw,
                  "reference_unit": e.reference_unit,
                  "reference_status": e.reference_status,
@@ -833,6 +837,9 @@ def _snapshot_reprocess(session, patient_id: int | None) -> dict:
         {"file_hash": fhash, "dp": dp,
          "fix": {"value": dp["value"], "unit": dp["unit"],
                  "ref_low": dp["ref_low"], "ref_high": dp["ref_high"],
+                 "qualitative_value": dp.get("qualitative_value"),
+                 "value_kind": dp.get("value_kind"),
+                 "value_raw": dp.get("value_raw"),
                  "reference_raw": dp.get("reference_raw"),
                  "reference_unit": dp.get("reference_unit"),
                  "reference_status": dp.get("reference_status")}}
@@ -926,6 +933,8 @@ def _restore_reports(session, before: dict, hashes: list[str]) -> int:
             new_dp = DataPoint(
                 report_id=r.id, canonical_name=dp["canonical_name"],
                 original_name=dp["original_name"], value=dp["value"],
+                qualitative_value=dp.get("qualitative_value"),
+                value_kind=dp.get("value_kind"),
                 unit=dp["unit"], ref_low=dp["ref_low"], ref_high=dp["ref_high"],
                 reference_raw=dp.get("reference_raw"),
                 reference_unit=dp.get("reference_unit"),
@@ -965,6 +974,8 @@ def _restore_reports(session, before: dict, hashes: list[str]) -> int:
                 original_name=entry.get("original_name"),
                 canonical_name=entry.get("canonical_name"),
                 value_raw=entry.get("value_raw"), value=entry.get("value"),
+                qualitative_value=entry.get("qualitative_value"),
+                value_kind=entry.get("value_kind"),
                 unit=entry.get("unit"), ref_low=entry.get("ref_low"),
                 ref_high=entry.get("ref_high"),
                 reference_raw=entry.get("reference_raw"),
@@ -1233,6 +1244,11 @@ def _reapply_corrections(session, corrected, hashes=None) -> tuple[int, int]:
             used.add(dp.id)
             fix = record["fix"] if "fix" in record else record
             dp.value = fix.get("value")
+            dp.qualitative_value = fix.get("qualitative_value")
+            dp.value_kind = fix.get("value_kind") or (
+                "qualitative" if dp.qualitative_value is not None
+                else ("numeric" if dp.value is not None else "missing"))
+            dp.value_raw = fix.get("value_raw")
             dp.unit = fix.get("unit")
             dp.ref_low = fix.get("ref_low")
             dp.ref_high = fix.get("ref_high")
@@ -1403,7 +1419,8 @@ def _reapply_review_decisions(session, before: dict, hashes: list[str]) -> tuple
                 # a fresh LLM value must not overwrite a confirmed/corrected
                 # medical value merely because reprocess was requested.
                 for field in ("value_raw", "value", "unit", "ref_low",
-                              "ref_high", "reference_raw", "reference_unit",
+                              "ref_high", "qualitative_value", "value_kind",
+                              "reference_raw", "reference_unit",
                               "reference_status", "confidence"):
                     setattr(new, field, old.get(field))
                 new.review_status = "pending"

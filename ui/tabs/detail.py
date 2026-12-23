@@ -117,6 +117,13 @@ def render_detail_tab(session, patient, patient_reports):
                 if dp.needs_review:
                     status = "⏳"
                     marker_name = f"⏳ {dp.canonical_name}"
+                elif dp.qualitative_value and dp.reference_status != "qualitative":
+                    # Without a qualitative reference there is no safe
+                    # normal/abnormal comparison; do not show a green badge.
+                    status = "ℹ️"
+                    marker_name = (
+                        f"⛔ {dp.canonical_name}" if dp.is_disabled else dp.canonical_name
+                    )
                 else:
                     status = "🟢" if not dp.is_abnormal else "🔴"
                     marker_name = (
@@ -127,7 +134,10 @@ def render_detail_tab(session, patient, patient_reports):
                 elif dp.value_raw:
                     # Comparison/malformed readings are quarantined with a
                     # NULL numeric value; show the reading that needs review.
+                    # Qualitative readings use the same verbatim text.
                     value_str = dp.value_raw
+                elif dp.qualitative_value:
+                    value_str = dp.qualitative_value
                 else:
                     value_str = "—"
                 original = (

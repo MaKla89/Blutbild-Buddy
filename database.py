@@ -16,7 +16,11 @@ from sqlalchemy.orm import (
 from sqlalchemy.exc import IntegrityError
 
 import config as _config
-from schemas import parse_number, parse_range_parts
+from schemas import (
+    canonical_qualitative_value, parse_measurement_result, parse_number,
+    qualitative_result_is_abnormal,
+    parse_range_parts,
+)
 
 _logger = logging.getLogger(__name__)
 
@@ -264,6 +268,13 @@ class DataPoint(Base):
     # scan shows beside the parsed number — and so a malformed reading stays
     # recoverable after the row is re-saved.
     value_raw = Column(String(120), nullable=True)
+    # Canonical qualitative result (for example "positive" or "negative").
+    # value remains NULL for this representation; value_raw keeps the verbatim
+    # printed/entered text for audit and review.
+    qualitative_value = Column(String(120), nullable=True)
+    # numeric | qualitative | missing | invalid. NULL on legacy rows is
+    # backfilled once; numeric queries can continue to use value IS NOT NULL.
+    value_kind = Column(String(20), nullable=True)
     # Printed reference metadata is kept separately from the numeric bounds:
     # bounds may be converted to the measurement unit, while these fields retain
     # exactly what the report said (including qualitative/unparseable text).
@@ -623,6 +634,9 @@ class ExtractionEntry(Base):
     # Raw reading exactly as printed + the parsed values.
     value_raw = Column(String(120), nullable=True)
     value = Column(Float, nullable=True)
+    # Canonical qualitative result and explicit state for staged review.
+    qualitative_value = Column(String(120), nullable=True)
+    value_kind = Column(String(20), nullable=True)
     unit = Column(String(100), nullable=True)
     ref_low = Column(Float, nullable=True)
     ref_high = Column(Float, nullable=True)
@@ -735,6 +749,7 @@ def init_db():
     # This migration uses raw SQL only and runs before any ORM backfill: old
     # databases do not yet have these columns, while the models do.
     _migrate_reference_metadata(engine)
+    _migrate_qualitative_results(engine)
     _migrate_risk_flags_explanation(engine)
     _migrate_risk_flags_criticality_score(engine)
     _migrate_risk_flags_rank(engine)
@@ -762,9 +777,68 @@ def init_db():
     _migrate_biomarker_explanations(engine)
     _migrate_data_point_review(engine)
     _migrate_extraction_entries(engine)
+    _backfill_qualitative_results()
     # Invalidate the registry cache — init_db() may have pointed the engine
     # at a different DB file (tests create several temp DBs per process).
     _registry_cache_invalidate()
+
+
+def _migrate_qualitative_results(engine):
+    """Add qualitative result columns to databases created by older versions.
+
+    This runs with raw SQL before ORM backfills because the mapped models now
+    contain the columns.  Fresh databases already have them through
+    ``Base.metadata.create_all``; an extraction_entries table created later by
+    its own migration also contains them.
+    """
+    inspector = inspect(engine)
+    tables = set(inspector.get_table_names())
+    with engine.connect() as conn:
+        for table in ("data_points", "extraction_entries"):
+            if table not in tables:
+                continue
+            columns = {c["name"] for c in inspector.get_columns(table)}
+            if "qualitative_value" not in columns:
+                conn.execute(text(
+                    f"ALTER TABLE {table} ADD COLUMN qualitative_value VARCHAR(120)"))
+            if "value_kind" not in columns:
+                conn.execute(text(
+                    f"ALTER TABLE {table} ADD COLUMN value_kind VARCHAR(20)"))
+        conn.commit()
+
+
+def _backfill_qualitative_results():
+    """Derive result state for legacy rows without changing their raw text."""
+    session = _get_session_local()()
+    try:
+        for model in (DataPoint, ExtractionEntry):
+            for row in session.query(model).all():
+                if row.value is not None:
+                    if row.value_kind != "numeric" or row.qualitative_value is not None:
+                        row.value_kind = "numeric"
+                        row.qualitative_value = None
+                    continue
+                if row.value_kind not in (None, "qualitative", "invalid", "missing"):
+                    continue
+                parsed = parse_measurement_result(
+                    row.value_raw, allow_free_form=True)
+                if parsed["value_kind"] == "qualitative":
+                    row.qualitative_value = parsed["qualitative_value"]
+                    row.value_kind = "qualitative"
+                elif parsed["value_kind"] == "missing":
+                    row.qualitative_value = None
+                    row.value_kind = "missing"
+                elif row.value_kind is None:
+                    # A numeric-looking raw cell with no numeric value is not
+                    # silently promoted to a measurement; retain invalid state.
+                    row.value_kind = "invalid" if row.value_raw else "missing"
+                    row.qualitative_value = None
+        session.commit()
+    except Exception:
+        session.rollback()
+        _logger.exception("Could not backfill qualitative measurement state")
+    finally:
+        session.close()
 
 
 def _migrate_reference_metadata(engine):
@@ -1062,6 +1136,8 @@ def backfill_extraction_entries(session: SASession, patient_id: int | None = Non
             canonical_name=dp.canonical_name,
             value_raw=dp.value_raw,
             value=dp.value,
+            qualitative_value=dp.qualitative_value,
+            value_kind=dp.value_kind,
             unit=dp.unit,
             ref_low=dp.ref_low,
             ref_high=dp.ref_high,
@@ -1675,38 +1751,64 @@ _UNSET = object()
 
 
 def _parse_single_value(text, unit=None):
-    """Parse one measurement cell into a float. Returns (value, error).
+    """Parse a numeric cell for legacy callers. Returns (value, error).
 
-    Accepts a number or a numeric string with either decimal separator (German
-    reports print '13,18'). An empty cell is a legitimate clear — a qualitative
-    result has no number. A range-shaped cell ('13,18-14,81') is REJECTED: that
-    is the value/reference column mix-up the extractor guards flag, and silently
-    taking its first bound would bake the misread back into the data. The user
-    belongs in the reference-range field instead.
+    Qualitative cells are deliberately not returned as numbers. The full
+    result parser is used by measurement edit APIs, which can store them in
+    ``qualitative_value`` instead of rejecting them.
     """
+    parsed = parse_measurement_result(text, unit)
+    if parsed["error"]:
+        return None, parsed["error"]
+    if parsed["value_kind"] == "numeric":
+        return parsed["value"], None
+    if parsed["value_kind"] == "missing":
+        return None, None
+    return None, "not_a_number"
+
+
+def _parse_result_for_edit(text, unit, registry=None, canonical_name=None):
+    """Parse a manual result, including registry-declared qualitative values."""
+    allowed = None
+    if registry and canonical_name:
+        info = registry.get(canonical_name) or {}
+        allowed = info.get("qualitative_values")
+    return parse_measurement_result(
+        text, unit, allowed_qualitative=allowed)
+
+
+def _parse_reference_bound(text, unit=None):
+    """Parse one Min/Max cell; blank clears that bound."""
     if text is None:
         return None, None
-    if isinstance(text, (int, float)) and not isinstance(text, bool):
-        return float(text), None
-    s = str(text).strip()
-    if not s or s in ("—", "-", "–", "n.a", "n.n"):
-        return None, None
-    # A range-shaped cell ('13,18-14,81', '< 5.2') is the value/reference column
-    # mix-up the extractor guards flag. Reject rather than silently take the
-    # first bound, which would bake the misread back into the measurement.
-    if re.match(r"^[<>]?\s*[\d.,]+\s*[\u2013\u2014~-]\s*[\d.,]+", s):
-        return None, "range_not_a_value"
-    num = s.replace(" ", "")
-    # Keep only the leading numeric run so a stray unit typed into the value
-    # cell ('13.18 mg/l') still parses — the unit has its own field. The run is
-    # read German-aware ('1.234,5', '250.000') like an extracted value.
-    m = re.match(r"^[-+]?\d[\d.,]*", num)
-    if not m:
+    if isinstance(text, bool):
         return None, "not_a_number"
-    parsed = parse_number(m.group(0).rstrip(".,"), unit)
+    if isinstance(text, (int, float)):
+        return float(text), None
+    raw = str(text).strip()
+    if not raw or raw in {"—", "-", "–", "n.a", "n.a.", "n.n"}:
+        return None, None
+    if re.match(r"^[<>≤≥]", raw) or re.match(
+            r"^[\d.,]+\s*[\u2013\u2014~-]\s*[\d.,]+", raw):
+        return None, "range_not_a_bound"
+    parsed = parse_number(raw, unit)
     if parsed is None:
         return None, "not_a_number"
     return parsed, None
+
+
+def _format_reference_bounds(low, high):
+    """Canonical text for a manually entered pair of numeric bounds."""
+    def fmt(value):
+        number = float(value)
+        return str(int(number)) if number.is_integer() else str(number)
+    if low is not None and high is not None:
+        return f"{fmt(low)}–{fmt(high)}"
+    if high is not None:
+        return f"< {fmt(high)}"
+    if low is not None:
+        return f"> {fmt(low)}"
+    return None
 
 
 def _set_dp_unit(dp: DataPoint, new_unit: str, *,
@@ -1744,11 +1846,13 @@ def _set_dp_unit(dp: DataPoint, new_unit: str, *,
         _recompute_abnormal(dp)
         return True
     if convert_value and dp.value is None:
-        # Nothing numeric to convert; relabelling a qualitative row is harmless
-        # and is what the user asked for.
-        dp.unit = new_unit
-        _recompute_abnormal(dp)
-        return True
+        # A qualitative value itself has nothing to convert. Relabelling is
+        # harmless only when there is no numeric range left to convert; a
+        # qualitative result can still carry numeric reference bounds.
+        if not convert_range or (dp.ref_low is None and dp.ref_high is None):
+            dp.unit = new_unit
+            _recompute_abnormal(dp)
+            return True
     # A genuine unit change. Before converting, check whether the stored value
     # is even PLAUSIBLE under the old unit: if it is wildly off the marker's
     # registry range under the old unit but lands in range under the new one,
@@ -1799,8 +1903,10 @@ def _set_dp_unit(dp: DataPoint, new_unit: str, *,
 
 
 def update_data_point(session: SASession, dp_id: int, patient_id: int, *,
-                      value=_UNSET, unit=_UNSET, ref_range=_UNSET) -> dict:
-    """Hand-correct ONE measurement: its value, unit and/or reference range.
+                      value=_UNSET, unit=_UNSET, ref_range=_UNSET,
+                      ref_low=_UNSET, ref_high=_UNSET,
+                      qualitative_value=_UNSET) -> dict:
+    """Hand-correct ONE measurement: its result, unit and/or reference range.
 
     The manual counterpart to accepting an LLM finding — same effect on the row,
     but the user supplies the correct number instead of the model. Deliberately
@@ -1832,6 +1938,7 @@ def update_data_point(session: SASession, dp_id: int, patient_id: int, *,
                 "changed": []}
 
     changed: list[str] = []
+    registry = get_registry(session)
 
     # Validate EVERY field before touching the row. A rejected field returns
     # "skipped", but an earlier field's mutation (a unit conversion rewrites
@@ -1847,7 +1954,7 @@ def update_data_point(session: SASession, dp_id: int, patient_id: int, *,
                 return {"status": "skipped",
                         "detail": f"'{raw_unit.strip()}' is not a unit", "changed": changed}
             new_unit = _config.canonicalize_unit(dp.canonical_name, cleaned,
-                                                 registry=get_registry(session))
+                                                 registry=registry)
         else:
             new_unit = None
 
@@ -1861,50 +1968,110 @@ def update_data_point(session: SASession, dp_id: int, patient_id: int, *,
     new_reference_raw = dp.reference_raw
     new_reference_unit = dp.reference_unit
     new_reference_status = dp.reference_status
-    if ref_range is not _UNSET:
+    separate_bounds = ref_low is not _UNSET or ref_high is not _UNSET
+    if separate_bounds and ref_range is not _UNSET:
+        return {"status": "skipped",
+                "detail": "supply either ref_range or separate ref bounds, not both",
+                "changed": changed}
+    if separate_bounds:
+        low, high = dp.ref_low, dp.ref_high
+        if ref_low is not _UNSET:
+            low, err = _parse_reference_bound(ref_low, target_unit)
+            if err:
+                return {"status": "skipped",
+                        "detail": f"invalid reference minimum: {ref_low}", "changed": changed}
+        if ref_high is not _UNSET:
+            high, err = _parse_reference_bound(ref_high, target_unit)
+            if err:
+                return {"status": "skipped",
+                        "detail": f"invalid reference maximum: {ref_high}", "changed": changed}
+        new_range = (low, high)
+        new_reference_raw = _format_reference_bounds(low, high)
+        new_reference_unit = None
+        new_reference_status = "missing" if low is None and high is None else "numeric"
+    elif ref_range is not _UNSET:
         low = high = None
         new_reference_raw = None
         new_reference_unit = None
         new_reference_status = "missing" if ref_range is None else "numeric"
         if isinstance(ref_range, (tuple, list)):
-            low, high = (list(ref_range) + [None, None])[:2]
+            raw_low, raw_high = (list(ref_range) + [None, None])[:2]
+            low, err_low = _parse_reference_bound(raw_low, target_unit)
+            high, err_high = _parse_reference_bound(raw_high, target_unit)
+            if err_low or err_high:
+                return {"status": "skipped",
+                        "detail": "reference bounds must be numbers", "changed": changed}
+            new_reference_raw = _format_reference_bounds(low, high)
+            new_reference_status = "missing" if low is None and high is None else "numeric"
         else:
             raw = "" if ref_range is None else str(ref_range)
             if raw.strip():
-                low, high, range_unit = _parse_ref_range(raw, target_unit)
-                if low is None and high is None:
-                    return {"status": "skipped",
-                            "detail": f"could not read a range from '{raw.strip()}'",
-                            "changed": changed}
-                new_reference_raw = raw
-                new_reference_unit = range_unit
-                if range_unit:
-                    if not target_unit:
+                qualitative_ref = parse_measurement_result(raw)
+                if qualitative_ref["value_kind"] == "qualitative":
+                    new_reference_raw = raw
+                    new_reference_status = "qualitative"
+                else:
+                    low, high, range_unit = _parse_ref_range(raw, target_unit)
+                    if low is None and high is None:
                         return {"status": "skipped",
-                                "detail": ("the range names a unit but the measurement "
-                                           "has no unit; supply the unit explicitly"),
+                                "detail": f"could not read a range from '{raw.strip()}'",
                                 "changed": changed}
-                    if normalize_unit(range_unit) != normalize_unit(target_unit) \
-                            and not _config._units_equivalent(range_unit, target_unit):
-                        converted_low, converted_high = _config._convert_ref_range(
-                            dp.canonical_name, low, high, range_unit, target_unit)
-                        if converted_low is None and converted_high is None:
+                    new_reference_raw = raw
+                    new_reference_unit = range_unit
+                    if range_unit:
+                        if not target_unit:
                             return {"status": "skipped",
-                                    "detail": (f"cannot convert the reference range from "
-                                               f"'{range_unit}' to '{target_unit}'"),
+                                    "detail": ("the range names a unit but the measurement "
+                                               "has no unit; supply the unit explicitly"),
                                     "changed": changed}
-                        low, high = converted_low, converted_high
+                        if normalize_unit(range_unit) != normalize_unit(target_unit) \
+                                and not _config._units_equivalent(range_unit, target_unit):
+                            converted_low, converted_high = _config._convert_ref_range(
+                                dp.canonical_name, low, high, range_unit, target_unit)
+                            if converted_low is None and converted_high is None:
+                                return {"status": "skipped",
+                                        "detail": (f"cannot convert the reference range from "
+                                                   f"'{range_unit}' to '{target_unit}'"),
+                                        "changed": changed}
+                            low, high = converted_low, converted_high
         new_range = (low, high)
 
     new_value = _UNSET
-    if value is not _UNSET:
-        parsed, err = _parse_single_value(value, target_unit)
-        if err:
+    new_qualitative_value = _UNSET
+    new_value_kind = _UNSET
+    new_value_raw = _UNSET
+    if value is not _UNSET and qualitative_value is not _UNSET:
+        return {"status": "skipped",
+                "detail": "supply either value or qualitative_value, not both",
+                "changed": changed}
+    if qualitative_value is not _UNSET:
+        parsed = _parse_result_for_edit(
+            qualitative_value, target_unit, registry, dp.canonical_name)
+        if parsed["error"] or parsed["value_kind"] == "numeric":
+            return {"status": "skipped",
+                    "detail": "qualitative_value must be a qualitative result",
+                    "changed": changed}
+        new_value = parsed["value"]
+        new_qualitative_value = parsed["qualitative_value"]
+        new_value_kind = parsed["value_kind"]
+        new_value_raw = parsed["value_raw"]
+    elif value is not _UNSET:
+        parsed = _parse_result_for_edit(
+            value, target_unit, registry, dp.canonical_name)
+        if parsed["error"]:
             return {"status": "skipped",
                     "detail": ("a range belongs in the reference field, not the value"
-                               if err == "range_not_a_value" else "value is not a number"),
+                               if parsed["error"] == "range_not_a_value"
+                               else "value is not a number or known qualitative result"),
                     "changed": changed}
-        new_value = parsed
+        new_value = parsed["value"]
+        new_qualitative_value = parsed["qualitative_value"]
+        new_value_kind = parsed["value_kind"]
+        # Preserve the existing no-op behavior for a clean numeric edit. When
+        # the numeric value changes, retain the exact newly entered text.
+        new_value_raw = (parsed["value_raw"]
+                         if parsed["value_kind"] != "numeric" or dp.value != parsed["value"]
+                         else dp.value_raw)
 
     # Use a transient probe for the unit conversion. Explicit range cells are
     # already in the target unit, so the old stored range is excluded from the
@@ -1955,8 +2122,19 @@ def update_data_point(session: SASession, dp_id: int, patient_id: int, *,
             changed.append("ref_range")
 
     if new_value is not _UNSET:
-        if dp.value != new_value:
+        old_value_kind = dp.value_kind or (
+            "numeric" if dp.value is not None else "missing")
+        result_changed = (
+            dp.value != new_value
+            or dp.qualitative_value != new_qualitative_value
+            or old_value_kind != new_value_kind
+            or dp.value_raw != new_value_raw
+        )
+        if result_changed:
             dp.value = new_value
+            dp.qualitative_value = new_qualitative_value
+            dp.value_kind = new_value_kind
+            dp.value_raw = new_value_raw
             changed.append("value")
 
     if not changed:
@@ -2136,17 +2314,12 @@ def _dismiss_entry_findings(session: SASession, entry: ExtractionEntry, dp) -> i
 
 
 def _review_corrected_values(session: SASession, entry: ExtractionEntry,
-                             value, unit, ref_range):
-    """Validate a review correction with the same semantics as the editor.
+                             value, unit, ref_range, ref_low=_UNSET,
+                             ref_high=_UNSET, qualitative_value=_UNSET):
+    """Validate a staged correction using the active editor's semantics.
 
-    Explicit value/range cells are interpreted in the requested target unit,
-    including when a unit edit is submitted at the same time.  A unit-qualified
-    range is converted into that target unit (or rejected when the conversion
-    is unsupported).  A transient DataPoint lets unit changes use
-    ``_set_dp_unit`` without mutating the entry or an active row before every
-    field has passed validation.  Returns
-    ((value, unit, low, high, reference_raw, reference_unit, reference_status),
-    error); on error nothing on the entry is touched.
+    Returns the complete replacement measurement fields and an error. No
+    entry or active DataPoint is mutated until every supplied field validates.
     """
     probe = DataPoint(
         canonical_name=entry.canonical_name or entry.original_name or "",
@@ -2155,6 +2328,7 @@ def _review_corrected_values(session: SASession, entry: ExtractionEntry,
         ref_low=entry.ref_low,
         ref_high=entry.ref_high,
     )
+    registry = get_registry(session)
 
     new_unit = _UNSET
     if unit is not _UNSET:
@@ -2164,56 +2338,101 @@ def _review_corrected_values(session: SASession, entry: ExtractionEntry,
             if cleaned is None:
                 return None, f"'{raw_unit.strip()}' is not a unit"
             new_unit = _config.canonicalize_unit(
-                probe.canonical_name, cleaned, registry=get_registry(session))
+                probe.canonical_name, cleaned, registry=registry)
         else:
             new_unit = None
 
-    # Parse explicit cells in the requested target unit, not in whichever unit
-    # happens to be stored after the unit conversion below.
     target_unit = probe.unit if new_unit is _UNSET else new_unit
     new_range = _UNSET
     new_reference_raw = entry.reference_raw
     new_reference_unit = entry.reference_unit
     new_reference_status = entry.reference_status
-    if ref_range is not _UNSET:
+    separate_bounds = ref_low is not _UNSET or ref_high is not _UNSET
+    if separate_bounds and ref_range is not _UNSET:
+        return None, "supply either ref_range or separate ref bounds, not both"
+    if separate_bounds:
+        low, high = entry.ref_low, entry.ref_high
+        if ref_low is not _UNSET:
+            low, err = _parse_reference_bound(ref_low, target_unit)
+            if err:
+                return None, f"invalid reference minimum: {ref_low}"
+        if ref_high is not _UNSET:
+            high, err = _parse_reference_bound(ref_high, target_unit)
+            if err:
+                return None, f"invalid reference maximum: {ref_high}"
+        new_range = (low, high)
+        new_reference_raw = _format_reference_bounds(low, high)
+        new_reference_unit = None
+        new_reference_status = "missing" if low is None and high is None else "numeric"
+    elif ref_range is not _UNSET:
         low = high = None
         new_reference_raw = None
         new_reference_unit = None
         new_reference_status = "missing" if ref_range is None else "numeric"
         if isinstance(ref_range, (tuple, list)):
-            low, high = (list(ref_range) + [None, None])[:2]
+            raw_low, raw_high = (list(ref_range) + [None, None])[:2]
+            low, err_low = _parse_reference_bound(raw_low, target_unit)
+            high, err_high = _parse_reference_bound(raw_high, target_unit)
+            if err_low or err_high:
+                return None, "reference bounds must be numbers"
+            new_reference_raw = _format_reference_bounds(low, high)
+            new_reference_status = "missing" if low is None and high is None else "numeric"
         else:
             raw = "" if ref_range is None else str(ref_range)
             if raw.strip():
-                low, high, range_unit = _parse_ref_range(raw, target_unit)
-                if low is None and high is None:
-                    return None, f"could not read a range from '{raw.strip()}'"
-                new_reference_raw = raw
-                new_reference_unit = range_unit
-                if range_unit:
-                    if not target_unit:
-                        return None, ("the range names a unit but the measurement "
-                                      "has no unit; supply the unit explicitly")
-                    if normalize_unit(range_unit) != normalize_unit(target_unit) \
-                            and not _config._units_equivalent(range_unit, target_unit):
-                        converted_low, converted_high = _config._convert_ref_range(
-                            probe.canonical_name, low, high, range_unit, target_unit)
-                        if converted_low is None and converted_high is None:
-                            return None, (f"cannot convert the reference range from "
-                                          f"'{range_unit}' to '{target_unit}'")
-                        low, high = converted_low, converted_high
+                qualitative_ref = parse_measurement_result(raw)
+                if qualitative_ref["value_kind"] == "qualitative":
+                    new_reference_raw = raw
+                    new_reference_status = "qualitative"
+                else:
+                    low, high, range_unit = _parse_ref_range(raw, target_unit)
+                    if low is None and high is None:
+                        return None, f"could not read a range from '{raw.strip()}'"
+                    new_reference_raw = raw
+                    new_reference_unit = range_unit
+                    if range_unit:
+                        if not target_unit:
+                            return None, ("the range names a unit but the measurement "
+                                          "has no unit; supply the unit explicitly")
+                        if normalize_unit(range_unit) != normalize_unit(target_unit) \
+                                and not _config._units_equivalent(range_unit, target_unit):
+                            converted_low, converted_high = _config._convert_ref_range(
+                                probe.canonical_name, low, high, range_unit, target_unit)
+                            if converted_low is None and converted_high is None:
+                                return None, (f"cannot convert the reference range from "
+                                              f"'{range_unit}' to '{target_unit}'")
+                            low, high = converted_low, converted_high
         new_range = (low, high)
 
     new_value = _UNSET
-    if value is not _UNSET:
-        parsed, err = _parse_single_value(value, target_unit)
-        if err:
+    new_qualitative_value = _UNSET
+    new_value_kind = _UNSET
+    new_value_raw = _UNSET
+    if value is not _UNSET and qualitative_value is not _UNSET:
+        return None, "supply either value or qualitative_value, not both"
+    if qualitative_value is not _UNSET:
+        parsed = _parse_result_for_edit(
+            qualitative_value, target_unit, registry, probe.canonical_name)
+        if parsed["error"] or parsed["value_kind"] == "numeric":
+            return None, "qualitative_value must be a qualitative result"
+        new_value = parsed["value"]
+        new_qualitative_value = parsed["qualitative_value"]
+        new_value_kind = parsed["value_kind"]
+        new_value_raw = parsed["value_raw"]
+    elif value is not _UNSET:
+        parsed = _parse_result_for_edit(
+            value, target_unit, registry, probe.canonical_name)
+        if parsed["error"]:
             return None, ("a range belongs in the reference field, not the value"
-                          if err == "range_not_a_value" else "value is not a number")
-        new_value = parsed
+                          if parsed["error"] == "range_not_a_value"
+                          else "value is not a number or known qualitative result")
+        new_value = parsed["value"]
+        new_qualitative_value = parsed["qualitative_value"]
+        new_value_kind = parsed["value_kind"]
+        new_value_raw = (parsed["value_raw"]
+                         if parsed["value_kind"] != "numeric" or entry.value != parsed["value"]
+                         else entry.value_raw)
 
-    # Only now convert the stored probe.  An explicitly supplied range is
-    # already in the target unit and must not be converted a second time.
     if new_range is not _UNSET:
         probe.ref_low = probe.ref_high = None
     if new_unit is not _UNSET:
@@ -2233,13 +2452,22 @@ def _review_corrected_values(session: SASession, entry: ExtractionEntry,
     if new_range is not _UNSET:
         probe.ref_low = float(new_range[0]) if new_range[0] is not None else None
         probe.ref_high = float(new_range[1]) if new_range[1] is not None else None
+    result_kind = (new_value_kind if new_value_kind is not _UNSET
+                   else entry.value_kind or (
+                       "qualitative" if entry.qualitative_value
+                       else ("numeric" if probe.value is not None else "missing")))
+    result_qualitative = (new_qualitative_value if new_qualitative_value is not _UNSET
+                          else entry.qualitative_value)
+    result_raw = new_value_raw if new_value_raw is not _UNSET else entry.value_raw
     return (probe.value, probe.unit, probe.ref_low, probe.ref_high,
-            new_reference_raw, new_reference_unit, new_reference_status), None
+            new_reference_raw, new_reference_unit, new_reference_status,
+            result_qualitative, result_kind, result_raw), None
 
 
 def _apply_review_decision(session: SASession, entry_id: int, patient_id: int,
                            action: str, value=_UNSET, unit=_UNSET,
-                           ref_range=_UNSET) -> dict:
+                           ref_range=_UNSET, ref_low=_UNSET, ref_high=_UNSET,
+                           qualitative_value=_UNSET) -> dict:
     """Apply one review verdict without committing (shared by single + bulk)."""
     entry = _owned_extraction_entry(session, entry_id, patient_id)
     if entry is None:
@@ -2261,7 +2489,9 @@ def _apply_review_decision(session: SASession, entry_id: int, patient_id: int,
     corrected_values = None
     if action == "correct":
         corrected_values, error = _review_corrected_values(
-            session, entry, value, unit, ref_range)
+            session, entry, value, unit, ref_range,
+            ref_low=ref_low, ref_high=ref_high,
+            qualitative_value=qualitative_value)
         if error:
             return {"status": "skipped", "detail": error,
                     "entry_id": entry.id, "data_point_id": None}
@@ -2291,6 +2521,8 @@ def _apply_review_decision(session: SASession, entry_id: int, patient_id: int,
             dp.column_label = entry.column_label
             dp.confidence = entry.confidence
             dp.value_raw = entry.value_raw
+            dp.qualitative_value = entry.qualitative_value
+            dp.value_kind = entry.value_kind
             dp.is_disabled = True
             dp.needs_review = True
             dp.review_reason = entry.review_reason or "rejected"
@@ -2304,10 +2536,8 @@ def _apply_review_decision(session: SASession, entry_id: int, patient_id: int,
 
     if corrected_values is not None:
         (entry.value, entry.unit, entry.ref_low, entry.ref_high,
-         entry.reference_raw, entry.reference_unit,
-         entry.reference_status) = corrected_values
-        if value is not _UNSET:
-            entry.value_raw = None if value is None else str(value)
+         entry.reference_raw, entry.reference_unit, entry.reference_status,
+         entry.qualitative_value, entry.value_kind, entry.value_raw) = corrected_values
 
     if dp is None:
         dp = DataPoint(
@@ -2326,6 +2556,8 @@ def _apply_review_decision(session: SASession, entry_id: int, patient_id: int,
             entry_uid=entry.entry_uid,
             confidence=entry.confidence,
             value_raw=entry.value_raw,
+            qualitative_value=entry.qualitative_value,
+            value_kind=entry.value_kind,
             is_corrected=(action == "correct"),
         )
         session.add(dp)
@@ -2346,6 +2578,8 @@ def _apply_review_decision(session: SASession, entry_id: int, patient_id: int,
         dp.column_label = entry.column_label
         dp.confidence = entry.confidence
         dp.value_raw = entry.value_raw
+        dp.qualitative_value = entry.qualitative_value
+        dp.value_kind = entry.value_kind
         dp.is_disabled = False
         dp.needs_review = False
         dp.review_reason = None
@@ -2365,7 +2599,8 @@ def _apply_review_decision(session: SASession, entry_id: int, patient_id: int,
 
 def review_extraction_entry(session: SASession, entry_id: int, patient_id: int,
                             action: str, *, value=_UNSET, unit=_UNSET,
-                            ref_range=_UNSET) -> dict:
+                            ref_range=_UNSET, ref_low=_UNSET, ref_high=_UNSET,
+                            qualitative_value=_UNSET) -> dict:
     """Confirm, correct or reject one patient-owned staging entry.
 
     Confirmation creates (or reactivates) exactly one DataPoint, recomputes its
@@ -2374,7 +2609,9 @@ def review_extraction_entry(session: SASession, entry_id: int, patient_id: int,
     """
     result = _apply_review_decision(
         session, entry_id, patient_id, action,
-        value=value, unit=unit, ref_range=ref_range)
+        value=value, unit=unit, ref_range=ref_range,
+        ref_low=ref_low, ref_high=ref_high,
+        qualitative_value=qualitative_value)
     if result["status"] == "applied":
         session.commit()
     return result
@@ -4854,15 +5091,19 @@ def clear_resolved_data_quality_findings(session: SASession, patient_id: int | N
 
 
 def _recompute_abnormal(dp: DataPoint) -> None:
-    """Recompute is_abnormal from value + bounds (one-sided ranges aware).
+    """Recompute is_abnormal from the stored result and its reference.
 
-    Mirrors the extractor's ``_is_value_abnormal``: with no number or no bound
-    nothing can be flagged, so the flag is CLEARED rather than left as it was.
-    A manual edit that clears a value (or its range) must not keep a red badge
-    on a cell that no longer holds an abnormal measurement — the early-return
-    this replaces used to strand ``is_abnormal=True`` on an emptied cell.
+    Numeric rows use the existing one-sided bounds. Qualitative rows are only
+    comparable when the printed reference is qualitative too; otherwise the
+    flag is cleared instead of inventing a normal/abnormal judgement.
     """
-    if dp.value is None or (dp.ref_low is None and dp.ref_high is None):
+    if dp.value is None:
+        dp.is_abnormal = bool(
+            dp.qualitative_value
+            and qualitative_result_is_abnormal(dp.qualitative_value, dp.reference_raw)
+        )
+        return
+    if dp.ref_low is None and dp.ref_high is None:
         dp.is_abnormal = False
         return
     below = dp.ref_low is not None and dp.value < dp.ref_low

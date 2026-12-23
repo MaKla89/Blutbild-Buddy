@@ -50,15 +50,13 @@ def collect_chat_measurements(session, patient_id, start_date=None, end_date=Non
     EVERY non-disabled measurement in the window — the whole point is that
     the model can answer arbitrary questions about any value.
 
-    Returns ``(report_date, canonical_name, value, unit, ref_low, ref_high,
-    is_abnormal)`` tuples — the same shape the summary pipeline uses —
-    oldest first. Excluded on purpose:
-      - disabled values (``is_disabled``, same rule as every chart/analysis),
-      - null-valued qualitative entries (``value IS NULL`` — "negativ" etc.
-        carry no number the model could reason about),
-      - measurements with no timestamp at all (no result date and no report
-        date to place them in the window),
-      - anything outside the selected date range.
+    Numeric rows keep the established seven-field tuple
+    ``(report_date, canonical_name, value, unit, ref_low, ref_high,
+    is_abnormal)``. Qualitative rows append ``qualitative_value`` and
+    ``reference_raw`` so the LLM receives the actual reading and its printed
+    reference instead of a fabricated number. Rows are oldest first. Excluded
+    on purpose: disabled/quarantined values, undated rows, and rows outside the
+    selected window.
     """
     measured = measurement_date()
     query = (
@@ -66,7 +64,7 @@ def collect_chat_measurements(session, patient_id, start_date=None, end_date=Non
         .join(Report)
         .filter(
             Report.patient_id == patient_id,
-            DataPoint.value.isnot(None),
+            (DataPoint.value.isnot(None)) | (DataPoint.qualitative_value.isnot(None)),
             DataPoint.is_disabled == False,  # noqa: E712
             DataPoint.needs_review == False,  # noqa: E712
             measured.isnot(None),
@@ -77,10 +75,20 @@ def collect_chat_measurements(session, patient_id, start_date=None, end_date=Non
     if end_date is not None:
         query = query.filter(measured <= end_date)
     rows = query.order_by(measured, DataPoint.id).all()
-    return [
-        (rd, dp.canonical_name, dp.value, dp.unit, dp.ref_low, dp.ref_high, dp.is_abnormal)
-        for dp, rd in rows
-    ]
+    result = []
+    for dp, rd in rows:
+        if dp.value is not None:
+            result.append((
+                rd, dp.canonical_name, dp.value, dp.unit,
+                dp.ref_low, dp.ref_high, dp.is_abnormal,
+            ))
+        else:
+            result.append((
+                rd, dp.canonical_name, dp.value_raw or dp.qualitative_value,
+                dp.unit, dp.ref_low, dp.ref_high, dp.is_abnormal,
+                dp.qualitative_value, dp.reference_raw,
+            ))
+    return result
 
 
 def collect_chat_artifacts(session, patient_id, start_date=None, end_date=None):
@@ -119,16 +127,20 @@ def format_chat_data_context(patient, measurements, lang, range_label="", artifa
 
     # ── Measurements grouped per biomarker (chronological) ─────────────────
     groups: dict[tuple[str, str], list] = {}
-    for rdate, cname, value, unit, ref_low, ref_high, is_abn in measurements:
+    for row in measurements:
+        rdate, cname, value, unit, ref_low, ref_high, is_abn = row[:7]
+        qualitative_value = row[7] if len(row) > 7 else None
+        reference_raw = row[8] if len(row) > 8 else None
         groups.setdefault((cname, unit or ""), []).append(
-            (rdate, value, unit, ref_low, ref_high, is_abn)
+            (rdate, value, unit, ref_low, ref_high, is_abn,
+             qualitative_value, reference_raw)
         )
     blocks = []
     for key in sorted(groups):
         cname, unit = key
         series = sorted(groups[key], key=lambda r: r[0] or datetime.min)
         lines = []
-        for rdate, value, u, ref_low, ref_high, is_abn in series:
+        for rdate, value, u, ref_low, ref_high, is_abn, qualitative, reference_raw in series:
             date_str = rdate.strftime("%d.%m.%Y") if rdate else "?"
             if ref_low is not None and ref_high is not None:
                 ref_str = f" (Ref: {ref_low}-{ref_high} {u or ''})".rstrip()
@@ -136,10 +148,13 @@ def format_chat_data_context(patient, measurements, lang, range_label="", artifa
                 ref_str = f" (Ref: < {ref_high} {u or ''})".rstrip()
             elif ref_low is not None:
                 ref_str = f" (Ref: > {ref_low} {u or ''})".rstrip()
+            elif qualitative and reference_raw:
+                ref_str = f" (Ref: {reference_raw})"
             else:
                 ref_str = ""
             marker = " [ABNORMAL]" if is_abn else ""
-            lines.append(f"  - {date_str}: {value} {u or ''}{ref_str}{marker}".rstrip())
+            value_part = f"{value} {u or ''}".rstrip()
+            lines.append(f"  - {date_str}: {value_part}{ref_str}{marker}".rstrip())
         title = f"{cname}{' (' + unit + ')' if unit else ''}"
         blocks.append(f"{title}:\n" + "\n".join(lines))
 

@@ -85,16 +85,24 @@ def render_overview_tab(session, patient, patient_reports, min_date, max_date, t
                 c_marker, c_value, c_reference = t("col_marker"), t("col_value"), t("col_reference")
                 rows = []
                 for dp in abnormal:
-                    if dp.ref_high is not None and dp.value > dp.ref_high:
+                    if dp.value is not None and dp.ref_high is not None and dp.value > dp.ref_high:
                         direction = "➕"
-                    elif dp.ref_low is not None and dp.value < dp.ref_low:
+                    elif dp.value is not None and dp.ref_low is not None and dp.value < dp.ref_low:
                         direction = "➖"
                     else:
                         direction = "❓"
+                    value_text = (
+                        f"{dp.value} {dp.unit or ''}" if dp.value is not None
+                        else (dp.value_raw or dp.qualitative_value or "—")
+                    )
+                    if dp.ref_low is not None and dp.ref_high is not None:
+                        reference_text = f"{dp.ref_low}–{dp.ref_high}"
+                    else:
+                        reference_text = dp.reference_raw or "—"
                     rows.append({
                         c_marker: f"{direction} {dp.canonical_name}",
-                        c_value: f"{dp.value} {dp.unit or ''}",
-                        c_reference: f"{dp.ref_low}–{dp.ref_high}" if dp.ref_low is not None and dp.ref_high is not None else "—",
+                        c_value: value_text,
+                        c_reference: reference_text,
                     })
                 st.dataframe(pd.DataFrame(rows), width='stretch', hide_index=True)
             else:

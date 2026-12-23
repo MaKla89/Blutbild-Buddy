@@ -9876,7 +9876,12 @@ class TestMalformedAndValidatorErrors(unittest.TestCase):
         processed, errors = self._extract(page)
         self.assertEqual(errors, [])
         self.assertEqual(self._findings(), [])
-        self.assertFalse(self._dps()[0].needs_review)
+        dp = self._dps()[0]
+        self.assertFalse(dp.needs_review)
+        self.assertIsNone(dp.value)
+        self.assertEqual(dp.qualitative_value, "negative")
+        self.assertEqual(dp.value_kind, "qualitative")
+        self.assertEqual(dp.value_raw, "negativ")
 
     def test_semi_quantitative_grade_stays_clean(self):
         """A dipstick grade ('2+') is qualitative — the digit is a scale step,
@@ -9892,7 +9897,12 @@ class TestMalformedAndValidatorErrors(unittest.TestCase):
         processed, errors = self._extract(page)
         self.assertEqual(errors, [])
         self.assertEqual(self._findings(), [])
-        self.assertFalse(self._dps()[0].needs_review)
+        dp = self._dps()[0]
+        self.assertFalse(dp.needs_review)
+        self.assertIsNone(dp.value)
+        self.assertEqual(dp.qualitative_value, "2+")
+        self.assertEqual(dp.value_kind, "qualitative")
+        self.assertEqual(dp.value_raw, "2+")
 
     # ── validator crash → finding + quarantine + partial run ───────────────
     def test_validator_crash_records_finding_and_marks_partial(self):
@@ -11413,7 +11423,8 @@ class TestUiBehaviourAppTest(unittest.TestCase):
         at = self._run_app()
         self._assert_clean(at)
         at.text_input(key=f"review_value_{entry.id}").set_value("6,5")
-        at.text_input(key=f"review_ref_{entry.id}").set_value("0,0–7,0")
+        at.text_input(key=f"review_ref_low_{entry.id}").set_value("0,0")
+        at.text_input(key=f"review_ref_high_{entry.id}").set_value("7,0")
         at.button(key=f"review_correct_{entry.id}").click()
         at.run()
         self._assert_clean(at)
@@ -14826,6 +14837,66 @@ class TestUpdateDataPoint(unittest.TestCase):
         self.session.expire_all()
         self.assertEqual(self.dp.value, 5.2)
 
+    def test_qualitative_value_edit_stores_state_and_compares_reference(self):
+        out = database.update_data_point(
+            self.session, self.dp.id, self.pid,
+            value="positiv", ref_range="negativ")
+        self.assertEqual(out["status"], "applied")
+        self.session.expire_all()
+        self.assertIsNone(self.dp.value)
+        self.assertEqual(self.dp.qualitative_value, "positive")
+        self.assertEqual(self.dp.value_kind, "qualitative")
+        self.assertEqual(self.dp.value_raw, "positiv")
+        self.assertEqual(self.dp.reference_raw, "negativ")
+        self.assertEqual(self.dp.reference_status, "qualitative")
+        self.assertTrue(self.dp.is_abnormal)
+
+        out = database.update_data_point(self.session, self.dp.id, self.pid,
+                                         value="negativ")
+        self.assertEqual(out["status"], "applied")
+        self.session.expire_all()
+        self.assertEqual(self.dp.qualitative_value, "negative")
+        self.assertFalse(self.dp.is_abnormal)
+
+    def test_separate_reference_bounds_edit(self):
+        out = database.update_data_point(
+            self.session, self.dp.id, self.pid,
+            ref_low="2,5", ref_high="8")
+        self.assertEqual(out["status"], "applied")
+        self.session.expire_all()
+        self.assertEqual((self.dp.ref_low, self.dp.ref_high), (2.5, 8.0))
+        self.assertEqual(self.dp.reference_raw, "2.5–8")
+        self.assertEqual(self.dp.reference_status, "numeric")
+
+        out = database.update_data_point(self.session, self.dp.id, self.pid,
+                                         ref_low="")
+        self.assertEqual(out["status"], "applied")
+        self.session.expire_all()
+        self.assertIsNone(self.dp.ref_low)
+        self.assertEqual(self.dp.ref_high, 8.0)
+        self.assertEqual(self.dp.reference_raw, "< 8")
+
+    def test_qualitative_unit_edit_converts_numeric_reference_bounds(self):
+        self.dp.canonical_name = "Glukose (nüchtern)"
+        self.dp.value = None
+        self.dp.value_raw = "negativ"
+        self.dp.qualitative_value = "negative"
+        self.dp.value_kind = "qualitative"
+        self.dp.unit = "mg/dl"
+        self.dp.ref_low = 70.0
+        self.dp.ref_high = 110.0
+        self.dp.reference_raw = "70–110"
+        self.dp.reference_status = "numeric"
+        self.session.commit()
+        out = database.update_data_point(self.session, self.dp.id, self.pid,
+                                         unit="mmol/l")
+        self.assertEqual(out["status"], "applied")
+        self.session.expire_all()
+        self.assertEqual(self.dp.unit, "mmol/l")
+        self.assertEqual(self.dp.qualitative_value, "negative")
+        self.assertAlmostEqual(self.dp.ref_low, 70.0 / 18.0)
+        self.assertAlmostEqual(self.dp.ref_high, 110.0 / 18.0)
+
     # ── unit edits ──────────────────────────────────────────────────────
 
     def test_unit_edit_converts_value_and_range(self):
@@ -15405,6 +15476,150 @@ class TestDataIntegrityRegressions(unittest.TestCase):
         self.assertEqual((partial.ref_low, partial.ref_high), (70.0, 100.0))
 
 
+class TestQualitativeResultsAndBounds(unittest.TestCase):
+    """Qualitative readings and separate reference bounds end to end."""
+
+    def setUp(self):
+        self.session = _fresh_db(f"qual_{self._testMethodName}.db")
+        self.patient = database.get_or_create_patient(self.session, "Qualitative Patient")
+        self.report = database.Report(
+            patient_id=self.patient.id, filename="qual.pdf",
+            file_hash=f"qual_hash_{self._testMethodName}",
+            report_date=datetime(2025, 1, 1),
+        )
+        self.session.add(self.report)
+        self.session.flush()
+
+    def tearDown(self):
+        self.session.close()
+
+    def _entry(self, **kwargs):
+        fields = dict(
+            patient_id=self.patient.id, report_id=self.report.id,
+            entry_uid=f"{self.report.id}:0:0", page_idx=0, position=0,
+            original_name="Urinkultur", canonical_name="Urinkultur",
+            value_raw="negativ", value=None, qualitative_value="negative",
+            value_kind="qualitative", reference_raw="negativ",
+            reference_status="qualitative", review_status="pending",
+        )
+        fields.update(kwargs)
+        entry = database.ExtractionEntry(**fields)
+        self.session.add(entry)
+        self.session.commit()
+        return entry
+
+    def test_parser_keeps_grades_qualitative_and_compares_qualitative_references(self):
+        from schemas import parse_measurement_result, qualitative_result_is_abnormal
+        grade = parse_measurement_result("2+")
+        self.assertIsNone(grade["value"])
+        self.assertEqual(grade["qualitative_value"], "2+")
+        self.assertEqual(grade["value_kind"], "qualitative")
+        self.assertTrue(qualitative_result_is_abnormal("positive", "negativ"))
+        self.assertFalse(qualitative_result_is_abnormal("negative", "negativ"))
+        self.assertFalse(qualitative_result_is_abnormal("positive", "0-5"))
+
+    def test_backfill_derives_legacy_qualitative_state(self):
+        dp = database.DataPoint(
+            report_id=self.report.id, canonical_name="Urinkultur",
+            original_name="Urinkultur", value=None, value_raw="negativ",
+            qualitative_value=None, value_kind=None,
+        )
+        self.session.add(dp)
+        self.session.commit()
+        database._backfill_qualitative_results()
+        self.session.expire_all()
+        self.assertEqual(dp.qualitative_value, "negative")
+        self.assertEqual(dp.value_kind, "qualitative")
+
+    def test_staged_review_qualitative_create_reject_and_reactivate(self):
+        entry = self._entry()
+        out = database.review_extraction_entry(
+            self.session, entry.id, self.patient.id, "correct", value="positiv")
+        self.assertEqual(out["status"], "applied")
+        self.session.expire_all()
+        dp = self.session.query(database.DataPoint).filter(
+            database.DataPoint.report_id == self.report.id).one()
+        self.assertIsNone(dp.value)
+        self.assertEqual(dp.qualitative_value, "positive")
+        self.assertEqual(dp.value_kind, "qualitative")
+        self.assertEqual(dp.value_raw, "positiv")
+        self.assertTrue(dp.is_abnormal)
+
+        out = database.review_extraction_entry(
+            self.session, entry.id, self.patient.id, "reject")
+        self.assertEqual(out["status"], "applied")
+        self.session.expire_all()
+        self.assertTrue(dp.is_disabled)
+        self.assertEqual(dp.qualitative_value, "positive")
+        self.assertEqual(dp.value_kind, "qualitative")
+
+        out = database.review_extraction_entry(
+            self.session, entry.id, self.patient.id, "confirm")
+        self.assertEqual(out["status"], "applied")
+        self.session.expire_all()
+        self.assertFalse(dp.is_disabled)
+        self.assertEqual(dp.qualitative_value, "positive")
+
+    def test_chat_context_contains_qualitative_result_and_reference(self):
+        dp = database.DataPoint(
+            report_id=self.report.id, canonical_name="Urinkultur",
+            original_name="Urinkultur", value=None, value_raw="negativ",
+            qualitative_value="negative", value_kind="qualitative",
+            reference_raw="negativ", reference_status="qualitative",
+        )
+        self.session.add(dp)
+        self.session.commit()
+        from ui.tabs.chat import collect_chat_measurements, format_chat_data_context
+        rows = collect_chat_measurements(self.session, self.patient.id)
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(len(rows[0]), 9)
+        self.assertEqual(rows[0][2], "negativ")
+        self.assertEqual(rows[0][7], "negative")
+        self.assertEqual(rows[0][8], "negativ")
+        context = format_chat_data_context(self.patient, rows, "en")
+        self.assertIn("01.01.2025: negativ (Ref: negativ)", context)
+
+    def test_reprocess_snapshot_restore_preserves_qualitative_fields(self):
+        import llm_jobs
+        dp = database.DataPoint(
+            report_id=self.report.id, canonical_name="Urinkultur",
+            original_name="Urinkultur", value=None, value_raw="positiv",
+            qualitative_value="positive", value_kind="qualitative",
+            reference_raw="negativ", reference_status="qualitative",
+            is_abnormal=True, is_corrected=True,
+        )
+        self.session.add(dp)
+        self.session.flush()
+        entry = database.ExtractionEntry(
+            patient_id=self.patient.id, report_id=self.report.id,
+            entry_uid=dp.entry_uid or f"{self.report.id}:dp:{dp.id}",
+            original_name="Urinkultur", canonical_name="Urinkultur",
+            value_raw="positiv", value=None, qualitative_value="positive",
+            value_kind="qualitative", reference_raw="negativ",
+            reference_status="qualitative", review_status="confirmed",
+            activated_data_point_id=dp.id,
+        )
+        self.session.add(entry)
+        self.session.commit()
+        before = llm_jobs._snapshot_reprocess(self.session, self.patient.id)
+        file_hash = self.report.file_hash
+        self.assertEqual(
+            database.delete_report(self.session, self.report.id, self.patient.id),
+            "qual.pdf")
+        self.assertEqual(llm_jobs._restore_reports(self.session, before, [file_hash]), 1)
+        restored_report = self.session.query(database.Report).filter(
+            database.Report.file_hash == file_hash).one()
+        restored_dp = self.session.query(database.DataPoint).filter(
+            database.DataPoint.report_id == restored_report.id).one()
+        restored_entry = self.session.query(database.ExtractionEntry).filter(
+            database.ExtractionEntry.report_id == restored_report.id).one()
+        for row in (restored_dp, restored_entry):
+            self.assertEqual(row.qualitative_value, "positive")
+            self.assertEqual(row.value_kind, "qualitative")
+            self.assertEqual(row.value_raw, "positiv")
+            self.assertEqual(row.reference_raw, "negativ")
+
+
 def tearDownModule():
     """Clean up test artifacts (temp directory and files)."""
     if TEST_DIR.exists():
@@ -15493,6 +15708,7 @@ if __name__ == "__main__":
     # Mapping tab data editor (the reprocess side is covered in TestReprocessPdfs).
     suite.addTests(loader.loadTestsFromTestCase(TestUpdateDataPoint))
     suite.addTests(loader.loadTestsFromTestCase(TestDataIntegrityRegressions))
+    suite.addTests(loader.loadTestsFromTestCase(TestQualitativeResultsAndBounds))
 
     runner = unittest.TextTestRunner(verbosity=2)
     result = runner.run(suite)

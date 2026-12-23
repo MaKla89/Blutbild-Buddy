@@ -255,6 +255,137 @@ def _parse_value(v: str | float | None, unit: str | None = None) -> float | None
     return parse_number(s, unit)
 
 
+# Qualitative results are kept as text, but common spelling variants are
+# normalized to stable machine values.  The original cell text remains in
+# ``value_raw``; these canonical values are used for editing and comparisons.
+_QUALITATIVE_ALIASES = {
+    "positiv": "positive", "positive": "positive", "pos": "positive",
+    "negativ": "negative", "negative": "negative", "neg": "negative",
+    "nachweisbar": "detected", "detected": "detected",
+    "nicht nachweisbar": "not_detected", "not detected": "not_detected",
+    "nicht detected": "not_detected", "nicht erkannt": "not_detected",
+    "not_detected": "not_detected",
+    "normal": "normal", "unauffällig": "normal", "unauffaellig": "normal",
+    "erhöht": "abnormal", "erhoeht": "abnormal", "abnormal": "abnormal",
+    "nicht erhöht": "normal", "not elevated": "normal",
+    "erniedrigt": "low", "niedrig": "low", "low": "low",
+    "pathologisch": "abnormal", "grenzwertig": "borderline",
+    "borderline": "borderline", "equivocal": "equivocal",
+    "nicht bestimmbar": "not_determinable", "not determinable": "not_determinable",
+    "nicht bestimmt": "not_determinable", "kein befund": "normal",
+    "kein befund vorhanden": "normal", "ohne befund": "normal",
+}
+_QUALITATIVE_MISSING = {
+    "", "—", "-", "–", "n.a", "n.a.", "n/a", "na", "n.n",
+    "keine angabe", "keine angaben", "unbekannt", "nicht angegeben",
+}
+
+
+def _qualitative_key(text: object) -> str:
+    return re.sub(r"\s+", " ", str(text or "").strip().lower())
+
+
+def canonical_qualitative_value(text: object) -> str | None:
+    """Return a stable qualitative value, or None for an empty cell.
+
+    Known German/English aliases become English canonical keys (for example
+    ``negativ`` -> ``negative``). Other qualitative readings are kept as
+    collapsed whitespace text; extraction can therefore retain less common
+    laboratory states without losing their meaning.
+    """
+    if text is None:
+        return None
+    raw = re.sub(r"\s+", " ", str(text).strip())
+    if not raw or _qualitative_key(raw) in _QUALITATIVE_MISSING:
+        return None
+    return _QUALITATIVE_ALIASES.get(_qualitative_key(raw), raw)
+
+
+def parse_measurement_result(text: object, unit: str | None = None, *,
+                             allow_free_form: bool = False,
+                             allowed_qualitative: list[str] | None = None) -> dict:
+    """Parse one result cell into numeric, qualitative, missing or invalid state.
+
+    The numeric part intentionally accepts the same German separators and a
+    trailing unit as the manual editor.  A range-shaped result is rejected so
+    a value/reference column mix-up cannot be silently persisted.  Unknown
+    alphabetic text is accepted only during extraction (``allow_free_form``)
+    or when explicitly declared in ``allowed_qualitative``; this keeps a
+    meaningless manual entry such as ``abc`` from becoming a measurement.
+    """
+    if text is None:
+        return {"value": None, "qualitative_value": None, "value_kind": "missing",
+                "value_raw": None, "error": None}
+    if isinstance(text, bool):
+        return {"value": None, "qualitative_value": None, "value_kind": "invalid",
+                "value_raw": str(text), "error": "not_a_number"}
+    if isinstance(text, (int, float)):
+        return {"value": float(text), "qualitative_value": None, "value_kind": "numeric",
+                "value_raw": None, "error": None}
+
+    raw = str(text).strip()
+    key = _qualitative_key(raw)
+    if not raw or key in _QUALITATIVE_MISSING:
+        return {"value": None, "qualitative_value": None, "value_kind": "missing",
+                "value_raw": raw or None, "error": None}
+
+    # A range in the result cell is the classic column-confusion signature.
+    if re.match(r"^[<>]?\s*[\d.,]+\s*[\u2013\u2014~-]\s*[\d.,]+", raw):
+        return {"value": None, "qualitative_value": None, "value_kind": "invalid",
+                "value_raw": raw, "error": "range_not_a_value"}
+
+    # Dipstick grades are scale steps, not measurements: ``2+`` must not be
+    # read as the numeric value 2. Check this before the numeric prefix.
+    if re.fullmatch(r"\d+\s*\++", raw):
+        return {"value": None, "qualitative_value": raw,
+                "value_kind": "qualitative", "value_raw": raw, "error": None}
+
+    # Keep the established manual-edit convenience of accepting a leading
+    # number followed by a unit (``13.18 mg/l``).
+    compact = re.sub(r"\s+", "", raw)
+    match = re.match(r"^[-+]?\d[\d.,]*", compact)
+    if match:
+        parsed = parse_number(match.group(0).rstrip(".,"), unit)
+        if parsed is not None:
+            return {"value": parsed, "qualitative_value": None, "value_kind": "numeric",
+                    "value_raw": raw, "error": None}
+
+    qualitative = canonical_qualitative_value(raw)
+    allowed_keys = {_qualitative_key(v) for v in (allowed_qualitative or [])}
+    is_known = key in _QUALITATIVE_ALIASES or key in allowed_keys
+    is_grade = re.fullmatch(r"\d+\s*\++", raw) is not None
+    is_free_form = (
+        allow_free_form and qualitative is not None
+        and any(char.isalpha() for char in raw)
+        and not any(char.isdigit() for char in raw)
+    )
+    if qualitative is not None and (is_known or is_grade or is_free_form):
+        return {"value": None, "qualitative_value": qualitative,
+                "value_kind": "qualitative", "value_raw": raw, "error": None}
+
+    return {"value": None, "qualitative_value": None, "value_kind": "invalid",
+            "value_raw": raw, "error": "not_a_number"}
+
+
+def qualitative_result_is_abnormal(qualitative_value: object,
+                                   reference_raw: object) -> bool:
+    """Compare a qualitative result with a printed qualitative reference.
+
+    This is deliberately conservative: numeric references and missing or
+    unparseable references never produce an abnormal flag. When both sides are
+    qualitative, equal canonical states are normal and different states are
+    abnormal (for example result ``positive`` against reference ``negative``).
+    """
+    result = canonical_qualitative_value(qualitative_value)
+    if result is None or reference_raw is None:
+        return False
+    reference = parse_measurement_result(reference_raw, allow_free_form=True)
+    if reference["value_kind"] != "qualitative":
+        return False
+    expected = canonical_qualitative_value(reference["qualitative_value"])
+    return expected is not None and result != expected
+
+
 _COMPARISON_PREFIX = re.compile(r"^\s*(<=|>=|=<|=>|≤|≥|<|>)\s*")
 
 
@@ -419,6 +550,10 @@ class BiomarkerEntry(BaseModel):
     # ordinary number it lets the Mapping tab show the printed form ('13,18')
     # beside the parsed value (13.18) so the user can eyeball the read.
     value_raw: str | None = Field(default=None, description="Raw value string as returned, before numeric coercion")
+    # Canonical non-numeric result and its explicit state. These are derived
+    # from value/value_raw by the validator, so older LLM prompts remain valid.
+    qualitative_value: str | None = Field(default=None, description="Canonical qualitative result (e.g. positive or negative)")
+    value_kind: str | None = Field(default=None, description="numeric | qualitative | missing | invalid")
     # The model's own confidence (0..1) that THIS value came from the right cell.
     # Opt-in: only present when the extraction prompt asks for it. The extractor
     # turns a low value into a review finding; None (not reported) is never flagged.
@@ -435,14 +570,38 @@ class BiomarkerEntry(BaseModel):
     def coerce_value(cls, data):
         if isinstance(data, dict):
             raw = data.get("value")
-            if raw is not None and not isinstance(raw, (int, float)):
-                text = str(raw).strip()
+            raw_text = data.get("value_raw")
+            if isinstance(raw, str):
+                text = raw.strip()
                 # Keep the printed text whenever the model returned a string:
                 # always when coercion loses content (a range/qualitative string),
                 # and otherwise too so the review UI can show the exact reading.
                 if text:
                     data["value_raw"] = text
-                data["value"] = _parse_value(raw, data.get("unit"))
+                    raw_text = text
+                parsed = parse_measurement_result(raw, data.get("unit"),
+                                                  allow_free_form=True)
+                data["value"] = parsed["value"]
+                data["qualitative_value"] = parsed["qualitative_value"]
+                data["value_kind"] = parsed["value_kind"]
+            elif raw is not None and not isinstance(raw, bool):
+                data["value"] = float(raw)
+                data["qualitative_value"] = None
+                data["value_kind"] = "numeric"
+            elif raw is None and raw_text:
+                # Some models return value=null plus a separate raw cell.
+                parsed = parse_measurement_result(raw_text, data.get("unit"),
+                                                  allow_free_form=True)
+                data["value"] = parsed["value"]
+                data["qualitative_value"] = parsed["qualitative_value"]
+                data["value_kind"] = parsed["value_kind"]
+            elif raw is None and data.get("qualitative_value"):
+                data["qualitative_value"] = canonical_qualitative_value(
+                    data["qualitative_value"])
+                data["value_kind"] = (
+                    "qualitative" if data["qualitative_value"] else "missing")
+            elif raw is None:
+                data["value_kind"] = "missing"
             operator = value_comparison_operator(data.get("value"), data.get("value_raw"))
             if operator:
                 data["value_operator"] = operator

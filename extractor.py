@@ -24,6 +24,7 @@ from llm_client import (
 )
 from schemas import (
     bare_number, looks_like_range, parse_range_parts, value_comparison_operator,
+    qualitative_result_is_abnormal,
 )
 from translations import t, _get_lang
 
@@ -1318,6 +1319,14 @@ def process_new_pdfs(session: SASession, progress_callback=None, dpi: int | None
                             f"{comparison_operator}{numeric_text}".strip()
                             or None)
                     stored_value = None if comparison_operator else entry.value
+                    qualitative_value = entry.qualitative_value
+                    value_kind = entry.value_kind or (
+                        "numeric" if stored_value is not None else "missing")
+                    if comparison_operator:
+                        # A bound is not an exact measurement or a qualitative
+                        # state; keep its raw text for manual correction.
+                        qualitative_value = None
+                        value_kind = "invalid"
                     reference = _reference_details(entry, canonical, unit)
                     ref_low, ref_high = reference["low"], reference["high"]
                     had_pdf_ref = reference["usable_printed"]
@@ -1336,7 +1345,13 @@ def process_new_pdfs(session: SASession, progress_callback=None, dpi: int | None
 
                     # One-sided bounds count too (R3-08): "< 5.2" → high only,
                     # "> 120" → low only. A value beyond the single bound is abnormal.
-                    is_abnormal = _is_value_abnormal(stored_value, ref_low, ref_high)
+                    # Qualitative readings are compared only with a printed
+                    # qualitative reference; otherwise abnormality stays unknown.
+                    if stored_value is None and qualitative_value:
+                        is_abnormal = qualitative_result_is_abnormal(
+                            qualitative_value, reference["raw"])
+                    else:
+                        is_abnormal = _is_value_abnormal(stored_value, ref_low, ref_high)
 
                     # Which measurement series this value belongs to, from the
                     # page's declared layout. (None, None) for the ordinary
@@ -1358,6 +1373,8 @@ def process_new_pdfs(session: SASession, progress_callback=None, dpi: int | None
                             canonical_name=canonical,
                             value_raw=stored_value_raw,
                             value=stored_value,
+                            qualitative_value=qualitative_value,
+                            value_kind=value_kind,
                             unit=unit,
                             ref_low=ref_low,
                             ref_high=ref_high,
@@ -1375,6 +1392,8 @@ def process_new_pdfs(session: SASession, progress_callback=None, dpi: int | None
                             canonical_name=canonical,
                             original_name=entry.name,
                             value=stored_value,
+                            qualitative_value=qualitative_value,
+                            value_kind=value_kind,
                             unit=unit,
                             ref_low=ref_low,
                             ref_high=ref_high,
