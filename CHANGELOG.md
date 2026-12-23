@@ -3,7 +3,26 @@
 All notable changes to Blutbild-Buddy are documented here.
 This project adheres to [Semantic Versioning](https://semver.org/).
 
-## [v0.8.7] — 2026-12-23 (release-candidate draft)
+## [v0.9.0] — 2026-12-23
+
+*Shared biomarker explanations and richer patient context.*
+
+### Added
+
+- General biomarker explanations now use the shared `biomarker_explanations` table as their functional replacement for patient-owned descriptions, keyed by canonical name and unit and reused across patients. Interpretations remain patient-owned; legacy description compatibility copies are retained.
+- Patient profiles now include weight and height in the patient context supplied to LLM analysis.
+
+### Fixed
+
+- Shared explanations survive patient deletion and remain available under old and new names after registry renames.
+- Unitless readings, including ratios and indices, are now accepted during extraction; unitless printed reference ranges are retained, while a unit-qualified reference paired with a unitless measurement still requires review.
+- Staged-review buttons now explicitly distinguish confirming the original extracted values from validating and applying edits in the fields.
+
+### Tests
+
+- Full verification: **704 tests, 0 failures, 0 errors, 3 skipped** in both required test orders; `git diff --check` is clean.
+
+## [v0.8.7] — 2026-12-23
 
 *Safer extraction semantics, review quarantine, and reprocess lifecycle.*
 
@@ -20,10 +39,6 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 ### Tests
 
 - Full verification: **688 tests, 0 failures, 3 skipped** in both required test orders; `git diff --check` is clean.
-
-### Remaining follow-up before tagging
-
-- The Phase 9 changes are still uncommitted; commit and re-run both suites before tagging v0.8.7.
 
 ## [v0.8.6] — 2026-12-23
 

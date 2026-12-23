@@ -1,15 +1,16 @@
 # Implementation plan — extraction safety and human review
 
-Status: **Phases 1–6 complete; Phase 9 implemented in the working tree**
+Status: **Phases 1–6 and Phase 9 complete; v0.9.0 release prepared**
 Baseline: `54dce3c` (historical phase baseline)
-Current review baseline: `1b90abd`
+Current release HEAD: `51e9fc5` (two local commits unpushed)
 Last updated: 2026-12-23
 
 Main cleanup on 2026-12-23: the `overhaul/consumer-ux-review` branch was removed. Only five advanced-app safety commits were retained (`ee0ca05`, `ce1604c`, `c9d423c`, `f1ef51e`, `9381eb5`). The consumer frontend, consumer navigation, and overhaul-only page-review/evidence implementation were not carried over. The Phase 9 work below is implemented in the existing single `app.py` interface.
 
 Historical cleaned-main validation: **645 tests, 0 failures/errors, 3 skipped** in both required orders.
 Current review validation on clean `1b90abd`: **670 tests, 0 failures/errors, 3 skipped** in both required orders.
-Phase 9 working-tree validation: **688 tests, 0 failures/errors, 3 skipped** in both required orders.
+Phase 9 tagged v0.8.7 validation: **688 tests, 0 failures/errors, 3 skipped** in both required orders.
+v0.9.0 working-tree validation: **702 tests, 0 failures/errors, 3 skipped** in both required orders.
 
 Phase 1 verification: **516 tests, 0 failures, 3 skipped** in both required orders.
 Phase 2 verification: **543 tests, 0 failures, 3 skipped** in both required orders.
@@ -197,11 +198,11 @@ Status: **complete**
 - [x] Add and register regressions for series/Chat/matrix dates, analyzer latest values, historical summaries, undated reports, report-date fallback, and empty-window Chat recovery.
 - Verification: both required orders pass with **637 tests, 0 failures, 3 skipped** (explicit suite and unittest discovery). Focused analyzer, historical-data, job, Chat, and AppTest suites also pass; `git diff --check` is clean.
 
-## Phase 9 — Extraction semantics and review lifecycle (implemented in working tree)
+## Phase 9 — Extraction semantics and review lifecycle
 
-Status: **complete in the working tree; not committed**
+Status: **complete; included in tagged v0.8.7**
 
-Review baseline: clean commit `1b90abd`; both required test orders passed with **670 tests, 0 failures/errors, 3 skipped** on 2026-12-23. Severities below are absolute, not relative to other findings. All seven review findings are addressed in the current working tree; no Phase 9 commit has been created.
+Review baseline: clean commit `1b90abd`; both required test orders passed with **670 tests, 0 failures/errors, 3 skipped** on 2026-12-23. Severities below are absolute, not relative to other findings. All seven review findings are addressed in the tagged v0.8.7 release.
 
 ### 9.1 Reference-range input and storage model
 
@@ -235,13 +236,13 @@ Delivered: the extraction schema and prompts carry raw/comparison readings and s
 - [x] Run `.venv/bin/python test_blutbild_buddy.py` and `.venv/bin/python -m unittest test_blutbild_buddy`; record the exact counts and skips, inspect the diff, and keep `git diff --check` clean. Both orders: **688 tests, 0 failures/errors, 3 skipped**.
 - [x] Update README/CHANGELOG/translations only when the corresponding behavior is implemented; keep staged review opt-in/off by default unless the product decision changes.
 
-**Delivery note:** the critical value/unit semantics and reprocess finding lifecycle were implemented together with the range-schema representation. The original review findings above remain as the audit record; their required fixes are now reflected in the working tree.
+**Delivery note:** the critical value/unit semantics and reprocess finding lifecycle were implemented together with the range-schema representation. The original review findings above remain as the audit record; their required fixes are reflected in tagged v0.8.7.
 
 ## Resume notes
 
-- Current phase: **Phase 9 is implemented in the working tree but not committed.** Phases 1–6 remain the historical completed plan. The five retained safety commits are validated on cleaned `main` with 645 tests, 0 failures/errors, and 3 skips in both orders. The clean `1b90abd` review baseline passed 670 tests; the Phase 9 working tree passes **688 tests, 0 failures/errors, and 3 skips** in both orders.
-- Next action: **Review and commit the Phase 9 working tree in the existing advanced app.**
-- The v0.8.6 working-tree draft now also preserves comparison/raw readings and printed-reference metadata, fails closed for ambiguous column/layout readings, cleans stale reprocess findings, and keeps quarantined Detail rows read-only. Earlier draft safeguards remain intact: duplicate All-Values readings/per-cell ranges, selective manual/staged-review conversion, and disambiguated favorite labels. Missing-confidence semantics from Phases 1–4 remain unchanged: missing confidence is unknown, and bulk confirmation still requires explicit confidence >= 0.5.
+- Current phase: **v0.9.0 release prepared.** Phases 1–6 and Phase 9 are complete; Phase 9 is included in tagged v0.8.7. Local unpushed commits are `f90229c` (patient weight/height context) and `51e9fc5` (shared biomarker explanations); only the release-metadata edits remain uncommitted. Both required orders pass **702 tests, 0 failures/errors, and 3 skips**.
+- Next action: **Review and commit the remaining v0.9.0 release-metadata changes when requested.**
+- The v0.9.0 release adds shared general biomarker explanations and patient weight/height context. The v0.8.7 Phase 9 safeguards remain intact: comparison/raw readings and printed-reference metadata, fail-closed ambiguous column/layout readings, stale reprocess finding cleanup, and quarantined Detail rows read-only. Earlier draft safeguards remain intact: duplicate All-Values readings/per-cell ranges, selective manual/staged-review conversion, and disambiguated favorite labels. Missing-confidence semantics from Phases 1–4 remain unchanged: missing confidence is unknown, and bulk confirmation still requires explicit confidence >= 0.5.
 - Step 2.5 delivered: (a) `llm_client.LLMBatchOrderError(LLMResponseError)` — `extract_pages_batch` now raises when a multi-page batch returns no page indices, mixed indices, or a count/index mismatch (empty `pages` → plain `LLMResponseError`); `extractor._extract_report_pages` catches it on both the whole-report batch and per-chunk batches and retries page-by-page via `extract_page`. Tests: `test_no_index_matching_count_ok` replaced by `test_no_index_multi_page_raises` + `test_no_index_single_page_ok`; `test_batch_order_error_retries_page_by_page`. (b) `_apply_global_normalization` returns `(changed, norm_errors, unresolved)` — a failed normalize chunk is recorded (`chunk k/n: <err>`) and appended to the job's `errors` (→ partial), never swallowed; new `_unresolved_canonical_names` (mirrors the Mapping tab's `_unregistered_markers` tiers) feeds `msg_norm_unresolved` notes through the new `process_new_pdfs(notes_out=)` param → job text `ℹ️` lines (same for reprocess). (c) rename re-validation: after a canonical rename inside `_apply_global_normalization`, `unit_known_for_marker(new_canon, dp.unit, registry)` re-runs and a category error creates a pending `set_unit` finding (`source="extraction"`, deduped against existing pending findings via `already_flagged`) — test `test_rename_exposing_unit_error_creates_set_unit_finding`. (d) Job status "partial": `_run_job` maps work-fn level "warning"→`partial` (was: anything not error → done); `_job_process_pdfs`/`_job_reprocess_pdfs`/`_job_data_quality_check` return "warning" on partial failure (process_pdfs partial text now lists each error, not just the count); `_bulk_result` deliberately keeps "success" (optional enrichment, pinned by `test_bulk_job_per_item_isolation`). UI/plumbing: `job_status_partial` translations, `ui/tabs/llm_jobs.py` transition/flash/render tuples include "partial", `clear_finished_llm_jobs` + `_risk_flags_updated_at` treat it as finished. New tests: `test_process_pdfs_partial_is_not_reported_as_done`, `test_partial_status_is_clearable_as_finished` (TestLlmJobs), partial-status expectations in the two data-quality tests.
 - Step 2.4 delivered: `_job_verify_extraction` — (1) `skip_dp_ids` skips only pending extraction findings WITH a machine fix (`action != "acknowledge"`); acknowledge-flagged rows (low confidence, malformed) now get the auditor's independent evidence; (2) per-scope replacement: `failed_report_ids` + `ok_pages_by_report` track what was actually re-audited; the write phase deletes verify findings only per re-audited page (NULL-source_page findings only when the whole report was re-audited; a render-failed report is skipped entirely) — a failed page never erases last run's findings; (3) any failed page → job level "error" (was "warning" → green done). 2 new tests in `TestVerifyExtraction` (7 total).
 - Step 2.3 delivered: `DataPoint.confidence`/`value_raw` (+ migration in `_migrate_data_point_review`); check (C) low confidence now quarantines (reason "low_confidence", threshold kept at 0.5); both extraction prompts: JSON example is a clean read WITHOUT `"confidence"` (the old `0.4` example anchored the model) + honest-scale prose (0.9/0.7/0.4, below 0.5 shown for review); unreported confidence stays NULL = unknown, never treated as clean; Mapping tab shows a Confidence % column; reprocess snapshot/restore carries both fields; `TestConfidencePersistence` (5 tests, registered). NOTE: memory note `confidence-threshold.md` described a 0.8 threshold + prompt fix that was never committed (lost work) — memory corrected; threshold deliberately kept at 0.5.

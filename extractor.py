@@ -93,10 +93,13 @@ def _reference_details(entry, canonical: str | None, unit: str | None) -> dict:
     """Return printed reference metadata and bounds safe for this measurement.
 
     Bounds are converted to the measurement unit when the printed reference
-    carries another unit.  If that conversion is unsupported, or the measurement
-    itself has no unit, the numeric bounds are withheld and an issue is returned
-    for review.  The raw reference and its printed status remain available for
-    audit even when no numeric comparison is safe.
+    carries another unit.  A measurement without a unit is valid: ratios,
+    indices, and other dimensionless readings do not need an invented unit.
+    A unitless printed range is therefore usable as printed.  If the printed
+    reference explicitly carries a unit while the measurement does not, its
+    numeric bounds are withheld and an issue is returned for review instead of
+    comparing numbers from different unit contexts.  The raw reference and its
+    printed status remain available for audit either way.
     """
     raw = (entry.reference_raw or entry.reference_range or "").strip() or None
     status = entry.reference_status or "missing"
@@ -116,23 +119,28 @@ def _reference_details(entry, canonical: str | None, unit: str | None) -> dict:
     if printed_unit and reference_unit is None:
         issue = "reference_unit"
     if has_numeric:
-        if not unit:
-            issue = "missing_unit"
-        elif reference_unit is None:
-            # Legacy/reference text without a suffix uses the measurement unit.
-            reference_unit = unit
-        elif _norm_unit(reference_unit) != _norm_unit(unit):
-            converted_low, converted_high = _convert_ref_range(
-                canonical, low, high, reference_unit, unit)
-            if converted_low is None and converted_high is None:
-                issue = "reference_unit"
-            else:
-                low, high = converted_low, converted_high
+        if issue is None:
+            if not unit:
+                if reference_unit:
+                    # The value is dimensionless, but the printed range names
+                    # a unit. Keep the raw evidence and ask for a correction
+                    # rather than silently dropping or converting the bounds.
+                    issue = "reference_unit"
+                # With no reference unit either, the range and value share a
+                # dimensionless context and need no conversion.
+            elif reference_unit is None:
+                # Legacy/reference text without a suffix uses the measurement unit.
+                reference_unit = unit
+            elif _norm_unit(reference_unit) != _norm_unit(unit):
+                converted_low, converted_high = _convert_ref_range(
+                    canonical, low, high, reference_unit, unit)
+                if converted_low is None and converted_high is None:
+                    issue = "reference_unit"
+                else:
+                    low, high = converted_low, converted_high
     elif printed and not _qualitative_reading(entry):
         issue = ("reference_qualitative" if status == "qualitative"
                  else "reference_unparseable")
-    elif not printed and not _qualitative_reading(entry) and not unit:
-        issue = "missing_unit"
     if has_numeric and issue is None:
         status = "numeric"
     return {
@@ -1262,10 +1270,10 @@ def process_new_pdfs(session: SASession, progress_callback=None, dpi: int | None
                     # the vision model emits — a leaked column-header word
                     # ("Unit", "Einheit", "Referenzbereich") or a punctuation-only
                     # placeholder. A header word is never a real unit, so dropping
-                    # it to None is safe only for the label: a numeric reading then
-                    # goes through _reference_details and is quarantined rather
-                    # than receiving a unit-qualified registry default.
-                    # (The live DB had the literal string "Unit" stored as a unit.)
+                    # it to None is safe for the label: a dimensionless reading
+                    # remains valid, while unit-qualified registry defaults stay
+                    # withheld. (The live DB had the literal string "Unit" stored
+                    # as a unit.)
                     unit = sanitize_unit(entry.unit)
                     # Deterministic registry resolution only — the LLM name mapping
                     # happens once for ALL reports in Phase 2, not once per PDF.

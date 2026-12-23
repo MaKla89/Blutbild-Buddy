@@ -10004,18 +10004,47 @@ class TestPhase9ExtractionSemantics(unittest.TestCase):
         self.assertTrue(dp.needs_review)
         self.assertEqual(dp.review_reason, "comparison_value")
 
-    def test_missing_unit_does_not_receive_registry_default(self):
+    def test_unitless_reading_is_active_without_registry_default(self):
         _processed, errors = self._extract({
             "name": "Glukose (nüchtern)", "value": 5.5, "unit": None,
             "reference_range": None,
         })
         self.assertEqual(errors, [])
         dp = self._dp()
+        self.assertEqual(dp.value, 5.5)
+        self.assertIsNone(dp.unit)
+        self.assertIsNone(dp.ref_low)
+        self.assertIsNone(dp.ref_high)
+        self.assertFalse(dp.needs_review)
+        self.assertEqual(self._findings(), [])
+
+    def test_unitless_reading_keeps_unitless_printed_range(self):
+        _processed, errors = self._extract({
+            "name": "Dimensionless Index", "value": 1.5, "unit": None,
+            "reference_range": "0-1",
+        })
+        self.assertEqual(errors, [])
+        dp = self._dp()
+        self.assertEqual((dp.value, dp.unit), (1.5, None))
+        self.assertEqual((dp.ref_low, dp.ref_high), (0.0, 1.0))
+        self.assertTrue(dp.is_abnormal)
+        self.assertFalse(dp.needs_review)
+        self.assertEqual(self._findings(), [])
+
+    def test_unitless_reading_does_not_invent_unit_qualified_reference(self):
+        _processed, errors = self._extract({
+            "name": "Glukose (nüchtern)", "value": 5.5, "unit": None,
+            "reference_range": "70-100 mg/dl",
+        })
+        self.assertEqual(errors, [])
+        dp = self._dp()
+        self.assertEqual(dp.value, 5.5)
+        self.assertIsNone(dp.unit)
         self.assertIsNone(dp.ref_low)
         self.assertIsNone(dp.ref_high)
         self.assertTrue(dp.needs_review)
-        self.assertEqual(dp.review_reason, "missing_unit")
-        self.assertEqual(len(self._findings()), 1)
+        self.assertEqual(dp.review_reason, "reference_unit")
+        self.assertEqual(self._findings()[0].category, "reference")
 
     def test_unparseable_printed_reference_does_not_fall_back(self):
         _processed, errors = self._extract({

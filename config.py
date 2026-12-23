@@ -9,7 +9,7 @@ DATA_DIR.mkdir(exist_ok=True)
 DB_PATH = DATA_DIR / "blutbild_buddy.db"
 
 # User-facing release version; keep in sync with CHANGELOG.md.
-APP_VERSION = "0.8.6"
+APP_VERSION = "0.9.0"
 
 # Default values (used when env var is not set)
 _DEFAULT_UNSLOTH_BASE_URL = "http://localhost:8888/v1"
@@ -490,9 +490,9 @@ def sanitize_unit(unit: str | None) -> str | None:
     Collapses stray internal whitespace (like ``database.clean_unit``) and drops
     two classes of garbage the model emits: an empty/punctuation-only string,
     and a leaked column-header word ("Unit", "Einheit", "Referenzbereich", …).
-    A header word is never a real unit, so returning None is lossless — the
-    caller then falls back to the marker's registry default range, which is
-    exactly what a missing unit should do.
+    A header word is never a real unit, so returning None is safe.  The reading
+    itself may be dimensionless and remains valid; callers must only avoid
+    inventing a unit-qualified registry default for it.
     """
     if unit is None:
         return None

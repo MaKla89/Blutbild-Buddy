@@ -825,6 +825,7 @@ def render_mapping_tab(session, patient, patient_reports):
     ]
     st.subheader(t("subheader_review_queue"))
     st.caption(t("caption_review_queue"))
+    st.caption(t("caption_review_decision"))
     _render_data_quality_review(session, patient)
     review_dp_ids = _render_review_queue(
         session, patient, selected_report_id, patient_reports,
