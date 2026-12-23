@@ -52,10 +52,11 @@ def _unique_variant_label(cname: str, unit: str | None, used: set[str]) -> str:
 def render_trends_tab(session, patient, patient_reports, min_date, max_date, time_range_key, lang):
     # --- Bulk generation for ALL markers (moved here from the Berichte tab in
     # the UX rework) ---
-    # Descriptions and interpretations are per-marker content displayed on this
-    # tab, so generating them for every marker of the patient belongs with the
-    # results, not in document management. Same patient-scoped jobs as before —
-    # the (kind, patient) lock keeps a double-run out whichever tab started it.
+    # Descriptions are general reference content shared by every patient;
+    # interpretations remain patient-specific. Both are displayed on this tab,
+    # so their generation buttons belong here rather than in document management.
+    # The (kind, patient) lock still prevents duplicate jobs for this patient;
+    # a description write itself is global through upsert_biomarker_info().
     col_bulk1, col_bulk2 = st.columns(2)
     with col_bulk1:
         _show_flash("bulk_desc")
@@ -156,7 +157,8 @@ def render_trends_tab(session, patient, patient_reports, min_date, max_date, tim
             st.subheader(t("subheader_biomarker_description"))
             st.caption(t("caption_biomarker_description"))
 
-            # Load existing description from DB, scoped to the selected unit.
+            # The description is shared globally for this name/unit; the same
+            # read also returns only the selected patient's interpretation.
             existing_info = get_biomarker_info(
                 session, patient.id, selected_cname, unit=selected_unit
             )

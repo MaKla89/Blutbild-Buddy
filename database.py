@@ -1,3 +1,4 @@
+from collections import namedtuple
 from datetime import datetime, timezone
 import difflib
 import json
@@ -382,12 +383,48 @@ class BiomarkerInfo(Base):
     canonical_name = Column(String(255), nullable=False, index=True)
     # NULL preserves legacy marker-level text. New generated text is unit-scoped.
     unit = Column(String(100), nullable=True, index=True)
-    description = Column(Text, nullable=True)  # General biomarker explanation from LLM
+    # Legacy description copy; new general explanations live in
+    # BiomarkerExplanation and are shared globally. Reads prefer that table.
+    description = Column(Text, nullable=True)
     interpretation = Column(Text, nullable=True)  # Patient-specific interpretation from LLM
     created_at = Column(DateTime, default=datetime.utcnow)
 
     def __repr__(self):
         return f"<BiomarkerInfo patient_id={self.patient_id} name={self.canonical_name}>"
+
+
+class BiomarkerExplanation(Base):
+    """General, patient-independent explanation of a biomarker.
+
+    Explanations describe what a marker measures and what abnormal values can
+    mean. They do not contain measurements or a patient profile, so one row can
+    be shared by every patient. Interpretations deliberately remain on
+    ``BiomarkerInfo``, which is keyed by patient.
+    """
+
+    __tablename__ = "biomarker_explanations"
+
+    id = Column(Integer, primary_key=True)
+    canonical_name = Column(String(255), nullable=False, index=True)
+    # NULL is the legacy marker-level scope; otherwise this is the unit/variant
+    # for which the explanation was generated.
+    unit = Column(String(100), nullable=True, index=True)
+    description = Column(Text, nullable=False)
+    created_at = Column(DateTime, default=datetime.utcnow)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+    def __repr__(self):
+        return f"<BiomarkerExplanation name={self.canonical_name} unit={self.unit}>"
+
+
+# A read-only, detached view used when a patient's interpretation and the
+# shared explanation live in different tables. It keeps the old
+# ``get_biomarker_info(...).description/.interpretation`` UI contract without
+# returning an ORM object owned by another patient's row.
+BiomarkerInfoView = namedtuple(
+    "BiomarkerInfoView",
+    "id patient_id canonical_name unit description interpretation created_at",
+)
 
 
 class BiomarkerRegistry(Base):
@@ -722,6 +759,7 @@ def init_db():
     _migrate_legacy_job_ownership(engine)
     _migrate_data_point_corrected(engine)
     _migrate_biomarker_info_unit(engine)
+    _migrate_biomarker_explanations(engine)
     _migrate_data_point_review(engine)
     _migrate_extraction_entries(engine)
     # Invalidate the registry cache — init_db() may have pointed the engine
@@ -873,6 +911,54 @@ def _migrate_biomarker_info_unit(engine):
         with engine.connect() as conn:
             conn.execute(text("ALTER TABLE biomarker_infos ADD COLUMN unit VARCHAR(100)"))
             conn.commit()
+
+
+def _migrate_biomarker_explanations(engine):
+    """Copy legacy general explanations into the shared reference table.
+
+    ``BiomarkerInfo.description`` predates the split between general
+    explanations and patient-specific interpretations. Keep those rows intact
+    for compatibility, but make the first stored explanation for each
+    (name, unit) available globally as well. The correlated ``MIN(id)`` makes
+    the choice deterministic when several patients have different legacy
+    texts; subsequent LLM generations update the shared row.
+    """
+    inspector = inspect(engine)
+    tables = set(inspector.get_table_names())
+    if "biomarker_explanations" not in tables:
+        BiomarkerExplanation.__table__.create(engine)
+    if "biomarker_infos" not in tables:
+        return
+    columns = {c["name"] for c in inspector.get_columns("biomarker_infos")}
+    if "description" not in columns or "unit" not in columns:
+        return
+
+    with engine.connect() as conn:
+        conn.execute(text("""
+            INSERT INTO biomarker_explanations
+                (canonical_name, unit, description, created_at, updated_at)
+            SELECT bi.canonical_name, bi.unit, bi.description,
+                   bi.created_at, bi.created_at
+            FROM biomarker_infos AS bi
+            WHERE bi.description IS NOT NULL
+              AND TRIM(bi.description) <> ''
+              AND bi.id = (
+                  SELECT MIN(bi2.id)
+                  FROM biomarker_infos AS bi2
+                  WHERE bi2.canonical_name = bi.canonical_name
+                    AND bi2.unit IS bi.unit
+                    AND bi2.description IS NOT NULL
+                    AND TRIM(bi2.description) <> ''
+              )
+              AND NOT EXISTS (
+                  SELECT 1
+                  FROM biomarker_explanations AS be
+                  WHERE be.canonical_name = bi.canonical_name
+                    AND be.unit IS bi.unit
+              )
+            ORDER BY bi.id
+        """))
+        conn.commit()
 
 
 def _migrate_data_point_review(engine):
@@ -3095,6 +3181,12 @@ def merge_patients(session: SASession, source_patient_id: int, target_patient_id
         .filter(BiomarkerInfo.patient_id == source_patient_id)
         .all()
     ):
+        # Preserve a legacy general description before a patient row is merged
+        # or removed. Interpretations still follow the patient merge rules below.
+        if info.description:
+            _ensure_shared_explanation(
+                session, info.canonical_name, info.unit, info.description
+            )
         if (info.canonical_name, info.unit) in target_info_keys:
             session.delete(info)
         else:
@@ -3159,7 +3251,8 @@ def delete_patient(session: SASession, patient_id: int, delete_pdf_files: bool =
       apply ORM cascades, so the children are deleted by report id first),
       patient_summaries, biomarker_infos, data_quality_findings,
       extraction_entries, chat_conversations (+ messages), pending_uploads,
-      llm_jobs.
+      llm_jobs. General ``biomarker_explanations`` rows have no patient key and
+      deliberately survive; only the patient's interpretation rows are removed.
 
     ``delete_pdf_files`` additionally removes the patient's PDFs from
     ``REPORTS_DIR``. Off by default: the file may be shared with another patient
@@ -3232,6 +3325,19 @@ def delete_patient(session: SASession, patient_id: int, delete_pdf_files: bool =
         ChatConversation.patient_id == patient_id), "chat_conversations")
     _delete(session.query(PatientSummary).filter(
         PatientSummary.patient_id == patient_id), "summaries")
+    # General descriptions are reference data, not patient-owned medical data.
+    # Preserve any legacy copy before deleting the patient's interpretation rows.
+    for info in (
+        session.query(BiomarkerInfo)
+        .filter(
+            BiomarkerInfo.patient_id == patient_id,
+            BiomarkerInfo.description.isnot(None),
+        )
+        .all()
+    ):
+        _ensure_shared_explanation(
+            session, info.canonical_name, info.unit, info.description
+        )
     _delete(session.query(BiomarkerInfo).filter(
         BiomarkerInfo.patient_id == patient_id), "biomarker_infos")
     _delete(session.query(PendingUpload).filter(
@@ -4014,22 +4120,133 @@ def mark_stale_llm_jobs_interrupted(session: SASession, exclude_ids=None) -> int
     return result
 
 
-# ── BiomarkerInfo CRUD ────────────────────────────────────────────────────────
+# ── Biomarker explanations & interpretations ─────────────────────────────────
 
-def get_biomarker_info(session: SASession, patient_id: int, canonical_name: str,
-                       unit: str | None = None):
-    """Get generated text for a patient/marker, optionally scoped by unit.
-
-    A unit-specific request never falls back to legacy marker-level text: that
-    could show an interpretation generated for a different unit. With no unit,
-    only legacy marker-level records are returned.
-    """
+def _patient_biomarker_info(session: SASession, patient_id: int,
+                            canonical_name: str, unit: str | None = None):
+    """Return only the selected patient's interpretation row."""
     q = session.query(BiomarkerInfo).filter_by(
         patient_id=patient_id, canonical_name=canonical_name
     )
     if unit is not None:
         return q.filter(BiomarkerInfo.unit == unit).first()
     return q.filter(BiomarkerInfo.unit.is_(None)).first()
+
+
+def _shared_explanation_row(session: SASession, canonical_name: str,
+                            unit: str | None):
+    q = session.query(BiomarkerExplanation).filter_by(
+        canonical_name=canonical_name
+    )
+    if unit is not None:
+        return q.filter(BiomarkerExplanation.unit == unit).first()
+    return q.filter(BiomarkerExplanation.unit.is_(None)).first()
+
+
+def _ensure_shared_explanation(session: SASession, canonical_name: str,
+                               unit: str | None, description: str):
+    """Create a shared row if needed, without replacing an existing text."""
+    explanation = _shared_explanation_row(session, canonical_name, unit)
+    if explanation is None:
+        explanation = BiomarkerExplanation(
+            canonical_name=canonical_name, unit=unit, description=description
+        )
+        session.add(explanation)
+    return explanation
+
+
+def get_biomarker_explanation(session: SASession, canonical_name: str,
+                              unit: str | None = None):
+    """Return the shared general explanation for a marker/unit, if present.
+
+    The legacy fallback is intentional: databases created before the shared
+    table existed can still share their existing LLM descriptions even if the
+    migration has not run yet. Only ``description`` is read from these rows;
+    interpretations are never used as a cross-patient fallback.
+    """
+    explanation = _shared_explanation_row(session, canonical_name, unit)
+    if explanation is not None and explanation.description:
+        return explanation
+
+    legacy_q = session.query(BiomarkerInfo).filter(
+        BiomarkerInfo.canonical_name == canonical_name,
+        BiomarkerInfo.description.isnot(None),
+        func.trim(BiomarkerInfo.description) != "",
+    )
+    if unit is not None:
+        legacy_q = legacy_q.filter(BiomarkerInfo.unit == unit)
+    else:
+        legacy_q = legacy_q.filter(BiomarkerInfo.unit.is_(None))
+    return legacy_q.order_by(BiomarkerInfo.id).first()
+
+
+def get_biomarker_info(session: SASession, patient_id: int, canonical_name: str,
+                       unit: str | None = None):
+    """Get a patient's interpretation plus the shared general explanation.
+
+    A unit-specific request never falls back to legacy marker-level text: that
+    could show an interpretation generated for a different unit. With no unit,
+    only legacy marker-level records are returned. The patient row remains the
+    source of ``interpretation``; ``description`` always comes from the shared
+    explanation whenever one exists.
+    """
+    patient_info = _patient_biomarker_info(
+        session, patient_id, canonical_name, unit=unit
+    )
+    explanation = get_biomarker_explanation(
+        session, canonical_name, unit=unit
+    )
+    if explanation is None:
+        return patient_info
+    if patient_info is None:
+        return BiomarkerInfoView(
+            None, patient_id, canonical_name, unit,
+            explanation.description, None, explanation.created_at,
+        )
+    if patient_info.description == explanation.description:
+        return patient_info
+    return BiomarkerInfoView(
+        patient_info.id, patient_info.patient_id, patient_info.canonical_name,
+        patient_info.unit, explanation.description, patient_info.interpretation,
+        patient_info.created_at,
+    )
+
+
+def _upsert_biomarker_explanation(session: SASession, canonical_name: str,
+                                  unit: str | None, description: str):
+    """Insert/update the global explanation without committing."""
+    explanation = _shared_explanation_row(session, canonical_name, unit)
+    if explanation is None:
+        explanation = BiomarkerExplanation(
+            canonical_name=canonical_name, unit=unit, description=description
+        )
+        session.add(explanation)
+    else:
+        explanation.description = description
+        explanation.updated_at = datetime.utcnow()
+    return explanation
+
+
+def _copy_shared_explanations_for_rename(session: SASession, old_name: str,
+                                         new_name: str):
+    """Keep the general text available under both names during a rename.
+
+    Patient-scoped registry edits deliberately leave other patients' data under
+    the old name. Copying (rather than moving) the global explanation preserves
+    that behavior while making the explanation available under the new canonical
+    name too. An existing target explanation is never overwritten.
+    """
+    if old_name == new_name:
+        return
+    sources = (
+        session.query(BiomarkerExplanation)
+        .filter(BiomarkerExplanation.canonical_name == old_name)
+        .all()
+    )
+    for source in sources:
+        _ensure_shared_explanation(
+            session, new_name, source.unit, source.description
+        )
 
 
 def upsert_biomarker_info(
@@ -4040,12 +4257,16 @@ def upsert_biomarker_info(
     interpretation: str | None = None,
     unit: str | None = None,
 ):
-    """Insert or update generated text for a patient/marker/unit."""
-    q = session.query(BiomarkerInfo).filter_by(
-        patient_id=patient_id, canonical_name=canonical_name
+    """Insert or update generated text for a patient/marker/unit.
+
+    ``description`` is general reference content and is written to the shared
+    explanation table. ``interpretation`` is written only to this patient's
+    row. The patient row also retains a legacy description copy for compatibility
+    with older direct ``BiomarkerInfo`` consumers; reads prefer the shared row.
+    """
+    info = _patient_biomarker_info(
+        session, patient_id, canonical_name, unit=unit
     )
-    info = q.filter(BiomarkerInfo.unit == unit).first() if unit is not None \
-        else q.filter(BiomarkerInfo.unit.is_(None)).first()
     if info is None:
         info = BiomarkerInfo(
             patient_id=patient_id,
@@ -4055,27 +4276,34 @@ def upsert_biomarker_info(
         session.add(info)
     if description is not None:
         info.description = description
+        _upsert_biomarker_explanation(
+            session, canonical_name, unit, description
+        )
     if interpretation is not None:
         info.interpretation = interpretation
     session.commit()
-    return info
+    return get_biomarker_info(
+        session, patient_id, canonical_name, unit=unit
+    )
 
 
 def delete_biomarker_info(session: SASession, patient_id: int, canonical_name: str,
                           unit: str | None = None):
-    """Delete generated text for a patient/marker/unit."""
-    q = session.query(BiomarkerInfo).filter_by(
-        patient_id=patient_id, canonical_name=canonical_name
+    """Delete one patient's interpretation row, not the shared explanation."""
+    info = _patient_biomarker_info(
+        session, patient_id, canonical_name, unit=unit
     )
-    info = q.filter(BiomarkerInfo.unit == unit).first() if unit is not None \
-        else q.filter(BiomarkerInfo.unit.is_(None)).first()
     if info:
         session.delete(info)
         session.commit()
 
 
 def delete_all_biomarker_infos(session: SASession, patient_id: int):
-    """Delete all BiomarkerInfo rows for a patient."""
+    """Delete all patient-owned interpretation rows for a patient.
+
+    Shared explanations are reference data and deliberately survive patient
+    deletion, just as they do in ``delete_patient``.
+    """
     session.query(BiomarkerInfo).filter_by(patient_id=patient_id).delete()
     session.commit()
 
@@ -4144,6 +4372,7 @@ def _migrate_name_rows(session: SASession, old_name: str, new_name: str,
         info_q = info_q.filter(BiomarkerInfo.patient_id == patient_id)
     infos = info_q.update({BiomarkerInfo.canonical_name: new_name},
                           synchronize_session="fetch")
+    _copy_shared_explanations_for_rename(session, old_name, new_name)
     return dps, infos
 
 

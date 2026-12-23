@@ -3653,6 +3653,194 @@ class TestBulkGenerationIsolation(unittest.TestCase):
         m_warning.assert_not_called()
 
 
+class TestSharedBiomarkerExplanations(unittest.TestCase):
+    """General explanations are shared; interpretations remain patient-owned."""
+
+    def setUp(self):
+        self.session = _fresh_db(f"test_shared_{self._testMethodName}.db")
+        self.patient_a = database.get_or_create_patient(self.session, "Shared A")
+        self.patient_b = database.get_or_create_patient(self.session, "Shared B")
+        self.session.commit()
+
+    def tearDown(self):
+        self.session.close()
+
+    def test_description_is_shared_but_interpretation_is_not(self):
+        database.upsert_biomarker_info(
+            self.session, self.patient_a.id, "CRP", unit="mg/l",
+            description="General CRP explanation", interpretation="Alice's interpretation",
+        )
+        database.upsert_biomarker_info(
+            self.session, self.patient_b.id, "CRP", unit="mg/l",
+            interpretation="Bob's interpretation",
+        )
+
+        info_a = database.get_biomarker_info(
+            self.session, self.patient_a.id, "CRP", unit="mg/l"
+        )
+        info_b = database.get_biomarker_info(
+            self.session, self.patient_b.id, "CRP", unit="mg/l"
+        )
+        self.assertEqual(info_a.description, "General CRP explanation")
+        self.assertEqual(info_b.description, "General CRP explanation")
+        self.assertEqual(info_a.interpretation, "Alice's interpretation")
+        self.assertEqual(info_b.interpretation, "Bob's interpretation")
+        self.assertEqual(
+            self.session.query(database.BiomarkerExplanation).count(), 1
+        )
+
+    def test_updating_shared_description_does_not_replace_interpretations(self):
+        database.upsert_biomarker_info(
+            self.session, self.patient_a.id, "CRP", unit="mg/l",
+            description="Old explanation", interpretation="Alice's interpretation",
+        )
+        database.upsert_biomarker_info(
+            self.session, self.patient_b.id, "CRP", unit="mg/l",
+            interpretation="Bob's interpretation",
+        )
+        database.upsert_biomarker_info(
+            self.session, self.patient_a.id, "CRP", unit="mg/l",
+            description="Updated shared explanation",
+        )
+
+        for patient in (self.patient_a, self.patient_b):
+            info = database.get_biomarker_info(
+                self.session, patient.id, "CRP", unit="mg/l"
+            )
+            self.assertEqual(info.description, "Updated shared explanation")
+        self.assertEqual(
+            database.get_biomarker_info(
+                self.session, self.patient_a.id, "CRP", unit="mg/l"
+            ).interpretation,
+            "Alice's interpretation",
+        )
+        self.assertEqual(
+            database.get_biomarker_info(
+                self.session, self.patient_b.id, "CRP", unit="mg/l"
+            ).interpretation,
+            "Bob's interpretation",
+        )
+
+    def test_shared_explanations_keep_unit_variants_separate(self):
+        database.upsert_biomarker_info(
+            self.session, self.patient_a.id, "CRP", unit="mg/l",
+            description="mg/l explanation",
+        )
+        self.assertEqual(
+            database.get_biomarker_info(
+                self.session, self.patient_b.id, "CRP", unit="mg/l"
+            ).description,
+            "mg/l explanation",
+        )
+        self.assertIsNone(
+            database.get_biomarker_info(
+                self.session, self.patient_b.id, "CRP", unit="mg/dl"
+            )
+        )
+        database.upsert_biomarker_info(
+            self.session, self.patient_b.id, "CRP", unit="mg/dl",
+            description="mg/dl explanation",
+        )
+        self.assertEqual(
+            database.get_biomarker_info(
+                self.session, self.patient_a.id, "CRP", unit="mg/dl"
+            ).description,
+            "mg/dl explanation",
+        )
+
+    def test_llm_description_job_populates_the_shared_explanation(self):
+        import llm_jobs
+
+        with patch.object(llm_jobs, "_build_client", return_value=object()), \
+             patch.object(llm_jobs, "generate_biomarker_description",
+                          return_value="LLM shared explanation") as generate:
+            level, _ = llm_jobs._job_gen_description(
+                self.session, {}, "de",
+                {"patient_id": self.patient_a.id,
+                 "canonical_name": "CRP", "unit": "mg/l"},
+            )
+
+        self.assertEqual(level, "success")
+        generate.assert_called_once()
+        info = database.get_biomarker_info(
+            self.session, self.patient_b.id, "CRP", unit="mg/l"
+        )
+        self.assertEqual(info.description, "LLM shared explanation")
+        self.assertIsNone(info.interpretation)
+
+    def test_patient_deletion_keeps_shared_explanation(self):
+        patient_a_id = self.patient_a.id
+        patient_b_id = self.patient_b.id
+        database.upsert_biomarker_info(
+            self.session, patient_a_id, "CRP", unit="mg/l",
+            description="Shared before deletion", interpretation="Patient-only text",
+        )
+        database.upsert_biomarker_info(
+            self.session, patient_b_id, "CRP", unit="mg/l",
+            interpretation="Bob's interpretation",
+        )
+
+        result = database.delete_patient(self.session, patient_a_id)
+        self.assertTrue(result.get("patient_deleted"))
+        info = database.get_biomarker_info(
+            self.session, patient_b_id, "CRP", unit="mg/l"
+        )
+        self.assertEqual(info.description, "Shared before deletion")
+        self.assertEqual(info.interpretation, "Bob's interpretation")
+        self.assertEqual(
+            self.session.query(database.BiomarkerExplanation).count(), 1
+        )
+
+    def test_registry_rename_keeps_explanation_available_under_new_name(self):
+        database.upsert_biomarker_info(
+            self.session, self.patient_a.id, "CRP", unit="mg/l",
+            description="Explanation before rename",
+        )
+        result = database.update_biomarker_registry(
+            self.session, "CRP", "name", "CRP renamed",
+            patient_id=self.patient_a.id,
+        )
+        self.assertEqual(result["status"], "applied")
+        self.assertEqual(
+            database.get_biomarker_info(
+                self.session, self.patient_b.id, "CRP renamed", unit="mg/l"
+            ).description,
+            "Explanation before rename",
+        )
+        # The old name remains available to patients whose data was not renamed.
+        self.assertEqual(
+            database.get_biomarker_info(
+                self.session, self.patient_b.id, "CRP", unit="mg/l"
+            ).description,
+            "Explanation before rename",
+        )
+
+    def test_legacy_descriptions_are_copied_to_shared_table(self):
+        self.session.add_all([
+            database.BiomarkerInfo(
+                patient_id=self.patient_a.id, canonical_name="LegacyMarker",
+                unit="u", description="Legacy general explanation",
+            ),
+            database.BiomarkerInfo(
+                patient_id=self.patient_a.id, canonical_name="LegacyMarker",
+                unit=None, description="Legacy marker-level explanation",
+            ),
+        ])
+        self.session.commit()
+
+        database._migrate_biomarker_explanations(database._ensure_engine())
+
+        shared = self.session.query(database.BiomarkerExplanation).filter_by(
+            canonical_name="LegacyMarker", unit="u"
+        ).one()
+        self.assertEqual(shared.description, "Legacy general explanation")
+        marker_level = self.session.query(database.BiomarkerExplanation).filter(
+            database.BiomarkerExplanation.canonical_name == "LegacyMarker",
+            database.BiomarkerExplanation.unit.is_(None),
+        ).one()
+        self.assertEqual(marker_level.description, "Legacy marker-level explanation")
+
+
 class TestDisabledMeasurements(unittest.TestCase):
     """Disabling a single measurement excludes it from charts and LLM analyses."""
 
@@ -15230,6 +15418,7 @@ if __name__ == "__main__":
     suite.addTests(loader.loadTestsFromTestCase(TestUnitAwareNormalization))
     suite.addTests(loader.loadTestsFromTestCase(TestHistoricalDataCollection))
     suite.addTests(loader.loadTestsFromTestCase(TestBulkGenerationIsolation))
+    suite.addTests(loader.loadTestsFromTestCase(TestSharedBiomarkerExplanations))
     suite.addTests(loader.loadTestsFromTestCase(TestDisabledMeasurements))
     suite.addTests(loader.loadTestsFromTestCase(TestToggleRefreshesPatientFlags))
     suite.addTests(loader.loadTestsFromTestCase(TestBiomarkerRegistry))
