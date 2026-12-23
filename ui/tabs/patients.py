@@ -4,12 +4,13 @@ Renders the Patients tab: patient list with report/value counts, rename,
 merge, profile editing, and full deletion.
 
 This tab is deliberately the ONE place that is not scoped to the selected
-patient — it is the admin surface: it has to see every patient to rename,
-merge or delete them. Everything it does is an explicit, confirmed action on a
-patient chosen from its own pickers, and it never shows another patient's
-measurements, reports or job history. Deleting a patient destroys their data, so
-it goes through a confirmation dialog that names the blast radius (see
-database.delete_patient for what that covers).
+patient for its administrative actions: it has to see every patient to rename,
+merge or delete them. Those actions use explicit, confirmed pickers and never
+show another patient's measurements, reports or job history. The profile form
+is the exception: it follows the app's global patient selection so its values
+and saves have the same patient scope as the rest of the app. Deleting a patient
+destroys their data, so it goes through a confirmation dialog that names the
+blast radius (see database.delete_patient for what that covers).
 """
 
 from datetime import datetime
@@ -26,8 +27,14 @@ from translations import t, _get_lang
 from ui.helpers import _flash, _show_flash
 
 
-def render_patients_tab(session, patients):
-    """Render the Patients management tab."""
+def render_patients_tab(session, patients, selected_patient=None):
+    """Render the Patients management tab.
+
+    The profile form follows the app's selected patient so changing the global
+    patient selector also changes the demographics being viewed and saved.
+    The optional picker fallback keeps this tab usable by direct callers that
+    do not provide a global selection.
+    """
     st.subheader(t("subheader_patients_manage"))
     st.caption(t("caption_patients_manage"))
 
@@ -175,13 +182,20 @@ def render_patients_tab(session, patients):
     st.markdown(f"🧑 **{t('subheader_patient_profile')}**")
     st.caption(t("caption_patient_profile"))
 
-    profile_id = st.selectbox(
-        t("select_patient"),
-        options=current_options,
-        format_func=patient_options.get,
-        key="_profile_patient_select",
-    )
-    profile_patient = next(p for p in patients if p.id == profile_id)
+    selected_id = getattr(selected_patient, "id", None)
+    if selected_id in patient_names:
+        profile_patient = next(p for p in patients if p.id == selected_id)
+    else:
+        # Direct callers without the global selection still get an explicit
+        # patient picker; the normal app path always uses the selection above.
+        profile_id = st.selectbox(
+            t("select_patient"),
+            options=current_options,
+            format_func=patient_options.get,
+            key="_profile_patient_select",
+        )
+        profile_patient = next(p for p in patients if p.id == profile_id)
+    st.caption(t("caption_profile_patient", name=profile_patient.name))
 
     _SEX_OPTIONS = ["", "f", "m", "d"]
     _SEX_LABELS = {
@@ -208,6 +222,36 @@ def render_patients_tab(session, patients):
             index=_SEX_OPTIONS.index(profile_patient.sex or ""),
             key=f"_profile_sex_{profile_patient.id}",
         )
+    col_p3, col_p4 = st.columns(2)
+    weight_key = f"_profile_weight_{profile_patient.id}"
+    height_key = f"_profile_height_{profile_patient.id}"
+    # Initialise keyed optional numbers once. The constant value=None is
+    # intentional: it preserves a blank state instead of letting Streamlit
+    # substitute the minimum (or restore the stored value) on the next rerun.
+    if weight_key not in st.session_state:
+        st.session_state[weight_key] = profile_patient.weight
+    if height_key not in st.session_state:
+        st.session_state[height_key] = profile_patient.height
+    with col_p3:
+        weight_val = st.number_input(
+            t("label_weight"),
+            min_value=0.0,
+            max_value=500.0,
+            value=None,
+            step=0.1,
+            format="%.1f",
+            key=weight_key,
+        )
+    with col_p4:
+        height_val = st.number_input(
+            t("label_height"),
+            min_value=0.0,
+            max_value=300.0,
+            value=None,
+            step=0.1,
+            format="%.1f",
+            key=height_key,
+        )
     context_val = st.text_area(
         t("label_clinical_context"),
         value=profile_patient.clinical_context or "",
@@ -223,6 +267,8 @@ def render_patients_tab(session, patients):
             birth_date=datetime.combine(birth_val, datetime.min.time()) if birth_val else None,
             sex=sex_val,
             clinical_context=context_val,
+            weight=weight_val,
+            height=height_val,
         )
         st.success(t("msg_profile_updated"))
 

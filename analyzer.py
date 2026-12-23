@@ -7,7 +7,7 @@ from sqlalchemy import func
 from config import RISK_CONFIG, get_critical_direction
 from database import (
     Patient, Report, DataPoint, RiskFlag, ReportArtifact, measurement_date,
-    normalize_canonical_name,
+    normalize_canonical_name, patient_profile_dict,
 )
 from translations import t
 
@@ -1285,8 +1285,10 @@ def refresh_risk_flags(session: SASession, llm=None, lang: str | None = None,
         ranked: list[RiskFlag] | None = None
         if llm:
             findings_data = _build_findings_with_context(session, flags)
+            patient = session.get(Patient, _patient_id)
+            profile = patient_profile_dict(patient) if patient is not None else None
             try:
-                risks = assess_risks(llm, findings_data, lang=lang)
+                risks = assess_risks(llm, findings_data, lang=lang, profile=profile)
             except Exception:
                 risks = []
             if risks:

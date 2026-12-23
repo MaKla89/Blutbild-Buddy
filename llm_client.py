@@ -1338,7 +1338,7 @@ The lipid values have been mildly above target across several check-ups, most re
 
 RISK_ASSESSMENT_SYSTEM_PROMPT_DE = """Du bist ein erfahrener Arzt, der Laborbefunde eines Patienten bewertet.
 
-Du erhältst eine nummerierte Liste von Risikofindern (Kategorie + Beschreibung, oft mit Wert-Kontext: aktueller Wert, Referenzbereich, Abweichung, Messanzahl und Trend). Bewerte die Dringlichkeit anhand dieser Zahlen, nicht nur des Beschreibungstextes. Deine Aufgabe:
+Du erhältst eine nummerierte Liste von Risikofindern (Kategorie + Beschreibung, oft mit Wert-Kontext: aktueller Wert, Referenzbereich, Abweichung, Messanzahl und Trend). Bewerte die Dringlichkeit anhand dieser Zahlen, nicht nur des Beschreibungstextes. Wenn ein Patientenprofil angegeben ist, beziehe Alter, Geschlecht, Gewicht, Körpergröße und klinischen Kontext in die Einordnung ein: Referenzbereiche und klinische Bedeutung können davon abhängen; Vorerkrankungen und Medikamente können das Risiko verändern. Deine Aufgabe:
 1. Wähle die klinisch relevantesten Befunde aus — maximal 10 Risiken insgesamt.
 2. Ordne sie nach Dringlichkeit: Rang 1 = dringendstes Risiko, dann absteigend.
 3. Klassifiziere jedes Risiko als "critical" oder "long_term":
@@ -1356,7 +1356,7 @@ Gib NUR gültiges JSON in genau diesem Format zurück, ohne Markdown oder zusät
 
 RISK_ASSESSMENT_SYSTEM_PROMPT_EN = """You are an experienced physician evaluating a patient's lab results.
 
-You will receive a numbered list of risk findings (category + description, often with a value context: current value, reference range, deviation, measurement count and trend). Judge urgency from these numbers, not from the description text alone. Your task:
+You will receive a numbered list of risk findings (category + description, often with a value context: current value, reference range, deviation, measurement count and trend). Judge urgency from these numbers, not from the description text alone. When a patient profile is supplied, use age, sex, weight, height and clinical context in your assessment: reference ranges and clinical significance can depend on them, and conditions or medication can change the risk. Your task:
 1. Select the most clinically relevant findings — at most 10 risks in total.
 2. Rank them by urgency: rank 1 = most urgent risk, then descending.
 3. Classify each risk as "critical" or "long_term":
@@ -1427,7 +1427,8 @@ def _format_finding_context(finding: dict, lang: str) -> str:
     return "; ".join(bits)
 
 
-def assess_risks(llm: OpenAI, findings_data: list[dict], lang: str | None = None) -> list[dict]:
+def assess_risks(llm: OpenAI, findings_data: list[dict], lang: str | None = None,
+                 profile: dict | None = None) -> list[dict]:
     """Ask the LLM to find, rank and explain up to 10 risks from candidate findings.
 
     Args:
@@ -1440,6 +1441,9 @@ def assess_risks(llm: OpenAI, findings_data: list[dict], lang: str | None = None
             guesswork — the LLM needs the actual numbers, bounds and trend to
             decide "critical" vs "long_term" reliably.
         lang: 'de' or 'en'.
+        profile: optional shared patient profile (calculated age, sex, weight,
+            height and clinical context). It is included when available so
+            reference ranges and clinical significance can be judged in context.
 
     Returns a list of {"index": int, "urgency": "critical"|"long_term",
     "explanation": str} sorted by rank order (most urgent first). Returns [] when
@@ -1456,6 +1460,9 @@ def assess_risks(llm: OpenAI, findings_data: list[dict], lang: str | None = None
     label_desc = "Beschreibung" if lang == "de" else "Description"
     label_ctx = "Wert-Kontext" if lang == "de" else "Value context"
     prompt_parts = []
+    profile_text = format_patient_profile(profile, lang)
+    if profile_text:
+        prompt_parts.append(profile_text.rstrip("\n"))
     for i, f in enumerate(findings_data, 1):
         part = f"{i}. {label_cat}: {f['category']}\n   {label_desc}: {f['description']}"
         ctx = _format_finding_context(f, lang)
@@ -1605,6 +1612,47 @@ def _summarize_biomarker_series(series, lang):
     return " | ".join(parts)
 
 
+def format_patient_profile(profile: dict | None, lang: str | None = None,
+                           section: str | None = None) -> str:
+    """Render the shared patient-profile section for an LLM prompt.
+
+    The dictionary is produced by ``database.patient_profile_dict`` and contains
+    calculated age, sex, weight, height and clinical context. Missing fields are
+    omitted; an entirely empty profile produces no section at all. ``section``
+    lets the chat retain its established uppercase heading while the other AI
+    paths share the summary heading.
+    """
+    if not profile:
+        return ""
+    if lang is None:
+        lang = _get_lang()
+    de = lang == "de"
+    sex_labels = (
+        {"f": "weiblich", "m": "männlich", "d": "divers"}
+        if de else {"f": "female", "m": "male", "d": "diverse"}
+    )
+    lines = []
+    if profile.get("age") is not None:
+        lines.append(("Alter: " if de else "Age: ") + f"{profile['age']}")
+    if profile.get("sex") in sex_labels:
+        lines.append(("Geschlecht: " if de else "Sex: ") + sex_labels[profile["sex"]])
+    if profile.get("weight") is not None:
+        lines.append(("Gewicht: " if de else "Weight: ") + f"{profile['weight']} kg")
+    if profile.get("height") is not None:
+        lines.append(("Körpergröße: " if de else "Height: ") + f"{profile['height']} cm")
+    if profile.get("clinical_context"):
+        lines.append(
+            ("Klinischer Kontext (Vorerkrankungen/Medikamente): " if de
+             else "Clinical context (conditions/medication): ")
+            + str(profile["clinical_context"]).strip()
+        )
+    if not lines:
+        return ""
+    if section is None:
+        section = "=== Patientenprofil ===" if de else "=== Patient profile ==="
+    return section + "\n" + "\n".join(lines) + "\n"
+
+
 def build_patient_summary_prompt(patient_name, recent_dps, historical_dps, risk_flags, lang, profile=None, artifacts=None):
     """Build the user prompt for the patient health summary LLM call.
 
@@ -1618,8 +1666,9 @@ def build_patient_summary_prompt(patient_name, recent_dps, historical_dps, risk_
             agree with the Risks tab instead of contradicting it.
         lang: 'de' or 'en'
         profile: optional dict {"age": int|None, "sex": str|None,
-            "clinical_context": str|None} — demographics the LLM needs to
-            interpret age/sex-dependent reference ranges.
+            "clinical_context": str|None, "weight": float|None,
+            "height": float|None} — demographics and general measurements the
+            LLM needs to interpret the patient's values.
         artifacts: optional list of (report_date, category, text, source_excerpt,
             source_page) tuples — the ENABLED report artifacts (qualitative
             results / clinical observations / conditions / general insights)
@@ -1639,7 +1688,6 @@ def build_patient_summary_prompt(patient_name, recent_dps, historical_dps, risk_
         risk_section = "\n=== Risikomarkierungen ===\n"
         instruction = ("Erstelle auf Basis dieser Daten die strukturierte "
                        "Gesundheitszusammenfassung im vorgegebenen Format.")
-        sex_labels = {"f": "weiblich", "m": "männlich", "d": "divers"}
     else:
         header = f"Health summary for patient: {patient_name}\n\n"
         profile_section = "=== Patient profile ===\n"
@@ -1651,28 +1699,11 @@ def build_patient_summary_prompt(patient_name, recent_dps, historical_dps, risk_
         cross_section = "\n=== System-detected patterns (rule-engine hints — verify against raw data, do not adopt blindly) ===\n"
         risk_section = "\n=== Risk flags ===\n"
         instruction = "Based on this data, create the structured health summary in the required format."
-        sex_labels = {"f": "female", "m": "male", "d": "diverse"}
 
-    # ── Patient profile section (age / sex / clinical context) ──────────────
-    profile_text = ""
-    if profile:
-        prof_lines = []
-        if profile.get("age") is not None:
-            prof_lines.append(
-                ("Alter: " if lang == "de" else "Age: ") + f"{profile['age']}"
-            )
-        if profile.get("sex") in sex_labels:
-            prof_lines.append(
-                ("Geschlecht: " if lang == "de" else "Sex: ") + sex_labels[profile["sex"]]
-            )
-        if profile.get("clinical_context"):
-            prof_lines.append(
-                ("Klinischer Kontext (Vorerkrankungen/Medikamente): " if lang == "de"
-                 else "Clinical context (conditions/medication): ")
-                + str(profile["clinical_context"]).strip()
-            )
-        if prof_lines:
-            profile_text = profile_section + "\n".join(prof_lines) + "\n"
+    # ── Patient profile section (age / sex / weight / height / context) ─────
+    profile_text = format_patient_profile(
+        profile, lang, section=profile_section.rstrip("\n")
+    )
 
     # ── Group recent data points per biomarker (chronological) ──────────────
     # The old prompt dumped every value grouped by report date: for a
@@ -1870,6 +1901,7 @@ BIOMARKER_INTERPRETATION_SYSTEM_PROMPT_DE = """Du bist ein erfahrener Arzt, der 
 Deine Aufgabe: Erstelle eine patientenspezifische medizinische Interpretation der gemessenen Werte für den genannten Biomarker im Zeitverlauf.
 
 Berücksichtige:
+- Das Patientenprofil (Alter, Geschlecht, Gewicht, Körpergröße und klinischer Kontext), sofern angegeben: Referenzbereiche und klinische Bedeutung können davon abhängen; Vorerkrankungen und Medikamente sind für die Einordnung relevant
 - Den gesamten Verlauf aller Messwerte (Datum, Wert, Referenzbereich)
 - Tendenzen (steigend, fallend, stabil)
 - Wie viele Messungen es gibt und wie weit sie zurückreichen
@@ -1887,6 +1919,7 @@ BIOMARKER_INTERPRETATION_SYSTEM_PROMPT_EN = """You are an experienced physician 
 Your task: Create a patient-specific medical interpretation of the measured values for the named biomarker over time.
 
 Consider:
+- The patient profile (age, sex, weight, height and clinical context) when supplied: reference ranges and clinical significance can depend on these, and conditions or medication are relevant to interpretation
 - The entire course of all measurements (date, value, reference range)
 - Trends (rising, falling, stable)
 - How many measurements exist and how far back they go
@@ -2001,6 +2034,7 @@ def generate_biomarker_interpretation(
     data_points: list[tuple],  # [(report_date, value, ref_low, ref_high), ...]
     lang: str | None = None,
     context_lines: list[str] | None = None,
+    profile: dict | None = None,
 ) -> str | None:
     """Generate a patient-specific medical interpretation of biomarker measurements over time.
 
@@ -2016,6 +2050,8 @@ def generate_biomarker_interpretation(
             A single marker in isolation cannot be interpreted correctly
             (low MCV + low ferritin vs. normal ferritin are different
             diagnoses), so these anchor the interpretation in the panel.
+        profile: optional shared patient profile (calculated age, sex, weight,
+            height and clinical context), included when available.
 
     Returns:
         Generated interpretation text, or None on failure.
@@ -2052,7 +2088,11 @@ def generate_biomarker_interpretation(
         marker = " [ABNORMAL]" if abnormal else ""
         measurements.append(f"  - {label_date}: {date_str}, {label_value}: {value} {unit or ''}, {label_ref}: {ref_str}{marker}")
 
-    prompt = header + "\n".join(measurements)
+    prompt = header
+    profile_text = format_patient_profile(profile, lang)
+    if profile_text:
+        prompt += profile_text + "\n"
+    prompt += "\n".join(measurements)
     if context_lines:
         ctx_header = (
             "\n\nAktuelle Werte klinisch verwandter Marker (zur Einordnung — "

@@ -29,12 +29,13 @@ import json
 import streamlit as st
 
 from database import (
-    Report, DataPoint, LlmJob, patient_age_years, get_session,
+    Report, DataPoint, LlmJob, patient_profile_dict, get_session,
     ChatMessage, collect_report_artifacts, measurement_date,
     create_chat_conversation, get_chat_conversation, list_chat_conversations,
     add_chat_message, get_chat_messages, delete_chat_conversation,
     chat_answer_job_matches_conversation, adopt_chat_answer_message,
 )
+from llm_client import format_patient_profile
 from llm_jobs import submit_job
 from translations import t
 from ui.helpers import _time_range_slider
@@ -99,8 +100,9 @@ def format_chat_data_context(patient, measurements, lang, range_label="", artifa
 
     Two sections, following the conventions of the summary/interpretation
     prompts:
-      - patient profile (age / sex / clinical context — reference ranges are
-        age- and sex-dependent, the model needs these to judge values);
+      - patient profile (age / sex / weight / height / clinical context —
+        reference ranges are age- and sex-dependent, the model needs these to
+        judge values);
       - every measurement grouped per (biomarker, unit), chronological,
         each line ``date: value unit (Ref: low-high) [ABNORMAL]``.
     """
@@ -108,22 +110,12 @@ def format_chat_data_context(patient, measurements, lang, range_label="", artifa
     parts = []
 
     # ── Patient profile ─────────────────────────────────────────────────────
-    prof_lines = []
-    age = patient_age_years(patient)
-    if age is not None:
-        prof_lines.append(f"{'Alter' if de else 'Age'}: {age}")
-    if patient.sex in ("f", "m", "d"):
-        sex_labels = {"f": ("weiblich", "female"), "m": ("männlich", "male"), "d": ("divers", "diverse")}
-        prof_lines.append(f"{'Geschlecht' if de else 'Sex'}: {sex_labels[patient.sex][0 if de else 1]}")
-    if patient.clinical_context:
-        prof_lines.append(
-            ("Klinischer Kontext (Vorerkrankungen/Medikamente): " if de
-             else "Clinical context (conditions/medication): ")
-            + str(patient.clinical_context).strip()
-        )
-    if prof_lines:
-        parts.append(("=== PATIENTENPROFIL ===" if de else "=== PATIENT PROFILE ===")
-                     + "\n" + "\n".join(prof_lines))
+    profile_text = format_patient_profile(
+        patient_profile_dict(patient), lang,
+        section="=== PATIENTENPROFIL ===" if de else "=== PATIENT PROFILE ===",
+    )
+    if profile_text:
+        parts.append(profile_text.rstrip("\n"))
 
     # ── Measurements grouped per biomarker (chronological) ─────────────────
     groups: dict[tuple[str, str], list] = {}

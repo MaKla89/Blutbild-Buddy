@@ -991,7 +991,7 @@ class TestLLMClient(unittest.TestCase):
 class TestBiomarkerInterpretationPrompt(unittest.TestCase):
     """Out-of-range measurements in the interpretation prompt get a [ABNORMAL] marker."""
 
-    def _user_prompt(self, lang):
+    def _user_prompt(self, lang, profile=None):
         import llm_client
         captured = {}
 
@@ -1009,7 +1009,8 @@ class TestBiomarkerInterpretationPrompt(unittest.TestCase):
         with patch.object(llm_client, "_get_model", return_value="test-model"), \
              patch.object(llm_client, "_get_timeout", return_value=30):
             llm_client.generate_biomarker_interpretation(
-                CapturingLLM(), "Testmarker", "mg/dl", self._data_points(), lang=lang
+                CapturingLLM(), "Testmarker", "mg/dl", self._data_points(), lang=lang,
+                profile=profile,
             )
         user = [m for m in captured["messages"] if m["role"] == "user"][0]
         return user["content"], captured["messages"]
@@ -1047,6 +1048,26 @@ class TestBiomarkerInterpretationPrompt(unittest.TestCase):
             "  - Date: 01.01.2024, Value: None mg/dl, Reference Range: 4.0–6.0",
         ]
         self.assertEqual(lines, expected)
+
+    def test_prompt_includes_complete_patient_profile(self):
+        prompt, messages = self._user_prompt("en", profile={
+            "age": 67,
+            "sex": "f",
+            "weight": 67.5,
+            "height": 168.0,
+            "clinical_context": "Hypertension, levothyroxine",
+        })
+        self.assertIn("=== Patient profile ===", prompt)
+        self.assertIn("Age: 67", prompt)
+        self.assertIn("Sex: female", prompt)
+        self.assertIn("Weight: 67.5 kg", prompt)
+        self.assertIn("Height: 168.0 cm", prompt)
+        self.assertIn(
+            "Clinical context (conditions/medication): Hypertension, levothyroxine",
+            prompt,
+        )
+        system = [m for m in messages if m["role"] == "system"][0]["content"]
+        self.assertIn("age, sex, weight, height and clinical context", system)
 
     def test_system_prompt_explains_marker(self):
         _, messages = self._user_prompt("en")
@@ -4593,6 +4614,52 @@ class TestLlmJobs(unittest.TestCase):
         self.assertEqual(_st.status, "done", _st.error)
         self.assertEqual(captured["n"], 0)  # window excludes the 2025 report
 
+    def test_interpretation_jobs_pass_complete_patient_profile(self):
+        import llm_jobs
+        p = self.session.get(database.Patient, self.patient.id)
+        fields = ("birth_date", "sex", "clinical_context", "weight", "height")
+        previous = {field: getattr(p, field) for field in fields}
+        profiles = []
+
+        def gen(llm_, name, unit, dp_tuples, lang=None, context_lines=None, profile=None):
+            profiles.append(profile)
+            return f"interp for {name}"
+
+        try:
+            database.update_patient_profile(
+                self.session, p.id, birth_date=datetime(1950, 1, 1), sex="f",
+                clinical_context="Job profile context", weight=73.5, height=170.0,
+            )
+            with patch.object(llm_jobs, "_build_client", return_value=object()), \
+                 patch.object(llm_jobs, "generate_biomarker_interpretation", side_effect=gen):
+                single = llm_jobs.submit_job(
+                    "gen_interpretation", "job_kind_gen_interpretation",
+                    params={"patient_id": p.id, "canonical_name": "A", "unit": "mg/l"},
+                    runner=llm_jobs._run_job,
+                )
+                self.assertEqual(len(profiles), 1)
+                profiles.clear()
+                bulk = llm_jobs.submit_job(
+                    "bulk_interpretations", "job_kind_bulk_interpretations",
+                    params={"patient_id": p.id}, runner=llm_jobs._run_job,
+                )
+            self.assertIsNotNone(single)
+            self.assertIsNotNone(bulk)
+            self.assertTrue(profiles, "bulk interpretation job did not call the LLM")
+            expected_age = database.patient_age_years(p)
+            for profile in profiles:
+                self.assertIsNotNone(profile)
+                self.assertEqual(profile["age"], expected_age)
+                self.assertEqual(profile["sex"], "f")
+                self.assertEqual(profile["clinical_context"], "Job profile context")
+                self.assertEqual(profile["weight"], 73.5)
+                self.assertEqual(profile["height"], 170.0)
+        finally:
+            p = self.session.get(database.Patient, self.patient.id)
+            for field, value in previous.items():
+                setattr(p, field, value)
+            self.session.commit()
+
 
 class TestLlmJobAbort(unittest.TestCase):
     """User-initiated job abort (LLM-Jobs tab) + finished-job cleanup."""
@@ -7362,9 +7429,57 @@ class TestHealthInsightPipeline(unittest.TestCase):
         p = self.session.query(database.Patient).filter(database.Patient.id == p.id).one()
         self.assertIsNone(p.clinical_context)
 
+    def test_patient_profile_measurements_are_isolated_and_clearable(self):
+        a = database.get_or_create_patient(self.session, "Profil Isolation A")
+        b = database.get_or_create_patient(self.session, "Profil Isolation B")
+        database.update_patient_profile(
+            self.session, a.id, weight=70.5, height=175.0,
+        )
+        database.update_patient_profile(
+            self.session, b.id, weight=82.0, height=182.0,
+        )
+        self.session.expire_all()
+        a = self.session.get(database.Patient, a.id)
+        b = self.session.get(database.Patient, b.id)
+        self.assertEqual((a.weight, a.height), (70.5, 175.0))
+        self.assertEqual((b.weight, b.height), (82.0, 182.0))
+
+        # Omitting the new arguments is a partial update; explicit None clears
+        # only the selected patient's measurements.
+        database.update_patient_profile(self.session, a.id, sex="f")
+        self.session.expire_all()
+        self.assertEqual(self.session.get(database.Patient, a.id).weight, 70.5)
+        database.update_patient_profile(
+            self.session, a.id, weight=None, height=None,
+        )
+        self.session.expire_all()
+        a = self.session.get(database.Patient, a.id)
+        b = self.session.get(database.Patient, b.id)
+        self.assertIsNone(a.weight)
+        self.assertIsNone(a.height)
+        self.assertEqual((b.weight, b.height), (82.0, 182.0))
+
     def test_patient_age_none_without_birth_date(self):
         p = database.get_or_create_patient(self.session, "Profil Ohne Geb")
         self.assertIsNone(database.patient_age_years(p))
+
+    def test_patient_profile_dict_uses_calculated_age_and_all_fields(self):
+        p = database.get_or_create_patient(self.session, "Profil Payload")
+        database.update_patient_profile(
+            self.session, p.id, birth_date=datetime(1980, 5, 15), sex="m",
+            clinical_context="Diabetes, Metformin", weight=82.5, height=181.0,
+        )
+        profile = database.patient_profile_dict(
+            p, reference_date=datetime(2025, 1, 10)
+        )
+        self.assertEqual(profile, {
+            "age": 44,
+            "sex": "m",
+            "clinical_context": "Diabetes, Metformin",
+            "weight": 82.5,
+            "height": 181.0,
+        })
+        self.assertNotIn("birth_date", profile)
 
     # ── Temporally aligned cross-biomarker detection ────────────────────────
 
@@ -7471,6 +7586,80 @@ class TestHealthInsightPipeline(unittest.TestCase):
         """Findings carrying only category/description render exactly as before."""
         from llm_client import _format_finding_context
         self.assertEqual(_format_finding_context({"category": "a", "description": "d"}, "en"), "")
+
+    def test_assess_risks_prompt_includes_complete_profile(self):
+        import llm_client
+        captured = {}
+
+        class CapturingCompletions:
+            def create(self, *a, **kw):
+                captured["messages"] = kw.get("messages") or (a[0] if a else None)
+                return _MockLLMResponse('{"risks": []}')
+
+        class CapturingLLM:
+            chat = type("_C", (), {"completions": CapturingCompletions()})()
+
+        with patch.object(llm_client, "_get_model", return_value="m"), \
+             patch.object(llm_client, "_get_timeout", return_value=30):
+            llm_client.assess_risks(
+                CapturingLLM(), [{"category": "a", "description": "d"}], lang="en",
+                profile={
+                    "age": 67, "sex": "f", "weight": 67.5, "height": 168.0,
+                    "clinical_context": "Hypertension, levothyroxine",
+                },
+            )
+        user = [m for m in captured["messages"] if m["role"] == "user"][0]["content"]
+        for expected in (
+            "=== Patient profile ===", "Age: 67", "Sex: female",
+            "Weight: 67.5 kg", "Height: 168.0 cm",
+            "Clinical context (conditions/medication): Hypertension, levothyroxine",
+        ):
+            self.assertIn(expected, user)
+        system = [m for m in captured["messages"] if m["role"] == "system"][0]["content"]
+        self.assertIn("age, sex, weight, height and clinical context", system)
+
+    def test_refresh_risks_loads_only_selected_patient_profile(self):
+        from analyzer import refresh_risk_flags
+        selected = database.get_or_create_patient(self.session, "Profile Risk Selected")
+        other = database.get_or_create_patient(self.session, "Profile Risk Other")
+        database.update_patient_profile(
+            self.session, selected.id, birth_date=datetime(1950, 1, 1), sex="f",
+            clinical_context="Selected patient context", weight=70.5, height=165.0,
+        )
+        database.update_patient_profile(
+            self.session, other.id, clinical_context="Other patient context",
+            weight=99.0, height=199.0,
+        )
+        self._add_report(
+            selected, "profile_risk", datetime(2025, 1, 1),
+            [("Vitamin D (25-OH)", 12.0, "ng/ml", 30.0, 100.0, True)],
+        )
+        prompts = []
+
+        class CapturingLLM:
+            class _Completions:
+                def create(self, *a, **kw):
+                    messages = kw.get("messages") or (a[0] if a else [])
+                    prompts.append(
+                        [m for m in messages if m["role"] == "user"][0]["content"]
+                    )
+                    return _MockLLMResponse('{"risks": []}')
+
+            chat = type("_C", (), {"completions": _Completions()})()
+
+        refresh_risk_flags(
+            self.session, llm=CapturingLLM(), lang="en", patient_id=selected.id
+        )
+        self.assertTrue(prompts)
+        prompt = "\n".join(prompts)
+        expected_age = database.patient_age_years(selected)
+        for expected in (
+            f"Age: {expected_age}", "Sex: female", "Weight: 70.5 kg",
+            "Height: 165.0 cm", "Clinical context (conditions/medication): Selected patient context",
+        ):
+            self.assertIn(expected, prompt)
+        self.assertNotIn("Other patient context", prompt)
+        self.assertNotIn("99.0 kg", prompt)
 
     def test_llm_ranking_is_per_patient_not_global(self):
         """Regression: ranking used to be ONE assess_risks call over every
@@ -7580,11 +7769,14 @@ class TestHealthInsightPipeline(unittest.TestCase):
         ]
         prompt = build_patient_summary_prompt(
             "Erika", recent, [], flags, "de",
-            profile={"age": 67, "sex": "f", "clinical_context": "Hypertonie"},
+            profile={"age": 67, "sex": "f", "clinical_context": "Hypertonie",
+                     "weight": 67.5, "height": 168.0},
         )
         self.assertIn("=== Patientenprofil ===", prompt)
         self.assertIn("Alter: 67", prompt)
         self.assertIn("Geschlecht: weiblich", prompt)
+        self.assertIn("Gewicht: 67.5 kg", prompt)
+        self.assertIn("Körpergröße: 168.0 cm", prompt)
         self.assertIn("Klinischer Kontext (Vorerkrankungen/Medikamente): Hypertonie", prompt)
         # Per-marker summary line with precomputed trend
         self.assertIn("Kreatinin (mg/dl): 2 Messungen", prompt)
@@ -7810,7 +8002,8 @@ class TestChatWithData(unittest.TestCase):
         from ui.tabs.chat import format_chat_data_context
         p = database.get_or_create_patient(self.session, "Chat Format")
         self.session.query(database.Patient).filter_by(id=p.id).update(
-            {"sex": "f", "clinical_context": "Hypertonie"})
+            {"birth_date": datetime(1950, 1, 1), "sex": "f",
+             "clinical_context": "Hypertonie", "weight": 70.0, "height": 172.0})
         self.session.commit()
         self.session.expire_all()
         p = self.session.query(database.Patient).filter_by(id=p.id).one()
@@ -7822,7 +8015,10 @@ class TestChatWithData(unittest.TestCase):
         ctx = format_chat_data_context(p, measurements, "de",
                                        range_label="01.01.2023 – 31.12.2025")
         self.assertIn("=== PATIENTENPROFIL ===", ctx)
+        self.assertIn(f"Alter: {database.patient_age_years(p)}", ctx)
         self.assertIn("Geschlecht: weiblich", ctx)
+        self.assertIn("Gewicht: 70.0 kg", ctx)
+        self.assertIn("Körpergröße: 172.0 cm", ctx)
         self.assertIn("Klinischer Kontext (Vorerkrankungen/Medikamente): Hypertonie", ctx)
         self.assertIn("=== MESSWERTE 01.01.2023 – 31.12.2025", ctx)
         # Grouped per biomarker, chronological within the group:
@@ -11988,6 +12184,76 @@ class TestUiBehaviourAppTest(unittest.TestCase):
                     if ti.key == f"rename_patient_input_{b.id}")
         self.assertEqual(ti_b.value, b.name,
                          "rename field still shows the previous patient's name")
+
+    def test_profile_follows_global_patient_and_saves_measurements(self):
+        """The profile form must use the same patient identity as the rest of
+        the app, rather than keeping a second, stale patient selection."""
+        a = self._seed_patient(name="A, Test", reports=0)
+        b = self._seed_patient(name="B, Test", reports=0)
+        database.update_patient_profile(
+            self.session, a.id, birth_date=datetime(1980, 1, 1), sex="f",
+            clinical_context="A context", weight=70.0, height=175.0,
+        )
+        database.update_patient_profile(
+            self.session, b.id, birth_date=datetime(1990, 2, 2), sex="m",
+            clinical_context="B context", weight=80.0, height=180.0,
+        )
+        at = self._run_app()
+        self._assert_clean(at)
+        at.selectbox(key="_selected_patient").select(b)
+        at.run()
+        self._assert_clean(at)
+
+        birth_b = next(d for d in at.date_input
+                       if d.key == f"_profile_birth_{b.id}")
+        context_b = next(t for t in at.text_area
+                         if t.key == f"_profile_context_{b.id}")
+        self.assertEqual(birth_b.value, datetime(1990, 2, 2).date())
+        self.assertEqual(context_b.value, "B context")
+        self.assertEqual(
+            at.number_input(key=f"_profile_weight_{b.id}").value, 80.0)
+        self.assertEqual(
+            at.number_input(key=f"_profile_height_{b.id}").value, 180.0)
+
+        at.number_input(key=f"_profile_weight_{b.id}").set_value(81.5)
+        at.number_input(key=f"_profile_height_{b.id}").set_value(182.0)
+        at.button(key="btn_profile_save").click()
+        at.run()
+        self._assert_clean(at)
+        self.session.expire_all()
+        a = self.session.get(database.Patient, a.id)
+        b = self.session.get(database.Patient, b.id)
+        self.assertEqual((a.weight, a.height), (70.0, 175.0))
+        self.assertEqual((b.weight, b.height), (81.5, 182.0))
+        self.assertEqual(a.clinical_context, "A context")
+        self.assertEqual(b.clinical_context, "B context")
+
+        # Switching back must restore A's own widget values, not B's edits.
+        at.selectbox(key="_selected_patient").select(a)
+        at.run()
+        self._assert_clean(at)
+        self.assertEqual(
+            at.number_input(key=f"_profile_weight_{a.id}").value, 70.0)
+        self.assertEqual(
+            at.number_input(key=f"_profile_height_{a.id}").value, 175.0)
+
+        # Blank optional numbers must remain blank across reruns and save as
+        # NULL, rather than becoming zero or restoring the old stored value.
+        at.number_input(key=f"_profile_weight_{a.id}").set_value(None)
+        at.number_input(key=f"_profile_height_{a.id}").set_value(None)
+        at.run()
+        self._assert_clean(at)
+        self.assertIsNone(at.number_input(key=f"_profile_weight_{a.id}").value)
+        self.assertIsNone(at.number_input(key=f"_profile_height_{a.id}").value)
+        at.button(key="btn_profile_save").click()
+        at.run()
+        self._assert_clean(at)
+        self.session.expire_all()
+        a = self.session.get(database.Patient, a.id)
+        b = self.session.get(database.Patient, b.id)
+        self.assertIsNone(a.weight)
+        self.assertIsNone(a.height)
+        self.assertEqual((b.weight, b.height), (81.5, 182.0))
 
     def test_delete_patient_clears_every_patient_picker(self):
         """After a delete, every picker on the Patients tab must re-default:

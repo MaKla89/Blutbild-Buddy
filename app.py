@@ -312,7 +312,7 @@ def main():
 
     # --- TAB: Patients ---
     with mgmt_subtabs[0]:
-        _render_patients_tab(session, patients)
+        _render_patients_tab(session, patients, selected_patient)
 
     # --- TAB: Settings (LLM connection + PDF rendering + biomarker registry) ---
     with mgmt_subtabs[1]:

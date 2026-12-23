@@ -39,7 +39,7 @@ from database import (
     Patient, Report, DataPoint, RiskFlag, PatientSummary,
     ExtractionEntry, get_session, create_llm_job, get_llm_job,
     upsert_biomarker_info, backfill_reference_ranges, create_patient_summary,
-    get_registry, patient_age_years, collect_report_artifacts, measurement_date,
+    get_registry, patient_profile_dict, collect_report_artifacts, measurement_date,
     DataQualityFinding, find_variant_candidates,
     get_chat_conversation, ReportArtifact,
 )
@@ -404,11 +404,7 @@ def _gather_summary_data(session, patient):
         (rf.category, rf.description, _urgency_by_severity.get(rf.severity), rf.explanation)
         for rf in rf_rows
     ]
-    profile = {
-        "age": patient_age_years(patient),
-        "sex": patient.sex,
-        "clinical_context": patient.clinical_context,
-    }
+    profile = patient_profile_dict(patient)
     # Enabled report artifacts within the summary's recent window (same 2-year
     # cutoff as the recent data points). Disabled artifacts are excluded.
     artifacts = collect_report_artifacts(session, patient.id, start_date=cutoff)
@@ -2055,12 +2051,27 @@ def _related_context_lines(session, patient_id: int, cname: str) -> list[str]:
     return lines
 
 
+def _patient_profile_for_llm(session, patient_id):
+    """Return a non-empty profile for interpretation calls, if one exists.
+
+    Keeping an empty profile out of the call preserves compatibility with
+    older callers/mocks and avoids adding an empty prompt section.
+    """
+    patient = session.get(Patient, patient_id)
+    if patient is None:
+        return None
+    profile = patient_profile_dict(patient)
+    return profile if any(value is not None for value in profile.values()) else None
+
+
 def _job_bulk_interpretations(session, cfg, lang, params):
     patient_id = params.get("patient_id")
     items = _patient_biomarkers(session, patient_id)
     if not items:
         return "info", t("info_no_biomarker_data", lang=lang)
     llm = _build_client()
+    profile = _patient_profile_for_llm(session, patient_id)
+    profile_kwargs = {"profile": profile} if profile else {}
 
     def gen_one(llm_, item):
         cname, unit = item
@@ -2082,7 +2093,8 @@ def _job_bulk_interpretations(session, cfg, lang, params):
         dp_tuples = [(rd, dp.value, dp.ref_low, dp.ref_high) for dp, rd in dp_rows]
         context_lines = _related_context_lines(session, patient_id, cname)
         return generate_biomarker_interpretation(
-            llm_, cname, unit, dp_tuples, lang, context_lines=context_lines
+            llm_, cname, unit, dp_tuples, lang, context_lines=context_lines,
+            **profile_kwargs,
         )
 
     ok, errors = _run_bulk(
@@ -2154,9 +2166,12 @@ def _job_gen_interpretation(session, cfg, lang, params):
     dp_tuples = [(rd, dp.value, dp.ref_low, dp.ref_high) for dp, rd in rows]
 
     llm = _build_client()
+    profile = _patient_profile_for_llm(session, patient_id)
+    profile_kwargs = {"profile": profile} if profile else {}
     text = generate_biomarker_interpretation(
         llm, cname, unit, dp_tuples, lang,
         context_lines=_related_context_lines(session, patient_id, cname),
+        **profile_kwargs,
     )
     if not text:
         return "error", t("error_summary_generation", lang=lang)

@@ -152,6 +152,10 @@ class Patient(Base):
     # Free-text clinical context (conditions, medication, symptoms) — optional,
     # user-maintained, injected verbatim into summary/interpretation prompts.
     clinical_context = Column(Text, nullable=True)
+    # General measurements, stored per patient. Units are fixed by the UI and
+    # prompt context: weight in kilograms, height in centimetres.
+    weight = Column(Float, nullable=True)
+    height = Column(Float, nullable=True)
 
     reports = relationship("Report", back_populates="patient", cascade="all, delete-orphan")
     # Deleting a patient also drops its saved chat conversations (and their
@@ -1140,10 +1144,11 @@ def _migrate_data_quality_findings(engine):
 
 
 def _migrate_patient_demographics(engine):
-    """Add birth_date / sex / clinical_context to patients (LLM context).
+    """Add the patient profile columns used by the LLM context.
 
     Reference ranges are age- and sex-dependent, so the summary and risk
-    assessment prompts need these to reason about overall health. All three
+    assessment prompts need these to reason about overall health. Weight and
+    height are general patient measurements (kg and cm respectively). All
     columns are nullable — existing patients simply have no profile yet.
     """
     inspector = inspect(engine)
@@ -1153,6 +1158,8 @@ def _migrate_patient_demographics(engine):
             ("birth_date", "ALTER TABLE patients ADD COLUMN birth_date DATETIME"),
             ("sex", "ALTER TABLE patients ADD COLUMN sex VARCHAR(10)"),
             ("clinical_context", "ALTER TABLE patients ADD COLUMN clinical_context TEXT"),
+            ("weight", "ALTER TABLE patients ADD COLUMN weight FLOAT"),
+            ("height", "ALTER TABLE patients ADD COLUMN height FLOAT"),
         ) if col not in columns
     }
     if missing:
@@ -3113,6 +3120,10 @@ def merge_patients(session: SASession, source_patient_id: int, target_patient_id
         target.sex = source.sex
     if not target.clinical_context and source.clinical_context:
         target.clinical_context = source.clinical_context
+    if target.weight is None and source.weight is not None:
+        target.weight = source.weight
+    if target.height is None and source.height is not None:
+        target.height = source.height
 
     # Delete the source patient — cascade will remove its reports, dps, and flags.
     # We already moved those above, so this is safe.
@@ -3437,12 +3448,16 @@ def update_patient_profile(
     birth_date=None,
     sex: str | None = None,
     clinical_context: str | None = None,
+    weight=_UNSET,
+    height=_UNSET,
 ) -> bool:
     """Update a patient's demographic/clinical profile (LLM prompt context).
 
-    Each field is applied only when the corresponding argument is not None,
-    so the UI can update one field without clobbering the others. An empty
-    ``clinical_context`` string clears the field (None means "leave alone").
+    The original fields retain their partial-update behaviour: ``None`` means
+    "leave alone" for them, and an empty ``clinical_context`` string clears
+    that field. Weight and height use ``_UNSET`` so an omitted value leaves the
+    stored measurement unchanged while an explicit ``None`` clears it. This lets
+    the profile form save blank numeric inputs without affecting other patients.
     """
     patient = session.query(Patient).filter(Patient.id == patient_id).first()
     if patient is None:
@@ -3453,6 +3468,10 @@ def update_patient_profile(
         patient.sex = sex or None
     if clinical_context is not None:
         patient.clinical_context = clinical_context.strip() or None
+    if weight is not _UNSET:
+        patient.weight = weight
+    if height is not _UNSET:
+        patient.height = height
     session.commit()
     return True
 
@@ -3465,6 +3484,25 @@ def patient_age_years(patient, reference_date=None) -> int | None:
     bd = patient.birth_date
     age = ref.year - bd.year - ((ref.month, ref.day) < (bd.month, bd.day))
     return age if age >= 0 else None
+
+
+def patient_profile_dict(patient, reference_date=None) -> dict:
+    """Return the profile fields shared by every LLM context builder.
+
+    Age is calculated rather than sending the raw birth date: the prompts need
+    the patient's current clinical context, not a second date to interpret.
+    ``getattr`` keeps this helper usable with lightweight patient-like objects
+    in tests and callers from older schemas.
+    """
+    if patient is None:
+        return {}
+    return {
+        "age": patient_age_years(patient, reference_date=reference_date),
+        "sex": getattr(patient, "sex", None),
+        "clinical_context": getattr(patient, "clinical_context", None),
+        "weight": getattr(patient, "weight", None),
+        "height": getattr(patient, "height", None),
+    }
 
 
 def rename_patient(session: SASession, patient_id: int, new_name: str) -> str:

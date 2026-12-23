@@ -70,9 +70,12 @@ DE = {
 
     # Patient profile (demographics + clinical context for the LLM prompts)
     "subheader_patient_profile": "Patientenprofil",
-    "caption_patient_profile": "Geburtsdatum, Geschlecht und Vorerkrankungen/Medikamente verbessern die KI-Auswertung — Referenzbereiche sind alters- und geschlechtsabhängig.",
+    "caption_patient_profile": "Geburtsdatum, Geschlecht, Größe/Gewicht und Vorerkrankungen/Medikamente verbessern die KI-Auswertung — Referenzbereiche sind alters- und geschlechtsabhängig.",
+    "caption_profile_patient": "Profil für {name}",
     "label_birth_date": "Geburtsdatum",
     "label_sex": "Geschlecht",
+    "label_weight": "Gewicht (kg)",
+    "label_height": "Körpergröße (cm)",
     "sex_none": "—",
     "sex_female": "weiblich",
     "sex_male": "männlich",
@@ -712,9 +715,12 @@ EN = {
 
     # Patient profile (demographics + clinical context for the LLM prompts)
     "subheader_patient_profile": "Patient Profile",
-    "caption_patient_profile": "Birth date, sex and conditions/medication improve the AI analysis — reference ranges depend on age and sex.",
+    "caption_patient_profile": "Birth date, sex, height/weight and conditions/medication improve the AI analysis — reference ranges depend on age and sex.",
+    "caption_profile_patient": "Profile for {name}",
     "label_birth_date": "Birth date",
     "label_sex": "Sex",
+    "label_weight": "Weight (kg)",
+    "label_height": "Height (cm)",
     "sex_none": "—",
     "sex_female": "female",
     "sex_male": "male",
