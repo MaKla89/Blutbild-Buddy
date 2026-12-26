@@ -17,7 +17,8 @@ from sqlalchemy.exc import IntegrityError
 
 import config as _config
 from schemas import (
-    canonical_qualitative_value, looks_like_range, parse_measurement_result,
+    canonical_qualitative_value, is_qualitative_reference, is_scale_reading,
+    looks_like_range, parse_measurement_result,
     parse_number, qualitative_result_is_abnormal, reference_bounds_error,
     parse_range_parts,
 )
@@ -862,6 +863,12 @@ def _backfill_qualitative_results():
     try:
         for model in (DataPoint, ExtractionEntry):
             for row in session.query(model).all():
+                if (row.value == 1.0 and is_scale_reading(row.value_raw)
+                        and ":" in row.value_raw
+                        and not getattr(row, "is_corrected", False)):
+                    # Earlier versions stored every titer '1:320' as the number 1.
+                    row.value = None
+                    row.value_kind = None
                 if row.value is not None:
                     if row.value_kind != "numeric" or row.qualitative_value is not None:
                         row.value_kind = "numeric"
@@ -882,6 +889,8 @@ def _backfill_qualitative_results():
                     # silently promoted to a measurement; retain invalid state.
                     row.value_kind = "invalid" if row.value_raw else "missing"
                     row.qualitative_value = None
+                if isinstance(row, DataPoint):
+                    recompute_abnormal(row)
         session.commit()
     except Exception:
         session.rollback()
@@ -1819,14 +1828,20 @@ def _parse_single_value(text, unit=None):
     return None, "not_a_number"
 
 
-def _parse_result_for_edit(text, unit, registry=None, canonical_name=None):
-    """Parse a manual result, including registry-declared qualitative values."""
+def _parse_result_for_edit(text, unit, registry=None, canonical_name=None, *,
+                           free_text: bool = False):
+    """Parse a manual result, including registry-declared qualitative values.
+
+    ``free_text`` accepts any wording. It is set when the caller names the
+    field ``qualitative_value`` or when the row holds no number: then text is
+    what belongs there, while 'abc' over an existing number stays a typo.
+    """
     allowed = None
     if registry and canonical_name:
         info = registry.get(canonical_name) or {}
         allowed = info.get("qualitative_values")
     return parse_measurement_result(
-        text, unit, allowed_qualitative=allowed)
+        text, unit, allowed_qualitative=allowed, user_entered=free_text)
 
 
 def _parse_reference_bound(text, unit=None):
@@ -1881,20 +1896,20 @@ def _set_dp_unit(dp: DataPoint, new_unit: str, *,
     if old_unit and old_unit.lower() == new_unit.lower():
         # Same unit — nothing to convert, just normalize the label.
         dp.unit = new_unit
-        _recompute_abnormal(dp)
+        recompute_abnormal(dp)
         return True
     if not convert_value and not convert_range:
         # Both numeric cells were explicitly supplied in the target unit. Do
         # not try to convert the old stored numbers before replacing them.
         dp.unit = new_unit
-        _recompute_abnormal(dp)
+        recompute_abnormal(dp)
         return True
     # Notation variant of the SAME physical unit ('/nl' → '10^3/µl',
     # 'ng/l' → 'pg/ml', 'Tsd/µl' → '10³/µl'): numerically identical, so
     # relabel WITHOUT touching the value or the stored range.
     if _config._units_equivalent(old_unit, new_unit):
         dp.unit = new_unit
-        _recompute_abnormal(dp)
+        recompute_abnormal(dp)
         return True
     if convert_value and dp.value is None:
         # A qualitative value itself has nothing to convert. Relabelling is
@@ -1902,7 +1917,7 @@ def _set_dp_unit(dp: DataPoint, new_unit: str, *,
         # qualitative result can still carry numeric reference bounds.
         if not convert_range or (dp.ref_low is None and dp.ref_high is None):
             dp.unit = new_unit
-            _recompute_abnormal(dp)
+            recompute_abnormal(dp)
             return True
     # A genuine unit change. Before converting, check whether the stored value
     # is even PLAUSIBLE under the old unit: if it is wildly off the marker's
@@ -1916,7 +1931,7 @@ def _set_dp_unit(dp: DataPoint, new_unit: str, *,
     if convert_value and _value_implausible_under_old_unit(
             dp, old_unit, new_unit, _config):
         dp.unit = new_unit
-        _recompute_abnormal(dp)
+        recompute_abnormal(dp)
         return True
 
     # Calculate every required conversion before mutating the row. This keeps
@@ -1951,7 +1966,7 @@ def _set_dp_unit(dp: DataPoint, new_unit: str, *,
     dp.value = converted_value
     dp.ref_low, dp.ref_high = converted_low, converted_high
     dp.unit = new_unit
-    _recompute_abnormal(dp)
+    recompute_abnormal(dp)
     return True
 
 
@@ -2065,8 +2080,7 @@ def update_data_point(session: SASession, dp_id: int, patient_id: int, *,
         else:
             raw = "" if ref_range is None else str(ref_range)
             if raw.strip():
-                qualitative_ref = parse_measurement_result(raw)
-                if qualitative_ref["value_kind"] == "qualitative":
+                if is_qualitative_reference(raw):
                     new_reference_raw = raw
                     new_reference_status = "qualitative"
                 else:
@@ -2112,7 +2126,8 @@ def update_data_point(session: SASession, dp_id: int, patient_id: int, *,
                 "changed": changed}
     if qualitative_value is not _UNSET:
         parsed = _parse_result_for_edit(
-            qualitative_value, target_unit, registry, dp.canonical_name)
+            qualitative_value, target_unit, registry, dp.canonical_name,
+            free_text=True)
         if parsed["error"] or parsed["value_kind"] == "numeric":
             return {"status": "skipped",
                     "detail": "qualitative_value must be a qualitative result",
@@ -2123,7 +2138,8 @@ def update_data_point(session: SASession, dp_id: int, patient_id: int, *,
         new_value_raw = parsed["value_raw"]
     elif value is not _UNSET:
         parsed = _parse_result_for_edit(
-            value, target_unit, registry, dp.canonical_name)
+            value, target_unit, registry, dp.canonical_name,
+            free_text=dp.value is None)
         if parsed["error"]:
             return {"status": "skipped",
                     "detail": ("a range belongs in the reference field, not the value"
@@ -2206,8 +2222,8 @@ def update_data_point(session: SASession, dp_id: int, patient_id: int, *,
     if not changed:
         return {"status": "unchanged", "detail": "", "changed": []}
 
-    _recompute_abnormal(dp)
-    dp.is_corrected = True
+    recompute_abnormal(dp)
+    _record_user_correction(session, dp)
     # A hand-edit supersedes any pending machine suggestion about the same row:
     # leaving it pending would offer to overwrite the value the user just typed.
     _dismiss_findings_for_data_points(session, [dp.id], patient_id)
@@ -2451,8 +2467,7 @@ def _review_corrected_values(session: SASession, entry: ExtractionEntry,
         else:
             raw = "" if ref_range is None else str(ref_range)
             if raw.strip():
-                qualitative_ref = parse_measurement_result(raw)
-                if qualitative_ref["value_kind"] == "qualitative":
+                if is_qualitative_reference(raw):
                     new_reference_raw = raw
                     new_reference_status = "qualitative"
                 else:
@@ -2488,7 +2503,8 @@ def _review_corrected_values(session: SASession, entry: ExtractionEntry,
         return None, "supply either value or qualitative_value, not both"
     if qualitative_value is not _UNSET:
         parsed = _parse_result_for_edit(
-            qualitative_value, target_unit, registry, probe.canonical_name)
+            qualitative_value, target_unit, registry, probe.canonical_name,
+            free_text=True)
         if parsed["error"] or parsed["value_kind"] == "numeric":
             return None, "qualitative_value must be a qualitative result"
         new_value = parsed["value"]
@@ -2497,7 +2513,8 @@ def _review_corrected_values(session: SASession, entry: ExtractionEntry,
         new_value_raw = parsed["value_raw"]
     elif value is not _UNSET:
         parsed = _parse_result_for_edit(
-            value, target_unit, registry, probe.canonical_name)
+            value, target_unit, registry, probe.canonical_name,
+            free_text=entry.value is None)
         if parsed["error"]:
             return None, ("a range belongs in the reference field, not the value"
                           if parsed["error"] == "range_not_a_value"
@@ -2890,7 +2907,7 @@ def _apply_review_decision(session: SASession, entry_id: int, patient_id: int,
         if action == "correct":
             dp.is_corrected = True
 
-    _recompute_abnormal(dp)
+    recompute_abnormal(dp)
     _dismiss_entry_findings(session, entry, dp)
     entry.review_status = "corrected" if action == "correct" else "confirmed"
     entry.review_reason = None
@@ -5161,11 +5178,10 @@ def backfill_reference_ranges(session: SASession, patient_id: int | None = None)
 
     For each DataPoint where either ref_low or ref_high is None, looks up the
     canonical name in the active DB registry (seeded from config, mutable via
-    accepted LLM proposals) using flexible matching:
-      1. Exact key match (case-insensitive)
-      2. Alias match (case-insensitive)
-      3. Partial/substring match for common abbreviations
-    
+    accepted LLM proposals) by exact name or alias, ignoring case. A name that
+    merely CONTAINS a known marker is a different one: "Kreatinin im Urin" must
+    not get the range for blood.
+
     Applies the default_ref range (with unit conversion if needed).
 
     Returns a dict with 'updated', 'skipped_unknown', 'skipped_no_range',
@@ -5212,8 +5228,9 @@ def backfill_reference_ranges(session: SASession, patient_id: int | None = None)
             continue
 
         # Try flexible lookup: exact match, alias match, or partial match
-        info = _find_biomarker_info(dp.canonical_name, registry)
-        if not info:
+        info = _find_biomarker_info(dp.canonical_name, registry, exact_only=True)
+        if not info or not _config.default_range_applies(
+                dp.canonical_name, dp.report.patient.sex if dp.report.patient else None):
             skipped_unknown += 1
             continue
 
@@ -5261,7 +5278,7 @@ def backfill_reference_ranges(session: SASession, patient_id: int | None = None)
         if (new_low, new_high) == (dp.ref_low, dp.ref_high):
             continue
         dp.ref_low, dp.ref_high = new_low, new_high
-        _recompute_abnormal(dp)
+        recompute_abnormal(dp)
         updated += 1
 
     if updated > 0:
@@ -5277,7 +5294,8 @@ def backfill_reference_ranges(session: SASession, patient_id: int | None = None)
     }
 
 
-def _find_biomarker_info(canonical_name: str, biomarkers_dict: dict) -> dict | None:
+def _find_biomarker_info(canonical_name: str, biomarkers_dict: dict, *,
+                         exact_only: bool = False) -> dict | None:
     """Find biomarker info using flexible matching.
 
     Tries in order:
@@ -5306,6 +5324,9 @@ def _find_biomarker_info(canonical_name: str, biomarkers_dict: dict) -> dict | N
         for alias in info.get("aliases", []):
             if alias.lower() == name_lower:
                 return info
+
+    if exact_only:
+        return None
 
     # 3. Partial match - check if the DB name is a substring of a config key or vice versa.
     # Both sides must be >= 3 chars so short abbreviations ("Cr") can't hit
@@ -5464,7 +5485,7 @@ def clear_resolved_data_quality_findings(session: SASession, patient_id: int | N
     return n
 
 
-def _recompute_abnormal(dp: DataPoint) -> None:
+def recompute_abnormal(dp: DataPoint) -> None:
     """Recompute is_abnormal from the stored result and its reference.
 
     Numeric rows use the existing one-sided bounds. Qualitative rows are only
@@ -5488,13 +5509,62 @@ def _recompute_abnormal(dp: DataPoint) -> None:
     dp.is_abnormal = below or above
 
 
+def _set_numeric_result(dp: DataPoint, value: float) -> None:
+    """Make a row a numeric measurement: number, kind and reading together.
+
+    Setting only ``value`` on a row that held 'positiv' left a row that was
+    both at once. The report's original reading stays in ``Report.raw_text``.
+    """
+    dp.value = float(value)
+    dp.qualitative_value = None
+    dp.value_kind = "numeric"
+    dp.value_raw = f"{dp.value:g}"
+
+
+# What a DataPoint and its ExtractionEntry both say about one measurement.
+_MEASUREMENT_FIELDS = (
+    "canonical_name", "value", "unit", "ref_low", "ref_high", "reference_raw",
+    "reference_unit", "reference_status", "value_raw", "qualitative_value",
+    "value_kind",
+)
+
+
+def _entry_for_data_point(session: SASession, dp: DataPoint):
+    """The review entry a measurement was activated from, if there is one."""
+    entry = session.query(ExtractionEntry).filter(
+        ExtractionEntry.activated_data_point_id == dp.id,
+        ExtractionEntry.report_id == dp.report_id).first()
+    if entry is None and dp.entry_uid:
+        entry = session.query(ExtractionEntry).filter(
+            ExtractionEntry.entry_uid == dp.entry_uid,
+            ExtractionEntry.report_id == dp.report_id).first()
+    return entry
+
+
+def _record_user_correction(session: SASession, dp: DataPoint) -> None:
+    """Mark an accepted or typed change as the user's own word.
+
+    The review entry is what a reprocess and a later confirmation copy back, so
+    it has to say the same as the row. Otherwise the old number returns.
+    """
+    dp.is_corrected = True
+    entry = _entry_for_data_point(session, dp)
+    if entry is None or entry.review_status == "rejected":
+        return
+    for field in _MEASUREMENT_FIELDS:
+        setattr(entry, field, getattr(dp, field))
+    if entry.review_status == "confirmed":
+        entry.review_status = "corrected"
+        entry.reviewed_at = datetime.utcnow()
+
+
 def _unit_matches_marker_units(unit: str, reg_units: list[str]) -> bool:
     """Strict: is ``unit`` one of (or a notation variant of) the marker's OWN units?
 
     Unlike ``config.unit_known_for_marker`` (lenient — True for unknown/ambiguous
     fragments), this returns True ONLY when the unit matches a unit the marker
     itself lists. Used both by the relabel-vs-convert plausibility check and by
-    the stale-proposal guard in ``_apply_data_point_fix``.
+    the stale-proposal guard in ``_apply_measurement_fix``.
     """
     if not unit or not reg_units:
         return False
@@ -5575,8 +5645,12 @@ def _finding_data_points_owned(session: SASession, finding: DataQualityFinding,
     return dps
 
 
-def _apply_data_point_fix(session: SASession, finding: DataQualityFinding, params: dict) -> tuple[bool, str]:
-    """Apply a data-point-level fix. Returns (ok, detail). No commit.
+def _apply_measurement_fix(session: SASession, action: str | None, params: dict,
+                           dps: list[DataPoint]) -> tuple[bool, str]:
+    """Apply one fix to measurement rows. Returns (ok, detail). No commit.
+
+    ``dps`` may hold rows that are not in the session: the fix for a staged
+    entry is worked out on a copy first.
 
     Supported actions:
       - set_ref_range: correct the stored ref bounds on the named data points
@@ -5596,17 +5670,6 @@ def _apply_data_point_fix(session: SASession, finding: DataQualityFinding, param
     bounds and the original printed evidence answer different questions, and
     the report's raw extraction JSON remains the audit trail for both.
     """
-    action = finding.action
-    try:
-        ids = json.loads(finding.data_point_ids) if finding.data_point_ids else []
-    except (json.JSONDecodeError, TypeError):
-        return False, "invalid data_point_ids"
-    dps = _finding_data_points_owned(session, finding, ids)
-    if not dps:
-        return False, "no matching data points (already removed?)"
-    if len(dps) != len(ids):
-        return False, "one or more target data points are missing or not owned"
-
     if action == "set_ref_range":
         low = params.get("low")
         high = params.get("high")
@@ -5642,7 +5705,7 @@ def _apply_data_point_fix(session: SASession, finding: DataQualityFinding, param
                 return False, "reference minimum must not exceed maximum"
             dp.ref_low = float(c_low) if c_low is not None else None
             dp.ref_high = float(c_high) if c_high is not None else None
-            _recompute_abnormal(dp)
+            recompute_abnormal(dp)
             updated += 1
         if not updated:
             return False, "no data point could be updated (unsupported unit conversion?)"
@@ -5662,7 +5725,7 @@ def _apply_data_point_fix(session: SASession, finding: DataQualityFinding, param
             if old_unit and old_unit.lower() == new_unit.lower():
                 # Same unit — nothing to convert, just normalize the label.
                 dp.unit = new_unit
-                _recompute_abnormal(dp)
+                recompute_abnormal(dp)
                 updated += 1
                 continue
             if dp.value is None:
@@ -5678,7 +5741,7 @@ def _apply_data_point_fix(session: SASession, finding: DataQualityFinding, param
             # relabel WITHOUT touching the value or the stored range.
             if _config._units_equivalent(old_unit, new_unit):
                 dp.unit = new_unit
-                _recompute_abnormal(dp)
+                recompute_abnormal(dp)
                 updated += 1
                 continue
             # A genuine unit change. Before converting, check whether the stored
@@ -5691,7 +5754,7 @@ def _apply_data_point_fix(session: SASession, finding: DataQualityFinding, param
             # IS plausible under the old unit (Glukose 100 mg/dl), convert.
             if _value_implausible_under_old_unit(dp, old_unit, new_unit, _config):
                 dp.unit = new_unit
-                _recompute_abnormal(dp)
+                recompute_abnormal(dp)
                 updated += 1
                 continue
             # Convert the measured value (name-aware). An unsupported
@@ -5738,7 +5801,7 @@ def _apply_data_point_fix(session: SASession, finding: DataQualityFinding, param
                     return False, "reference minimum must not exceed maximum"
                 dp.ref_low, dp.ref_high = c_low, c_high
             dp.unit = new_unit
-            _recompute_abnormal(dp)
+            recompute_abnormal(dp)
             updated += 1
         if not updated:
             if stale:
@@ -5774,8 +5837,8 @@ def _apply_data_point_fix(session: SASession, finding: DataQualityFinding, param
             if parsed_value["error"] or parsed_value["value_kind"] != "numeric" \
                     or parsed_value["value"] is None:
                 return False, "value is not a single numeric measurement"
-            dp.value = parsed_value["value"]
-            _recompute_abnormal(dp)
+            _set_numeric_result(dp, parsed_value["value"])
+            recompute_abnormal(dp)
         return True, f"{len(dps)} value(s) corrected"
 
     if action == "clear_ref_range":
@@ -5787,7 +5850,7 @@ def _apply_data_point_fix(session: SASession, finding: DataQualityFinding, param
         for dp in dps:
             dp.ref_low = None
             dp.ref_high = None
-            dp.is_abnormal = False
+            recompute_abnormal(dp)
         return True, f"{len(dps)} reference range(s) cleared"
 
     if action == "swap_value_ref_range":
@@ -5837,14 +5900,58 @@ def _apply_data_point_fix(session: SASession, finding: DataQualityFinding, param
                 if parsed_value["error"] or parsed_value["value_kind"] != "numeric" \
                         or parsed_value["value"] is None:
                     return False, "value is not a single numeric measurement"
-                dp.value = parsed_value["value"]
-            _recompute_abnormal(dp)
+                _set_numeric_result(dp, parsed_value["value"])
+            recompute_abnormal(dp)
             updated += 1
         if not updated:
             return False, "no data point could be updated (unsupported unit conversion?)"
         return True, f"{updated} data point(s) updated"
 
     return False, f"unknown action '{action}'"
+
+
+def _apply_entry_fix(session: SASession, finding: DataQualityFinding,
+                     params: dict) -> tuple[bool, str]:
+    """Apply a fix to one staged entry and the measurement activated from it.
+
+    Accepting a proposal is the review verdict for the entry: the corrected
+    reading becomes the active measurement. A series problem still needs the
+    explicit column choice, so such an entry is refused here.
+    """
+    entry = session.get(ExtractionEntry, finding.extraction_entry_id) \
+        if finding.extraction_entry_id is not None else None
+    if entry is None:
+        return False, "the extraction entry no longer exists"
+    if entry.review_status == "rejected":
+        return False, "the entry was rejected"
+    if finding.action == "disable_value":
+        result = _apply_review_decision(session, entry.id, entry.patient_id, "reject")
+        return result["status"] == "applied", result["detail"]
+
+    dp = _entry_data_point(session, entry)
+    if dp is not None:
+        ok, detail = _apply_measurement_fix(session, finding.action, params, [dp])
+        if ok:
+            _record_user_correction(session, dp)
+            finding.status = "applied"
+            _clear_review_for_data_points(session, [dp.id], entry.patient_id)
+        return ok, detail
+
+    copy = DataPoint(**{field: getattr(entry, field) for field in _MEASUREMENT_FIELDS})
+    ok, detail = _apply_measurement_fix(session, finding.action, params, [copy])
+    if not ok:
+        return ok, detail
+    for field in _MEASUREMENT_FIELDS:
+        setattr(entry, field, getattr(copy, field))
+    # The proposal answers the doubt about the reading, not about its column.
+    if entry.review_reason not in _config.STRUCTURAL_REVIEW_REASONS:
+        entry.review_reason = None
+    result = _apply_review_decision(session, entry.id, entry.patient_id, "confirm")
+    if result["status"] != "applied":
+        return False, result["detail"]
+    entry.review_status = "corrected"
+    session.get(DataPoint, result["data_point_id"]).is_corrected = True
+    return True, detail
 
 
 def _apply_registry_fix(session: SASession, finding: DataQualityFinding, params: dict) -> tuple[bool, str]:
@@ -6012,25 +6119,32 @@ def apply_data_quality_finding(
     # Resolve the owned target rows before applying the fix. Besides avoiding
     # a second query after the mutation, this lets the review verdict and the
     # quarantine update participate in the SAME transaction as the fix.
-    owned_ids: list[int] = []
-    if f.target_type == "data_point" and f.data_point_ids:
+    target_dps: list[DataPoint] = []
+    if f.target_type == "data_point":
         try:
-            ids = json.loads(f.data_point_ids)
+            ids = json.loads(f.data_point_ids) if f.data_point_ids else []
         except (json.JSONDecodeError, TypeError):
             ids = []
         if not isinstance(ids, list):
             ids = []
-        owned_ids = [
-            dp.id for dp in _finding_data_points_owned(
-                session, f, [i for i in ids if isinstance(i, int)])
-        ]
-        if len(owned_ids) != len(ids):
+        target_dps = _finding_data_points_owned(
+            session, f, [i for i in ids if isinstance(i, int)])
+        if not target_dps:
+            return {"status": "skipped",
+                    "detail": "no matching data points (already removed?)"}
+        if len(target_dps) != len(ids):
             return {"status": "skipped",
                     "detail": "one or more target data points are missing or not owned"}
+    owned_ids = [dp.id for dp in target_dps]
 
     try:
         if f.target_type == "data_point":
-            ok, detail = _apply_data_point_fix(session, f, params)
+            ok, detail = _apply_measurement_fix(session, f.action, params, target_dps)
+            if ok and f.action != "disable_value":
+                for dp in target_dps:
+                    _record_user_correction(session, dp)
+        elif f.target_type == "extraction_entry":
+            ok, detail = _apply_entry_fix(session, f, params)
         elif f.target_type == "registry":
             ok, detail = _apply_registry_fix(session, f, params)
         else:

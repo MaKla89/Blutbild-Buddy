@@ -308,7 +308,20 @@ def resolve_canonical(name: str, unit: str | None = None, registry: dict | None 
     return None
 
 
-def get_default_ref_range(canonical_name: str, unit: str | None = None, registry: dict | None = None) -> tuple[float | None, float | None, str | None]:
+# Default ranges that describe men only. Applied to anyone else they mark a
+# normal value as far too low, so they need a patient whose sex is known.
+MALE_ONLY_DEFAULT_RANGES = {"testosteron gesamt", "testosteron frei"}
+ANY_SEX = object()
+
+
+def default_range_applies(canonical_name: str | None, sex) -> bool:
+    """False when the default range of this marker is not meant for ``sex``."""
+    return (sex is ANY_SEX or sex == "m"
+            or (canonical_name or "").strip().lower() not in MALE_ONLY_DEFAULT_RANGES)
+
+
+def get_default_ref_range(canonical_name: str, unit: str | None = None, registry: dict | None = None,
+                          sex=ANY_SEX) -> tuple[float | None, float | None, str | None]:
     """Return (ref_low, ref_high, unit) from the default reference range for a biomarker.
 
     If the biomarker has no default_ref, no unit was supplied, or the provided
@@ -338,7 +351,7 @@ def get_default_ref_range(canonical_name: str, unit: str | None = None, registry
     """
     active_registry = registry if registry is not None else _CANONICAL_BIOMARKERS
     info = active_registry.get(canonical_name)
-    if not info or "default_ref" not in info:
+    if not info or "default_ref" not in info or not default_range_applies(canonical_name, sex):
         return None, None, None
 
     default_ref = info["default_ref"]

@@ -290,6 +290,14 @@ _QUALITATIVE_ALIASES = {
     "negativ": "negative", "negative": "negative", "neg": "negative",
     "nachweisbar": "detected", "detected": "detected",
     "nicht nachweisbar": "not_detected", "not detected": "not_detected",
+    "nicht nachgewiesen": "not_detected", "kein nachweis": "not_detected",
+    "n.n": "not_detected", "n. n": "not_detected", "keine": "not_detected",
+    "nachgewiesen": "detected",
+    "nicht reaktiv": "negative", "nichtreaktiv": "negative",
+    "nicht-reaktiv": "negative", "non reactive": "negative",
+    "non-reactive": "negative", "nonreactive": "negative",
+    "reaktiv": "positive", "reactive": "positive",
+    "o.b": "normal", "o. b": "normal", "opb": "normal",
     "nicht detected": "not_detected", "nicht erkannt": "not_detected",
     "not_detected": "not_detected",
     "normal": "normal", "unauffällig": "normal", "unauffaellig": "normal",
@@ -303,13 +311,61 @@ _QUALITATIVE_ALIASES = {
     "kein befund vorhanden": "normal", "ohne befund": "normal",
 }
 _QUALITATIVE_MISSING = {
-    "", "—", "-", "–", "n.a", "n.a.", "n/a", "na", "n.n",
+    "", "—", "-", "–", "n.a", "n.a.", "n/a", "na",
     "keine angabe", "keine angaben", "unbekannt", "nicht angegeben",
 }
 
 
 def _qualitative_key(text: object) -> str:
-    return re.sub(r"\s+", " ", str(text or "").strip().lower())
+    """Comparison key: case, spacing and a decorating sign do not matter.
+
+    'Negativ (-)', 'neg.' and 'negativ' are the same reading.
+    """
+    key = re.sub(r"\s+", " ", str(text or "").strip().lower())
+    key = re.sub(r"(?<=\S)\s*\(\s*(?:-|–|−|ø|\++)\s*\)$", "", key)
+    return key.rstrip(".*! ") or key
+
+
+# A printed scale step ('+', '++', '2+', '(+)') is a grade, not a number.
+_GRADE = re.compile(r"\(?\s*(?:\d+\s*\++|\++)\s*\)?")
+# A dilution ('1:320', '1 : 80'): kept as printed. Reading it as the number 1
+# would make every titer look the same.
+_TITER = re.compile(r"1\s*:\s*(\d+(?:[.,]\d{3})*)")
+
+
+def is_scale_reading(text: object) -> bool:
+    """True for a grade ('2+') or a titer ('1:320') as printed in a result cell."""
+    raw = str(text or "").strip()
+    return bool(raw and (_GRADE.fullmatch(raw) or _TITER.fullmatch(raw)))
+
+
+def _titer_dilution(text: object) -> int | None:
+    match = _TITER.fullmatch(str(text or "").strip())
+    return int(re.sub(r"[.,]", "", match.group(1))) if match else None
+
+
+# One number at the start of a cell. Spaces group thousands ('150 000').
+_LEADING_NUMBER = re.compile(
+    r"^([-+−]?\s*(?:\d{1,3}(?:[ \u00a0\u202f]\d{3})+(?![\d^])(?:[.,]\d+)?|\d[\d.,]*))(.*)$",
+    re.DOTALL)
+# What follows a number and turns it into something else: a ratio ('1:80',
+# '120/80'), a power ('5 x 10^3', '0,5 E3', '10^3'), a deviation or a second
+# number. Reading only the first part would store a wrong measurement.
+_SCALED_UNIT = re.compile(r"^[x×*·]?\s*10\s*(?:\^|\*\*|[³⁶⁹⁰-⁹])?\s*\d*\s*/\s*[a-zµμ]", re.IGNORECASE)
+_NOT_A_UNIT = re.compile(
+    r"^(?:[:^±]|\+\s*/?\s*-|/\s*\d+(?!\s*[a-zµμ\d.,])|[x×*·]\s*\d|e\s*[-+]?\d|\d|[-–—]\s*\d)"
+    r"|(?<![\d.,])(?!1[.,]73)\d+[.,]\d+", re.IGNORECASE)
+
+
+def _split_leading_number(raw: str) -> tuple[str, str] | None:
+    """('13.18', 'mg/l') for one number plus unit or flag, else None."""
+    match = _LEADING_NUMBER.match(raw)
+    if not match:
+        return None
+    number, rest = match.group(1), match.group(2).strip()
+    if rest and _NOT_A_UNIT.search(rest) and not _SCALED_UNIT.match(rest):
+        return None
+    return number, rest
 
 
 def canonical_qualitative_value(text: object) -> str | None:
@@ -330,8 +386,13 @@ def canonical_qualitative_value(text: object) -> str | None:
 
 def parse_measurement_result(text: object, unit: str | None = None, *,
                              allow_free_form: bool = False,
-                             allowed_qualitative: list[str] | None = None) -> dict:
+                             allowed_qualitative: list[str] | None = None,
+                             user_entered: bool = False) -> dict:
     """Parse one result cell into numeric, qualitative, missing or invalid state.
+
+    ``user_entered`` accepts any reading that contains a letter ('Typ 2',
+    'trüb'): a person typed it for a qualitative result, so there is no
+    misread number to protect against.
 
     The numeric part intentionally accepts the same German separators and a
     trailing unit as the manual editor.  A range-shaped result is rejected so
@@ -365,16 +426,16 @@ def parse_measurement_result(text: object, unit: str | None = None, *,
 
     # Dipstick grades are scale steps, not measurements: ``2+`` must not be
     # read as the numeric value 2. Check this before the numeric prefix.
-    if re.fullmatch(r"\d+\s*\++", raw):
-        return {"value": None, "qualitative_value": raw,
+    # Titers are kept as printed for the same reason.
+    if is_scale_reading(raw):
+        return {"value": None, "qualitative_value": re.sub(r"\s+", "", raw),
                 "value_kind": "qualitative", "value_raw": raw, "error": None}
 
-    # Keep the established manual-edit convenience of accepting a leading
-    # number followed by a unit (``13.18 mg/l``).
-    compact = re.sub(r"\s+", "", raw)
-    match = re.match(r"^[-+]?\d[\d.,]*", compact)
-    if match:
-        parsed = parse_number(match.group(0).rstrip(".,"), unit)
+    # A leading number may be followed by a unit or a flag (``13.18 mg/l``,
+    # ``12 (H)``), but by nothing that changes what the number means.
+    leading = _split_leading_number(raw)
+    if leading:
+        parsed = parse_number(leading[0].strip().rstrip(".,"), unit)
         if parsed is not None:
             return {"value": parsed, "qualitative_value": None, "value_kind": "numeric",
                     "value_raw": raw, "error": None}
@@ -382,13 +443,13 @@ def parse_measurement_result(text: object, unit: str | None = None, *,
     qualitative = canonical_qualitative_value(raw)
     allowed_keys = {_qualitative_key(v) for v in (allowed_qualitative or [])}
     is_known = key in _QUALITATIVE_ALIASES or key in allowed_keys
-    is_grade = re.fullmatch(r"\d+\s*\++", raw) is not None
     is_free_form = (
-        allow_free_form and qualitative is not None
+        (allow_free_form or user_entered) and qualitative is not None
         and any(char.isalpha() for char in raw)
-        and not any(char.isdigit() for char in raw)
+        and (not any(char.isdigit() for char in raw)
+             or (user_entered and not raw[:1].isdigit()))
     )
-    if qualitative is not None and (is_known or is_grade or is_free_form):
+    if qualitative is not None and (is_known or is_free_form):
         return {"value": None, "qualitative_value": qualitative,
                 "value_kind": "qualitative", "value_raw": raw, "error": None}
 
@@ -396,23 +457,54 @@ def parse_measurement_result(text: object, unit: str | None = None, *,
             "value_raw": raw, "error": "not_a_number"}
 
 
+def _titer_limit(text: object) -> tuple[int, bool] | None:
+    """('< 1:80') -> (80, True): the dilution and whether it is excluded."""
+    raw = str(text or "").strip()
+    match = re.match(r"(bis|up to|<=|≤|<)?\s*(.*)$", raw, re.IGNORECASE | re.DOTALL)
+    dilution = _titer_dilution(match.group(2))
+    return None if dilution is None else (dilution, match.group(1) == "<")
+
+
+def is_qualitative_reference(text: object) -> bool:
+    """True when a printed reference can judge a qualitative reading."""
+    return _titer_limit(text) is not None or (
+        parse_measurement_result(text)["value_kind"] == "qualitative")
+
+
 def qualitative_result_is_abnormal(qualitative_value: object,
                                    reference_raw: object) -> bool:
     """Compare a qualitative result with a printed qualitative reference.
 
     This is deliberately conservative: numeric references and missing or
-    unparseable references never produce an abnormal flag. When both sides are
-    qualitative, equal canonical states are normal and different states are
-    abnormal (for example result ``positive`` against reference ``negative``).
+    unparseable references never produce an abnormal flag. Readings that mean
+    the same thing ("nicht nachweisbar" and "negativ") agree; a result the lab
+    could not determine is not abnormal. Two titers are compared by dilution.
     """
     result = canonical_qualitative_value(qualitative_value)
-    if result is None or reference_raw is None:
+    if result is None or reference_raw is None or result == "not_determinable":
         return False
+    dilution = _titer_dilution(result)
+    limit = _titer_limit(reference_raw)
+    if limit is not None:
+        if dilution is None:
+            return False
+        return dilution >= limit[0] if limit[1] else dilution > limit[0]
     reference = parse_measurement_result(reference_raw, allow_free_form=True)
     if reference["value_kind"] != "qualitative":
         return False
     expected = canonical_qualitative_value(reference["qualitative_value"])
-    return expected is not None and result != expected
+    if expected is None:
+        return False
+
+    def meaning(value):
+        key = _qualitative_key(value)
+        if key in {"negative", "not_detected", "normal"}:
+            return "unremarkable"
+        if key in {"positive", "detected"}:
+            return "positive"
+        return key
+
+    return meaning(result) != meaning(expected)
 
 
 _COMPARISON_PREFIX = re.compile(r"^\s*(<=|>=|=<|=>|≤|≥|<|>)\s*")
@@ -437,11 +529,6 @@ def value_comparison_operator(value: object, raw: object = None) -> str | None:
     return {"=<": "<=", "=>": ">="}.get(operator, operator)
 
 
-_QUALITATIVE_REFERENCE_WORDS = {
-    "negativ", "negative", "positiv", "positive", "normal", "unauffällig",
-    "unauffaellig", "nicht erkannt", "nicht nachweisbar", "kein befund",
-    "kein befund vorhanden", "ohne befund", "nicht bestimmbar",
-}
 _UNPARSEABLE_REFERENCE_WORDS = {
     "n.a.", "n.a", "n/a", "na", "keine angabe", "keine angaben",
     "unbekannt", "nicht angegeben", "—", "-", "..",
@@ -478,10 +565,10 @@ def _normalise_reference_status(raw: object, low: float | None,
     if not text:
         return "missing"
     compact = re.sub(r"\s+", " ", text.lower())
-    if compact in _QUALITATIVE_REFERENCE_WORDS:
-        return "qualitative"
     if compact in _UNPARSEABLE_REFERENCE_WORDS:
         return "unparseable"
+    if is_qualitative_reference(text):
+        return "qualitative"
     # A non-empty reference that did not yield numeric bounds is printed
     # reference information, not a missing reference.  Keep it distinguishable
     # so ingestion never replaces it with a registry default.

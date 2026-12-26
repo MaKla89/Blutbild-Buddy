@@ -1023,6 +1023,234 @@ class TestMeasurementSeries(unittest.TestCase):
                          ["stored explanation"])
 
 
+class TestReadingMeaning(unittest.TestCase):
+    """A result cell is stored as what it says, never as its first digits."""
+
+    def test_only_a_number_with_unit_or_flag_is_numeric(self):
+        from schemas import parse_measurement_result
+        numeric = {
+            "13.18 mg/l": 13.18, "4,5*": 4.5, "12 (H)": 12.0, "5.2 10^3/µl": 5.2,
+            "5 x10^3/µl": 5.0, "90 ml/min/1,73 m²": 90.0, "120 mg/24h": 120.0,
+            "150 000": 150000.0, "5 100 /µl": 5100.0, "5,2↑": 5.2, "− 3,2": -3.2,
+        }
+        for text, expected in numeric.items():
+            with self.subTest(text=text):
+                parsed = parse_measurement_result(text, allow_free_form=True)
+                self.assertEqual((parsed["value_kind"], parsed["value"]), ("numeric", expected))
+        for text in ("1/80", "120/80", "5 x 10^3", "10^3", "0,5 E3", "3,5 bis 5,0",
+                     "5,2 ± 0,3", "5.2 4.8", "5.2 (Vorwert 4.1)", "5,2 mg/dl 4,8 mg/dl"):
+            with self.subTest(text=text):
+                parsed = parse_measurement_result(text, allow_free_form=True)
+                self.assertEqual((parsed["value_kind"], parsed["value"]), ("invalid", None))
+                self.assertEqual(parsed["value_raw"], text)
+
+    def test_titers_and_grades_keep_their_text(self):
+        from schemas import parse_measurement_result
+        for text, stored in (("1:320", "1:320"), ("1 : 80", "1:80"), ("++", "++"), ("2+", "2+")):
+            parsed = parse_measurement_result(text)
+            self.assertEqual((parsed["value"], parsed["qualitative_value"]), (None, stored))
+
+    def test_spellings_of_a_negative_result_are_not_abnormal(self):
+        from schemas import qualitative_result_is_abnormal as abnormal
+        for text in ("nicht nachweisbar", "neg.", "nicht reaktiv", "n. n.", "n.n.",
+                     "nicht nachgewiesen", "Negativ (-)", "unauffällig", "o.B.",
+                     "nicht bestimmbar"):
+            with self.subTest(text=text):
+                self.assertFalse(abnormal(text, "negativ"))
+                self.assertFalse(abnormal(text, "neg."))
+        for text in ("positiv", "+", "1+", "reaktiv", "schwach positiv", "grenzwertig", "1:320"):
+            with self.subTest(text=text):
+                self.assertTrue(abnormal(text, "negativ"))
+        self.assertFalse(abnormal("Klar", "klar"))
+        self.assertTrue(abnormal("trüb", "klar"))
+
+    def test_titers_are_compared_by_dilution(self):
+        from schemas import qualitative_result_is_abnormal as abnormal
+        self.assertTrue(abnormal("1:320", "< 1:80"))
+        self.assertTrue(abnormal("1:80", "<1:80"))
+        self.assertFalse(abnormal("1:80", "bis 1:80"))
+        self.assertFalse(abnormal("1:40", "<1:80"))
+
+    def test_male_only_default_range_needs_a_known_sex(self):
+        from config import get_default_ref_range
+        self.assertEqual(get_default_ref_range("Testosteron gesamt", "ng/dl", sex="m")[:2],
+                         (280.0, 800.0))
+        for sex in ("f", "d", None):
+            self.assertEqual(get_default_ref_range("Testosteron gesamt", "ng/dl", sex=sex)[:2],
+                             (None, None))
+        self.assertEqual(get_default_ref_range("Kalium", "mmol/l", sex=None)[:2], (3.5, 5.0))
+
+
+class TestAcceptedFixes(unittest.TestCase):
+    """An accepted proposal leaves one consistent, durable measurement."""
+
+    def setUp(self):
+        self.session = _fresh_db(f"fixes_{self._testMethodName}.db")
+        self.patient = database.get_or_create_patient(self.session, "Fix Patient")
+        self.report = database.Report(
+            patient_id=self.patient.id, filename="fix.pdf",
+            file_hash=f"fix_{self._testMethodName}", report_date=datetime(2025, 1, 1))
+        self.session.add(self.report)
+        self.session.commit()
+
+    def tearDown(self):
+        self.session.close()
+
+    def _entry(self, status="pending", **fields):
+        values = dict(
+            patient_id=self.patient.id, report_id=self.report.id,
+            entry_uid=f"{self.report.id}:0:0", page_idx=0, position=0,
+            original_name="CRP", canonical_name="CRP", value=7.0, value_raw="7,0",
+            value_kind="numeric", unit="mg/l", ref_low=None, ref_high=5.0,
+            review_status="pending")
+        values.update(fields)
+        entry = database.ExtractionEntry(**values)
+        self.session.add(entry)
+        self.session.commit()
+        if status == "confirmed":
+            database.review_extraction_entry(
+                self.session, entry.id, self.patient.id, "confirm")
+        return entry
+
+    def _finding(self, action, params, *, entry=None, dp=None):
+        finding = database.DataQualityFinding(
+            patient_id=self.patient.id, category="value", report_id=self.report.id,
+            target_type="extraction_entry" if entry is not None else "data_point",
+            extraction_entry_id=entry.id if entry is not None else None,
+            data_point_ids=json.dumps([dp.id]) if dp is not None else None,
+            biomarker="CRP", description="synthetic", action=action, params_json=json.dumps(params),
+            source="verify", status="pending")
+        self.session.add(finding)
+        self.session.commit()
+        return finding
+
+    def _apply(self, finding):
+        return database.apply_data_quality_finding(
+            self.session, finding.id, patient_id=self.patient.id)
+
+    def test_fix_for_a_confirmed_entry_changes_entry_and_measurement(self):
+        entry = self._entry("confirmed")
+        finding = self._finding("set_value", {"value": 1.0}, entry=entry)
+        self.assertEqual(self._apply(finding)["status"], "applied")
+        self.session.expire_all()
+        dp = self.session.query(database.DataPoint).one()
+        self.assertEqual((dp.value, dp.is_abnormal, dp.is_corrected, dp.value_raw),
+                         (1.0, False, True, "1"))
+        self.assertEqual((entry.value, entry.review_status), (1.0, "corrected"))
+        self.assertEqual(finding.status, "applied")
+
+    def test_fix_for_a_pending_entry_is_its_review_verdict(self):
+        entry = self._entry(review_reason="low_confidence")
+        finding = self._finding("set_value", {"value": 1.0}, entry=entry)
+        self.assertEqual(self._apply(finding)["status"], "applied")
+        dp = self.session.query(database.DataPoint).one()
+        self.assertEqual((dp.value, dp.is_corrected, dp.needs_review), (1.0, True, False))
+        self.assertEqual(entry.review_status, "corrected")
+        self.assertEqual(entry.activated_data_point_id, dp.id)
+
+    def test_fix_never_bypasses_the_column_choice(self):
+        entry = self._entry(review_reason="missing_column_index", column_index=1)
+        finding = self._finding("set_value", {"value": 1.0}, entry=entry)
+        self.assertEqual(self._apply(finding)["status"], "skipped")
+        self.session.expire_all()
+        self.assertEqual((entry.value, entry.review_status, finding.status),
+                         (7.0, "pending", "pending"))
+        self.assertEqual(self.session.query(database.DataPoint).count(), 0)
+
+    def test_disable_proposal_rejects_the_entry(self):
+        entry = self._entry("confirmed")
+        finding = self._finding("disable_value", {}, entry=entry)
+        self.assertEqual(self._apply(finding)["status"], "applied")
+        self.assertEqual(entry.review_status, "rejected")
+        self.assertTrue(self.session.query(database.DataPoint).one().is_disabled)
+
+    def test_fix_of_another_patient_is_refused(self):
+        other = database.get_or_create_patient(self.session, "Other Fix")
+        entry = self._entry("confirmed")
+        finding = self._finding("set_value", {"value": 1.0}, entry=entry)
+        result = database.apply_data_quality_finding(
+            self.session, finding.id, patient_id=other.id)
+        self.assertEqual(result["status"], "skipped")
+        self.assertEqual(self.session.query(database.DataPoint).one().value, 7.0)
+
+    def test_numeric_fix_turns_a_qualitative_row_into_a_number(self):
+        entry = self._entry("confirmed", value=None, value_raw="positiv",
+                            qualitative_value="positive", value_kind="qualitative")
+        dp = self.session.query(database.DataPoint).one()
+        self.assertEqual(self._apply(self._finding(
+            "swap_value_ref_range", {"value": 9.0, "low": 1.0, "high": 5.0}, dp=dp))["status"],
+            "applied")
+        for row in (dp, entry):
+            self.assertEqual((row.value, row.qualitative_value, row.value_kind, row.value_raw),
+                             (9.0, None, "numeric", "9"))
+        self.assertTrue(dp.is_abnormal)
+
+    def test_clearing_a_range_keeps_a_qualitative_verdict(self):
+        self._entry("confirmed", value=None, value_raw="positiv", ref_high=5.0,
+                    qualitative_value="positive", value_kind="qualitative",
+                    reference_raw="negativ", reference_status="qualitative")
+        dp = self.session.query(database.DataPoint).one()
+        self.assertEqual(self._apply(self._finding("clear_ref_range", {}, dp=dp))["status"],
+                         "applied")
+        self.assertTrue(dp.is_abnormal)
+
+    def test_manual_edit_updates_the_review_entry(self):
+        entry = self._entry("confirmed")
+        dp = self.session.query(database.DataPoint).one()
+        database.update_data_point(self.session, dp.id, self.patient.id, value="1,0")
+        self.assertEqual((entry.value, entry.review_status), (1.0, "corrected"))
+
+    def test_free_text_is_accepted_only_where_text_belongs(self):
+        self._entry("confirmed", value=None, value_raw="trueb", canonical_name="Urinfarbe",
+                    qualitative_value="trueb", value_kind="qualitative")
+        dp = self.session.query(database.DataPoint).one()
+        for text in ("flockig", "Typ 2"):
+            result = database.update_data_point(self.session, dp.id, self.patient.id, value=text)
+            self.assertEqual(result["status"], "applied", text)
+            self.assertEqual((dp.qualitative_value, dp.value_kind), (text, "qualitative"))
+        database.update_data_point(self.session, dp.id, self.patient.id, value="5,0")
+        result = database.update_data_point(self.session, dp.id, self.patient.id, value="abc")
+        self.assertEqual((result["status"], dp.value), ("skipped", 5.0))
+
+    def test_free_text_corrects_an_unreadable_entry(self):
+        entry = self._entry(value=None, value_raw="Stufe 2 b", value_kind="invalid",
+                            review_reason="malformed_value")
+        result = database.review_extraction_entry(
+            self.session, entry.id, self.patient.id, "correct", value="Stufe 2 b")
+        self.assertEqual(result["status"], "applied")
+        self.assertEqual(entry.qualitative_value, "Stufe 2 b")
+
+    def test_startup_repairs_titers_and_false_abnormal_flags(self):
+        self.session.add_all([
+            database.DataPoint(report_id=self.report.id, canonical_name="ANA", value=1.0,
+                               value_raw="1:320", value_kind="numeric", reference_raw="< 1:80"),
+            database.DataPoint(report_id=self.report.id, canonical_name="HIV", value=None,
+                               value_raw="nicht reaktiv", qualitative_value="nicht reaktiv",
+                               value_kind="qualitative", reference_raw="negativ", is_abnormal=True),
+            database.DataPoint(report_id=self.report.id, canonical_name="Typed", value=1.0,
+                               value_raw="1:320", value_kind="numeric", is_corrected=True)])
+        self.session.commit()
+        database._backfill_qualitative_results()
+        self.session.expire_all()
+        rows = {dp.canonical_name: dp for dp in self.session.query(database.DataPoint)}
+        self.assertEqual((rows["ANA"].value, rows["ANA"].qualitative_value,
+                          rows["ANA"].is_abnormal), (None, "1:320", True))
+        self.assertFalse(rows["HIV"].is_abnormal)
+        self.assertEqual(rows["Typed"].value, 1.0)
+
+    def test_backfill_never_uses_a_range_of_a_similar_name(self):
+        for name, unit in (("Kreatinin im Urin", "mg/dl"), ("Testosteron gesamt", "ng/dl"),
+                           ("Kreatinin", "mg/dl")):
+            self.session.add(database.DataPoint(
+                report_id=self.report.id, canonical_name=name, value=1.0, unit=unit,
+                value_kind="numeric"))
+        self.session.commit()
+        database.backfill_reference_ranges(self.session, self.patient.id)
+        rows = {dp.canonical_name: dp.ref_high for dp in self.session.query(database.DataPoint)}
+        self.assertEqual(rows, {"Kreatinin im Urin": None, "Testosteron gesamt": None,
+                                "Kreatinin": 1.2})
+
+
 class TestParseReferenceRange(unittest.TestCase):
     def test_range_dash(self):
         from extractor import _parse_reference_range
@@ -16871,6 +17099,8 @@ if __name__ == "__main__":
     suite.addTests(loader.loadTestsFromTestCase(TestQualitativeResultsAndBounds))
     suite.addTests(loader.loadTestsFromTestCase(TestRemediationBaseline))
     suite.addTests(loader.loadTestsFromTestCase(TestMeasurementSeries))
+    suite.addTests(loader.loadTestsFromTestCase(TestReadingMeaning))
+    suite.addTests(loader.loadTestsFromTestCase(TestAcceptedFixes))
 
     runner = unittest.TextTestRunner(verbosity=2)
     result = runner.run(suite)

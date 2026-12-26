@@ -538,6 +538,19 @@ def _render_review_dp_fields(session, patient, dp, findings, single_dp) -> bool:
     return False
 
 
+def _refresh_risks_after_fix(session, patient_id: int) -> None:
+    """Rebuild the risk cards after accepted fixes changed measurements.
+
+    The fix itself is already saved, so a failure here is only a warning.
+    """
+    try:
+        refresh_patient_risk_flags(session, patient_id)
+    except Exception as exc:
+        session.rollback()
+        _flash("review_decision", "warning",
+               t("msg_review_risk_refresh_failed", detail=str(exc)))
+
+
 def _finding_ids(finding) -> set[int]:
     try:
         ids = json.loads(finding.data_point_ids) if finding.data_point_ids else []
@@ -623,6 +636,7 @@ def _render_review_component(session, patient, component, filename_by_report,
                 outcome = apply_data_quality_finding(
                     session, finding.id, patient_id=patient.id)
                 if outcome["status"] == "applied":
+                    _refresh_risks_after_fix(session, patient.id)
                     _flash("finding_result", "success",
                            t("msg_finding_applied",
                              detail=outcome.get("detail", "")))
@@ -829,6 +843,8 @@ def _render_review_queue(session, patient, selected_report_id, patient_reports,
                 applied += 1
             else:
                 skipped += 1
+        if applied:
+            _refresh_risks_after_fix(session, patient.id)
         _flash("findings_accept_all",
                "success" if skipped == 0 else "info",
                t("msg_accept_all_findings", applied=applied, skipped=skipped))

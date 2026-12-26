@@ -819,7 +819,7 @@ def _parse_findings(raw, allowed_categories=None, allowed_target_types=None) -> 
             if not ids:
                 continue
             if action == "set_ref_range":
-                # Coerce the bounds to float NOW: database._apply_data_point_fix
+                # Coerce the bounds to float NOW: database._apply_measurement_fix
                 # does float(params["low"]) when the user accepts, so a
                 # non-numeric value ("n/a", "", "low") from the LLM would crash
                 # the Accept button. Drop the finding if a bound is not numeric.

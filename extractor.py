@@ -16,6 +16,7 @@ from database import (
     Report, DataPoint, Patient, ReportArtifact, DataQualityFinding, PendingUpload,
     ExtractionEntry, get_or_create_patient, _canonical_base, get_registry,
     list_pending_uploads, remove_pending_upload, backfill_extraction_entries,
+    recompute_abnormal,
 )
 from pdf_processor import pdf_to_base64_jpeg, file_hash
 from llm_client import (
@@ -24,7 +25,7 @@ from llm_client import (
 )
 from schemas import (
     bare_number, looks_like_range, parse_range_parts, value_comparison_operator,
-    qualitative_result_is_abnormal, reference_bounds_error,
+    is_scale_reading, qualitative_result_is_abnormal, reference_bounds_error,
 )
 from translations import t, _get_lang
 
@@ -83,9 +84,7 @@ def _qualitative_reading(entry) -> bool:
     if entry.value is not None:
         return False
     raw = (entry.value_raw or "").strip()
-    if not raw:
-        return True
-    if re.fullmatch(r"\d+\s*\++", raw):
+    if not raw or is_scale_reading(raw):
         return True
     return not any(char.isdigit() for char in raw)
 
@@ -488,7 +487,7 @@ def _column_findings(
         if entry.value is None:
             raw_val = (entry.value_raw or "").strip()
             if raw_val and any(c.isdigit() for c in raw_val) \
-                    and not re.fullmatch(r"\d+\s*\++", raw_val):
+                    and not is_scale_reading(raw_val):
                 findings.append({
                     "category": "value",
                     "entry_positions": [pos],
@@ -561,7 +560,7 @@ def _column_findings(
         # never fires on a marker the registry simply doesn't cover. The fix
         # proposes the marker's own first registry unit; applying it relabels
         # (and converts only when the stored value is implausible under the old
-        # unit — see _apply_data_point_fix).
+        # unit — see _apply_measurement_fix).
         marker_unit = units[pos]
         if marker_unit and canonical and not unit_known_for_marker(canonical, marker_unit, registry):
             reg_units = list((registry.get(canonical) or {}).get("units") or [])
@@ -866,6 +865,10 @@ def _apply_global_normalization(
         r.id: r.patient_id
         for r in session.query(Report).filter(Report.id.in_(report_ids)).all()
     }
+    sex_by_report = dict(
+        session.query(Report.id, Patient.sex)
+        .join(Patient, Report.patient_id == Patient.id)
+        .filter(Report.id.in_(report_ids)).all())
     # Rows a pending finding already targets with set_unit — no duplicates.
     already_flagged: set[int] = set()
     for f in (
@@ -906,10 +909,12 @@ def _apply_global_normalization(
         # the PDF) follows the new canonical name; a PDF-provided range stays.
         d_low, d_high, _du = get_default_ref_range(old_canon, dp.unit, registry=registry)
         if (dp.ref_low, dp.ref_high) == (d_low, d_high):
-            n_low, n_high, _nu = get_default_ref_range(new_canon, dp.unit, registry=registry)
+            n_low, n_high, _nu = get_default_ref_range(
+                new_canon, dp.unit, registry=registry,
+                sex=sex_by_report.get(dp.report_id))
             dp.ref_low, dp.ref_high = n_low, n_high
         if not staged:
-            dp.is_abnormal = _is_value_abnormal(dp.value, dp.ref_low, dp.ref_high)
+            recompute_abnormal(dp)
         changed += 1
         # Re-run the unit category guard against the NEW name. Phase 1 ran it
         # against the old name — for an unregistered verbatim name it stays
@@ -1361,7 +1366,7 @@ def process_new_pdfs(session: SASession, progress_callback=None, dpi: int | None
                     if not reference["printed"] and not reference["had_numeric"] \
                             and stored_value is not None and unit and reference_issue is None:
                         def_ref_low, def_ref_high, _def_unit = get_default_ref_range(
-                            canonical, unit, registry=registry)
+                            canonical, unit, registry=registry, sex=patient.sex)
                         if def_ref_low is not None or def_ref_high is not None:
                             ref_low, ref_high = def_ref_low, def_ref_high
 

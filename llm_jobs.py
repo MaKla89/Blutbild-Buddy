@@ -41,7 +41,7 @@ from database import (
     upsert_biomarker_info, backfill_reference_ranges, create_patient_summary,
     get_registry, patient_profile_dict, collect_report_artifacts, measurement_date,
     DataQualityFinding, find_variant_candidates,
-    get_chat_conversation, ReportArtifact,
+    get_chat_conversation, ReportArtifact, recompute_abnormal,
 )
 from llm_client import (
     _build_client, set_job_config,
@@ -1456,13 +1456,7 @@ def _reapply_corrections(session, corrected, hashes=None, before=None) -> tuple[
             dp.reference_unit = fix.get("reference_unit")
             dp.reference_status = fix.get("reference_status")
             dp.is_corrected = True
-            if dp.value is not None and (dp.ref_low is not None or dp.ref_high is not None):
-                dp.is_abnormal = (
-                    (dp.ref_low is not None and dp.value < dp.ref_low)
-                    or (dp.ref_high is not None and dp.value > dp.ref_high)
-                )
-            else:
-                dp.is_abnormal = False
+            recompute_abnormal(dp)
             reapplied += 1
     session.commit()
     return reapplied, unmatched
@@ -2787,7 +2781,9 @@ def _verify_problem_to_finding(prob, dp, registry, lang, report, skip_dp_ids,
         return finding("column_swap", "acknowledge", {}, target_dp=dp)
 
     if problem == "reference_holds_result":
-        d_low, d_high, _du = config.get_default_ref_range(dp.canonical_name, dp.unit, registry=registry)
+        d_low, d_high, _du = config.get_default_ref_range(
+            dp.canonical_name, dp.unit, registry=registry,
+            sex=report.patient.sex if report.patient is not None else None)
         if d_low is not None or d_high is not None:
             return finding("column_swap", "set_ref_range",
                            {"low": d_low, "high": d_high, "unit": dp.unit}, target_dp=dp)
