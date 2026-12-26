@@ -15620,6 +15620,86 @@ class TestQualitativeResultsAndBounds(unittest.TestCase):
             self.assertEqual(row.reference_raw, "negativ")
 
 
+class TestRemediationBaseline(unittest.TestCase):
+    """Reusable synthetic fixtures for the v1.0.0 remediation packages.
+
+    The helpers deliberately use fresh temporary databases and fictional names;
+    later remediation tests can build on the same patient/report/finding shape
+    without touching real patient data.
+    """
+
+    def setUp(self):
+        self.session = _fresh_db(f"remediation_base_{self._testMethodName}.db")
+        self.patient = database.get_or_create_patient(
+            self.session, "Synthetic Remediation Patient")
+        self.report = database.Report(
+            patient_id=self.patient.id, filename="synthetic.pdf",
+            file_hash=f"synthetic_{self._testMethodName}",
+            report_date=datetime(2025, 1, 1),
+        )
+        self.session.add(self.report)
+        self.session.commit()
+
+    def tearDown(self):
+        self.session.close()
+
+    def _data_point(self, **kwargs):
+        fields = dict(
+            report_id=self.report.id, canonical_name="CRP", original_name="CRP",
+            value=5.2, unit="mg/l", ref_low=0.0, ref_high=5.0,
+            needs_review=True,
+        )
+        fields.update(kwargs)
+        dp = database.DataPoint(**fields)
+        self.session.add(dp)
+        self.session.commit()
+        return dp
+
+    def _finding(self, dp_ids, params):
+        finding = database.DataQualityFinding(
+            patient_id=self.patient.id, category="ref_range",
+            target_type="data_point", biomarker="CRP",
+            data_point_ids=json.dumps(dp_ids), description="synthetic finding",
+            action="set_ref_range", params_json=json.dumps(params),
+            status="pending",
+        )
+        self.session.add(finding)
+        self.session.commit()
+        return finding.id
+
+    def test_atomic_finding_rollback_preserves_all_rows_and_verdict(self):
+        first = self._data_point()
+        second = self._data_point(
+            canonical_name="Other", original_name="Other", value=5.0,
+            unit=None, ref_low=None, ref_high=None)
+        finding_id = self._finding(
+            [first.id, second.id], {"low": 4.0, "high": 6.0, "unit": "mg/l"})
+
+        result = database.apply_data_quality_finding(self.session, finding_id)
+
+        self.assertEqual(result["status"], "skipped")
+        self.session.expire_all()
+        self.assertEqual((first.value, first.unit, first.ref_low, first.ref_high),
+                         (5.2, "mg/l", 0.0, 5.0))
+        self.assertEqual((second.value, second.unit, second.ref_low, second.ref_high),
+                         (5.0, None, None, None))
+        self.assertEqual(
+            self.session.get(database.DataQualityFinding, finding_id).status,
+            "pending")
+
+    def test_one_sided_replacement_clears_stale_opposite_bound(self):
+        dp = self._data_point()
+        finding_id = self._finding([dp.id], {"high": 3.0})
+
+        result = database.apply_data_quality_finding(self.session, finding_id)
+
+        self.assertEqual(result["status"], "applied")
+        self.session.expire_all()
+        self.assertIsNone(dp.ref_low)
+        self.assertEqual(dp.ref_high, 3.0)
+        self.assertTrue(dp.is_abnormal)
+
+
 def tearDownModule():
     """Clean up test artifacts (temp directory and files)."""
     if TEST_DIR.exists():
@@ -15709,6 +15789,7 @@ if __name__ == "__main__":
     suite.addTests(loader.loadTestsFromTestCase(TestUpdateDataPoint))
     suite.addTests(loader.loadTestsFromTestCase(TestDataIntegrityRegressions))
     suite.addTests(loader.loadTestsFromTestCase(TestQualitativeResultsAndBounds))
+    suite.addTests(loader.loadTestsFromTestCase(TestRemediationBaseline))
 
     runner = unittest.TextTestRunner(verbosity=2)
     result = runner.run(suite)
