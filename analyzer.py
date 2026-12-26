@@ -4,7 +4,7 @@ from sqlalchemy.orm import Session as SASession
 
 from sqlalchemy import func
 
-from config import RISK_CONFIG, get_critical_direction
+from config import RISK_CONFIG, _norm_unit, get_critical_direction
 from database import (
     Patient, Report, DataPoint, RiskFlag, ReportArtifact, measurement_date,
     normalize_canonical_name, patient_profile_dict,
@@ -15,6 +15,72 @@ from translations import t
 def _measured_at():
     """Compatibility wrapper around the shared measurement-date expression."""
     return measurement_date()
+
+
+def _series_key(dp: DataPoint):
+    """Return the identity of one result column/series within a report.
+
+    ``result_date`` and ``column_label`` are used by older reports, while
+    ``column_index`` is the stable identity written by the structured
+    extractor.  All three are part of the key: two parallel columns in one
+    report are not successive measurements of one chronological series.
+    """
+    label = (dp.column_label or "").strip().lower() or None
+    return (dp.result_date, label, dp.column_index)
+
+
+def _row_dp(row):
+    """Accept both SQLAlchemy query rows and plain DataPoint objects."""
+    return row.DataPoint if hasattr(row, "DataPoint") else row
+
+
+def _row_date(row):
+    if hasattr(row, "report_date"):
+        return row.report_date
+    dp = _row_dp(row)
+    report = getattr(dp, "report", None)
+    return dp.result_date or (report.report_date if report is not None else None)
+
+
+def _chronological_series(rows: list) -> list[list]:
+    """Split analyzer rows into series safe for chronological arithmetic.
+
+    A series must have one row per report, a known measurement date for every
+    row, and strictly increasing dates.  In particular, parallel result columns
+    in one report and duplicate rows with the same series key are omitted
+    rather than being silently turned into a fabricated trend.
+    """
+    groups: dict[object, list] = {}
+    for row in rows:
+        dp = _row_dp(row)
+        groups.setdefault(_series_key(dp), []).append(row)
+
+    safe: list[list] = []
+    for group in groups.values():
+        if len(group) < 2:
+            continue
+        dps = [_row_dp(row) for row in group]
+        if len({dp.report_id for dp in dps}) != len(dps):
+            # Multiple rows in one report with the same key are ambiguous.
+            continue
+        units = {_norm_unit(dp.unit or "") for dp in dps}
+        if len(units) != 1:
+            continue
+        dated_rows = []
+        for row in group:
+            date = _row_date(row)
+            if date is None:
+                dated_rows = []
+                break
+            dated_rows.append((date, row))
+        if not dated_rows:
+            continue
+        dated_rows.sort(key=lambda item: item[0])
+        dates = [date for date, _row in dated_rows]
+        if any(later == earlier for earlier, later in zip(dates, dates[1:])):
+            continue
+        safe.append([row for _date, row in dated_rows])
+    return safe
 
 
 def _compute_trend(values: list[float]) -> float:
@@ -656,10 +722,11 @@ def _detect_cross_biomarker_patterns(
     if not reports:
         return flags
 
-    # Batch-load every valued data point once and index it by
-    # (report_id, lowered canonical name). Evaluating 12 rules × N reports with
-    # a query each would be needlessly expensive.
-    by_report: dict[int, dict[str, DataPoint]] = {}
+    # Batch-load every valued data point once.  Keep every row, indexed by
+    # report, marker AND result-series identity: choosing whichever parallel
+    # column is abnormal can create a correlation that was never measured.
+    by_report_series: dict[int, dict] = {}
+    present_names: dict[int, set[str]] = {}
     for dp in (
         session.query(DataPoint)
         .join(Report)
@@ -671,68 +738,84 @@ def _detect_cross_biomarker_patterns(
         )
         .all()
     ):
-        key = (dp.canonical_name or "").strip().lower()
-        if not key:
+        name = (dp.canonical_name or "").strip().lower()
+        if not name:
             continue
-        slot = by_report.setdefault(dp.report_id, {})
-        # Several measurements of the same marker in one report: keep the one
-        # that actually violates its reference range, so the pattern sees the
-        # abnormal value rather than whichever row happened to come last.
-        existing = slot.get(key)
-        if existing is None or (dp.is_abnormal and not existing.is_abnormal):
-            slot[key] = dp
+        slot = by_report_series.setdefault(dp.report_id, {})
+        slot.setdefault((name, _series_key(dp)), []).append(dp)
+        present_names.setdefault(dp.report_id, set()).add(name)
 
     for rule in rules:
         marker_defs = rule["markers"]
+        required_names = {mdef["canonical"].strip().lower() for mdef in marker_defs}
 
         for report in reports:
-            values = by_report.get(report.id, {})
-            marker_results = []
-            incomplete = False
+            values = by_report_series.get(report.id, {})
+            names = present_names.get(report.id, set())
+            series_keys = {
+                series_key for (name, series_key) in values
+                if name in required_names
+            }
+            matches = []
 
-            for mdef in marker_defs:
-                canonical = mdef["canonical"]
-                condition = mdef["condition"]
-                dp = values.get(canonical.strip().lower())
+            # A rule may match at most one unambiguous series assignment.
+            # More than one possible assignment is not evidence of simultaneity.
+            for series_key in sorted(series_keys, key=repr):
+                marker_results = []
+                incomplete = False
 
-                if dp is None:
-                    # Marker absent from THIS report. Rules that explicitly
-                    # tolerate a missing marker ("normal_or_missing") still
-                    # match; every other condition requires real data, so the
-                    # rule cannot fire on this report.
-                    if condition == "normal_or_missing":
-                        marker_results.append({
-                            "canonical": canonical, "condition": condition,
-                            "matched": True, "value": None, "unit": None,
-                        })
-                        continue
-                    incomplete = True
-                    break
+                for mdef in marker_defs:
+                    canonical = mdef["canonical"]
+                    name = canonical.strip().lower()
+                    condition = mdef["condition"]
+                    candidates = values.get((name, series_key), [])
 
-                # "high"/"low" are evaluated against the data point's own
-                # reference bounds (not 0.0 — lab values are positive).
-                if condition == "abnormal":
-                    matched = bool(dp.is_abnormal)
-                elif condition == "normal_or_missing":
-                    matched = not bool(dp.is_abnormal)
-                elif condition == "high":
-                    matched = dp.ref_high is not None and dp.value > dp.ref_high
-                elif condition == "low":
-                    matched = dp.ref_low is not None and dp.value < dp.ref_low
-                else:
-                    matched = False
+                    if len(candidates) != 1:
+                        if (
+                            not candidates
+                            and condition == "normal_or_missing"
+                            and name not in names
+                        ):
+                            # "Missing" means absent from the whole report, not
+                            # absent from one of several parallel series.
+                            marker_results.append({
+                                "canonical": canonical, "condition": condition,
+                                "matched": True, "value": None, "unit": None,
+                            })
+                            continue
+                        incomplete = True
+                        break
 
-                marker_results.append({
-                    "canonical": canonical, "condition": condition,
-                    "matched": matched, "value": float(dp.value),
-                    "unit": dp.unit or "",
-                })
+                    dp = candidates[0]
+                    # "high"/"low" use the data point's own reference bounds.
+                    if condition == "abnormal":
+                        matched = bool(dp.is_abnormal)
+                    elif condition == "normal_or_missing":
+                        matched = not bool(dp.is_abnormal)
+                    elif condition == "high":
+                        matched = dp.ref_high is not None and dp.value > dp.ref_high
+                    elif condition == "low":
+                        matched = dp.ref_low is not None and dp.value < dp.ref_low
+                    else:
+                        matched = False
 
-            if incomplete or not all(mr["matched"] for mr in marker_results):
+                    marker_results.append({
+                        "canonical": canonical, "condition": condition,
+                        "matched": matched, "value": float(dp.value),
+                        "unit": dp.unit or "",
+                    })
+
+                if not incomplete and all(mr["matched"] for mr in marker_results):
+                    matches.append((series_key, marker_results))
+
+            if len(matches) != 1:
                 continue
-
+            series_key, marker_results = matches[0]
+            # Prefer an actual result-column date; ordinary single-column
+            # reports retain their report date as the shared measurement date.
+            pattern_date = series_key[0] or report.report_date
             desc = _build_cross_biomarker_description(
-                rule, marker_results, report_date=report.report_date
+                rule, marker_results, report_date=pattern_date
             )
             if not desc:
                 continue
@@ -1044,9 +1127,17 @@ def _analyze_patient(session: SASession, patient: Patient) -> list[RiskFlag]:
         is_current = last is None or newest is None or last >= newest
         if is_current:
             flags.extend(_detect_critical_values(dps))
-        flags.extend(_detect_concerning_trends(dps))
-        if is_current:
-            flags.extend(_detect_value_changes(dps, reports))
+
+        # Only an unambiguous series may be ordered and compared in time.
+        # Parallel columns in one report remain independent measurements;
+        # treating them as successive points would invent a trend.
+        current_dp_id = dps[-1].DataPoint.id
+        for group in _chronological_series(dps):
+            flags.extend(_detect_concerning_trends(group))
+            if is_current and group[-1].DataPoint.id == current_dp_id:
+                group_report_ids = {row.DataPoint.report_id for row in group}
+                group_reports = [r for r in reports if r.id in group_report_ids]
+                flags.extend(_detect_value_changes(group, group_reports))
 
     # 2. Cross-biomarker pattern detection
     flags.extend(
@@ -1151,56 +1242,56 @@ def refresh_patient_risk_flags(session: SASession, patient_id: int) -> int:
 
 
 def _build_findings_with_context(session: SASession, flags: list[RiskFlag]) -> list[dict]:
-    """Build the findings list for the LLM risk ranking, enriched with numbers.
+    """Build finding context without mixing units or parallel result series.
 
-    The ranking prompt used to contain category + description text only, so
-    the LLM had to guess how far a value is from its reference range from
-    prose. This adds the latest measurement (value/unit/refs), the number of
-    measurements and the first→last trend per flagged biomarker, batch-loaded
-    in a few queries.
+    The flagged data point supplies the headline value/unit/reference bounds.
+    Trend arithmetic is added only for a single, dated, chronologically ordered
+    series; ambiguous parallel columns retain their value context but omit the
+    measurement count and first→last trend.
     """
     findings = [{"category": f.category, "description": f.description} for f in flags]
 
-    # (patient_id, canonical_name) -> latest valued, non-disabled data point
-    # plus a chronological series, for every marker a flag points at.
-    marker_keys: set[tuple[int, str]] = set()
-    flag_marker: dict[int, tuple[int, str]] = {}
-    # refresh_risk_flags() passes the TRANSIENT flags built by analyze_trends:
-    # they only carry the FK (data_point_id), never the relationship, so
-    # flag.data_point is None on them. Batch-load the DataPoint rows by id.
+    # refresh_risk_flags() passes TRANSIENT flags built by analyze_trends:
+    # they carry the FK, not the relationship. Batch-load the flagged rows and
+    # their measurement dates so the headline always belongs to the flag.
     dp_ids = [f.data_point_id for f in flags if f.data_point_id]
-    dp_info: dict[int, tuple[str, int]] = {}
+    dp_info: dict[int, tuple[DataPoint, int, datetime | None]] = {}
     if dp_ids:
-        for dp_id, cname, patient_id in (
-            session.query(DataPoint.id, DataPoint.canonical_name, Report.patient_id)
+        for dp, patient_id, rdate in (
+            session.query(DataPoint, Report.patient_id, _measured_at().label("report_date"))
             .join(Report, DataPoint.report_id == Report.id)
             .filter(DataPoint.id.in_(dp_ids))
             .all()
         ):
-            if cname and patient_id is not None:
-                dp_info[dp_id] = (cname, patient_id)
+            if dp.canonical_name and patient_id is not None:
+                dp_info[dp.id] = (dp, patient_id, rdate)
+
+    marker_keys: set[tuple] = set()
+    flag_marker: dict[int, tuple] = {}
+    flag_dp: dict[int, DataPoint] = {}
+    flag_date: dict[int, datetime | None] = {}
     for i, flag in enumerate(flags, start=1):
         info = dp_info.get(flag.data_point_id) if flag.data_point_id else None
         if info is None:
             continue
-        key = (info[1], info[0])
+        dp, patient_id, rdate = info
+        key = (
+            patient_id,
+            dp.canonical_name,
+            _norm_unit(dp.unit or ""),
+            _series_key(dp),
+        )
         marker_keys.add(key)
         flag_marker[i] = key
+        flag_dp[i] = dp
+        flag_date[i] = rdate
     if not marker_keys:
         return findings
 
-    patient_ids = {pid for pid, _name in marker_keys}
-    names = {name for _pid, name in marker_keys}
+    patient_ids = {key[0] for key in marker_keys}
+    names = {key[1] for key in marker_keys}
     rows = (
-        session.query(
-            Report.patient_id,
-            DataPoint.canonical_name,
-            _measured_at(),
-            DataPoint.value,
-            DataPoint.unit,
-            DataPoint.ref_low,
-            DataPoint.ref_high,
-        )
+        session.query(DataPoint, Report.patient_id, _measured_at().label("report_date"))
         .join(Report, DataPoint.report_id == Report.id)
         .filter(
             Report.patient_id.in_(patient_ids),
@@ -1211,27 +1302,59 @@ def _build_findings_with_context(session: SASession, flags: list[RiskFlag]) -> l
         )
         .all()
     )
-    series: dict[tuple[int, str], list] = {}
-    for pid, name, rdate, value, unit, ref_low, ref_high in rows:
-        series.setdefault((pid, name), []).append((rdate, value, unit, ref_low, ref_high))
+    series: dict[tuple, list] = {}
+    peer_series: dict[tuple, set] = {}
+    for dp, patient_id, rdate in rows:
+        marker_key = (
+            patient_id,
+            dp.canonical_name,
+            _norm_unit(dp.unit or ""),
+        )
+        series_key = _series_key(dp)
+        key = (*marker_key, series_key)
+        series.setdefault(key, []).append((rdate, dp))
+        peer_series.setdefault(marker_key, set()).add(series_key)
 
-    for key, entries in series.items():
-        entries.sort(key=lambda r: r[0] or datetime.min)
+    for entries in series.values():
+        entries.sort(key=lambda item: (item[0] or datetime.min, item[1].id))
 
     for i, finding in enumerate(findings, start=1):
         key = flag_marker.get(i)
         entries = series.get(key) if key else None
         if not entries:
             continue
-        _d, value, unit, ref_low, ref_high = entries[-1]
-        finding["value"] = value
-        finding["unit"] = unit
-        finding["ref_low"] = ref_low
-        finding["ref_high"] = ref_high
-        finding["n_measurements"] = len(entries)
-        finding["trend_first"] = entries[0][1]
-        finding["trend_last"] = entries[-1][1]
-        latest_date = entries[-1][0]
+        dp = flag_dp[i]
+        finding["value"] = dp.value
+        finding["unit"] = dp.unit
+        finding["ref_low"] = dp.ref_low
+        finding["ref_high"] = dp.ref_high
+
+        ordered_dates = [rdate for rdate, _dp in entries]
+        safe_chronology = (
+            len(entries) >= 2
+            and len({entry_dp.report_id for _rdate, entry_dp in entries}) == len(entries)
+            and all(date is not None for date in ordered_dates)
+            and all(
+                later > earlier
+                for earlier, later in zip(ordered_dates, ordered_dates[1:])
+            )
+        )
+        has_sibling_series = len(peer_series.get(key[:3], set())) > 1
+        if safe_chronology:
+            finding["n_measurements"] = len(entries)
+            finding["trend_first"] = entries[0][1].value
+            finding["trend_last"] = entries[-1][1].value
+        elif len(entries) == 1 and not has_sibling_series:
+            # Preserve the existing single-measurement context shape only when
+            # there is no sibling result column that could be confused with it.
+            finding["n_measurements"] = 1
+            finding["trend_first"] = dp.value
+            finding["trend_last"] = dp.value
+        # For multiple ambiguous entries, or a lone point beside sibling
+        # series, deliberately omit n_measurements and trend_first/trend_last:
+        # no chronological claim is justified.
+
+        latest_date = flag_date[i]
         if latest_date is not None:
             finding["latest_date"] = latest_date.strftime("%d.%m.%Y")
     return findings

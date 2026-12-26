@@ -1422,6 +1422,7 @@ def process_new_pdfs(session: SASession, progress_callback=None, dpi: int | None
                             is_abnormal=is_abnormal,
                             result_date=series_date,
                             column_label=series_label,
+                            column_index=entry.column_index,
                             # Stable identity of this extraction entry: the verify
                             # auditor and the review UI address rows by this id
                             # instead of positional order (which breaks whenever an

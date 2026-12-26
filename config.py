@@ -34,7 +34,8 @@ SETTING_KEY_MAP = {
 # dismissed finding is not a human review verdict for these rows: they remain
 # quarantined until the staged review API explicitly confirms/corrects them.
 STRUCTURAL_REVIEW_REASONS = frozenset({
-    "invalid_column_index", "duplicate_result_column",
+    "invalid_column_index", "duplicate_result_column", "duplicate_series",
+    "missing_column_index", "undeclared_layout", "missing_result_column",
 })
 
 

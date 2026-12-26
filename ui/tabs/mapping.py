@@ -23,6 +23,7 @@ from database import (
     get_data_quality_findings, apply_data_quality_finding,
     dismiss_data_quality_finding, clear_resolved_data_quality_findings,
     update_data_point, review_extraction_entry, bulk_review_extraction_entries,
+    extraction_entry_series_options,
 )
 from translations import t
 from ui import queries
@@ -312,7 +313,8 @@ def _review_value_reason(value, findings) -> str:
     return ""
 
 
-def _render_review_entry_fields(entry, findings, apply_decision):
+def _render_review_entry_fields(entry, findings, apply_decision,
+                                series_options=None):
     """Render one staged value using the review queue's detailed design."""
     if entry.original_name and entry.original_name != entry.canonical_name:
         st.caption(t("caption_finding_original", original=entry.original_name))
@@ -328,6 +330,62 @@ def _render_review_entry_fields(entry, findings, apply_decision):
     reason = _review_value_reason(entry, findings)
     if reason:
         st.caption(t("caption_review_reason", reason=reason))
+
+    selected_series = entry.column_index
+    series_selector = False
+    structural_series_reason = entry.review_reason in {
+        "duplicate_series", "duplicate_result_column", "missing_column_index",
+        "invalid_column_index", "undeclared_layout", "missing_result_column",
+    }
+    if series_options:
+        option_by_index = {option["index"]: option for option in series_options}
+        # A single ordinary result column needs no repair control.  Multi-column
+        # pages, invalid/missing assignments, and structural review rows do.
+        series_selector = (
+            len(series_options) > 1
+            or entry.column_index not in option_by_index
+            or structural_series_reason
+        )
+    if series_selector:
+        option_by_index = {option["index"]: option for option in series_options}
+        selectable = [None] + sorted(option_by_index)
+        default_index = selectable.index(
+            entry.column_index if entry.column_index in option_by_index else None
+        )
+
+        def series_label(index):
+            if index is None:
+                return t("label_review_series_none")
+            option = option_by_index[index]
+            label = option.get("column_label")
+            if not label and option.get("result_date") is not None:
+                label = option["result_date"].strftime("%d.%m.%Y")
+            label = label or f"#{index}"
+            suffix = f" (#{index})"
+            if option.get("repaired"):
+                suffix += f" · {t('label_review_series_recovered')}"
+            return f"{label}{suffix}"
+
+        selected_series = st.selectbox(
+            t("label_review_series_column"), options=selectable,
+            index=default_index, key=f"review_series_{entry.id}",
+            format_func=series_label,
+        )
+
+    def series_kwargs():
+        """Return a complete, validated series assignment when repair is needed."""
+        if not series_selector:
+            return {}
+        if selected_series == entry.column_index and not structural_series_reason:
+            return {}
+        if selected_series is None:
+            return {"column_index": None, "result_date": None, "column_label": None}
+        option = {option["index"]: option for option in series_options}[selected_series]
+        return {
+            "column_index": option["index"],
+            "result_date": option.get("result_date"),
+            "column_label": option.get("column_label"),
+        }
 
     # Keep the model's verbatim reading visible next to the parsed value. The
     # editable fields start from the parsed reading; Confirm activates the
@@ -372,10 +430,10 @@ def _render_review_entry_fields(entry, findings, apply_decision):
     if confirm_col.button(
         t("btn_review_confirm"), key=f"review_confirm_{entry.id}",
         type="primary"):
-        apply_decision(entry, "confirm")
+        apply_decision(entry, "confirm", **series_kwargs())
     if correct_col.button(
         t("btn_review_correct"), key=f"review_correct_{entry.id}"):
-        kwargs = {"value": new_value, "unit": new_unit}
+        kwargs = {"value": new_value, "unit": new_unit, **series_kwargs()}
         if new_low.strip() != current_low:
             kwargs["ref_low"] = new_low
         if new_high.strip() != current_high:
@@ -526,7 +584,10 @@ def _render_review_component(session, patient, component, filename_by_report,
     changed = False
     with st.expander(label, expanded=expanded):
         for entry in entries:
-            _render_review_entry_fields(entry, findings, apply_decision)
+            series_options = extraction_entry_series_options(
+                session, entry.id, patient.id)
+            _render_review_entry_fields(
+                entry, findings, apply_decision, series_options=series_options)
             if len(entries) > 1:
                 st.divider()
         for dp in active_dps:
@@ -867,10 +928,20 @@ def render_mapping_tab(session, patient, patient_reports):
     # rename/backfill still use all of the patient's DataPoints.
     all_dp_results = dp_results
     dp_results = [dp for dp in dp_results if dp.id not in review_dp_ids]
+    review_entry_names = {
+        row.canonical_name or row.original_name
+        for row in queries.review_entries(
+            patient.id, selected_report_id, status=None)
+        if row.canonical_name or row.original_name
+    }
+    # Rename must remain reachable when a staged entry has not produced an
+    # active DataPoint yet.  Include those names in the old-name options.
+    unique_canonicals = sorted(
+        {row.canonical_name for row in all_dp_results if row.canonical_name}
+        | review_entry_names
+    )
 
-    if all_dp_results:
-        # Build unique canonical names list first (needed for rename dropdown)
-        unique_canonicals = sorted({row.canonical_name for row in all_dp_results})
+    if all_dp_results or review_entry_names:
 
         # Names the extraction pipeline could not map to the registry (it keeps
         # unknown names verbatim). Such markers get no default reference range
@@ -940,7 +1011,11 @@ def render_mapping_tab(session, patient, patient_reports):
                 c_confidence: ("" if dp.confidence is None
                                else f"{int(round(dp.confidence * 100))}%"),
             })
-        df_mapping = pd.DataFrame(mapping_rows)
+        df_mapping = pd.DataFrame(mapping_rows, columns=[
+            c_date, c_report, c_original, c_canonical, c_value, c_unit,
+            c_ref_min, c_ref_max, c_registered, c_corrected, c_review,
+            c_confidence,
+        ])
 
         # Editable measurement table. This is the manual counterpart to the
         # findings below: the deterministic guards and the LLM auditor can only
@@ -1127,7 +1202,9 @@ def render_mapping_tab(session, patient, patient_reports):
                     else:
                         _flash("mapping_rename", "info", t("msg_already_in_master", name=free_text.strip()))
 
-                count = rename_canonical_name(session, patient.id, old_name, final_new_name)
+                count = rename_canonical_name(
+                    session, patient.id, old_name, final_new_name,
+                    include_entries=True)
                 if count > 0:
                     plural = "e" if count > 1 else ""
                     _flash("mapping_rename", "success",

@@ -527,8 +527,9 @@ def _reprocess_dp_info(row):
     return {
         "page_idx": page_idx,
         "position": position,
+        "column_index": get("column_index"),
         "source": (get("original_name") or "", result_date,
-                   get("column_label") or ""),
+                   get("column_label") or "", get("column_index")),
     }
 
 
@@ -566,6 +567,150 @@ def _match_reprocess_dp(old_row, new_rows, used=None):
     return candidates[0] if len(candidates) == 1 else None
 
 
+def _reprocess_row_get(row, name, default=None):
+    if isinstance(row, dict):
+        return row.get(name, default)
+    return getattr(row, name, default)
+
+
+def _reprocess_norm_text(value) -> str:
+    return str(value or "").strip().lower()
+
+
+def _reprocess_identity_date(value):
+    if value is None:
+        return None
+    if hasattr(value, "isoformat"):
+        return value.isoformat()
+    return str(value)
+
+
+def _reprocess_base_key(row):
+    """Marker + printed series metadata, deliberately excluding position.
+
+    The verbatim source name is the primary identity because registry renames
+    may legitimately change only the resolved canonical name. Canonical name
+    is a fallback for legacy rows that did not retain the source spelling.
+    Date/label identify a printed series; the declared index is resolved in a
+    second pass so an old row without that new field can still match one
+    unambiguous replacement.
+    """
+    original = _reprocess_norm_text(_reprocess_row_get(row, "original_name"))
+    canonical = _reprocess_norm_text(_reprocess_row_get(row, "canonical_name"))
+    marker = ("original", original) if original else ("canonical", canonical)
+    return (
+        marker,
+        _reprocess_identity_date(_reprocess_row_get(row, "result_date")),
+        _reprocess_norm_text(_reprocess_row_get(row, "column_label")),
+    )
+
+
+def _reprocess_column_index(row):
+    value = _reprocess_row_get(row, "column_index")
+    if value is None:
+        return None
+    if isinstance(value, bool):
+        return ("invalid", repr(value))
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return ("invalid", repr(value))
+
+
+def _reprocess_location(row):
+    info = _reprocess_dp_info(row)
+    if info["page_idx"] is None or info["position"] is None:
+        return None
+    return info["page_idx"], info["position"]
+
+
+def _match_reprocess_rows(old_rows: list, new_rows: list) -> tuple[list, list]:
+    """Return one-to-one ``(old, new)`` matches and unmatched old rows.
+
+    This is the single identity policy used for corrections, disabled state,
+    review verdicts, diffs and finding relinking. Marker/series agreement is
+    required first. A unique pair may move pages or positions. Multi-row
+    legacy duplicates without a declared column index always fail closed:
+    page/position coordinates can be reassigned when extraction rows shift.
+    Declared duplicate column assignments and all shifted/ambiguous groups
+    also fail closed.
+    """
+    old_groups = {}
+    new_groups = {}
+    for row in old_rows:
+        old_groups.setdefault(_reprocess_base_key(row), []).append(row)
+    for row in new_rows:
+        new_groups.setdefault(_reprocess_base_key(row), []).append(row)
+
+    matches = []
+    matched_old = set()
+    used_new = set()
+
+    def pair(old, new):
+        if id(old) in matched_old or id(new) in used_new:
+            return
+        matches.append((old, new))
+        matched_old.add(id(old))
+        used_new.add(id(new))
+
+    for key, old_group in old_groups.items():
+        new_group = new_groups.get(key, [])
+        old_group = [
+            row for row in old_group
+            if not (isinstance(row, dict) and row.get("legacy_ambiguous"))
+        ]
+        if not old_group or not new_group:
+            continue
+        old_indices = [_reprocess_column_index(row) for row in old_group]
+        new_indices = [_reprocess_column_index(row) for row in new_group]
+        if any(isinstance(index, tuple) for index in old_indices + new_indices):
+            continue
+
+        # A single marker/series identity on each side is sufficient even when
+        # extraction coordinates moved. If both sides declare an index, they
+        # must agree; a missing legacy index is tolerated only in this unique
+        # pair, never to choose between siblings.
+        if len(old_group) == 1 and len(new_group) == 1:
+            old_index, new_index = old_indices[0], new_indices[0]
+            if old_index is not None and new_index is not None \
+                    and old_index != new_index:
+                continue
+            pair(old_group[0], new_group[0])
+            continue
+
+        if any(index is not None for index in old_indices + new_indices):
+            # With multiple rows, every row must have a declared index. Match
+            # only unique index agreements; duplicate declared assignments
+            # remain unmatched instead of being repaired by list position.
+            if len(old_group) != len(new_group) \
+                    or any(index is None for index in old_indices + new_indices):
+                continue
+            old_by_index = {}
+            new_by_index = {}
+            for row, index in zip(old_group, old_indices):
+                old_by_index.setdefault(index, []).append(row)
+            for row, index in zip(new_group, new_indices):
+                new_by_index.setdefault(index, []).append(row)
+            for index in set(old_by_index) & set(new_by_index):
+                old_candidates = old_by_index[index]
+                new_candidates = new_by_index[index]
+                if len(old_candidates) == len(new_candidates) == 1:
+                    pair(old_candidates[0], new_candidates[0])
+            continue
+
+        # Legacy duplicate rows have no declared series index.  Page/position
+        # coordinates are extraction output, not stable row identity: an
+        # insertion, deletion, or reorder can give the same coordinates to a
+        # different reading.  Even an identical location set therefore cannot
+        # prove which duplicate owns a correction or verdict.  Fail closed for
+        # every remaining multi-row legacy group; only a unique pair (above)
+        # or unique declared-index agreement is safe to restore.
+        continue
+
+    lost = [row for row in old_rows if id(row) not in matched_old]
+    return matches, lost
+
+
 def _reprocess_manual_records(value, corrected: bool):
     """Normalise new list snapshots and the old dict snapshot shape."""
     if value is None:
@@ -588,6 +733,59 @@ def _reprocess_manual_records(value, corrected: bool):
             row = {"original_name": original_name, "unit": unit or None}
             records.append({"file_hash": fhash, "dp": row})
     return records
+
+
+def _match_manual_reprocess_records(group, new_dps, before=None):
+    """Match manual records against the complete old report row set.
+
+    A disabled row or correction is only one subset of a report's measurements.
+    Matching that subset on its own makes a duplicate group look ambiguous or
+    uniquely matchable depending on which other manual records happen to be
+    present.  Match the full snapshot first, then retain only the requested
+    records.  The returned pairs contain the original manual record so callers
+    never have to reconstruct identity from a name/unit dictionary.
+    """
+    old_rows = [record.get("dp", record) for record in group]
+    context_rows = old_rows
+    if before is not None:
+        info = before.get("reports", {}).get(group[0].get("file_hash"), {})
+        context_rows = info.get("dp_rows") or old_rows
+
+    record_by_context = {}
+    unmatched = []
+    if context_rows is old_rows:
+        record_by_context = {
+            id(old): record for old, record in zip(old_rows, group)
+        }
+    else:
+        for record in group:
+            old = record.get("dp", record)
+            context = next((
+                row for row in context_rows
+                if row is old or (
+                    isinstance(old, dict) and old.get("id") is not None
+                    and row.get("id") == old.get("id")
+                )
+            ), None)
+            if context is None:
+                # Without a safe link to the full snapshot there is no basis
+                # for restoring this record; report it as lost instead.
+                unmatched.append(record)
+            else:
+                record_by_context[id(context)] = record
+
+    matches, _unmatched_context = _match_reprocess_rows(context_rows, new_dps)
+    matched_records = []
+    matched_context = set()
+    for old, new in matches:
+        record = record_by_context.get(id(old))
+        if record is not None:
+            matched_records.append((record, new))
+            matched_context.add(id(old))
+    for context_id, record in record_by_context.items():
+        if context_id not in matched_context:
+            unmatched.append(record)
+    return matched_records, unmatched
 
 
 def _finding_snapshot(finding) -> dict:
@@ -669,6 +867,7 @@ def _snapshot_reprocess(session, patient_id: int | None) -> dict:
                 "reference_status": dp.reference_status,
                 "is_disabled": dp.is_disabled, "is_corrected": dp.is_corrected,
                 "result_date": dp.result_date, "column_label": dp.column_label,
+                "column_index": dp.column_index,
                 "needs_review": dp.needs_review, "review_reason": dp.review_reason,
                 "entry_uid": dp.entry_uid,
                 "page_idx": info["page_idx"], "position": info["position"],
@@ -945,6 +1144,7 @@ def _restore_reports(session, before: dict, hashes: list[str]) -> int:
                 is_abnormal=dp["is_abnormal"], is_disabled=dp["is_disabled"],
                 is_corrected=dp.get("is_corrected", False),
                 result_date=dp.get("result_date"), column_label=dp.get("column_label"),
+                column_index=dp.get("column_index"),
                 needs_review=dp.get("needs_review", False),
                 review_reason=dp.get("review_reason"), entry_uid=dp.get("entry_uid"),
                 confidence=dp.get("confidence"), value_raw=dp.get("value_raw"),
@@ -1142,12 +1342,8 @@ def _diff_reprocess(before: dict, session, hashes: list[str]) -> dict:
                  "ref_low": row[4], "ref_high": row[5]}
                 for row in old.get("dps", [])
             ]
-        used = set()
-        for old_dp in old_rows:
-            new_dp = _match_reprocess_dp(old_dp, new_dps, used)
-            if new_dp is None:
-                continue
-            used.add(new_dp.id)
+        matches, _unmatched = _match_reprocess_rows(old_rows, new_dps)
+        for old_dp, new_dp in matches:
             if old_dp.get("canonical_name") != new_dp.canonical_name:
                 name_changes += 1
             if ((old_dp.get("ref_low"), old_dp.get("ref_high"))
@@ -1164,14 +1360,13 @@ def _diff_reprocess(before: dict, session, hashes: list[str]) -> dict:
     }
 
 
-def _restore_disabled(session, disabled, hashes=None) -> int:
-    """Re-apply manual disabling to exactly the matched replacement rows.
+def _restore_disabled(session, disabled, hashes=None, lost_out=None, before=None) -> int:
+    """Re-apply manual disabling only to unambiguously matched replacements.
 
-    New snapshots contain one record per old DataPoint, including its source
-    location. Legacy dict snapshots are accepted as well, but are matched only
-    when their fallback identity is unique. A duplicate set is never disabled
-    wholesale. ``hashes`` limits the pass to reports actually re-extracted;
-    failed reports were already restored verbatim and need no second pass.
+    ``lost_out`` optionally receives old row records that could not be matched;
+    the job can then warn loudly instead of silently dropping a user exclusion.
+    Failed reports were already restored verbatim and are excluded by
+    ``hashes``. The integer return remains the number of rows enabled again.
     """
     records = _reprocess_manual_records(disabled, corrected=False)
     if hashes is not None:
@@ -1186,18 +1381,18 @@ def _restore_disabled(session, disabled, hashes=None) -> int:
     for fhash, group in by_hash.items():
         report = session.query(Report).filter(Report.file_hash == fhash).first()
         if report is None:
+            if lost_out is not None:
+                lost_out.extend(group)
             continue
         new_dps = (
             session.query(DataPoint).filter(DataPoint.report_id == report.id)
             .order_by(DataPoint.id).all()
         )
-        used = set()
-        for record in group:
-            old_row = record.get("dp", record)
-            dp = _match_reprocess_dp(old_row, new_dps, used)
-            if dp is None:
-                continue
-            used.add(dp.id)
+        matches, unmatched = _match_manual_reprocess_records(
+            group, new_dps, before=before)
+        if lost_out is not None:
+            lost_out.extend(unmatched)
+        for _record, dp in matches:
             if not dp.is_disabled:
                 dp.is_disabled = True
                 restored += 1
@@ -1205,7 +1400,7 @@ def _restore_disabled(session, disabled, hashes=None) -> int:
     return restored
 
 
-def _reapply_corrections(session, corrected, hashes=None) -> tuple[int, int]:
+def _reapply_corrections(session, corrected, hashes=None, before=None) -> tuple[int, int]:
     """Re-apply each hand correction to one uniquely matched replacement row.
 
     Entry location is the primary identity. Legacy rows use name + series only
@@ -1237,14 +1432,10 @@ def _reapply_corrections(session, corrected, hashes=None) -> tuple[int, int]:
             session.query(DataPoint).filter(DataPoint.report_id == report.id)
             .order_by(DataPoint.id).all()
         )
-        used = set()
-        for record in group:
-            old_row = record.get("dp", record)
-            dp = _match_reprocess_dp(old_row, new_dps, used)
-            if dp is None:
-                unmatched += 1
-                continue
-            used.add(dp.id)
+        matches, unmatched_records = _match_manual_reprocess_records(
+            group, new_dps, before=before)
+        unmatched += len(unmatched_records)
+        for record, dp in matches:
             fix = record["fix"] if "fix" in record else record
             if reference_bounds_error(fix.get("ref_low"), fix.get("ref_high")):
                 # Never copy reversed stored bounds onto a replacement row.
@@ -1305,45 +1496,8 @@ def _review_entry_key(entry, snapshot: bool = False):
 
 
 def _match_review_entries(old_entries: list[dict], new_entries: list):
-    """Match old and new entries without ever guessing between duplicates."""
-    by_key = {}
-    for new in new_entries:
-        by_key.setdefault(_review_entry_key(new), []).append(new)
-    used = set()
-    matches = []
-    lost = []
-    for old in old_entries:
-        key = _review_entry_key(old, snapshot=True)
-        candidates = [n for n in by_key.get(key, []) if n.id not in used]
-        if len(candidates) == 1:
-            new = candidates[0]
-            used.add(new.id)
-            matches.append((old, new))
-            continue
-        if len(candidates) > 1:
-            lost.append(old)
-            continue
-        # A synthetic legacy entry has no source coordinates.  Its marker and
-        # series identity is the only safe fallback; multiple candidates are
-        # ambiguous and must remain lost/reported rather than all be changed.
-        if key[0] is None or key[1] is None:
-            if not old.get("original_name"):
-                lost.append(old)
-                continue
-            fallback = [
-                n for n in new_entries
-                if n.id not in used
-                and (n.original_name or "") == (old.get("original_name") or "")
-                and (n.result_date.isoformat() if n.result_date else None) == key[3]
-                and (n.column_label or "") == key[4]
-            ]
-            if len(fallback) == 1:
-                new = fallback[0]
-                used.add(new.id)
-                matches.append((old, new))
-                continue
-        lost.append(old)
-    return matches, lost
+    """Use the same report-level identity policy as measurement restoration."""
+    return _match_reprocess_rows(old_entries, new_entries)
 
 
 def _restore_pending_review_entry(session, entry, old: dict) -> None:
@@ -1404,43 +1558,69 @@ def _reapply_review_decisions(session, before: dict, hashes: list[str]) -> tuple
             dp.entry_uid: dp.id for dp in session.query(DataPoint).filter(
                 DataPoint.report_id == r.id).all() if dp.entry_uid
         }
-        # Build the measurement map independently of review-entry matching.
-        # On-demand findings need it even when their source row has no entry.
+        # Build the measurement map with the same report-level matcher used
+        # for corrections and disabled state. On-demand findings need it even
+        # when their source row has no review entry.
         new_dps = (
             session.query(DataPoint).filter(DataPoint.report_id == r.id)
             .order_by(DataPoint.id).all()
         )
-        used_dp_ids = set()
-        dp_id_map = {}
-        for old_dp in info.get("dp_rows", []):
-            if old_dp.get("id") is None:
-                continue
-            new_dp = _match_reprocess_dp(old_dp, new_dps, used_dp_ids)
-            if new_dp is not None:
-                used_dp_ids.add(new_dp.id)
-                dp_id_map[old_dp["id"]] = new_dp.id
+        old_dp_rows = info.get("dp_rows", [])
+        dp_matches, _unmatched_dps = _match_reprocess_rows(old_dp_rows, new_dps)
+        dp_id_map = {
+            old_dp["id"]: new_dp.id for old_dp, new_dp in dp_matches
+            if old_dp.get("id") is not None
+        }
         matched_entry_ids = {}
         for old, new in matches:
             matched_entry_ids[old["id"]] = new.id
             status = old.get("review_status", "legacy")
             if status in {"confirmed", "corrected", "rejected"}:
-                # Keep the reading the user actually reviewed.  In particular,
-                # a fresh LLM value must not overwrite a confirmed/corrected
-                # medical value merely because reprocess was requested.
-                for field in ("value_raw", "value", "unit", "ref_low",
-                              "ref_high", "qualitative_value", "value_kind",
-                              "reference_raw", "reference_unit",
-                              "reference_status", "confidence"):
-                    setattr(new, field, old.get(field))
-                new.review_status = "pending"
-                new.review_reason = None
-                action = "correct" if status == "corrected" else (
-                    "reject" if status == "rejected" else "confirm")
-                result = _apply_review_decision(
-                    session, new.id, r.patient_id, action)
-                if result.get("status") not in {"applied", "unchanged"}:
-                    lost += 1
-                    continue
+                # Stage the reviewed reading in a savepoint. Validation happens
+                # before the review API mutates its activated DataPoint; if it
+                # rejects the reading, rolling back leaves the fresh extraction
+                # untouched and the verdict is reported as lost.
+                measurement_fields = (
+                    "value_raw", "value", "unit", "ref_low", "ref_high",
+                    "qualitative_value", "value_kind", "reference_raw",
+                    "reference_unit", "reference_status", "confidence",
+                    "result_date", "column_label",
+                )
+                fresh_state = {
+                    field: getattr(new, field) for field in measurement_fields
+                }
+                fresh_state.update({
+                    "review_status": new.review_status,
+                    "review_reason": new.review_reason,
+                    "reviewed_at": new.reviewed_at,
+                    "activated_data_point_id": new.activated_data_point_id,
+                    "column_index": new.column_index,
+                })
+                savepoint = session.begin_nested()
+                try:
+                    for field in measurement_fields:
+                        setattr(new, field, old.get(field))
+                    if old.get("column_index") is not None:
+                        new.column_index = old.get("column_index")
+                    new.review_status = "pending"
+                    new.review_reason = None
+                    action = "correct" if status == "corrected" else (
+                        "reject" if status == "rejected" else "confirm")
+                    result = _apply_review_decision(
+                        session, new.id, r.patient_id, action)
+                    if result.get("status") not in {"applied", "unchanged"}:
+                        savepoint.rollback()
+                        for field, value in fresh_state.items():
+                            setattr(new, field, value)
+                        matched_entry_ids.pop(old["id"], None)
+                        lost += 1
+                        continue
+                    savepoint.commit()
+                except Exception:
+                    savepoint.rollback()
+                    for field, value in fresh_state.items():
+                        setattr(new, field, value)
+                    raise
                 new.reviewed_at = old.get("reviewed_at")
                 applied += 1
             elif status == "pending":
@@ -1742,7 +1922,7 @@ def _job_reprocess_pdfs(session, cfg, lang, params):
     # running the pass again could both miscount it and overwrite a concurrent
     # user edit. The location-aware matcher handles duplicate and NULL-unit rows.
     disabled_restored = _restore_disabled(
-        session, before["disabled"], hashes=processed_hashes)
+        session, before["disabled"], hashes=processed_hashes, before=before)
     artifact_restored = _restore_disabled_artifacts(
         session, before.get("disabled_artifacts", {}), hashes=processed_hashes)
     # Re-apply hand corrections AFTER the new extraction and BEFORE the risk
@@ -1750,7 +1930,7 @@ def _job_reprocess_pdfs(session, cfg, lang, params):
     # the raw re-read. Runs on the abort path too — rows that were re-extracted
     # before the abort exist now and must not sit there un-corrected.
     corrections_reapplied, corrections_lost = _reapply_corrections(
-        session, before.get("corrected", {}), hashes=processed_hashes)
+        session, before.get("corrected", {}), hashes=processed_hashes, before=before)
     # Summaries tied to the re-extracted reports were deleted with them (their
     # report_id would dangle). Re-link the snapshotted ones to the new rows so a
     # successful (or aborted) reprocess never loses them — only a failure used

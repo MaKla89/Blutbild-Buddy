@@ -728,6 +728,116 @@ class TestAnalyzerExtended(unittest.TestCase):
         self.assertTrue(any("Gelenkschmerzen" in d for d in descriptions))
 
 
+class TestAnalyzerIdentityRegressions(unittest.TestCase):
+    """Synthetic identity regressions for series/unit-safe risk analysis."""
+
+    def setUp(self):
+        self.session = _fresh_db(f"test_analyzer_identity_{self._testMethodName}.db")
+        self.patient = database.get_or_create_patient(self.session, "Identity Analyzer")
+
+    def tearDown(self):
+        self.session.close()
+
+    def _report(self, filename, date):
+        report = database.Report(
+            patient_id=self.patient.id, filename=filename,
+            file_hash=f"identity_{filename}", report_date=date,
+        )
+        self.session.add(report)
+        self.session.flush()
+        return report
+
+    def _dp(self, report, name, value, unit, ref_low, ref_high, abnormal,
+            result_date=None, label=None, column_index=None):
+        dp = database.DataPoint(
+            report_id=report.id, canonical_name=name, original_name=name,
+            value=value, unit=unit, ref_low=ref_low, ref_high=ref_high,
+            is_abnormal=abnormal, result_date=result_date,
+            column_label=label, column_index=column_index,
+        )
+        self.session.add(dp)
+        self.session.flush()
+        return dp
+
+    def test_parallel_columns_do_not_create_concerning_trend(self):
+        from analyzer import _analyze_patient
+        report = self._report("parallel.pdf", datetime(2025, 1, 1))
+        self._dp(report, "Glukose (nüchtern)", 80.0, "mg/dl", 70.0, 100.0, False,
+                 result_date=datetime(2025, 1, 1), label="A", column_index=0)
+        self._dp(report, "Glukose (nüchtern)", 180.0, "mg/dl", 70.0, 100.0, True,
+                 result_date=datetime(2025, 1, 1), label="B", column_index=1)
+        self.session.commit()
+
+        flags = _analyze_patient(self.session, self.patient)
+        self.assertNotIn("concerning_trend", {flag.category for flag in flags},
+                         [flag.description for flag in flags])
+
+    def test_cross_pattern_requires_matching_series(self):
+        from analyzer import _detect_cross_biomarker_patterns
+        report = self._report("misaligned.pdf", datetime(2025, 6, 1))
+        self._dp(report, "CK gesamt", 500.0, "U/l", 0.0, 200.0, True,
+                 result_date=datetime(2025, 6, 1), label="A", column_index=0)
+        self._dp(report, "CK gesamt", 100.0, "U/l", 0.0, 200.0, False,
+                 result_date=datetime(2025, 6, 2), label="B", column_index=1)
+        self._dp(report, "Troponin T", 0.2, "ng/ml", 0.0, 0.014, True,
+                 result_date=datetime(2025, 6, 2), label="B", column_index=1)
+        self.session.commit()
+
+        flags = _detect_cross_biomarker_patterns(self.session, self.patient.id)
+        self.assertEqual([flag for flag in flags if "Herzinfarkt" in flag.description], [])
+        self.assertEqual([flag for flag in flags if "Isolierte" in flag.description], [])
+
+    def test_cross_pattern_allows_one_aligned_series(self):
+        from analyzer import _detect_cross_biomarker_patterns
+        report = self._report("aligned.pdf", datetime(2025, 6, 1))
+        self._dp(report, "CK gesamt", 500.0, "U/l", 0.0, 200.0, True,
+                 result_date=datetime(2025, 6, 1), label="A", column_index=0)
+        self._dp(report, "Troponin T", 0.2, "ng/ml", 0.0, 0.014, True,
+                 result_date=datetime(2025, 6, 1), label="A", column_index=0)
+        self.session.commit()
+
+        flags = _detect_cross_biomarker_patterns(self.session, self.patient.id)
+        self.assertTrue(any("Herzinfarkt" in flag.description for flag in flags))
+
+    def test_context_does_not_mix_units(self):
+        from analyzer import _build_findings_with_context
+        old = self._report("old-unit.pdf", datetime(2024, 1, 1))
+        self._dp(old, "Glukose (nüchtern)", 100.0, "mg/dl", 70.0, 100.0, False)
+        new = self._report("new-unit.pdf", datetime(2025, 1, 1))
+        latest = self._dp(new, "Glukose (nüchtern)", 5.5, "mmol/l", 3.9, 5.6, False)
+        self.session.commit()
+        flag = database.RiskFlag(
+            report_id=new.id, data_point_id=latest.id, category="critical_value",
+            severity=2, description="Glukose context",
+        )
+
+        finding = _build_findings_with_context(self.session, [flag])[0]
+        self.assertEqual(finding["unit"], "mmol/l")
+        self.assertEqual(finding["value"], 5.5)
+        self.assertEqual(finding["trend_first"], 5.5)
+        self.assertNotEqual(finding["trend_first"], 100.0)
+
+    def test_context_omits_trend_for_parallel_series(self):
+        from analyzer import _build_findings_with_context
+        report = self._report("ambiguous-context.pdf", datetime(2025, 1, 1))
+        self._dp(report, "Glukose (nüchtern)", 80.0, "mg/dl", 70.0, 100.0, False,
+                 result_date=datetime(2025, 1, 1), label="A", column_index=0)
+        latest = self._dp(report, "Glukose (nüchtern)", 180.0, "mg/dl", 70.0, 100.0, True,
+                          result_date=datetime(2025, 1, 1), label="B", column_index=1)
+        self.session.commit()
+        flag = database.RiskFlag(
+            report_id=report.id, data_point_id=latest.id, category="critical_value",
+            severity=2, description="Glukose context",
+        )
+
+        finding = _build_findings_with_context(self.session, [flag])[0]
+        self.assertEqual(finding["value"], 180.0)
+        self.assertEqual(finding["unit"], "mg/dl")
+        self.assertNotIn("trend_first", finding)
+        self.assertNotIn("trend_last", finding)
+        self.assertNotIn("n_measurements", finding)
+
+
 class TestParseReferenceRange(unittest.TestCase):
     def test_range_dash(self):
         from extractor import _parse_reference_range
@@ -1351,10 +1461,10 @@ class TestDedupDescriptionBelowRange(unittest.TestCase):
         finally:
             session.close()
 
-    def test_multi_column_report_latest_is_newest_result_date(self):
-        """One report with two result columns: the newer column (by
-        DataPoint.result_date) is the current value. Ordering only by
-        Report.report_date made the older critical column the headline."""
+    def test_multi_column_parallel_series_do_not_create_trend(self):
+        """Parallel result columns are independent measurements, not a
+        chronological series.  With a normal latest column and no safe
+        multi-point series, the analyzer must not invent a trend card."""
         session = _fresh_db("test_dedup_multicolumn.db")
         try:
             patient = database.get_or_create_patient(session, "MultiColumnPatient")
@@ -1374,12 +1484,11 @@ class TestDedupDescriptionBelowRange(unittest.TestCase):
             session.commit()
             from analyzer import analyze_trends
             flags = analyze_trends(session)
-            self.assertNotIn("critical_value", {f.category for f in flags})
+            categories = {f.category for f in flags}
+            self.assertNotIn("critical_value", categories)
+            self.assertNotIn("concerning_trend", categories)
             k_flags = [f for f in flags if f.description.startswith("Kalium")]
-            self.assertEqual(len(k_flags), 1, [f.description for f in flags])
-            desc = k_flags[0].description
-            self.assertTrue(desc.startswith("Kalium: 4.5 mmol/l (02.05.2025, im Bereich)"), desc)
-            self.assertIn("Bisheriger Extremwert: 6.8 mmol/l (01.05.2025", desc)
+            self.assertEqual(k_flags, [], [f.description for f in flags])
         finally:
             session.close()
 
@@ -5175,6 +5284,57 @@ class TestReprocessPdfs(unittest.TestCase):
         self.session.commit()
         return report, dp, entry
 
+    def _seed_shifted_review_rows(self, statuses):
+        """Seed same-marker legacy rows with distinct review decisions.
+
+        No declared column index is used deliberately: these rows model the
+        legacy identity that must fail closed when extraction coordinates
+        shift. Values are synthetic and only used to detect accidental restore.
+        """
+        report = self.session.query(database.Report).filter(
+            database.Report.filename == "reproc.pdf").one()
+        self.session.query(database.ExtractionEntry).filter(
+            database.ExtractionEntry.report_id == report.id).delete(
+                synchronize_session=False)
+        self.session.query(database.DataPoint).filter(
+            database.DataPoint.report_id == report.id).delete(
+                synchronize_session=False)
+        for position, status in enumerate(statuses):
+            value = 99.0 if status in {"confirmed", "corrected"} else 80.0 + position
+            dp = database.DataPoint(
+                report_id=report.id, canonical_name="A", original_name="A",
+                value=value, unit="mg/l", ref_low=0.0, ref_high=100.0,
+                is_corrected=status == "corrected",
+                is_disabled=status == "rejected",
+                needs_review=status == "pending",
+                review_reason="low_confidence" if status == "pending" else None,
+                entry_uid=f"{report.id}:0:{position}",
+            )
+            self.session.add(dp)
+            self.session.flush()
+            entry = database.ExtractionEntry(
+                patient_id=self.patient.id, report_id=report.id,
+                entry_uid=dp.entry_uid, page_idx=0, position=position,
+                original_name="A", canonical_name="A", value_raw=str(value),
+                value=value, unit="mg/l", ref_low=0.0, ref_high=100.0,
+                review_status=status,
+                review_reason="low_confidence" if status == "pending" else None,
+                reviewed_at=(datetime(2025, 2, 1) if status != "pending" else None),
+                activated_data_point_id=(None if status == "rejected" else dp.id),
+            )
+            self.session.add(entry)
+        self.session.commit()
+        return report
+
+    def _run_n01_reprocess(self, entries):
+        """Run reprocess with layout findings suppressed to isolate N01 matching."""
+        import llm_jobs
+        with patch("extractor._column_findings", return_value=[]), \
+             patch.object(llm_jobs, "refresh_risk_flags", return_value=0), \
+             patch.object(llm_jobs, "_auto_summary"):
+            return self._run_reprocess(
+                patient_id=self.patient.id, entries=entries)
+
     def test_reprocess_replaces_data(self):
         # Mark the old data point so we can prove the row was replaced, not
         # kept (SQLite reuses rowids after delete+insert, so ids are no proof).
@@ -6032,9 +6192,9 @@ class TestReprocessPdfs(unittest.TestCase):
     def test_reprocess_duplicate_rows_keep_row_specific_manual_state(self):
         """Duplicate marker rows must not collapse through a name/unit dict.
 
-        The three old rows have distinct extraction positions, including one
+        The three old rows have distinct declared series indices, including one
         NULL unit. Each hand correction and the first row's disabled toggle
-        must return to that same position, not to a sibling with the same name.
+        must return to that same series, not to a sibling with the same name.
         """
         import llm_jobs
         report = self.session.query(database.Report).filter(
@@ -6046,31 +6206,41 @@ class TestReprocessPdfs(unittest.TestCase):
             database.DataPoint(
                 report_id=report.id, canonical_name="A", original_name="A",
                 value=91.0, unit="mg/l", ref_low=0.0, ref_high=100.0,
-                is_corrected=True, is_disabled=True,
-                entry_uid=f"{report.id}:0:0"),
+                is_corrected=True, is_disabled=True, column_index=0,
+                column_label="Series", entry_uid=f"{report.id}:0:0"),
             database.DataPoint(
                 report_id=report.id, canonical_name="A", original_name="A",
                 value=92.0, unit="mg/l", ref_low=0.0, ref_high=100.0,
-                is_corrected=True, entry_uid=f"{report.id}:0:1"),
+                is_corrected=True, column_index=1, column_label="Series",
+                entry_uid=f"{report.id}:0:1"),
             database.DataPoint(
                 report_id=report.id, canonical_name="A", original_name="A",
                 value=93.0, unit=None, ref_low=0.0, ref_high=100.0,
-                is_corrected=True, entry_uid=f"{report.id}:0:2"),
+                is_corrected=True, column_index=2, column_label="Series",
+                entry_uid=f"{report.id}:0:2"),
         ]
         self.session.add_all(old_rows)
         self.session.commit()
         entries = [
             {"name": "A", "value": 1.0, "unit": "mg/l",
-             "reference_range": "0-100"},
+             "reference_range": "0-100", "column_index": 0},
             {"name": "A", "value": 2.0, "unit": "mg/l",
-             "reference_range": "0-100"},
+             "reference_range": "0-100", "column_index": 1},
             {"name": "A", "value": 3.0, "unit": None,
-             "reference_range": "0-100"},
+             "reference_range": "0-100", "column_index": 2},
         ]
-        with patch.object(llm_jobs, "refresh_risk_flags", return_value=0), \
+        columns = [
+            {"index": 3, "role": "name"},
+            {"index": 0, "role": "result", "header": "Series"},
+            {"index": 1, "role": "result", "header": "Series"},
+            {"index": 2, "role": "result", "header": "Series"},
+            {"index": 4, "role": "reference"},
+        ]
+        with patch("extractor._column_findings", return_value=[]), \
+             patch.object(llm_jobs, "refresh_risk_flags", return_value=0), \
              patch.object(llm_jobs, "_auto_summary"):
             job = self._run_reprocess(
-                patient_id=self.patient.id, entries=entries)
+                patient_id=self.patient.id, entries=entries, columns=columns)
         self.session.expire_all()
         self.assertEqual(database.get_llm_job(self.session, job.id).status, "done")
         new_report = self.session.query(database.Report).filter(
@@ -6089,6 +6259,115 @@ class TestReprocessPdfs(unittest.TestCase):
         self.assertEqual(
             [by_position[i].is_disabled for i in range(3)],
             [True, False, False])
+
+    def test_reprocess_inserted_legacy_duplicate_reports_lost_state(self):
+        statuses = ["corrected", "confirmed", "rejected", "pending"]
+        self._seed_shifted_review_rows(statuses)
+        entries = [
+            {"name": "A", "value": float(value), "unit": "mg/l",
+             "reference_range": "0-100"}
+            for value in (1, 2, 3, 4, 5)
+        ]
+
+        job = self._run_n01_reprocess(entries)
+        self.session.expire_all()
+        stored = database.get_llm_job(self.session, job.id)
+        self.assertEqual(stored.status, "done")
+        report = self.session.query(database.Report).filter(
+            database.Report.filename == "reproc.pdf").one()
+        rows = self.session.query(database.DataPoint).filter(
+            database.DataPoint.report_id == report.id).order_by(
+                database.DataPoint.id).all()
+        self.assertEqual([row.value for row in rows], [1.0, 2.0, 3.0, 4.0, 5.0])
+        self.assertFalse(any(row.is_corrected or row.is_disabled for row in rows))
+        self.assertTrue(all(entry.review_status == "legacy" for entry in
+                            self.session.query(database.ExtractionEntry).filter(
+                                database.ExtractionEntry.report_id == report.id)))
+        self.assertIn("NICHT wiederhergestellt", stored.result_text or "")
+        self.assertIn("NICHT eindeutig", stored.result_text or "")
+
+    def test_reprocess_deleted_legacy_duplicate_leaves_fresh_reading(self):
+        self._seed_shifted_review_rows(["corrected", "confirmed"])
+        entries = [{"name": "A", "value": 7.0, "unit": "mg/l",
+                    "reference_range": "0-100"}]
+
+        job = self._run_n01_reprocess(entries)
+        self.session.expire_all()
+        stored = database.get_llm_job(self.session, job.id)
+        report = self.session.query(database.Report).filter(
+            database.Report.filename == "reproc.pdf").one()
+        row = self.session.query(database.DataPoint).filter(
+            database.DataPoint.report_id == report.id).one()
+        self.assertEqual(row.value, 7.0)
+        self.assertFalse(row.is_corrected)
+        self.assertIn("NICHT wiederhergestellt", stored.result_text or "")
+        self.assertIn("NICHT eindeutig", stored.result_text or "")
+
+    def test_reprocess_reordered_legacy_duplicates_do_not_use_position(self):
+        statuses = ["corrected", "confirmed", "rejected", "pending"]
+        self._seed_shifted_review_rows(statuses)
+        # Same number of rows and the same location set, but the readings are
+        # reversed. Position-only matching would restore the wrong verdicts.
+        entries = [
+            {"name": "A", "value": float(value), "unit": "mg/l",
+             "reference_range": "0-100"}
+            for value in (4, 3, 2, 1)
+        ]
+
+        job = self._run_n01_reprocess(entries)
+        self.session.expire_all()
+        stored = database.get_llm_job(self.session, job.id)
+        report = self.session.query(database.Report).filter(
+            database.Report.filename == "reproc.pdf").one()
+        rows = self.session.query(database.DataPoint).filter(
+            database.DataPoint.report_id == report.id).order_by(
+                database.DataPoint.id).all()
+        self.assertEqual([row.value for row in rows], [4.0, 3.0, 2.0, 1.0])
+        self.assertFalse(any(row.is_corrected or row.is_disabled for row in rows))
+        self.assertIn("NICHT wiederhergestellt", stored.result_text or "")
+        self.assertIn("NICHT eindeutig", stored.result_text or "")
+
+    def test_reprocess_unique_rows_keep_state_when_positions_shift(self):
+        report = self._seed_shifted_review_rows(["corrected", "confirmed"])
+        old_rows = self.session.query(database.DataPoint).filter(
+            database.DataPoint.report_id == report.id).order_by(
+                database.DataPoint.id).all()
+        old_entries = self.session.query(database.ExtractionEntry).filter(
+            database.ExtractionEntry.report_id == report.id).order_by(
+                database.ExtractionEntry.position).all()
+        # Give the second row a different marker identity, then swap the new
+        # extraction order. Unique marker identity, not page position, is used.
+        old_rows[1].canonical_name = old_rows[1].original_name = "B"
+        old_rows[1].value = 88.0
+        old_entries[1].canonical_name = old_entries[1].original_name = "B"
+        old_entries[1].value = 88.0
+        self.session.commit()
+        entries = [
+            {"name": "B", "value": 2.0, "unit": "mg/l",
+             "reference_range": "0-100"},
+            {"name": "A", "value": 1.0, "unit": "mg/l",
+             "reference_range": "0-100"},
+        ]
+
+        job = self._run_n01_reprocess(entries)
+        self.session.expire_all()
+        stored = database.get_llm_job(self.session, job.id)
+        self.assertEqual(stored.status, "done")
+        new_report = self.session.query(database.Report).filter(
+            database.Report.filename == "reproc.pdf").one()
+        rows = {row.canonical_name: row for row in
+                self.session.query(database.DataPoint).filter(
+                    database.DataPoint.report_id == new_report.id)}
+        self.assertEqual(rows["A"].value, 99.0)
+        self.assertTrue(rows["A"].is_corrected)
+        self.assertEqual(rows["B"].value, 88.0)
+        entries_by_name = {entry.canonical_name: entry for entry in
+                           self.session.query(database.ExtractionEntry).filter(
+                               database.ExtractionEntry.report_id == new_report.id)}
+        self.assertEqual(entries_by_name["A"].review_status, "corrected")
+        self.assertEqual(entries_by_name["B"].review_status, "confirmed")
+        self.assertNotIn("NICHT wiederhergestellt", stored.result_text or "")
+        self.assertNotIn("NICHT eindeutig", stored.result_text or "")
 
     def test_reprocess_legacy_duplicate_correction_is_not_guessed(self):
         """A legacy duplicate has no safe row identity; fail closed and warn."""
@@ -9642,7 +9921,8 @@ class TestMultiColumnValidation(unittest.TestCase):
         entry = self.session.query(database.ExtractionEntry).one()
         self.assertEqual(entry.review_status, "pending")
         result = database.review_extraction_entry(
-            self.session, entry.id, patient.id, "confirm")
+            self.session, entry.id, patient.id, "confirm",
+            column_index=1, column_label="Messwert")
         self.assertEqual(result["status"], "applied")
         self.session.expire_all()
         dp = self._dps()[0]
@@ -9699,7 +9979,10 @@ class TestMultiColumnValidation(unittest.TestCase):
         self.assertEqual(len(entries), 2)
         for entry in entries:
             result = database.review_extraction_entry(
-                self.session, entry.id, patient.id, "confirm")
+                self.session, entry.id, patient.id, "confirm",
+                column_index=entry.column_index,
+                result_date=entry.result_date,
+                column_label=entry.column_label)
             self.assertEqual(result["status"], "applied")
         self.session.expire_all()
         self.assertTrue(all(not dp.is_disabled and not dp.needs_review
@@ -9817,15 +10100,15 @@ class TestMultiColumnValidation(unittest.TestCase):
         self._extract(page)
         return self._findings()[0]
 
-    def test_dismiss_finding_clears_quarantine(self):
+    def test_dismiss_finding_keeps_structural_quarantine(self):
         f = self._quarantined_crp()
         self.assertTrue(all(dp.needs_review for dp in self._dps()))
         self.assertTrue(database.dismiss_data_quality_finding(self.session, f.id))
         self.session.expire_all()
-        self.assertFalse(any(dp.needs_review for dp in self._dps()),
-                         "dismissing the only finding must lift the quarantine")
+        self.assertTrue(all(dp.needs_review for dp in self._dps()),
+                        "a structural series finding needs explicit staged review")
 
-    def test_hand_edit_clears_quarantine(self):
+    def test_hand_edit_does_not_clear_structural_quarantine(self):
         f = self._quarantined_crp()
         dp = self._dps()[0]
         res = database.update_data_point(self.session, dp.id,
@@ -9833,10 +10116,12 @@ class TestMultiColumnValidation(unittest.TestCase):
                                          value="1.5")
         self.assertEqual(res["status"], "applied")
         self.session.expire_all()
-        self.assertFalse(self.session.get(database.DataPoint, dp.id).needs_review)
+        self.assertTrue(self.session.get(database.DataPoint, dp.id).needs_review)
+        self.assertEqual(self.session.get(
+            database.DataQualityFinding, f.id).status, "dismissed")
 
-    def test_quarantine_survives_while_another_finding_pending(self):
-        """A row two findings target stays quarantined until BOTH resolve."""
+    def test_structural_quarantine_survives_all_finding_dismissals(self):
+        """A row two findings target stays quarantined until explicit review."""
         f = self._quarantined_crp()
         ids = json.loads(f.data_point_ids)
         # A second pending finding on the same rows (e.g. a manual check).
@@ -9854,7 +10139,8 @@ class TestMultiColumnValidation(unittest.TestCase):
                         "still quarantined while the second finding is pending")
         database.dismiss_data_quality_finding(self.session, second.id)
         self.session.expire_all()
-        self.assertFalse(any(dp.needs_review for dp in self._dps()))
+        self.assertTrue(all(dp.needs_review for dp in self._dps()),
+                        "dismissal alone cannot establish a series identity")
 
     # ── quarantined rows excluded from the matrix / export ─────────────────
     def test_quarantined_rows_excluded_from_matrix(self):
@@ -9869,12 +10155,11 @@ class TestMultiColumnValidation(unittest.TestCase):
         self.assertEqual([k for k in lookup if k[0] == "CRP"], [],
                          "quarantined values must not appear in the matrix (or its export)")
         self.assertEqual(columns, [])
-        # Lifting the quarantine must bring the values back — proves the
-        # exclusion came from needs_review, not from a missing date.
+        # Dismissing a structural finding is not a series-repair verdict, so
+        # the ambiguous values must remain excluded until staged review.
         database.dismiss_data_quality_finding(self.session, f.id)
         lookup, _dis, _ref, columns, _labels = queries.measurement_matrix(patient.id)
-        self.assertTrue([k for k in lookup if k[0] == "CRP"],
-                        "after review the values must reappear")
+        self.assertEqual([k for k in lookup if k[0] == "CRP"], [])
 
 
 class TestMalformedAndValidatorErrors(unittest.TestCase):
@@ -11294,6 +11579,299 @@ class TestStagedReviewWorkflow(unittest.TestCase):
         self.assertEqual(self.session.query(database.DataQualityFinding).count(), 0)
 
 
+class TestIdentityRenameRegressions(unittest.TestCase):
+    """Synthetic identity tests for patient-scoped marker renames."""
+
+    def setUp(self):
+        self.session = _fresh_db(f"identity_rename_{self._testMethodName}.db")
+        self.patient = database.get_or_create_patient(self.session, "Identity Patient")
+        self.other = database.get_or_create_patient(self.session, "Identity Other")
+        self.report = self._report(self.patient, "identity.pdf")
+        self.other_report = self._report(self.other, "identity-other.pdf")
+        self.session.commit()
+
+    def tearDown(self):
+        self.session.close()
+
+    def _report(self, patient, filename):
+        report = database.Report(
+            patient_id=patient.id, filename=filename,
+            file_hash=f"hash_{filename}", report_date=datetime(2024, 1, 1),
+        )
+        self.session.add(report)
+        self.session.flush()
+        return report
+
+    def _marker(self, patient, report, name, *, staged=False, with_dp=True,
+                unresolved=False, position=0):
+        dp = None
+        if with_dp:
+            dp = database.DataPoint(
+                report_id=report.id, canonical_name=name, original_name=name,
+                value=5.0, unit="mg/l", ref_low=1.0, ref_high=10.0,
+                entry_uid=f"{report.id}:0:{position}",
+            )
+            self.session.add(dp)
+            self.session.flush()
+        entry = database.ExtractionEntry(
+            patient_id=patient.id, report_id=report.id,
+            entry_uid=f"{report.id}:0:{position}", page_idx=0, position=position,
+            original_name=name, canonical_name=None if unresolved else name,
+            value_raw="5,0", value=5.0, unit="mg/l",
+            ref_low=1.0, ref_high=10.0, review_status="pending" if staged else "legacy",
+            activated_data_point_id=(dp.id if dp is not None and not staged else None),
+        )
+        info = database.BiomarkerInfo(
+            patient_id=patient.id, canonical_name=name, unit="mg/l",
+            description="synthetic",
+        )
+        self.session.add_all([entry, info])
+        self.session.commit()
+        return dp, entry, info
+
+    def test_custom_rename_updates_only_the_acting_patients_rows(self):
+        dp, entry, info = self._marker(self.patient, self.report, "SyntheticMarker")
+        other_dp, other_entry, other_info = self._marker(
+            self.other, self.other_report, "SyntheticMarker")
+
+        changed = database.rename_canonical_name(
+            self.session, self.patient.id, "SyntheticMarker", "RenamedMarker",
+            include_entries=True)
+
+        self.assertEqual(changed, 2)  # one DataPoint + one ExtractionEntry
+        self.session.expire_all()
+        self.assertEqual(dp.canonical_name, "RenamedMarker")
+        self.assertEqual(entry.canonical_name, "RenamedMarker")
+        self.assertEqual(info.canonical_name, "RenamedMarker")
+        self.assertEqual(other_dp.canonical_name, "SyntheticMarker")
+        self.assertEqual(other_entry.canonical_name, "SyntheticMarker")
+        self.assertEqual(other_info.canonical_name, "SyntheticMarker")
+
+    def test_registry_rename_migrates_staged_entry_before_confirmation(self):
+        self.session.add(database.BiomarkerRegistry(
+            canonical_name="SyntheticMarker", units="[]", aliases="[]",
+            source="manual",
+        ))
+        self.session.commit()
+        _dp, entry, _info = self._marker(
+            self.patient, self.report, "SyntheticMarker", staged=True, with_dp=False)
+        other_dp, other_entry, _other_info = self._marker(
+            self.other, self.other_report, "SyntheticMarker")
+
+        result = database.update_biomarker_registry(
+            self.session, "SyntheticMarker", "name", "RenamedMarker",
+            patient_id=self.patient.id)
+
+        self.assertEqual(result["status"], "applied")
+        self.session.expire_all()
+        self.assertEqual(entry.canonical_name, "RenamedMarker")
+        self.assertEqual(other_entry.canonical_name, "SyntheticMarker")
+        self.assertEqual(other_dp.canonical_name, "SyntheticMarker")
+        confirmed = database.review_extraction_entry(
+            self.session, entry.id, self.patient.id, "confirm")
+        self.assertEqual(confirmed["status"], "applied")
+        self.session.expire_all()
+        activated = self.session.get(database.DataPoint, confirmed["data_point_id"])
+        self.assertEqual(activated.canonical_name, "RenamedMarker")
+
+    def test_entry_only_unresolved_marker_can_be_renamed_and_confirmed(self):
+        _dp, entry, _info = self._marker(
+            self.patient, self.report, "UnresolvedSynthetic", staged=True,
+            with_dp=False, unresolved=True)
+
+        changed = database.rename_canonical_name(
+            self.session, self.patient.id, "UnresolvedSynthetic", "ResolvedSynthetic",
+            include_entries=True)
+
+        self.assertEqual(changed, 1)
+        self.session.expire_all()
+        self.assertEqual(entry.canonical_name, "ResolvedSynthetic")
+        confirmed = database.review_extraction_entry(
+            self.session, entry.id, self.patient.id, "confirm")
+        self.assertEqual(confirmed["status"], "applied")
+        self.session.expire_all()
+        self.assertEqual(self.session.get(
+            database.DataPoint, confirmed["data_point_id"]).canonical_name,
+            "ResolvedSynthetic")
+
+    def test_custom_rename_requires_matching_report_ownership(self):
+        # A denormalised patient id must not make a row belonging to another
+        # patient's report editable through this patient's rename operation.
+        _, entry, _info = self._marker(self.patient, self.other_report, "SyntheticMarker")
+        entry.patient_id = self.patient.id
+        self.session.commit()
+
+        changed = database.rename_canonical_name(
+            self.session, self.patient.id, "SyntheticMarker", "RenamedMarker",
+            include_entries=True)
+
+        self.assertEqual(changed, 0)
+        self.session.expire_all()
+        self.assertEqual(entry.canonical_name, "SyntheticMarker")
+
+
+class TestSeriesIdentityRegressions(unittest.TestCase):
+    """Series repair must preserve declared columns and fail closed on ambiguity."""
+
+    def setUp(self):
+        self.session = _fresh_db(f"identity_series_{self._testMethodName}.db")
+        self.patient = database.get_or_create_patient(self.session, "Series Patient")
+        self.other = database.get_or_create_patient(self.session, "Series Other")
+        self.columns = [
+            {"index": 0, "role": "name", "header": "Marker"},
+            {"index": 1, "role": "result", "header": "01.02.2024",
+             "result_date": "2024-02-01"},
+            {"index": 1, "role": "result", "header": "02.02.2024",
+             "result_date": "2024-02-02"},
+            {"index": 3, "role": "reference", "header": "Reference"},
+        ]
+        self.report = database.Report(
+            patient_id=self.patient.id, filename="series.pdf",
+            file_hash="series_hash", report_date=datetime(2024, 1, 1),
+            raw_text=json.dumps({"pages": [{"columns": self.columns}]}),
+        )
+        self.session.add(self.report)
+        self.session.commit()
+
+    def tearDown(self):
+        self.session.close()
+
+    def _entry(self, *, position=0, column_index=None,
+               review_reason="missing_column_index", with_finding=True):
+        entry = database.ExtractionEntry(
+            patient_id=self.patient.id, report_id=self.report.id,
+            entry_uid=f"{self.report.id}:0:{position}", page_idx=0, position=position,
+            original_name="SyntheticMarker", canonical_name="SyntheticMarker",
+            value_raw="5,0", value=5.0, unit="mg/l", ref_low=1.0, ref_high=10.0,
+            column_index=column_index, review_status="pending",
+            review_reason=review_reason,
+        )
+        self.session.add(entry)
+        self.session.flush()
+        finding = None
+        if with_finding:
+            finding = database.DataQualityFinding(
+                patient_id=self.patient.id, category="column_layout",
+                target_type="extraction_entry", biomarker="SyntheticMarker",
+                report_id=self.report.id, extraction_entry_id=entry.id,
+                description="synthetic series evidence", action="acknowledge",
+                params_json="{}", source="extraction", status="pending",
+            )
+            self.session.add(finding)
+        self.session.commit()
+        return entry, finding
+
+    @staticmethod
+    def _series_kwargs(index=2):
+        return {
+            "column_index": index,
+            "result_date": datetime(2024, 2, index),
+            "column_label": f"0{index}.02.2024",
+        }
+
+    def test_raw_duplicate_declarations_expose_both_repaired_options(self):
+        entry, _finding = self._entry(column_index=1)
+        options = database.extraction_entry_series_options(
+            self.session, entry.id, self.patient.id)
+
+        self.assertEqual([option["index"] for option in options], [1, 2])
+        self.assertEqual(options[0]["declared_index"], 1)
+        self.assertFalse(options[0]["repaired"])
+        self.assertEqual(options[1]["declared_index"], 1)
+        self.assertTrue(options[1]["repaired"])
+        self.assertEqual(options[1]["result_date"], datetime(2024, 2, 2))
+        self.assertEqual(options[1]["column_label"], "02.02.2024")
+        self.assertEqual(database.extraction_entry_series_options(
+            self.session, entry.id, self.other.id), [])
+
+    def test_confirm_repairs_entry_and_activates_one_synchronized_measurement(self):
+        entry, finding = self._entry()
+        result = database.review_extraction_entry(
+            self.session, entry.id, self.patient.id, "confirm",
+            **self._series_kwargs())
+
+        self.assertEqual(result["status"], "applied")
+        self.session.expire_all()
+        entry = self.session.get(database.ExtractionEntry, entry.id)
+        dp = self.session.get(database.DataPoint, result["data_point_id"])
+        self.assertEqual(entry.review_status, "confirmed")
+        self.assertEqual(entry.column_index, 2)
+        self.assertEqual(entry.result_date, datetime(2024, 2, 2))
+        self.assertEqual(entry.column_label, "02.02.2024")
+        self.assertEqual((dp.column_index, dp.result_date, dp.column_label),
+                         (2, datetime(2024, 2, 2), "02.02.2024"))
+        self.assertEqual(entry.activated_data_point_id, dp.id)
+        self.assertEqual(self.session.get(
+            database.DataQualityFinding, finding.id).status, "dismissed")
+        self.assertEqual(self.session.query(database.DataPoint).count(), 1)
+
+    def test_series_collision_is_rejected_without_activating_a_sibling(self):
+        first, _first_finding = self._entry(
+            position=0, column_index=1, review_reason="duplicate_result_column")
+        second, second_finding = self._entry(position=1)
+
+        collision = database.review_extraction_entry(
+            self.session, second.id, self.patient.id, "confirm",
+            **self._series_kwargs(index=1))
+
+        self.assertEqual(collision["status"], "skipped")
+        self.session.expire_all()
+        self.assertEqual(self.session.get(
+            database.ExtractionEntry, second.id).review_status, "pending")
+        self.assertIsNone(self.session.get(
+            database.ExtractionEntry, second.id).column_index)
+        self.assertEqual(self.session.query(database.DataPoint).count(), 0)
+        self.assertEqual(self.session.get(
+            database.DataQualityFinding, second_finding.id).status, "pending")
+
+        repaired = database.review_extraction_entry(
+            self.session, second.id, self.patient.id, "confirm",
+            **self._series_kwargs(index=2))
+        self.assertEqual(repaired["status"], "applied")
+        self.assertEqual(first.column_index, 1)
+
+    def test_invalid_correction_and_reject_with_repair_are_atomic(self):
+        entry, finding = self._entry()
+        invalid = database.review_extraction_entry(
+            self.session, entry.id, self.patient.id, "correct",
+            value="13.18.5", **self._series_kwargs())
+
+        self.assertEqual(invalid["status"], "skipped")
+        self.session.expire_all()
+        entry = self.session.get(database.ExtractionEntry, entry.id)
+        self.assertEqual(entry.review_status, "pending")
+        self.assertEqual(entry.value, 5.0)
+        self.assertIsNone(entry.column_index)
+        self.assertEqual(self.session.query(database.DataPoint).count(), 0)
+        self.assertEqual(self.session.get(
+            database.DataQualityFinding, finding.id).status, "pending")
+
+        rejected_with_series = database.review_extraction_entry(
+            self.session, entry.id, self.patient.id, "reject",
+            **self._series_kwargs())
+        self.assertEqual(rejected_with_series["status"], "skipped")
+        rejected = database.review_extraction_entry(
+            self.session, entry.id, self.patient.id, "reject")
+        self.assertEqual(rejected["status"], "applied")
+        self.session.expire_all()
+        self.assertEqual(self.session.get(
+            database.ExtractionEntry, entry.id).review_status, "rejected")
+        self.assertEqual(self.session.query(database.DataPoint).count(), 0)
+
+    def test_structural_series_confirm_cannot_bypass_explicit_repair(self):
+        entry, finding = self._entry(review_reason="duplicate_result_column")
+        result = database.review_extraction_entry(
+            self.session, entry.id, self.patient.id, "confirm")
+
+        self.assertEqual(result["status"], "skipped")
+        self.session.expire_all()
+        self.assertEqual(self.session.get(
+            database.ExtractionEntry, entry.id).review_status, "pending")
+        self.assertEqual(self.session.query(database.DataPoint).count(), 0)
+        self.assertEqual(self.session.get(
+            database.DataQualityFinding, finding.id).status, "pending")
+
+
 class TestUiBehaviourAppTest(unittest.TestCase):
     """Behavioural UI tests: run the real app.py with Streamlit's AppTest against
     a temp DB and assert the rendered element tree. These cover the responsiveness
@@ -11441,6 +12019,68 @@ class TestUiBehaviourAppTest(unittest.TestCase):
         self.assertIn(f"review_show_source_{entry.id}", {cb.key for cb in at.checkbox})
         self.assertIn("draft_staged_review", {cb.key for cb in at.checkbox})
         self.assertFalse(next(cb for cb in at.checkbox if cb.key == "draft_staged_review").value)
+
+    def test_review_series_selector_repairs_entry_and_datapoint(self):
+        """The Mapping tab must offer declared result columns for a missing
+        series assignment and apply the complete identity atomically."""
+        p, report, entry, _finding = self._seed_staged_entry()
+        entry.column_index = None
+        entry.result_date = None
+        entry.column_label = None
+        entry.review_reason = "missing_column_index"
+        report.raw_text = json.dumps({"pages": [{"columns": [
+            {"role": "result", "index": 0, "header": "A",
+             "result_date": "2024-01-01"},
+            {"role": "result", "index": 1, "header": "B",
+             "result_date": "2024-01-02"},
+        ]}]})
+        self.session.commit()
+
+        at = self._run_app()
+        self._assert_clean(at)
+        selector = at.selectbox(key=f"review_series_{entry.id}")
+        # AppTest displays format_func labels, but select() takes the raw value.
+        self.assertEqual(len(selector.options), 3)
+        selector.select(1)
+        at.button(key=f"review_confirm_{entry.id}").click()
+        at.run()
+        self._assert_clean(at)
+        self.session.expire_all()
+        entry = self.session.get(database.ExtractionEntry, entry.id)
+        self.assertEqual(entry.review_status, "confirmed")
+        self.assertEqual(entry.column_index, 1)
+        self.assertEqual(entry.column_label, "B")
+        self.assertEqual(entry.result_date, datetime(2024, 1, 2))
+        dp = self.session.query(database.DataPoint).filter(
+            database.DataPoint.report_id == report.id).one()
+        self.assertEqual((dp.column_index, dp.column_label, dp.result_date),
+                         (1, "B", datetime(2024, 1, 2)))
+
+    def test_entry_only_unresolved_marker_can_be_renamed_in_ui(self):
+        """A staged entry without a DataPoint remains reachable in the rename
+        section; the rename must update the entry identity as well."""
+        p, _report, entry, _finding = self._seed_staged_entry(with_finding=False)
+        entry.original_name = "UnresolvedMarker"
+        entry.canonical_name = "UnresolvedMarker"
+        entry.value_raw = "5,0"
+        entry.value = 5.0
+        entry.confidence = 0.9
+        entry.review_reason = None
+        self.session.commit()
+
+        at = self._run_app()
+        self._assert_clean(at)
+        self.assertIn("UnresolvedMarker",
+                      list(at.selectbox(key="mapping_old_name").options))
+        at.selectbox(key="mapping_old_name").select("UnresolvedMarker")
+        at.text_input(key="mapping_new_name_free").set_value("RenamedMarker")
+        at.button(key="btn_rename_biomarker_action").click()
+        at.run()
+        self._assert_clean(at)
+        self.session.expire_all()
+        entry = self.session.get(database.ExtractionEntry, entry.id)
+        self.assertEqual(entry.canonical_name, "RenamedMarker")
+        self.assertEqual(self.session.query(database.DataPoint).count(), 0)
 
     def test_settings_save_activates_drafts_and_rejects_invalid_input(self):
         """Draft widgets do not alter active settings until Save; invalid
@@ -15946,6 +16586,7 @@ if __name__ == "__main__":
     suite.addTests(loader.loadTestsFromTestCase(TestTwoPhaseExtraction))
     suite.addTests(loader.loadTestsFromTestCase(TestAnalyzer))
     suite.addTests(loader.loadTestsFromTestCase(TestAnalyzerExtended))
+    suite.addTests(loader.loadTestsFromTestCase(TestAnalyzerIdentityRegressions))
     suite.addTests(loader.loadTestsFromTestCase(TestParseReferenceRange))
     suite.addTests(loader.loadTestsFromTestCase(TestNormalizePatientName))
     suite.addTests(loader.loadTestsFromTestCase(TestLLMClient))
@@ -16005,6 +16646,8 @@ if __name__ == "__main__":
     suite.addTests(loader.loadTestsFromTestCase(TestVerifyExtraction))
     suite.addTests(loader.loadTestsFromTestCase(TestExtractionEntryStaging))
     suite.addTests(loader.loadTestsFromTestCase(TestStagedReviewWorkflow))
+    suite.addTests(loader.loadTestsFromTestCase(TestIdentityRenameRegressions))
+    suite.addTests(loader.loadTestsFromTestCase(TestSeriesIdentityRegressions))
     suite.addTests(loader.loadTestsFromTestCase(TestUnitHygieneConfig))
     suite.addTests(loader.loadTestsFromTestCase(TestUnitQualifiedVariant))
     suite.addTests(loader.loadTestsFromTestCase(TestUnitQualifiedVariantExtraction))

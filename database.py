@@ -234,6 +234,10 @@ class DataPoint(Base):
     # ("02.05.2024", "lying", …) — kept verbatim so the user can always tell
     # which column a value was read from, even when the header is not a date.
     column_label = Column(String(120), nullable=True)
+    # The declared result-column index from the extraction layout. This is
+    # nullable for legacy/single-column rows, but unlike a date or label it
+    # distinguishes parallel columns whose headers happen to be identical.
+    column_index = Column(Integer, nullable=True)
     # Disabled values are excluded from all charts and LLM analyses
     # (e.g. measurements distorted by medical procedures).
     is_disabled = Column(Boolean, default=False)
@@ -785,9 +789,47 @@ def init_db():
     _migrate_data_point_review(engine)
     _migrate_extraction_entries(engine)
     _backfill_qualitative_results()
+    _backfill_data_point_column_indices()
     # Invalidate the registry cache — init_db() may have pointed the engine
     # at a different DB file (tests create several temp DBs per process).
     _registry_cache_invalidate()
+
+
+def _backfill_data_point_column_indices():
+    """Recover declared column indices only from an exact existing entry link.
+
+    Older active rows have dates/labels but no declared index. A review entry
+    with the same activated DataPoint id, or the same report/entry-uid pair,
+    is an exact identity link and is therefore safe to copy. Position, value,
+    and marker order are deliberately not used: those can change on reprocess.
+    """
+    session = _get_session_local()()
+    try:
+        entries = session.query(ExtractionEntry).all()
+        changed = False
+        for dp in session.query(DataPoint).all():
+            if dp.column_index is not None:
+                continue
+            candidates = [
+                entry for entry in entries
+                if entry.activated_data_point_id == dp.id
+            ]
+            if len(candidates) != 1 and dp.entry_uid:
+                candidates = [
+                    entry for entry in entries
+                    if entry.report_id == dp.report_id
+                    and entry.entry_uid == dp.entry_uid
+                ]
+            if len(candidates) == 1 and candidates[0].column_index is not None:
+                dp.column_index = candidates[0].column_index
+                changed = True
+        if changed:
+            session.commit()
+    except Exception:
+        session.rollback()
+        _logger.exception("Could not backfill DataPoint column indices")
+    finally:
+        session.close()
 
 
 def _migrate_qualitative_results(engine):
@@ -1137,6 +1179,7 @@ def backfill_extraction_entries(session: SASession, patient_id: int | None = Non
             entry_uid=uid,
             page_idx=page_idx,
             position=position,
+            column_index=dp.column_index,
             result_date=dp.result_date,
             column_label=dp.column_label,
             original_name=dp.original_name,
@@ -1576,9 +1619,10 @@ def _migrate_data_point_result_columns(engine):
     A lab report can print several result columns (one per draw date, or a
     lying/standing pair) plus one reference column. Before these columns existed
     such a report collapsed into a single series and the All-Values matrix
-    silently kept only the last value per marker. All three columns are nullable,
-    so a single-column report (the overwhelming majority, and every existing
-    row) is unaffected.
+    silently kept only the last value per marker. All fields are nullable, so
+    a single-column report (the overwhelming majority, and every existing
+    row) is unaffected. ``column_index`` is the declared layout index; date and
+    label remain useful display metadata but are not unique identifiers.
     """
     inspector = inspect(engine)
     dp_columns = [c["name"] for c in inspector.get_columns("data_points")]
@@ -1587,6 +1631,7 @@ def _migrate_data_point_result_columns(engine):
         ddl for ddl, existing in (
             ("ALTER TABLE data_points ADD COLUMN result_date DATETIME", dp_columns),
             ("ALTER TABLE data_points ADD COLUMN column_label VARCHAR(120)", dp_columns),
+            ("ALTER TABLE data_points ADD COLUMN column_index INTEGER", dp_columns),
             ("ALTER TABLE reports ADD COLUMN result_dates TEXT", r_columns),
         )
         if ddl.split()[5] not in existing
@@ -2260,9 +2305,10 @@ def _clear_review_for_data_points(
         if report is None or report.patient_id != patient_id:
             continue
         # Structural column errors need an explicit staged-review verdict,
-        # not merely dismissal of the machine finding. Otherwise a dismiss
-        # could reactivate a value whose series identity is untrustworthy.
-        if dp.is_disabled and dp.review_reason in _config.STRUCTURAL_REVIEW_REASONS:
+        # not merely dismissal of the machine finding or a value-only edit.
+        # Otherwise a dismiss could reactivate a value whose series identity
+        # is untrustworthy, including rows that were not separately disabled.
+        if dp.review_reason in _config.STRUCTURAL_REVIEW_REASONS:
             continue
         dp.needs_review = False
         dp.review_reason = None
@@ -2494,10 +2540,207 @@ def _review_corrected_values(session: SASession, entry: ExtractionEntry,
             result_qualitative, result_kind, result_raw), None
 
 
+def _parse_result_column_date(value) -> datetime | None:
+    """Parse the date forms accepted in a declared result-column header."""
+    if value is None or isinstance(value, datetime):
+        return value
+    text = str(value).strip()
+    if not text:
+        return None
+    for fmt in ("%Y-%m-%d", "%d.%m.%Y", "%d.%m.%y", "%Y/%m/%d",
+                "%d/%m/%Y", "%d %b %Y", "%d %B %Y"):
+        try:
+            return datetime.strptime(text, fmt)
+        except ValueError:
+            continue
+    return None
+
+
+def _raw_result_column_options(columns: list) -> list[dict]:
+    """Recover result-column choices from a raw declared layout.
+
+    The extractor assigns a free positional index when two result declarations
+    reuse an index.  The raw JSON retains the original declarations, so using
+    only unique declared indices would hide the very repaired column a reviewer
+    needs to select.  Mirror that deterministic assignment here, while keeping
+    the ``repaired`` marker for the UI to explain the choice.  No entry identity
+    or list position is inferred; this only describes columns declared on the
+    page.
+    """
+    declared_indices = []
+    for pos, column in enumerate(columns):
+        raw_index = column.get("index") if isinstance(column, dict) else None
+        declared_indices.append(
+            raw_index if isinstance(raw_index, int) and not isinstance(raw_index, bool)
+            else pos
+        )
+    occupied = set(declared_indices)
+    result_columns = {}
+    for pos, column in enumerate(columns):
+        if not isinstance(column, dict) or column.get("role") != "result":
+            continue
+        declared_index = declared_indices[pos]
+        assigned_index = declared_index
+        if assigned_index in result_columns:
+            candidate = pos
+            if candidate in occupied:
+                candidate = 0
+                while candidate in occupied:
+                    candidate += 1
+            assigned_index = candidate
+            occupied.add(assigned_index)
+        header = (column.get("header") or "").strip() or None
+        raw_date = column.get("result_date") or header
+        result_columns[assigned_index] = {
+            "index": assigned_index,
+            "result_date": _parse_result_column_date(raw_date),
+            "column_label": header,
+            "declared_index": declared_index,
+            "repaired": assigned_index != declared_index,
+        }
+    return list(result_columns.values())
+
+
+def _entry_result_column_options(session: SASession, entry: ExtractionEntry) -> list[dict]:
+    """Return declared result columns for this entry's own report page.
+
+    Raw extraction JSON is authoritative when available. For older/manual
+    fixtures without that JSON, a unique stored sibling assignment is a safe
+    fallback. Duplicate declarations are represented by the extractor's
+    deterministic free-index repair, not silently discarded.
+    """
+    report = session.get(Report, entry.report_id)
+    if report is None:
+        return []
+    raw_options = []
+    if report.raw_text:
+        try:
+            payload = json.loads(report.raw_text)
+            pages = payload.get("pages") if isinstance(payload, dict) else None
+            page = pages[entry.page_idx] if isinstance(pages, list) \
+                and isinstance(entry.page_idx, int) \
+                and 0 <= entry.page_idx < len(pages) else None
+            columns = page.get("columns") if isinstance(page, dict) else None
+        except (json.JSONDecodeError, TypeError, AttributeError):
+            columns = None
+        if isinstance(columns, list):
+            raw_options = _raw_result_column_options(columns)
+    if raw_options:
+        return raw_options
+
+    # Legacy fallback: only a single, consistent stored assignment per index.
+    siblings = (
+        session.query(ExtractionEntry)
+        .filter(
+            ExtractionEntry.report_id == entry.report_id,
+            ExtractionEntry.page_idx == entry.page_idx,
+            ExtractionEntry.column_index.isnot(None),
+        )
+        .all()
+    )
+    by_index = {}
+    for sibling in siblings:
+        by_index.setdefault(sibling.column_index, set()).add(
+            (sibling.result_date, sibling.column_label))
+    return [
+        {"index": index, "result_date": next(iter(values))[0],
+         "column_label": next(iter(values))[1],
+         "declared_index": index, "repaired": False}
+        for index, values in by_index.items() if len(values) == 1
+    ]
+
+
+def extraction_entry_series_options(session: SASession, entry_id: int,
+                                    patient_id: int) -> list[dict]:
+    """Return safe series-repair choices for one patient-owned entry.
+
+    The ownership check is deliberately repeated here because this function is
+    the UI boundary; a foreign entry id must not expose another patient's raw
+    report layout.
+    """
+    entry = _owned_extraction_entry(session, entry_id, patient_id)
+    if entry is None:
+        return []
+    return _entry_result_column_options(session, entry)
+
+
+def _review_series_update(session: SASession, entry: ExtractionEntry,
+                          column_index, result_date, column_label) -> tuple[dict | None, str | None]:
+    """Validate a series repair before any review mutation takes place."""
+    if column_index is _UNSET and result_date is _UNSET and column_label is _UNSET:
+        return {}, None
+    if column_index is _UNSET:
+        return None, "a declared result column index is required for series repair"
+    if column_index is None:
+        if result_date not in (_UNSET, None) or column_label not in (_UNSET, None):
+            return None, "clearing a series requires empty date and label"
+        if _entry_result_column_options(session, entry):
+            return None, "a declared result column must be selected"
+        return {"column_index": None, "result_date": None, "column_label": None}, None
+    if isinstance(column_index, bool) or not isinstance(column_index, int) or column_index < 0:
+        return None, "result column index must be a non-negative integer"
+    options = _entry_result_column_options(session, entry)
+    matches = [option for option in options if option["index"] == column_index]
+    if len(matches) != 1:
+        return None, "the selected column is not unambiguously declared on this report page"
+    option = matches[0]
+    if result_date is not _UNSET:
+        supplied_date = _parse_result_column_date(result_date)
+        if supplied_date != option["result_date"]:
+            return None, "the supplied result date does not match the declared column"
+    if column_label is not _UNSET:
+        supplied_label = (column_label or "").strip() or None
+        if supplied_label != option["column_label"]:
+            return None, "the supplied column label does not match the declared column"
+    update = {
+        "column_index": option["index"],
+        "result_date": option["result_date"],
+        "column_label": option["column_label"],
+    }
+
+    # A repair must not create a new duplicate series.  Check both staged
+    # entries and active measurements: staged rows have no DataPoint yet, while
+    # legacy/backfilled rows may already have one.  Rejected entries and
+    # disabled/quarantined measurements do not occupy an active series.
+    proposed_index = update["column_index"]
+    if proposed_index is not None:
+        def marker_keys(row):
+            return {
+                str(value).strip().lower()
+                for value in (getattr(row, "canonical_name", None),
+                              getattr(row, "original_name", None))
+                if value
+            }
+
+        own_keys = marker_keys(entry)
+        siblings = session.query(ExtractionEntry).filter(
+            ExtractionEntry.report_id == entry.report_id,
+            ExtractionEntry.page_idx == entry.page_idx,
+            ExtractionEntry.column_index == proposed_index,
+            ExtractionEntry.id != entry.id,
+            ExtractionEntry.review_status != "rejected",
+        ).all()
+        if any(marker_keys(sibling) & own_keys for sibling in siblings):
+            return None, "another entry already uses this result column for the same marker"
+        active_dps = session.query(DataPoint).filter(
+            DataPoint.report_id == entry.report_id,
+            DataPoint.column_index == proposed_index,
+            DataPoint.is_disabled == False,  # noqa: E712
+            DataPoint.needs_review == False,  # noqa: E712
+        ).all()
+        for dp in active_dps:
+            if dp.id == entry.activated_data_point_id or dp.entry_uid == entry.entry_uid:
+                continue
+            if marker_keys(dp) & own_keys:
+                return None, "an active measurement already uses this result column for the same marker"
+    return update, None
+
+
 def _apply_review_decision(session: SASession, entry_id: int, patient_id: int,
                            action: str, value=_UNSET, unit=_UNSET,
                            ref_range=_UNSET, ref_low=_UNSET, ref_high=_UNSET,
-                           qualitative_value=_UNSET) -> dict:
+                           qualitative_value=_UNSET, column_index=_UNSET,
+                           result_date=_UNSET, column_label=_UNSET) -> dict:
     """Apply one review verdict without committing (shared by single + bulk)."""
     entry = _owned_extraction_entry(session, entry_id, patient_id)
     if entry is None:
@@ -2518,6 +2761,27 @@ def _apply_review_decision(session: SASession, entry_id: int, patient_id: int,
     if action == "confirm" and reference_bounds_error(entry.ref_low, entry.ref_high):
         return {"status": "skipped",
                 "detail": "correct the reversed reference bounds before confirming",
+                "entry_id": entry.id, "data_point_id": None}
+    series_supplied = not (
+        column_index is _UNSET and result_date is _UNSET and column_label is _UNSET)
+    if action in {"confirm", "correct"} and not series_supplied \
+            and entry.review_reason in _config.STRUCTURAL_REVIEW_REASONS:
+        # A structural series finding must not be confirmed merely by clicking
+        # Confirm.  The UI supplies a declared-column choice; direct API callers
+        # must supply the same validated repair rather than bypassing it.
+        options = _entry_result_column_options(session, entry)
+        if options or entry.column_index is not None:
+            return {"status": "skipped",
+                    "detail": "select a declared result column before confirming or correcting",
+                    "entry_id": entry.id, "data_point_id": None}
+    series_update, series_error = _review_series_update(
+        session, entry, column_index, result_date, column_label)
+    if series_error:
+        return {"status": "skipped", "detail": series_error,
+                "entry_id": entry.id, "data_point_id": None}
+    if action == "reject" and series_update:
+        return {"status": "skipped",
+                "detail": "reject the entry before changing its series; repair it with Correct instead",
                 "entry_id": entry.id, "data_point_id": None}
 
     corrected_values = None
@@ -2553,6 +2817,7 @@ def _apply_review_decision(session: SASession, entry_id: int, patient_id: int,
             dp.reference_status = entry.reference_status
             dp.result_date = entry.result_date
             dp.column_label = entry.column_label
+            dp.column_index = entry.column_index
             dp.confidence = entry.confidence
             dp.value_raw = entry.value_raw
             dp.qualitative_value = entry.qualitative_value
@@ -2572,6 +2837,9 @@ def _apply_review_decision(session: SASession, entry_id: int, patient_id: int,
         (entry.value, entry.unit, entry.ref_low, entry.ref_high,
          entry.reference_raw, entry.reference_unit, entry.reference_status,
          entry.qualitative_value, entry.value_kind, entry.value_raw) = corrected_values
+    if series_update:
+        for field, value in series_update.items():
+            setattr(entry, field, value)
 
     if dp is None:
         dp = DataPoint(
@@ -2587,6 +2855,7 @@ def _apply_review_decision(session: SASession, entry_id: int, patient_id: int,
             reference_status=entry.reference_status,
             result_date=entry.result_date,
             column_label=entry.column_label,
+            column_index=entry.column_index,
             entry_uid=entry.entry_uid,
             confidence=entry.confidence,
             value_raw=entry.value_raw,
@@ -2610,6 +2879,7 @@ def _apply_review_decision(session: SASession, entry_id: int, patient_id: int,
         dp.reference_status = entry.reference_status
         dp.result_date = entry.result_date
         dp.column_label = entry.column_label
+        dp.column_index = entry.column_index
         dp.confidence = entry.confidence
         dp.value_raw = entry.value_raw
         dp.qualitative_value = entry.qualitative_value
@@ -2634,7 +2904,8 @@ def _apply_review_decision(session: SASession, entry_id: int, patient_id: int,
 def review_extraction_entry(session: SASession, entry_id: int, patient_id: int,
                             action: str, *, value=_UNSET, unit=_UNSET,
                             ref_range=_UNSET, ref_low=_UNSET, ref_high=_UNSET,
-                            qualitative_value=_UNSET) -> dict:
+                            qualitative_value=_UNSET, column_index=_UNSET,
+                            result_date=_UNSET, column_label=_UNSET) -> dict:
     """Confirm, correct or reject one patient-owned staging entry.
 
     Confirmation creates (or reactivates) exactly one DataPoint, recomputes its
@@ -2645,7 +2916,8 @@ def review_extraction_entry(session: SASession, entry_id: int, patient_id: int,
         session, entry_id, patient_id, action,
         value=value, unit=unit, ref_range=ref_range,
         ref_low=ref_low, ref_high=ref_high,
-        qualitative_value=qualitative_value)
+        qualitative_value=qualitative_value, column_index=column_index,
+        result_date=result_date, column_label=column_label)
     if result["status"] == "applied":
         session.commit()
     return result
@@ -3318,19 +3590,70 @@ def _merge_units(session: SASession, patient_id: int, source_units: list[str], t
     return count
 
 
-def rename_canonical_name(session: SASession, patient_id: int, old_name: str, new_name: str) -> int:
-    """Rename canonical_name for all data points of a patient. Returns count of updated rows."""
-    count = (
+def rename_canonical_name(session: SASession, patient_id: int, old_name: str,
+                          new_name: str, *, include_entries: bool = False) -> int:
+    """Rename one patient's custom marker without a joined bulk update.
+
+    SQLAlchemy cannot reliably issue an UPDATE through a JOIN here. Loading the
+    owned rows and assigning the ORM attributes keeps the operation
+    transactional and also repairs staged review entries. By default the
+    returned count is the number of active DataPoints changed, preserving the
+    existing API. ``include_entries=True`` lets the Mapping tab also recognize
+    an entry-only staged rename and report it as a successful change.
+    """
+    new_name = (new_name or "").strip()
+    if not new_name:
+        raise ValueError("biomarker name is empty")
+    dp_rows = (
         session.query(DataPoint)
-        .join(Report)
+        .join(Report, DataPoint.report_id == Report.id)
         .filter(
             Report.patient_id == patient_id,
             DataPoint.canonical_name == old_name,
         )
-        .update({DataPoint.canonical_name: new_name}, synchronize_session="fetch")
+        .all()
     )
+    entry_rows = (
+        session.query(ExtractionEntry)
+        .join(Report, ExtractionEntry.report_id == Report.id)
+        .filter(
+            ExtractionEntry.patient_id == patient_id,
+            Report.patient_id == patient_id,
+            ExtractionEntry.canonical_name == old_name,
+        )
+        .all()
+    )
+    # A staged row can still have NULL canonical_name when resolution failed.
+    # Its verbatim name is the only available rename handle in that case.
+    unresolved_entries = (
+        session.query(ExtractionEntry)
+        .join(Report, ExtractionEntry.report_id == Report.id)
+        .filter(
+            ExtractionEntry.patient_id == patient_id,
+            Report.patient_id == patient_id,
+            ExtractionEntry.canonical_name.is_(None),
+            ExtractionEntry.original_name == old_name,
+        )
+        .all()
+    )
+    info_rows = (
+        session.query(BiomarkerInfo)
+        .filter(
+            BiomarkerInfo.patient_id == patient_id,
+            BiomarkerInfo.canonical_name == old_name,
+        )
+        .all()
+    )
+    for row in dp_rows:
+        row.canonical_name = new_name
+    for row in entry_rows + unresolved_entries:
+        row.canonical_name = new_name
+    for row in info_rows:
+        row.canonical_name = new_name
     session.commit()
-    return count
+    if include_entries:
+        return len(dp_rows) + len(entry_rows) + len(unresolved_entries)
+    return len(dp_rows)
 
 
 def _active_job_count_for_patients(session: SASession, patient_ids: list[int]) -> int:
@@ -4608,49 +4931,57 @@ def _parse_ref_range(proposed: str, unit: str | None = None
 
 def _migrate_name_rows(session: SASession, old_name: str, new_name: str,
                        patient_id: int | None) -> tuple[int, int]:
-    """Rename ``old_name`` → ``new_name`` on DataPoint / BiomarkerInfo rows.
+    """Rename ``old_name`` → ``new_name`` on all patient-owned identity rows.
 
-    ``patient_id`` scopes the migration to ONE patient. That is the whole point
-    of the parameter: the registry is a shared dictionary (canonical names,
-    aliases, default ranges — reference data, not patient data), so a registry
-    row edit may stay global, but rewriting another patient's stored
-    measurements is not a reference-data edit, it is editing their medical data
-    behind their back. With a patient scope, the other patients keep their rows
-    under the old name — which stays resolvable because the old name is recorded
-    as an alias of the survivor — and their own Mapping tab surfaces the now
-    unregistered name so THEY can decide to apply the same fix.
+    The registry itself is shared reference data, but stored measurements and
+    staged review entries are patient data. A patient-scoped rename therefore
+    updates DataPoint, ExtractionEntry and BiomarkerInfo rows only when both
+    their denormalised owner and their report owner match. Other patients keep
+    the old name as an alias-resolvable row for their own Mapping decision.
 
-    ``patient_id=None`` keeps the old global behaviour for admin paths that
-    genuinely intend to touch every patient. Returns (data_points, infos).
+    ``patient_id=None`` is reserved for administrative/global migrations. The
+    return shape remains ``(data_points, infos)`` for existing callers; review
+    entries are migrated in the same transaction without changing that API.
     """
-    # The patient scope needs a JOIN, and SQLAlchemy refuses .update() on a
-    # joined Query — so resolve the matching ids first, then update by id.
-    dp_ids = [
-        dp_id
-        for (dp_id,) in (
-            session.query(DataPoint.id)
-            .join(Report, DataPoint.report_id == Report.id)
-            .filter(DataPoint.canonical_name == old_name,
-                    Report.patient_id == patient_id)
-            .all()
+    # Resolve joined ids first; SQLAlchemy refuses UPDATE on a joined Query.
+    dp_q = session.query(DataPoint).join(
+        Report, DataPoint.report_id == Report.id).filter(
+            DataPoint.canonical_name == old_name)
+    entry_q = session.query(ExtractionEntry).join(
+        Report, ExtractionEntry.report_id == Report.id).filter(
+            ExtractionEntry.canonical_name == old_name)
+    unresolved_entry_q = session.query(ExtractionEntry).join(
+        Report, ExtractionEntry.report_id == Report.id).filter(
+            ExtractionEntry.canonical_name.is_(None),
+            ExtractionEntry.original_name == old_name)
+    if patient_id is not None:
+        dp_q = dp_q.filter(Report.patient_id == patient_id)
+        entry_q = entry_q.filter(
+            ExtractionEntry.patient_id == patient_id,
+            Report.patient_id == patient_id,
         )
-    ] if patient_id is not None else [
-        dp_id
-        for (dp_id,) in session.query(DataPoint.id)
-        .filter(DataPoint.canonical_name == old_name).all()
-    ]
-    dps = (
-        session.query(DataPoint).filter(DataPoint.id.in_(dp_ids))
-        .update({DataPoint.canonical_name: new_name}, synchronize_session=False)
-        if dp_ids else 0
-    )
+        unresolved_entry_q = unresolved_entry_q.filter(
+            ExtractionEntry.patient_id == patient_id,
+            Report.patient_id == patient_id,
+        )
+    # Assign through the ORM rather than a bulk UPDATE with
+    # synchronize_session=False.  A registry edit may already have loaded an
+    # entry in this session; leaving that identity-mapped object stale would
+    # let a later Confirm write the old canonical name back.
+    dp_rows = dp_q.all()
+    entry_rows = entry_q.all() + unresolved_entry_q.all()
     info_q = session.query(BiomarkerInfo).filter(BiomarkerInfo.canonical_name == old_name)
     if patient_id is not None:
         info_q = info_q.filter(BiomarkerInfo.patient_id == patient_id)
-    infos = info_q.update({BiomarkerInfo.canonical_name: new_name},
-                          synchronize_session="fetch")
+    info_rows = info_q.all()
+    for row in dp_rows:
+        row.canonical_name = new_name
+    for row in entry_rows:
+        row.canonical_name = new_name
+    for row in info_rows:
+        row.canonical_name = new_name
     _copy_shared_explanations_for_rename(session, old_name, new_name)
-    return dps, infos
+    return len(dp_rows), len(info_rows)
 
 
 def _mutate_registry_row(session: SASession, row: BiomarkerRegistry, field: str, proposed: str,
