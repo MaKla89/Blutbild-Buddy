@@ -7,9 +7,9 @@ import config
 
 from database import (
     init_db, get_session, get_latest_patient_summary,
-    mark_stale_llm_jobs_interrupted, get_active_llm_jobs,
+    get_active_llm_jobs,
 )
-from llm_jobs import active_job_ids, abort_job
+from llm_jobs import abort_job, recover_interrupted_jobs
 from translations import t, set_lang, _get_lang
 
 # Shared helpers moved to ui/helpers.py (WP1). Re-exported here so existing
@@ -56,7 +56,7 @@ init_db()
 # never take down the whole app view.
 try:
     with get_session() as _startup_session:
-        mark_stale_llm_jobs_interrupted(_startup_session, exclude_ids=active_job_ids())
+        recover_interrupted_jobs(_startup_session)
 except Exception:
     pass  # cosmetic state — retry on next rerun
 

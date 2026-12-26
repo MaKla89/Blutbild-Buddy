@@ -886,6 +886,19 @@ def _apply_global_normalization(
             already_flagged.update(json.loads(f.data_point_ids) if f.data_point_ids else [])
         except (json.JSONDecodeError, TypeError):
             pass
+    # A measurement and its review entry describe the same reading, so a new
+    # name has to reach both.
+    partners: dict[int, list] = {}
+    if staged:
+        activated = {dp.activated_data_point_id: dp.id for dp in dps
+                     if dp.activated_data_point_id is not None}
+        for row in session.query(DataPoint).filter(DataPoint.id.in_(activated)):
+            partners.setdefault(activated[row.id], []).append(row)
+    else:
+        for row in session.query(ExtractionEntry).filter(
+                ExtractionEntry.report_id.in_(report_ids),
+                ExtractionEntry.activated_data_point_id.isnot(None)):
+            partners.setdefault(row.activated_data_point_id, []).append(row)
     unit_findings: list[DataQualityFinding] = []
     changed = 0
     for dp in dps:
@@ -904,17 +917,26 @@ def _apply_global_normalization(
         if new_canon == dp.canonical_name:
             continue
         old_canon = dp.canonical_name
-        dp.canonical_name = new_canon
+        partner_rows = partners.get(dp.id, [])
+        for row in (dp, *partner_rows):
+            row.canonical_name = new_canon
         # Only a range that was filled from the registry default (not read off
-        # the PDF) follows the new canonical name; a PDF-provided range stays.
+        # the PDF) follows the new canonical name; a PDF-provided range stays,
+        # and so does whatever a reprocess carried over from the user's review.
+        reviewed = any(
+            getattr(row, "is_corrected", False)
+            or getattr(row, "review_status", None) in ("confirmed", "corrected")
+            for row in (dp, *partner_rows))
         d_low, d_high, _du = get_default_ref_range(old_canon, dp.unit, registry=registry)
-        if (dp.ref_low, dp.ref_high) == (d_low, d_high):
+        if not reviewed and (dp.ref_low, dp.ref_high) == (d_low, d_high):
             n_low, n_high, _nu = get_default_ref_range(
                 new_canon, dp.unit, registry=registry,
                 sex=sex_by_report.get(dp.report_id))
-            dp.ref_low, dp.ref_high = n_low, n_high
-        if not staged:
-            recompute_abnormal(dp)
+            for row in (dp, *partner_rows):
+                row.ref_low, row.ref_high = n_low, n_high
+        for row in (dp, *partner_rows):
+            if isinstance(row, DataPoint):
+                recompute_abnormal(row)
         changed += 1
         # Re-run the unit category guard against the NEW name. Phase 1 ran it
         # against the old name — for an unregistered verbatim name it stays
@@ -923,7 +945,7 @@ def _apply_global_normalization(
         # category error for that marker and never got flagged. Same shape as
         # the extractor's check (U); never applied silently.
         if (dp.unit and dp.id not in already_flagged
-                and not unit_known_for_marker(new_canon, dp.unit, registry)):
+                and not reviewed and not unit_known_for_marker(new_canon, dp.unit, registry)):
             reg_units = list((registry.get(new_canon) or {}).get("units") or [])
             if reg_units:
                 unit_findings.append(DataQualityFinding(
@@ -950,7 +972,26 @@ def _apply_global_normalization(
     return changed, norm_errors, unresolved
 
 
-def process_new_pdfs(session: SASession, progress_callback=None, dpi: int | None = None, batch_size: int | None = None, force: bool = False, only_files: set[str] | None = None, lang: str | None = None, patient_id: int | None = None, notes_out: list[str] | None = None, staged: bool = False, allowed_file_hashes: set[str] | None = None) -> tuple[list[str], list[str]]:
+def _date_from_filename(stem: str) -> str | None:
+    """Fallback report date from a file name; None unless it clearly has one.
+
+    Any other digits (a lab number, a case id) must not become a date: the
+    report would be sorted into the wrong year of the patient's history.
+    """
+    full = re.search(r"(?<!\d)(\d{4})-(\d{2})-(\d{2})(?!\d)", stem)
+    if full:
+        try:
+            date = datetime(*map(int, full.groups()))
+        except ValueError:
+            return None
+        return date.strftime("%Y-%m-%d") if 1900 <= date.year <= datetime.utcnow().year + 1 else None
+    year = re.match(r"(\d{4})(?!\d)", stem)
+    if year and 1900 <= int(year.group(1)) <= datetime.utcnow().year + 1:
+        return f"{year.group(1)}-01-01"
+    return None
+
+
+def process_new_pdfs(session: SASession, progress_callback=None, dpi: int | None = None, batch_size: int | None = None, force: bool = False, only_files: set[str] | None = None, lang: str | None = None, patient_id: int | None = None, notes_out: list[str] | None = None, staged: bool = False, allowed_file_hashes: set[str] | None = None, replacement=None) -> tuple[list[str], list[str]]:
     """Process the PDFs waiting for extraction.
 
     Two phases, so no single LLM request grows with the number of PDFs:
@@ -970,10 +1011,13 @@ def process_new_pdfs(session: SASession, progress_callback=None, dpi: int | None
         dpi: PDF render DPI; falls back to the app setting (session state).
         batch_size: pages per extraction call; 0 = all pages of a report in one
             call. Falls back to the app setting.
-        force: re-extract even when the file hash already exists in the DB.
-            The caller must have deleted the old Report rows first (the
-            ``file_hash`` unique constraint would otherwise reject the insert);
-            used by the "reprocess" job after a registry/LLM improvement.
+        force: re-extract even when the file hash already exists in the DB;
+            used by the "reprocess" job. ``replacement`` must then remove the
+            stored report (``file_hash`` is unique).
+        replacement: optional object that swaps a stored report for the new
+            one: ``prepare(session, file_hash)`` runs after the PDF was read
+            and before the first write, ``finalize(session, report)`` right
+            before the commit. Both belong to the transaction of the new rows.
         only_files: restrict processing to this set of PDF filenames. A filename
             is a storage locator, NOT proof of ownership. For a patient-scoped
             run, each selected file must additionally have an owned pending
@@ -983,7 +1027,7 @@ def process_new_pdfs(session: SASession, progress_callback=None, dpi: int | None
             filename restriction, ``force=True`` would also touch unrelated
             files and fail on the ``file_hash`` unique constraint.
         allowed_file_hashes: explicit SHA-256 allowlist for a patient-scoped
-            reprocess after the old Report rows have been deleted. The file's
+            reprocess. The file's
             current hash must match the snapshotted hash. This is deliberately
             separate from ``only_files`` so a caller cannot turn an arbitrary
             filename list into an ownership bypass.
@@ -1057,7 +1101,8 @@ def process_new_pdfs(session: SASession, progress_callback=None, dpi: int | None
     # patient's pending uploads — never the shared folder — so processing can
     # neither see nor steal another patient's upload (see the docstring).
     if only_files is not None:
-        pdf_files = [p for p in pdf_dir.glob("*.pdf") if p.name in only_files]
+        # Not glob("*.pdf"): a stored name may end in ".PDF".
+        pdf_files = [pdf_dir / fn for fn in only_files if (pdf_dir / fn).is_file()]
     elif forced_patient is not None:
         pending = [
             p.filename for p in list_pending_uploads(session, patient_id)
@@ -1067,9 +1112,8 @@ def process_new_pdfs(session: SASession, progress_callback=None, dpi: int | None
         pdf_files = sorted(p for p in pdf_dir.glob("*.pdf") if not p.name.startswith("_"))
     pdf_files = sorted(pdf_files, key=lambda p: p.name)
 
-    # A filename allowlist alone is not an ownership check. In particular, the
-    # reprocess job deletes the old Report rows before calling this function,
-    # so it must carry the snapshot's hashes explicitly. For ordinary scoped
+    # A filename allowlist alone is not an ownership check, so the reprocess
+    # job carries the snapshot's hashes explicitly. For ordinary scoped
     # processing, accept only the selected patient's pending upload (or an
     # owned report with the same hash for a non-force duplicate check).
     file_hashes: dict[str, str] = {}
@@ -1217,8 +1261,7 @@ def process_new_pdfs(session: SASession, progress_callback=None, dpi: int | None
                 patient_name = parts[1].strip() if len(parts) > 1 else pdf_path.stem
 
             if not report_date:
-                year_str = pdf_path.stem[:4]
-                report_date = f"{year_str}-01-01" if year_str.isdigit() else None
+                report_date = _date_from_filename(pdf_path.stem)
 
             parsed_date = None
             if report_date:
@@ -1228,6 +1271,14 @@ def process_new_pdfs(session: SASession, progress_callback=None, dpi: int | None
                         break
                     except ValueError:
                         continue
+
+            if is_job_aborted():
+                # Aborted while the model was reading: nothing of this PDF is
+                # stored yet, so it stays pending (or unchanged).
+                session.rollback()
+                break
+            if replacement is not None:
+                replacement.prepare(session, fhash)
 
             # Owner of the report. A patient-scoped run assigns to that patient
             # and ignores the name read off the PDF — the uploader chose the
@@ -1644,6 +1695,11 @@ def process_new_pdfs(session: SASession, progress_callback=None, dpi: int | None
                     needs_review=bool(staged),
                 ))
 
+            if is_job_aborted():
+                session.rollback()
+                break
+            if replacement is not None:
+                replacement.finalize(session, report)
             session.commit()
             new_report_ids.append(report.id)
             processed.append(pdf_path.name)

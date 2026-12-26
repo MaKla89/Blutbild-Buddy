@@ -2312,6 +2312,16 @@ def _clear_review_for_data_points(
             dp.id for dp in _finding_data_points_owned(session, f, ids)
         }
         still_pending.update(owned_ids & wanted)
+    # The same doubt can be recorded on the review entry instead of the row.
+    still_pending.update(
+        dp_id for (dp_id,) in session.query(ExtractionEntry.activated_data_point_id)
+        .join(DataQualityFinding,
+              DataQualityFinding.extraction_entry_id == ExtractionEntry.id)
+        .filter(DataQualityFinding.status == "pending",
+                DataQualityFinding.target_type == "extraction_entry",
+                DataQualityFinding.patient_id == patient_id,
+                ExtractionEntry.patient_id == patient_id,
+                ExtractionEntry.activated_data_point_id.in_(wanted)))
     cleared = 0
     for dp_id in wanted - still_pending:
         dp = session.get(DataPoint, dp_id)
@@ -3995,6 +4005,14 @@ def delete_patient(session: SASession, patient_id: int, delete_pdf_files: bool =
 _IDENTITY_TOKEN_UNSET = object()
 
 
+class ActiveJobsError(RuntimeError):
+    """A destructive action was refused because jobs still use the data."""
+
+    def __init__(self, count: int):
+        super().__init__(f"{count} active job(s) use this patient's data")
+        self.count = count
+
+
 def delete_report(session: SASession, report_id: int, patient_id: int,
                   expected_file_hash: str | None = None,
                   expected_created_at=_IDENTITY_TOKEN_UNSET) -> str | None:
@@ -4014,7 +4032,13 @@ def delete_report(session: SASession, report_id: int, patient_id: int,
     ``report_id=NULL``). Left behind, a finding keeps bare data-point ids that
     SQLite hands out again — accepting it would rewrite whatever row inherits
     the id, possibly another patient's.
+
+    Raises ``ActiveJobsError`` while a job of the patient is pending or running:
+    its worker may hold ids of the rows this would delete.
     """
+    active = _active_job_count_for_patients(session, [patient_id])
+    if active:
+        raise ActiveJobsError(active)
     report = session.query(Report).filter(
         Report.id == report_id, Report.patient_id == patient_id).first()
     if report is None:
@@ -5466,6 +5490,14 @@ def dismiss_data_quality_finding(
                 session, f, [i for i in ids if isinstance(i, int)])
         ]
         _clear_review_for_data_points(session, owned_ids, f.patient_id)
+    elif f.target_type == "extraction_entry" and f.extraction_entry_id is not None:
+        entry = _owned_extraction_entry(session, f.extraction_entry_id, f.patient_id)
+        # An entry still waiting for review is decided there, not here.
+        if entry is not None and entry.review_status != "pending" \
+                and entry.activated_data_point_id is not None:
+            session.flush()
+            _clear_review_for_data_points(
+                session, [entry.activated_data_point_id], f.patient_id)
     session.commit()
     return True
 

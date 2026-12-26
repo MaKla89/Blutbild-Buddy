@@ -42,6 +42,7 @@ from database import (
     get_registry, patient_profile_dict, collect_report_artifacts, measurement_date,
     DataQualityFinding, find_variant_candidates,
     get_chat_conversation, ReportArtifact, recompute_abnormal,
+    backfill_extraction_entries, LlmJob,
 )
 from llm_client import (
     _build_client, set_job_config,
@@ -51,7 +52,7 @@ from llm_client import (
     is_job_aborted, request_job_abort, set_current_job_id, clear_job_abort,
     chat_with_data, verify_page_extraction,
 )
-from analyzer import refresh_risk_flags
+from analyzer import refresh_risk_flags, refresh_patient_risk_flags
 from extractor import process_new_pdfs, _parse_reference_range
 from schemas import (
     ExtractedPage, TableColumn, BiomarkerEntry, parse_measurement_result,
@@ -228,6 +229,31 @@ def abort_job(job_id: int) -> bool:
     return True
 
 
+# Jobs that replace measurements first and rebuild the risk cards afterwards.
+_KINDS_ENDING_IN_RISK_REFRESH = ("process_pdfs", "reprocess_pdfs", "refresh_risks")
+
+
+def recover_interrupted_jobs(session) -> int:
+    """Mark jobs of a dead process as interrupted; return their number.
+
+    A job that died between storing measurements and judging them leaves the
+    patient with missing or outdated risk cards, so those are rebuilt by rule.
+    """
+    from database import mark_stale_llm_jobs_interrupted
+
+    live = active_job_ids()
+    stale = session.query(LlmJob.id, LlmJob.kind, LlmJob.patient_id).filter(
+        LlmJob.status.in_(["pending", "running"]))
+    affected = {
+        patient_id for job_id, kind, patient_id in stale
+        if job_id not in live and patient_id is not None
+        and kind in _KINDS_ENDING_IN_RISK_REFRESH}
+    count = mark_stale_llm_jobs_interrupted(session, exclude_ids=live)
+    for patient_id in affected:
+        refresh_patient_risk_flags(session, patient_id)
+    return count
+
+
 def _run_job(job_id: int, kind_hint: str = "", patient_hint: int | None = None):
     """Worker entry point: run the job's work function and record the outcome.
 
@@ -258,9 +284,11 @@ def _run_job(job_id: int, kind_hint: str = "", patient_hint: int | None = None):
         # deleted. The DB row's aborted flag is the source of truth for THIS
         # rowid instance: if it is not aborted, any id lingering in the
         # in-memory set is stale from a deleted prior job → drop it. If it IS
-        # aborted (a pending job aborted before its worker started), keep the
-        # flag so the worker still sees the abort.
-        if not job.aborted:
+        # aborted (a pending job aborted before its worker started), the worker
+        # must see it even when the in-memory flag is gone.
+        if job.aborted:
+            request_job_abort(job_id)
+        else:
             clear_job_abort(job_id)
         lang = cfg.get("lang") or "de"
 
@@ -450,12 +478,15 @@ def _job_process_pdfs(session, cfg, lang, params):
     staged = bool(cfg.get("staged_review", False))
     processed, errors = process_new_pdfs(
         session, progress_callback=progress,
-        dpi=cfg.get("dpi"), batch_size=cfg.get("batch_size"),
+        dpi=cfg.get("dpi"), batch_size=cfg.get("batch_size"), lang=lang,
         patient_id=patient_id, notes_out=notes, staged=staged,
     )
     if is_job_aborted():
         # Partial results are already committed per PDF; skip the follow-up
-        # LLM steps (risk refresh, summary) — _run_job marks it interrupted.
+        # LLM steps (_run_job marks the job interrupted), but judge the new
+        # values by rule so a critical one is not left without a risk card.
+        if processed and not staged and patient_id is not None:
+            refresh_patient_risk_flags(session, patient_id)
         return "info", t("job_aborted_note", lang=lang)
     n_risks = 0
     if processed and not staged:
@@ -788,21 +819,6 @@ def _match_manual_reprocess_records(group, new_dps, before=None):
     return matched_records, unmatched
 
 
-def _finding_snapshot(finding) -> dict:
-    """Complete restore payload for one data-quality finding."""
-    return {
-        "id": finding.id, "category": finding.category,
-        "target_type": finding.target_type, "biomarker": finding.biomarker,
-        "report_id": finding.report_id,
-        "data_point_ids": finding.data_point_ids,
-        "source_page": finding.source_page,
-        "extraction_entry_id": finding.extraction_entry_id,
-        "description": finding.description, "action": finding.action,
-        "params_json": finding.params_json, "source": finding.source,
-        "status": finding.status, "created_at": finding.created_at,
-    }
-
-
 def _finding_target_ids(finding) -> set[int]:
     """Return numeric data-point ids named by a finding, if well formed."""
     raw = (finding.get("data_point_ids") if isinstance(finding, dict)
@@ -822,8 +838,13 @@ def _finding_target_ids(finding) -> set[int]:
     return result
 
 
-def _snapshot_reprocess(session, patient_id: int | None) -> dict:
+def _snapshot_reprocess(session, patient_id: int | None,
+                        file_hash: str | None = None) -> dict:
     """Snapshot the data a reprocess is about to replace.
+
+    ``file_hash`` limits the snapshot to one report: the swap takes it again
+    right before replacing that report, so edits made while the model was
+    reading are carried over as well.
 
     Returns ``{"reports": {file_hash: {...}}, "disabled": [row records]}``.
     Everything is keyed by ``Report.file_hash``, NOT the filename: the hash is
@@ -831,10 +852,8 @@ def _snapshot_reprocess(session, patient_id: int | None) -> dict:
     while a filename is not unique — two patients (or one patient twice) can
     hold a report named ``Befund.pdf``. Keying by filename let a reprocess of
     one patient delete, re-extract and re-attribute another patient's report.
-    The report snapshot feeds the before/after diff AND is the restore payload
-    used by ``_restore_reports`` when a re-extraction fails — a failed
-    reprocess must never cost the user data they already had, so every field a
-    report row carries is captured here (not just the diff-relevant ones).
+    The report snapshot feeds the before/after diff and carries every manual
+    decision over to the replacement rows.
     The disabled list preserves one manual value-disabling record per source
     row, including its entry location; name/unit alone is not a stable identity
     when duplicate readings or series exist. Review entries are captured
@@ -844,6 +863,8 @@ def _snapshot_reprocess(session, patient_id: int | None) -> dict:
     q = session.query(Report).filter(Report.file_hash.isnot(None))
     if patient_id is not None:
         q = q.filter(Report.patient_id == patient_id)
+    if file_hash is not None:
+        q = q.filter(Report.file_hash == file_hash)
     reports = {}
     for r in q.all():
         dps = (
@@ -914,9 +935,8 @@ def _snapshot_reprocess(session, patient_id: int | None) -> dict:
             # and the user's manual disabling.
             "dp_rows": dp_rows,
             # Review decisions are user input, not derived data.  Keep the
-            # complete entry (including its old activated-DP id) so a failed
-            # re-extraction can restore it verbatim and a successful one can
-            # reapply the verdict to the replacement entry.
+            # complete entry (including its old activated-DP id) to reapply the
+            # verdict to the replacement entry.
             "entries": [
                 {"id": e.id, "entry_uid": e.entry_uid,
                  "page_idx": e.page_idx, "position": e.position,
@@ -957,54 +977,13 @@ def _snapshot_reprocess(session, patient_id: int | None) -> dict:
             # them explicitly: otherwise their bare ids can be reused by a
             # replacement DataPoint and accepting the old finding edits it.
             "orphan_findings": [
-                _finding_snapshot(f)
+                {"id": f.id}
                 for f in session.query(DataQualityFinding)
                 .filter(DataQualityFinding.patient_id == r.patient_id,
                         DataQualityFinding.report_id.is_(None),
                         DataQualityFinding.data_point_ids.isnot(None)).all()
                 if {str(dp["id"]) for dp in dp_rows if dp.get("id") is not None}
                 & {str(i) for i in _finding_target_ids(f)}
-            ],
-            # Extraction and verify findings are deleted with the old report.
-            # Keep their complete rows as restore evidence for a failed
-            # re-extraction; unlike check findings, they do not survive the
-            # delete and therefore need fresh rows on restore.
-            "restore_findings": [
-                {"id": f.id, "category": f.category,
-                 "target_type": f.target_type, "biomarker": f.biomarker,
-                 "data_point_ids": f.data_point_ids, "source_page": f.source_page,
-                 "extraction_entry_id": f.extraction_entry_id,
-                 "description": f.description, "action": f.action,
-                 "params_json": f.params_json, "source": f.source,
-                 "status": f.status, "created_at": f.created_at}
-                for f in session.query(DataQualityFinding)
-                .filter(DataQualityFinding.report_id == r.id,
-                        DataQualityFinding.source.in_(["extraction", "verify"])).all()
-            ],
-            "artifacts": [
-                {"category": art.category, "text": art.text,
-                 "source_excerpt": art.source_excerpt, "source_page": art.source_page,
-                 "is_disabled": art.is_disabled,
-                 "needs_review": art.needs_review}
-                for art in session.query(ReportArtifact)
-                .filter(ReportArtifact.report_id == r.id).all()
-            ],
-            # Risk flags are derived data, but recomputing them needs a working
-            # LLM — so a failed reprocess restores them verbatim instead. Keep
-            # the old DataPoint id and use the exact old-id -> new-id map during
-            # restore; name/unit keys are not unique for multi-series rows.
-            "risk_flags": [
-                {"category": rf.category, "severity": rf.severity,
-                 "rank": rf.rank, "description": rf.description,
-                 "explanation": rf.explanation,
-                 "dp_id": rf.data_point_id,
-                 # Retained only so snapshots made by older versions can still
-                 # be restored conservatively (unique keys only).
-                 "dp_key": (rf.data_point and
-                            (rf.data_point.original_name or "",
-                             rf.data_point.unit or ""))}
-                for rf in session.query(RiskFlag)
-                .filter(RiskFlag.report_id == r.id).all()
             ],
             "summaries": [
                 {"summary_text": ps.summary_text, "created_at": ps.created_at}
@@ -1027,6 +1006,8 @@ def _snapshot_reprocess(session, patient_id: int | None) -> dict:
     ).filter(ReportArtifact.is_disabled == True)  # noqa: E712
     if patient_id is not None:
         aq = aq.filter(Report.patient_id == patient_id)
+    if file_hash is not None:
+        aq = aq.filter(Report.file_hash == file_hash)
     disabled_artifacts = {
         (fhash, art.category or "", art.text or ""): True
         for art, fhash in aq.all()
@@ -1052,33 +1033,6 @@ def _snapshot_reprocess(session, patient_id: int | None) -> dict:
             "disabled_artifacts": disabled_artifacts, "corrected": corrected}
 
 
-def _rebase_reprocess_entry_uid(uid, old_report_id: int, new_report_id: int,
-                                dp_id_map: dict[int, int]):
-    """Move an entry identity to a freshly inserted report row.
-
-    ``entry_uid`` deliberately contains the report id, so it cannot be reused
-    unchanged after the delete/re-insert cycle.  The suffix is stable for
-    page/position entries.  For legacy synthetic ``:dp:<id>`` identities the
-    embedded data-point id is remapped as well; otherwise a rejected backfilled
-    entry could no longer recover its disabled measurement.
-    """
-    if not uid:
-        return uid
-    prefix = f"{old_report_id}:"
-    if not uid.startswith(prefix):
-        return uid
-    suffix = uid[len(prefix):]
-    if suffix.startswith("dp:"):
-        try:
-            old_dp_id = int(suffix[3:])
-        except ValueError:
-            return uid
-        new_dp_id = dp_id_map.get(old_dp_id)
-        if new_dp_id is not None:
-            suffix = f"dp:{new_dp_id}"
-    return f"{new_report_id}:{suffix}"
-
-
 def _remap_reprocess_dp_ids(raw, id_map: dict[int, int]):
     """Relink a finding's JSON DP ids after report restore/reprocess."""
     try:
@@ -1097,215 +1051,6 @@ def _remap_reprocess_dp_ids(raw, id_map: dict[int, int]):
     return json.dumps(remapped)
 
 
-def _restore_reports(session, before: dict, hashes: list[str]) -> int:
-    """Re-insert the reports a failed re-extraction had deleted.
-
-    ``_job_reprocess_pdfs`` must delete the old rows before extracting (the
-    ``file_hash`` unique constraint rejects a second row for the same PDF), so
-    a PDF whose extraction throws leaves a report that simply no longer exists.
-    Restoring the snapshot makes that failure non-destructive: the user gets
-    their previous data back and the job reports what could not be re-read.
-
-    Review entries are restored from the same snapshot, rather than merely
-    re-projected from DataPoints: staged pending/rejected entries have no active
-    DataPoint and therefore would not be recreated by a backfill.  Surviving
-    check findings are re-linked to the restored entries as well.
-
-    Returns the number of reports restored.
-    """
-    if not hashes:
-        return 0
-    restored = 0
-    for h in hashes:
-        info = before["reports"].get(h)
-        if not info:
-            continue
-        r = Report(
-            patient_id=info["patient_id"], filename=info["filename"],
-            file_hash=info["file_hash"], report_date=info["report_date"],
-            panel_type=info["panel_type"], raw_text=info["raw_text"],
-            result_dates=info.get("result_dates"),
-        )
-        session.add(r)
-        session.flush()
-        dp_id_by_key: dict[tuple[str, str | None], list[int]] = {}
-        dp_id_by_old_id: dict[int, int] = {}
-        restored_dp_pairs = []
-        for dp in info["dp_rows"]:
-            new_dp = DataPoint(
-                report_id=r.id, canonical_name=dp["canonical_name"],
-                original_name=dp["original_name"], value=dp["value"],
-                qualitative_value=dp.get("qualitative_value"),
-                value_kind=dp.get("value_kind"),
-                unit=dp["unit"], ref_low=dp["ref_low"], ref_high=dp["ref_high"],
-                reference_raw=dp.get("reference_raw"),
-                reference_unit=dp.get("reference_unit"),
-                reference_status=dp.get("reference_status"),
-                is_abnormal=dp["is_abnormal"], is_disabled=dp["is_disabled"],
-                is_corrected=dp.get("is_corrected", False),
-                result_date=dp.get("result_date"), column_label=dp.get("column_label"),
-                column_index=dp.get("column_index"),
-                needs_review=dp.get("needs_review", False),
-                review_reason=dp.get("review_reason"), entry_uid=dp.get("entry_uid"),
-                confidence=dp.get("confidence"), value_raw=dp.get("value_raw"),
-            )
-            session.add(new_dp)
-            session.flush()
-            dp_id_by_key.setdefault(
-                (dp["original_name"] or "", dp["unit"] or ""), []).append(new_dp.id)
-            if dp.get("id") is not None:
-                dp_id_by_old_id[dp["id"]] = new_dp.id
-                restored_dp_pairs.append((dp, new_dp))
-        # Rebase DataPoint identities too, so (report_id, entry_uid) remains the
-        # backfill's idempotency key after the report row gets a new id.
-        for old_dp, new_dp in restored_dp_pairs:
-            new_dp.entry_uid = _rebase_reprocess_entry_uid(
-                old_dp.get("entry_uid"), info["id"], r.id, dp_id_by_old_id)
-        entry_id_by_old_id: dict[int, int] = {}
-        for entry in info.get("entries", []):
-            activated_dp_id = dp_id_by_old_id.get(entry.get("activated_dp_id"))
-            entry_uid = _rebase_reprocess_entry_uid(
-                entry.get("entry_uid"), info["id"], r.id, dp_id_by_old_id)
-            if not entry_uid:
-                entry_uid = f"{r.id}:dp:{activated_dp_id or entry['id']}"
-            new_entry = ExtractionEntry(
-                patient_id=r.patient_id, report_id=r.id, entry_uid=entry_uid,
-                page_idx=entry.get("page_idx"), position=entry.get("position"),
-                column_index=entry.get("column_index"),
-                result_date=entry.get("result_date"),
-                column_label=entry.get("column_label"),
-                original_name=entry.get("original_name"),
-                canonical_name=entry.get("canonical_name"),
-                value_raw=entry.get("value_raw"), value=entry.get("value"),
-                qualitative_value=entry.get("qualitative_value"),
-                value_kind=entry.get("value_kind"),
-                unit=entry.get("unit"), ref_low=entry.get("ref_low"),
-                ref_high=entry.get("ref_high"),
-                reference_raw=entry.get("reference_raw"),
-                reference_unit=entry.get("reference_unit"),
-                reference_status=entry.get("reference_status"),
-                confidence=entry.get("confidence"),
-                review_status=entry.get("review_status", "pending"),
-                review_reason=entry.get("review_reason"),
-                reviewed_at=entry.get("reviewed_at"),
-                activated_data_point_id=activated_dp_id,
-            )
-            session.add(new_entry)
-            session.flush()
-            entry_id_by_old_id[entry["id"]] = new_entry.id
-            if activated_dp_id is not None:
-                restored_dp = session.get(DataPoint, activated_dp_id)
-                if restored_dp is not None:
-                    restored_dp.entry_uid = new_entry.entry_uid
-        for finding in info.get("entry_findings", []):
-            stored = session.get(DataQualityFinding, finding["id"])
-            if stored is None:
-                continue
-            new_entry_id = entry_id_by_old_id.get(finding["entry_id"])
-            old_entry_id = finding.get("entry_id")
-            if old_entry_id is not None and new_entry_id is None:
-                session.delete(stored)
-                continue
-            old_ids = _finding_target_ids(stored)
-            if old_ids and not old_ids.issubset(dp_id_by_old_id):
-                session.delete(stored)
-                continue
-            stored.extraction_entry_id = new_entry_id
-            stored.report_id = r.id
-            stored.patient_id = r.patient_id
-            if stored.data_point_ids:
-                stored.data_point_ids = _remap_reprocess_dp_ids(
-                    stored.data_point_ids, dp_id_by_old_id)
-        # Extraction/verify findings were deleted with the old report, so the
-        # loop above cannot re-link them. Recreate their complete evidence rows
-        # for this failed report only; a successful re-extraction keeps its own
-        # fresh findings and must not resurrect stale ones.
-        for finding in info.get("restore_findings", []):
-            old_entry_id = finding.get("extraction_entry_id")
-            new_entry_id = entry_id_by_old_id.get(old_entry_id)
-            if old_entry_id is not None and new_entry_id is None:
-                continue
-            dp_ids = finding.get("data_point_ids")
-            if dp_ids:
-                dp_ids = _remap_reprocess_dp_ids(dp_ids, dp_id_by_old_id)
-            session.add(DataQualityFinding(
-                patient_id=r.patient_id,
-                report_id=r.id,
-                category=finding["category"],
-                target_type=finding.get("target_type"),
-                biomarker=finding.get("biomarker"),
-                data_point_ids=dp_ids,
-                source_page=finding.get("source_page"),
-                extraction_entry_id=new_entry_id,
-                description=finding["description"],
-                action=finding.get("action"),
-                params_json=finding.get("params_json"),
-                source=finding["source"],
-                status=finding.get("status", "pending"),
-                created_at=finding.get("created_at"),
-            ))
-        # Report-NULL/check findings were removed before the old rows were
-        # deleted.  Restore them only when the complete target set is known;
-        # a partial remap could otherwise make one finding edit unrelated rows.
-        for finding in info.get("orphan_findings", []):
-            old_ids = _finding_target_ids(finding)
-            if not old_ids or not old_ids.issubset(dp_id_by_old_id):
-                continue
-            old_entry_id = finding.get("extraction_entry_id")
-            new_entry_id = entry_id_by_old_id.get(old_entry_id)
-            if old_entry_id is not None and new_entry_id is None:
-                continue
-            if session.get(DataQualityFinding, finding["id"]) is not None:
-                continue
-            session.add(DataQualityFinding(
-                patient_id=r.patient_id, report_id=None,
-                category=finding["category"],
-                target_type=finding.get("target_type"),
-                biomarker=finding.get("biomarker"),
-                data_point_ids=_remap_reprocess_dp_ids(
-                    finding.get("data_point_ids"), dp_id_by_old_id),
-                source_page=finding.get("source_page"),
-                extraction_entry_id=new_entry_id,
-                description=finding["description"],
-                action=finding.get("action"),
-                params_json=finding.get("params_json"),
-                source=finding["source"],
-                status=finding.get("status", "pending"),
-                created_at=finding.get("created_at"),
-            ))
-        session.flush()
-        for art in info["artifacts"]:
-            session.add(ReportArtifact(
-                report_id=r.id, category=art["category"], text=art["text"],
-                source_excerpt=art["source_excerpt"], source_page=art["source_page"],
-                is_disabled=art["is_disabled"],
-                needs_review=art.get("needs_review", False),
-            ))
-        for rf in info["risk_flags"]:
-            if "dp_id" in rf:
-                target_dp_id = dp_id_by_old_id.get(rf.get("dp_id"))
-            else:
-                # Old snapshots have no old-id field. A name/unit key is safe
-                # only when it identifies exactly one restored row.
-                key = rf.get("dp_key")
-                candidates = dp_id_by_key.get(key, []) if key else []
-                target_dp_id = candidates[0] if len(candidates) == 1 else None
-            session.add(RiskFlag(
-                report_id=r.id,
-                data_point_id=target_dp_id,
-                category=rf["category"], severity=rf["severity"], rank=rf["rank"],
-                description=rf["description"], explanation=rf["explanation"],
-            ))
-        for ps in info["summaries"]:
-            session.add(PatientSummary(
-                patient_id=info["patient_id"], report_id=r.id,
-                summary_text=ps["summary_text"], created_at=ps["created_at"],
-            ))
-        restored += 1
-    session.commit()
-    return restored
-
-
 def _diff_reprocess(before: dict, session, hashes: list[str]) -> dict:
     """Compare old and new rows using the same identity rules as restoration.
 
@@ -1317,7 +1062,6 @@ def _diff_reprocess(before: dict, session, hashes: list[str]) -> dict:
     name_changes = 0
     ref_changes = 0
     value_changes = 0
-    patient_moves = 0
     missing = []
     for h in hashes:
         old = before["reports"].get(h)
@@ -1327,8 +1071,6 @@ def _diff_reprocess(before: dict, session, hashes: list[str]) -> dict:
         if report is None:
             missing.append(old["filename"])
             continue
-        if old["patient_id"] != report.patient_id:
-            patient_moves += 1
         new_dps = (
             session.query(DataPoint).filter(DataPoint.report_id == report.id)
             .order_by(DataPoint.id).all()
@@ -1355,7 +1097,6 @@ def _diff_reprocess(before: dict, session, hashes: list[str]) -> dict:
         "name_changes": name_changes,
         "ref_changes": ref_changes,
         "value_changes": value_changes,
-        "patient_moves": patient_moves,
         "missing": missing,
     }
 
@@ -1396,7 +1137,7 @@ def _restore_disabled(session, disabled, hashes=None, lost_out=None, before=None
             if not dp.is_disabled:
                 dp.is_disabled = True
                 restored += 1
-    session.commit()
+    session.flush()
     return restored
 
 
@@ -1413,6 +1154,8 @@ def _reapply_corrections(session, corrected, hashes=None, before=None) -> tuple[
     Returns ``(reapplied, unmatched)``. Abnormality is recomputed from the
     restored value and bounds, matching ``database.update_data_point``.
     """
+    from database import _record_user_correction
+
     records = _reprocess_manual_records(corrected, corrected=True)
     if hashes is not None:
         allowed = set(hashes)
@@ -1455,10 +1198,12 @@ def _reapply_corrections(session, corrected, hashes=None, before=None) -> tuple[
             dp.reference_raw = fix.get("reference_raw")
             dp.reference_unit = fix.get("reference_unit")
             dp.reference_status = fix.get("reference_status")
-            dp.is_corrected = True
             recompute_abnormal(dp)
+            # Also tells the review entry, or confirming it would bring the
+            # raw re-read back.
+            _record_user_correction(session, dp)
             reapplied += 1
-    session.commit()
+    session.flush()
     return reapplied, unmatched
 
 
@@ -1659,7 +1404,7 @@ def _reapply_review_decisions(session, before: dict, hashes: list[str]) -> tuple
             if stored.data_point_ids:
                 stored.data_point_ids = _remap_reprocess_dp_ids(
                     stored.data_point_ids, dp_id_map)
-    session.commit()
+    session.flush()
     return applied, lost
 
 
@@ -1711,28 +1456,134 @@ def _restore_disabled_artifacts(session, disabled: dict, hashes=None) -> int:
             if not art.is_disabled:
                 art.is_disabled = True
                 restored += 1
-    session.commit()
+    session.flush()
     return restored
+
+
+class _ReportReplacement:
+    """Swap a stored report for its re-extraction in one transaction.
+
+    ``process_new_pdfs`` calls ``prepare`` once the model has read the whole
+    PDF, stores the new rows, calls ``finalize`` and commits. Until that commit
+    the stored report is untouched: a failed, aborted or crashed extraction
+    leaves it exactly as it was, and no other session ever sees it missing.
+    """
+
+    def __init__(self, before: dict, lang: str):
+        self.before = before
+        self.lang = lang
+        self.counts = dict.fromkeys(
+            ("disabled", "artifacts", "corrections", "corrections_lost",
+             "reviews", "reviews_lost"), 0)
+        self._current: dict | None = None
+
+    def prepare(self, session, fhash: str) -> None:
+        """Lock the stored report, record its current state and remove it."""
+        known = self.before["reports"].get(fhash)
+        # A read transaction opened before the model call would make the first
+        # write fail in WAL mode, and its rows may be outdated by now.
+        session.rollback()
+        locked = known is not None and session.query(Report).filter(
+            Report.id == known["id"], Report.file_hash == fhash,
+            Report.patient_id == known["patient_id"],
+        ).update({Report.filename: Report.filename}, synchronize_session=False)
+        if not locked:
+            raise RuntimeError(t("reprocess_report_changed", lang=self.lang))
+        self._current = _snapshot_reprocess(
+            session, known["patient_id"], file_hash=fhash)
+        self.before["reports"][fhash] = self._current["reports"][fhash]
+        _delete_replaced_report(session, self._current["reports"][fhash])
+
+    def finalize(self, session, report) -> None:
+        """Carry the user's decisions over to the freshly stored rows."""
+        fresh, hashes = self._current, [report.file_hash]
+        old = fresh["reports"][report.file_hash]
+        report.patient_id = old["patient_id"]
+        session.flush()
+        backfill_extraction_entries(session, report_ids=[report.id])
+        session.flush()
+        reviews, reviews_lost = _reapply_review_decisions(session, fresh, hashes)
+        disabled = _restore_disabled(
+            session, fresh["disabled"], hashes=hashes, before=fresh)
+        artifacts = _restore_disabled_artifacts(
+            session, fresh["disabled_artifacts"], hashes=hashes)
+        # Last, so a hand-corrected number wins over the raw re-read.
+        corrections, corrections_lost = _reapply_corrections(
+            session, fresh["corrected"], hashes=hashes, before=fresh)
+        for ps in old["summaries"]:
+            session.add(PatientSummary(
+                patient_id=report.patient_id, report_id=report.id,
+                summary_text=ps["summary_text"], created_at=ps["created_at"]))
+        for key, n in (("reviews", reviews), ("reviews_lost", reviews_lost),
+                       ("disabled", disabled), ("artifacts", artifacts),
+                       ("corrections", corrections),
+                       ("corrections_lost", corrections_lost)):
+            self.counts[key] += n
+
+    def notes(self, lang: str) -> list[str]:
+        """Result lines about the decisions that were (not) carried over."""
+        lines = []
+        for key, text_key, warn in (
+                ("disabled", "reprocess_disabled_restored", False),
+                ("artifacts", "reprocess_artifacts_restored", False),
+                ("corrections", "reprocess_corrections_reapplied", False),
+                # Loud: hand-entered values without a matching new row are gone.
+                ("corrections_lost", "reprocess_corrections_lost", True),
+                ("reviews", "reprocess_review_reapplied", False),
+                ("reviews_lost", "reprocess_review_lost", True)):
+            if self.counts[key]:
+                line = t(text_key, lang=lang, n=self.counts[key])
+                lines.append(f"⚠️ {line}" if warn else line)
+        return lines
+
+
+def _delete_replaced_report(session, info: dict) -> None:
+    """Delete one snapshotted report and every row that refers to it.
+
+    Bulk deletes apply no ORM cascade and SQLite enforces no foreign keys here,
+    so the children are removed explicitly. Nothing is committed.
+    """
+    report_id = info["id"]
+    entry_ids = [e["id"] for e in info["entries"]]
+    if entry_ids:
+        # Findings of the on-demand check survive; they are linked to the
+        # replacement entries by _reapply_review_decisions.
+        session.query(DataQualityFinding).filter(
+            DataQualityFinding.extraction_entry_id.in_(entry_ids)).update(
+            {DataQualityFinding.extraction_entry_id: None}, synchronize_session=False)
+    # The new extraction runs the same guards and records its own findings.
+    session.query(DataQualityFinding).filter(
+        DataQualityFinding.report_id == report_id,
+        DataQualityFinding.source.in_(["extraction", "verify"]),
+    ).delete(synchronize_session=False)
+    # A finding without a report id has no ownership check that would protect
+    # a reused row id, so it may not outlive the measurements it names.
+    orphan_ids = [f["id"] for f in info["orphan_findings"]]
+    if orphan_ids:
+        session.query(DataQualityFinding).filter(
+            DataQualityFinding.id.in_(orphan_ids)).delete(synchronize_session=False)
+    children = (ExtractionEntry, RiskFlag, DataPoint, ReportArtifact, PatientSummary)
+    for model in children:
+        session.query(model).filter(model.report_id == report_id).delete(
+            synchronize_session=False)
+    session.query(Report).filter(Report.id == report_id).delete(
+        synchronize_session=False)
+    # SQLite may hand the same row ids to the replacement rows, so the deleted
+    # objects must leave the identity map before those are added.
+    for obj in list(session):
+        if isinstance(obj, (Report, *children)):
+            session.expunge(obj)
 
 
 def _job_reprocess_pdfs(session, cfg, lang, params):
     """Re-extract existing reports with the current LLM + registry.
 
-    Flow: snapshot old data (including review entries) → delete the Report
-    rows whose PDF is on disk (patient identity is pinned by re-attributing
-    each PDF to its previous patient) → run process_new_pdfs(force=True,
-    only_files=targets) → restore any report we deleted but did not get back
-    → reapply review decisions to replacement entries → restore manually
-    disabled values/corrections → refresh risk flags and summaries only when
-    no reviewed entry is still pending → diff old vs. new for the result text.
-
-    The delete-then-extract order is forced by the ``file_hash`` unique
-    constraint (a second row for the same PDF would be rejected), which makes
-    the job destructive by construction — so the snapshot doubles as a restore
-    payload and EVERY path that does not produce a replacement row (per-PDF
-    extraction error, a crash before the per-PDF loop, an abort, a PDF missing
-    from disk) must leave the previous data intact. A failed reprocess may
-    waste time, it may never lose data.
+    Each report is replaced by ``_ReportReplacement`` in one transaction, after
+    its PDF was read completely. A report that cannot be re-read (extraction
+    error, abort, crash, PDF missing or changed on disk) keeps its stored data.
+    Afterwards the risk cards and the summary are rebuilt, unless an entry is
+    still waiting for review, and the old and new rows are compared for the
+    result text.
 
     The registry is only READ here — reprocessing consumes improved mappings,
     it never writes them back (that stays an explicit user action).
@@ -1745,8 +1596,7 @@ def _job_reprocess_pdfs(session, cfg, lang, params):
     if not before["reports"]:
         return "info", t("msg_reprocess_nothing", lang=lang)
 
-    # A report whose PDF file is gone can never be re-extracted, so deleting it
-    # would be pure loss with no chance of replacement — keep those rows.
+    # A report whose PDF file is gone can never be re-extracted.
     # The same holds when the file on disk is no longer the PDF this report was
     # extracted from (its hash differs): ``reports_input/`` is shared, and a
     # later upload under the same name used to overwrite it. Re-extracting that
@@ -1772,59 +1622,6 @@ def _job_reprocess_pdfs(session, cfg, lang, params):
     # mapping process_new_pdfs' filename results back to a report is safe.
     target_by_name = {before["reports"][h]["filename"]: h for h in targets}
 
-    # Delete old rows and everything that referenced them. Bulk Query.delete()
-    # does NOT apply ORM cascades (and SQLite doesn't enforce FKs), so the
-    # children must be removed explicitly — otherwise orphaned data points
-    # would survive the reprocess and pollute the diff. Deleted by the
-    # snapshotted report ids — never by filename, which other patients share.
-    if targets:
-        report_ids = [before["reports"][h]["id"] for h in targets]
-        if report_ids:
-            from database import PatientSummary, RiskFlag, ExtractionEntry
-            # Phase 3 review records reference the reports/data points being
-            # deleted. Findings linked to those entries keep their row but lose
-            # the link — the snapshot restore/reapply pass attaches them to the
-            # replacement entries below, and a stale link would point at a
-            # deleted row. The link must be nulled BEFORE the entries are
-            # deleted (the subquery reads them).
-            session.query(DataQualityFinding).filter(
-                DataQualityFinding.extraction_entry_id.in_(
-                    session.query(ExtractionEntry.id).filter(
-                        ExtractionEntry.report_id.in_(report_ids)))).update(
-                {DataQualityFinding.extraction_entry_id: None}, synchronize_session=False)
-            session.query(ExtractionEntry).filter(
-                ExtractionEntry.report_id.in_(report_ids)).delete(synchronize_session=False)
-            session.query(RiskFlag).filter(RiskFlag.report_id.in_(report_ids)).delete()
-            session.query(DataPoint).filter(DataPoint.report_id.in_(report_ids)).delete()
-            session.query(ReportArtifact).filter(ReportArtifact.report_id.in_(report_ids)).delete()
-            session.query(PatientSummary).filter(PatientSummary.report_id.in_(report_ids)).delete()
-            # Column-confusion findings produced by the OLD extraction of these
-            # reports point at data points that are about to disappear. The new
-            # extraction re-runs the same guards and recreates them from scratch,
-            # so removing the stale ones here keeps the queue honest (and avoids
-            # an accepted fix targeting rows that no longer exist). The same
-            # applies to second-pass verify findings — they too reference the
-            # rows being deleted, and a fresh verify run recreates them.
-            session.query(DataQualityFinding).filter(
-                DataQualityFinding.report_id.in_(report_ids),
-                DataQualityFinding.source.in_(["extraction", "verify"]),
-            ).delete(synchronize_session=False)
-            # A report-NULL on-demand finding has no report ownership check to
-            # protect a reused rowid.  Remove exactly the findings captured in
-            # the snapshot before the old measurements disappear.  They are
-            # recreated by _restore_reports only for a failed extraction, and
-            # only when every target id can be mapped to a restored row.
-            orphan_ids = [
-                f["id"] for info in before["reports"].values()
-                for f in info.get("orphan_findings", [])
-            ]
-            if orphan_ids:
-                session.query(DataQualityFinding).filter(
-                    DataQualityFinding.id.in_(orphan_ids)).delete(
-                        synchronize_session=False)
-            session.query(Report).filter(Report.id.in_(report_ids)).delete()
-            session.commit()
-
     # Estimate pages for the progress bar (best-effort — missing files are
     # simply skipped by process_new_pdfs).
     total_pages = 0
@@ -1842,120 +1639,37 @@ def _job_reprocess_pdfs(session, cfg, lang, params):
     processed: list[str] = []
     errors: list[str] = []
     notes: list[str] = []
+    replacement = _ReportReplacement(before, lang)
     try:
         processed, errors = process_new_pdfs(
-            session, progress_callback=progress,
+            session, progress_callback=progress, lang=lang,
+            replacement=replacement,
             dpi=cfg.get("dpi"), batch_size=cfg.get("batch_size"),
             force=True, only_files=set(target_by_name), patient_id=patient_id,
             allowed_file_hashes=set(targets),
             notes_out=notes, staged=bool(cfg.get("staged_review", False)),
         )
     except Exception as exc:
-        # process_new_pdfs builds the LLM client and the registry BEFORE its
-        # per-PDF try/except. A failure there (bad config, client build error)
-        # would otherwise propagate with every snapshotted report already
-        # deleted — total data loss reported as a mere job error.
+        # process_new_pdfs builds the LLM client and the registry before its
+        # per-PDF error handling.
         session.rollback()
         errors.append(str(exc))
 
-    # Anything we deleted but did not get back is restored from the snapshot:
-    # a per-PDF extraction failure, an abort mid-run, or a crash before the
-    # loop must never cost the user reports they already had.
     processed_hashes = [target_by_name[fn] for fn in processed if fn in target_by_name]
-    failed = [h for h in targets if h not in processed_hashes]
-    restored_reports = _restore_reports(session, before, failed) if failed else 0
-    # Re-project the Phase 3 review records for every data point that now
-    # exists — restored rows as well as freshly re-extracted ones
-    # (process_new_pdfs already backfilled the latter; the backfill is
-    # idempotent, so one patient-wide pass covers both).
-    from database import backfill_extraction_entries
-    backfill_extraction_entries(session, patient_id=patient_id)
-    session.commit()
-
-    # Re-attribute any report whose LLM-extracted patient name resolved to a
-    # different (or new) patient — the PDF's previous attribution wins, so a
-    # different LLM answer for the name can't fork a duplicate patient.
-    moved_to: set[int] = set()
-    for h in processed_hashes:
-        expected = before["reports"][h]["patient_id"]
-        r = session.query(Report).filter(Report.file_hash == h).first()
-        if r is not None and r.patient_id != expected:
-            moved_to.add(r.patient_id)
-            r.patient_id = expected
-    if processed:
-        session.commit()
-
-    # A divergent LLM name answer may have created a stray patient row that
-    # is now empty again — remove it (and every row keyed to it, via the same
-    # helper as the Patients tab) so the patient list stays clean and a reused
-    # rowid inherits nothing.
-    from database import delete_patient
-    for pid in moved_to:
-        p = session.get(Patient, pid)
-        if p is not None and not (
-            session.query(Report).filter(Report.patient_id == pid).first()
-        ):
-            delete_patient(session, pid)
-    if moved_to:
-        session.commit()
-
-    # Re-apply human review decisions to the replacement entries.  This must
-    # happen before risk/summary generation: a pending verdict keeps its values
-    # out of derived analyses until the user reviews it again.
-    review_reapplied = review_lost = 0
-    if processed_hashes:
-        review_reapplied, review_lost = _reapply_review_decisions(
-            session, before, processed_hashes)
-    # Check EVERY target, not only successfully re-extracted hashes. A failed
-    # target was restored from the snapshot and may still carry a pending review
-    # entry; excluding it here would regenerate risks/summaries despite the gate.
+    kept_reports = len(targets) - len(processed_hashes)
+    # Check EVERY target: a report that was kept may still carry a pending
+    # review entry, and that gates the analyses as well.
     pending_review = _has_pending_review_entries(session, targets)
 
-    # Restore manual state only on rows that were actually re-extracted. A
-    # failed report was restored from the snapshot with this state intact;
-    # running the pass again could both miscount it and overwrite a concurrent
-    # user edit. The location-aware matcher handles duplicate and NULL-unit rows.
-    disabled_restored = _restore_disabled(
-        session, before["disabled"], hashes=processed_hashes, before=before)
-    artifact_restored = _restore_disabled_artifacts(
-        session, before.get("disabled_artifacts", {}), hashes=processed_hashes)
-    # Re-apply hand corrections AFTER the new extraction and BEFORE the risk
-    # refresh, so the rebuilt risk cards judge the corrected numbers rather than
-    # the raw re-read. Runs on the abort path too — rows that were re-extracted
-    # before the abort exist now and must not sit there un-corrected.
-    corrections_reapplied, corrections_lost = _reapply_corrections(
-        session, before.get("corrected", {}), hashes=processed_hashes, before=before)
-    # Summaries tied to the re-extracted reports were deleted with them (their
-    # report_id would dangle). Re-link the snapshotted ones to the new rows so a
-    # successful (or aborted) reprocess never loses them — only a failure used
-    # to put them back, via _restore_reports.
-    for h in processed_hashes:
-        r = session.query(Report).filter(Report.file_hash == h).first()
-        if r is None:
-            continue
-        for ps in before["reports"][h]["summaries"]:
-            session.add(PatientSummary(
-                patient_id=r.patient_id, report_id=r.id,
-                summary_text=ps["summary_text"], created_at=ps["created_at"],
-            ))
-    if processed_hashes:
-        session.commit()
-
     if is_job_aborted():
-        # Partial results are kept; the reports we had deleted but not yet
-        # re-extracted were put back above, so an abort is non-destructive too.
-        note = t("job_aborted_note", lang=lang)
-        if restored_reports:
-            note += f"\n{t('reprocess_restored', lang=lang, n=restored_reports)}"
-        if corrections_reapplied:
-            note += f"\n{t('reprocess_corrections_reapplied', lang=lang, n=corrections_reapplied)}"
-        if corrections_lost:
-            note += f"\n⚠️ {t('reprocess_corrections_lost', lang=lang, n=corrections_lost)}"
-        if review_reapplied:
-            note += f"\n{t('reprocess_review_reapplied', lang=lang, n=review_reapplied)}"
-        if review_lost:
-            note += f"\n⚠️ {t('reprocess_review_lost', lang=lang, n=review_lost)}"
-        return "info", note
+        # The replaced reports lost their risk cards with their old rows.
+        # Rebuild them by rule only: an abort must not start another model call.
+        if processed_hashes and not pending_review:
+            refresh_patient_risk_flags(session, patient_id)
+        parts = [t("job_aborted_note", lang=lang)]
+        if kept_reports:
+            parts.append(t("reprocess_kept", lang=lang, n=kept_reports))
+        return "info", "\n".join(parts + replacement.notes(lang))
 
     n_risks = 0
     if processed and not pending_review:
@@ -1972,23 +1686,16 @@ def _job_reprocess_pdfs(session, cfg, lang, params):
     if processed and not pending_review and patient_id is not None:
         _auto_summary(session, patient_id, lang, errors)
 
-    # Diff over every snapshotted PDF that we touched (processed OR restored),
-    # so a restored report is compared against itself (no changes) instead of
-    # being listed as "missing". Reports skipped for a missing PDF file are
-    # reported separately below.
+    # A report that was kept is compared against itself (no changes). Reports
+    # skipped for a missing PDF file are reported separately below.
     diff = _diff_reprocess(before, session, targets)
 
     if not processed:
-        # Nothing could be re-extracted. The snapshot restore above means the
-        # DB is exactly as it was — say so explicitly, because this is the
-        # case that previously looked like "the LLM is unreachable" while the
-        # real damage (all reports deleted) had already happened.
+        # Nothing could be re-extracted, so the stored data is unchanged.
         # Raise rather than return ("error", …): the exception lands in
         # LlmJob.error, which the LLM-Jobs tab shows in red — same status
         # ("error"), but the message is guaranteed to be the error text.
         parts = [t("reprocess_failed_all", lang=lang, n=len(before["reports"]))]
-        if restored_reports:
-            parts.append(t("reprocess_restored", lang=lang, n=restored_reports))
         for fn in missing_files[:5]:
             parts.append(f"⚠️ {t('reprocess_missing_file', lang=lang, filename=fn)}")
         for fn in changed_files[:5]:
@@ -1998,8 +1705,8 @@ def _job_reprocess_pdfs(session, cfg, lang, params):
         raise RuntimeError("\n".join(parts))
 
     parts = [t("msg_reprocess_done", lang=lang, n=len(processed), risks=n_risks)]
-    if restored_reports:
-        parts.append(t("reprocess_restored", lang=lang, n=restored_reports))
+    if kept_reports:
+        parts.append(t("reprocess_kept", lang=lang, n=kept_reports))
     if diff["name_changes"]:
         parts.append(t("reprocess_diff_names", lang=lang, n=diff["name_changes"]))
     if diff["ref_changes"]:
@@ -2008,24 +1715,9 @@ def _job_reprocess_pdfs(session, cfg, lang, params):
         parts.append(t("reprocess_diff_values", lang=lang, n=diff["value_changes"]))
     if not (diff["name_changes"] or diff["ref_changes"] or diff["value_changes"]):
         parts.append(t("reprocess_diff_none", lang=lang))
-    if disabled_restored:
-        parts.append(t("reprocess_disabled_restored", lang=lang, n=disabled_restored))
-    if artifact_restored:
-        parts.append(t("reprocess_artifacts_restored", lang=lang, n=artifact_restored))
-    if corrections_reapplied:
-        parts.append(t("reprocess_corrections_reapplied", lang=lang, n=corrections_reapplied))
-    if corrections_lost:
-        # Loud, not a footnote: these are hand-entered medical values that the
-        # new extraction could not be matched to, so they are gone.
-        parts.append(f"⚠️ {t('reprocess_corrections_lost', lang=lang, n=corrections_lost)}")
-    if review_reapplied:
-        parts.append(t("reprocess_review_reapplied", lang=lang, n=review_reapplied))
-    if review_lost:
-        parts.append(f"⚠️ {t('reprocess_review_lost', lang=lang, n=review_lost)}")
+    parts += replacement.notes(lang)
     if pending_review:
         parts.append(t("reprocess_review_pending", lang=lang))
-    if diff["patient_moves"]:
-        parts.append(t("reprocess_patient_pinned", lang=lang, n=diff["patient_moves"]))
     for fn in missing_files[:5]:
         parts.append(f"⚠️ {t('reprocess_missing_file', lang=lang, filename=fn)}")
     for fn in changed_files[:5]:
@@ -2039,7 +1731,7 @@ def _job_reprocess_pdfs(session, cfg, lang, params):
     for note in notes:
         parts.append(f"ℹ️ {note}")
 
-    if (processed and not errors and not diff["missing"] and not restored_reports
+    if (processed and not errors and not diff["missing"] and not kept_reports
             and not missing_files and not changed_files):
         return "success", "\n".join(parts)
     if processed:

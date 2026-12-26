@@ -1148,6 +1148,25 @@ class TestAcceptedFixes(unittest.TestCase):
         self.assertEqual(entry.review_status, "corrected")
         self.assertEqual(entry.activated_data_point_id, dp.id)
 
+    def test_dismissing_the_last_doubt_releases_the_measurement(self):
+        entry = self._entry("confirmed")
+        dp = self.session.query(database.DataPoint).one()
+        dp.needs_review, dp.review_reason = True, "verify"
+        first = self._finding("set_value", {"value": 1.0}, entry=entry)
+        second = self._finding("set_unit", {"unit": "mg/dl"}, dp=dp)
+        database.dismiss_data_quality_finding(self.session, second.id, self.patient.id)
+        self.assertTrue(dp.needs_review)
+        database.dismiss_data_quality_finding(self.session, first.id, self.patient.id)
+        self.assertFalse(dp.needs_review)
+        self.assertEqual(dp.value, 7.0)
+
+    def test_dismissal_does_not_decide_a_pending_entry(self):
+        entry = self._entry(review_reason="low_confidence")
+        finding = self._finding("set_value", {"value": 1.0}, entry=entry)
+        self.assertTrue(database.dismiss_data_quality_finding(
+            self.session, finding.id, self.patient.id))
+        self.assertEqual(entry.review_status, "pending")
+
     def test_fix_never_bypasses_the_column_choice(self):
         entry = self._entry(review_reason="missing_column_index", column_index=1)
         finding = self._finding("set_value", {"value": 1.0}, entry=entry)
@@ -1249,6 +1268,17 @@ class TestAcceptedFixes(unittest.TestCase):
         rows = {dp.canonical_name: dp.ref_high for dp in self.session.query(database.DataPoint)}
         self.assertEqual(rows, {"Kreatinin im Urin": None, "Testosteron gesamt": None,
                                 "Kreatinin": 1.2})
+
+
+class TestDateFromFilename(unittest.TestCase):
+    def test_only_a_clear_date_is_used(self):
+        from extractor import _date_from_filename
+        for stem, expected in (
+                ("2024-09-15 Labor", "2024-09-15"), ("Labor_2024-09-15", "2024-09-15"),
+                ("2024-Max", "2024-01-01"), ("1234567_Befund", None), ("0815 Labor", None),
+                ("2024-13-40", None), ("20240915", None), ("Labor", None)):
+            with self.subTest(stem=stem):
+                self.assertEqual(_date_from_filename(stem), expected)
 
 
 class TestParseReferenceRange(unittest.TestCase):
@@ -5198,6 +5228,32 @@ class TestLlmJobs(unittest.TestCase):
         self.session.expire_all()
         self.assertIsNone(database.get_llm_job(self.session, jid))
 
+    def test_persisted_abort_reaches_a_worker_after_restart(self):
+        """The in-memory abort flag dies with the process, the row does not."""
+        import llm_jobs
+        seen = []
+        job = database.create_llm_job(self.session, "backfill", "x", patient_id=self.patient.id)
+        job.aborted = True
+        self.session.commit()
+        llm_jobs.clear_job_abort(job.id)
+        with patch.dict(llm_jobs._WORK_FNS, {"backfill": lambda *a: (
+                seen.append(llm_jobs.is_job_aborted()), ("success", "x"))[1]}):
+            llm_jobs._run_job(job.id)
+        self.session.expire_all()
+        self.assertEqual(seen, [True])
+        self.assertEqual(database.get_llm_job(self.session, job.id).status, "interrupted")
+
+    def test_restart_after_a_crash_rebuilds_the_risk_cards(self):
+        import llm_jobs
+        job = database.create_llm_job(
+            self.session, "reprocess_pdfs", "x", patient_id=self.patient.id)
+        job.status = "running"
+        self.session.commit()
+        with patch.object(llm_jobs, "refresh_patient_risk_flags") as refresh:
+            self.assertGreaterEqual(llm_jobs.recover_interrupted_jobs(self.session), 1)
+            self.assertEqual(llm_jobs.recover_interrupted_jobs(self.session), 0)
+        self.assertEqual([c.args[1] for c in refresh.call_args_list], [self.patient.id])
+
     def test_mark_stale_llm_jobs_interrupted(self):
         import llm_jobs
         # One pending + one running (simulated crash leftovers), one done.
@@ -6307,6 +6363,157 @@ class TestReprocessPdfs(unittest.TestCase):
         self.assertEqual(new_dp.canonical_name, "B")
         self.assertIn("anderen Biomarker zugeordnet", stored.result_text or "")
 
+    # ── LIFE: a stored report is replaced in one step or not at all ──────
+
+    def _during_extraction(self, action, **kwargs):
+        """Run a reprocess and call ``action(session)`` while the model reads."""
+        import extractor
+
+        original = extractor._extract_report_pages
+
+        def _pages(*args, **kw):
+            pages = list(original(*args, **kw))
+            other = database.get_session()
+            try:
+                action(other)
+            finally:
+                other.close()
+            return pages
+
+        with patch("extractor._extract_report_pages", side_effect=_pages):
+            job = self._run_reprocess(patient_id=self.patient.id, **kwargs)
+        self.session.expire_all()
+        return database.get_llm_job(self.session, job.id)
+
+    def _stored(self):
+        report = self.session.query(database.Report).filter_by(filename="reproc.pdf").one()
+        return report, self.session.query(database.DataPoint).filter_by(
+            report_id=report.id).order_by(database.DataPoint.id).all()
+
+    def test_report_stays_visible_while_the_model_reads(self):
+        seen = []
+        self._during_extraction(lambda other: seen.append((
+            other.query(database.Report).filter_by(filename="reproc.pdf").count(),
+            other.query(database.DataPoint).join(database.Report).filter(
+                database.Report.filename == "reproc.pdf").count())))
+        self.assertEqual(seen, [(1, 1)])
+
+    def test_failed_swap_keeps_every_row_and_id(self):
+        report, dps = self._stored()
+        report_id, dp_id = report.id, dps[0].id
+        self.session.add(database.RiskFlag(
+            report_id=report_id, data_point_id=dp_id, category="reference_range",
+            severity=2, rank=1, description="kept", explanation="kept too"))
+        self.session.commit()
+        import llm_jobs
+        with patch.object(llm_jobs, "_reapply_corrections", side_effect=RuntimeError("disk full")):
+            job = self._run_reprocess(patient_id=self.patient.id)
+        self.session.expire_all()
+        stored = database.get_llm_job(self.session, job.id)
+        self.assertEqual(stored.status, "error")
+        self.assertIn("disk full", stored.error)
+        report, dps = self._stored()
+        self.assertEqual((report.id, [dp.id for dp in dps]), (report_id, [dp_id]))
+        flag = self.session.query(database.RiskFlag).filter_by(report_id=report_id).one()
+        self.assertEqual((flag.data_point_id, flag.explanation), (dp_id, "kept too"))
+
+    def test_abort_while_the_model_reads_changes_nothing(self):
+        import llm_jobs
+        report_id = self._stored()[0].id
+        job_ids = []
+
+        def _abort(other):
+            job_id = other.query(database.LlmJob).filter_by(status="running").one().id
+            job_ids.append(job_id)
+            llm_jobs.abort_job(job_id)
+
+        stored = self._during_extraction(_abort)
+        self.assertEqual((stored.id, stored.status), (job_ids[0], "interrupted"))
+        report, dps = self._stored()
+        self.assertEqual((report.id, dps[0].ref_low), (report_id, 0.5))
+
+    def test_report_deleted_meanwhile_is_not_brought_back(self):
+        def _delete(other):
+            report = other.query(database.Report).filter_by(filename="reproc.pdf").one()
+            other.query(database.DataPoint).filter_by(report_id=report.id).delete()
+            other.query(database.Report).filter_by(id=report.id).delete()
+            other.commit()
+
+        stored = self._during_extraction(_delete)
+        self.assertEqual(stored.status, "error")
+        self.assertEqual(
+            self.session.query(database.Report).filter_by(filename="reproc.pdf").count(), 0)
+
+    def test_correction_made_meanwhile_is_carried_over(self):
+        def _correct(other):
+            dp = other.query(database.DataPoint).join(database.Report).filter(
+                database.Report.filename == "reproc.pdf").one()
+            result = database.update_data_point(other, dp.id, self.patient.id, value="1,7")
+            self.assertEqual(result["status"], "applied")
+
+        self._during_extraction(_correct)
+        _report, dps = self._stored()
+        self.assertEqual((dps[0].value, dps[0].is_corrected), (1.7, True))
+
+    def test_accepted_fix_survives_reprocess_and_confirmation(self):
+        report, dps = self._stored()
+        database.backfill_extraction_entries(self.session, patient_id=self.patient.id)
+        finding = database.DataQualityFinding(
+            patient_id=self.patient.id, category="value", target_type="data_point",
+            biomarker="A", report_id=report.id, data_point_ids=json.dumps([dps[0].id]),
+            description="misread", action="set_value", params_json='{"value": 1.9}',
+            source="verify", status="pending")
+        self.session.add(finding)
+        self.session.commit()
+        self.assertEqual(database.apply_data_quality_finding(
+            self.session, finding.id, patient_id=self.patient.id)["status"], "applied")
+        self._run_reprocess(patient_id=self.patient.id)
+        self.session.expire_all()
+        report, dps = self._stored()
+        self.assertEqual((dps[0].value, dps[0].is_corrected), (1.9, True))
+        entry = self.session.query(database.ExtractionEntry).filter_by(
+            report_id=report.id).one()
+        database.review_extraction_entry(self.session, entry.id, self.patient.id, "confirm")
+        self.session.refresh(dps[0])
+        self.assertEqual(dps[0].value, 1.9)
+
+    def test_later_rename_reaches_the_review_entry(self):
+        self._run_reprocess(patient_id=self.patient.id, mappings=[
+            {"original_name": "A", "canonical_name": "Kalium", "unit": "mg/l"}])
+        self.session.expire_all()
+        report, dps = self._stored()
+        entry = self.session.query(database.ExtractionEntry).filter_by(
+            report_id=report.id).one()
+        self.assertEqual(dps[0].canonical_name, entry.canonical_name)
+
+    def test_delete_report_is_refused_while_a_job_runs(self):
+        report, _dps = self._stored()
+        job = database.create_llm_job(self.session, "reprocess_pdfs", "x",
+                                      patient_id=self.patient.id)
+        self.session.commit()
+        with self.assertRaises(database.ActiveJobsError):
+            database.delete_report(self.session, report.id, self.patient.id)
+        job.status = "done"
+        self.session.commit()
+        self.assertEqual(
+            database.delete_report(self.session, report.id, self.patient.id), "reproc.pdf")
+
+    def test_uppercase_pdf_suffix_is_reprocessed(self):
+        report, _dps = self._stored()
+        (self.pdf_dir / "reproc.pdf").rename(self.pdf_dir / "reproc.PDF")
+        try:
+            report.filename = "reproc.PDF"
+            self.session.commit()
+            job = self._run_reprocess(patient_id=self.patient.id)
+            self.session.expire_all()
+            stored = database.get_llm_job(self.session, job.id)
+            self.assertNotEqual(stored.status, "error", stored.error)
+        finally:
+            (self.pdf_dir / "reproc.PDF").rename(self.pdf_dir / "reproc.pdf")
+            for row in self.session.query(database.Report).filter_by(filename="reproc.PDF"):
+                row.filename = "reproc.pdf"
+            self.session.commit()
+
     def test_reprocess_no_reports(self):
         for r in self.session.query(database.Report).filter(
                 database.Report.filename == "reproc.pdf").all():
@@ -6322,11 +6529,8 @@ class TestReprocessPdfs(unittest.TestCase):
         """REGRESSION: a reprocess whose extraction fails for every PDF must not
         delete the reports it snapshotted.
 
-        The job deletes the old rows before re-extracting (the file_hash unique
-        constraint forbids inserting a second row for the same PDF), so without
-        the snapshot restore a dead LLM silently wipes the whole history — and
-        every later reprocess then reports "no reports to re-extract", which
-        looks exactly like a broken LLM connection.
+        The stored rows are only replaced once a PDF was read completely;
+        otherwise a dead LLM would silently wipe the whole history.
         """
         old_dp = self.session.query(database.DataPoint).first()
         old_dp.ref_low = 99.0  # marker proving the row survived
@@ -6352,7 +6556,6 @@ class TestReprocessPdfs(unittest.TestCase):
         self.assertEqual(dps[0].unit, "mg/l")
         # The error text says nothing was re-extracted and data was preserved.
         self.assertIn("nicht verändert", stored.error or "")
-        self.assertIn("wiederhergestellt", stored.error or "")
         self.assertIn("LLM unreachable", stored.error or "")
 
     def test_reprocess_failure_restores_children_verbatim(self):
@@ -16884,46 +17087,6 @@ class TestQualitativeResultsAndBounds(unittest.TestCase):
         context = format_chat_data_context(self.patient, rows, "en")
         self.assertIn("01.01.2025: negativ (Ref: negativ)", context)
 
-    def test_reprocess_snapshot_restore_preserves_qualitative_fields(self):
-        import llm_jobs
-        dp = database.DataPoint(
-            report_id=self.report.id, canonical_name="Urinkultur",
-            original_name="Urinkultur", value=None, value_raw="positiv",
-            qualitative_value="positive", value_kind="qualitative",
-            reference_raw="negativ", reference_status="qualitative",
-            is_abnormal=True, is_corrected=True,
-        )
-        self.session.add(dp)
-        self.session.flush()
-        entry = database.ExtractionEntry(
-            patient_id=self.patient.id, report_id=self.report.id,
-            entry_uid=dp.entry_uid or f"{self.report.id}:dp:{dp.id}",
-            original_name="Urinkultur", canonical_name="Urinkultur",
-            value_raw="positiv", value=None, qualitative_value="positive",
-            value_kind="qualitative", reference_raw="negativ",
-            reference_status="qualitative", review_status="confirmed",
-            activated_data_point_id=dp.id,
-        )
-        self.session.add(entry)
-        self.session.commit()
-        before = llm_jobs._snapshot_reprocess(self.session, self.patient.id)
-        file_hash = self.report.file_hash
-        self.assertEqual(
-            database.delete_report(self.session, self.report.id, self.patient.id),
-            "qual.pdf")
-        self.assertEqual(llm_jobs._restore_reports(self.session, before, [file_hash]), 1)
-        restored_report = self.session.query(database.Report).filter(
-            database.Report.file_hash == file_hash).one()
-        restored_dp = self.session.query(database.DataPoint).filter(
-            database.DataPoint.report_id == restored_report.id).one()
-        restored_entry = self.session.query(database.ExtractionEntry).filter(
-            database.ExtractionEntry.report_id == restored_report.id).one()
-        for row in (restored_dp, restored_entry):
-            self.assertEqual(row.qualitative_value, "positive")
-            self.assertEqual(row.value_kind, "qualitative")
-            self.assertEqual(row.value_raw, "positiv")
-            self.assertEqual(row.reference_raw, "negativ")
-
 
 class TestRemediationBaseline(unittest.TestCase):
     """Reusable synthetic fixtures for the v1.0.0 remediation packages.
@@ -17100,6 +17263,7 @@ if __name__ == "__main__":
     suite.addTests(loader.loadTestsFromTestCase(TestRemediationBaseline))
     suite.addTests(loader.loadTestsFromTestCase(TestMeasurementSeries))
     suite.addTests(loader.loadTestsFromTestCase(TestReadingMeaning))
+    suite.addTests(loader.loadTestsFromTestCase(TestDateFromFilename))
     suite.addTests(loader.loadTestsFromTestCase(TestAcceptedFixes))
 
     runner = unittest.TextTestRunner(verbosity=2)

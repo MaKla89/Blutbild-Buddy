@@ -32,7 +32,7 @@ from sqlalchemy import func
 import config
 from database import (
     Report, DataPoint, ReportArtifact, get_session,
-    delete_report, list_pending_uploads,
+    delete_report, ActiveJobsError, list_pending_uploads,
 )
 from llm_jobs import submit_job
 from translations import t, _get_lang
@@ -380,11 +380,18 @@ def render_reports_tab(session, patient):
                             # delete_report re-queries by BOTH id and patient.  If
                             # the report disappeared after the dialog opened, do
                             # not raise or fall back to a filename/other patient.
-                            deleted = delete_report(
-                                op_session, selected_report_id, delete_patient_id,
-                                expected_file_hash=selected_file_hash,
-                                expected_created_at=selected_created_at)
-                            if deleted is None:
+                            busy = None
+                            try:
+                                deleted = delete_report(
+                                    op_session, selected_report_id, delete_patient_id,
+                                    expected_file_hash=selected_file_hash,
+                                    expected_created_at=selected_created_at)
+                            except ActiveJobsError as exc:
+                                deleted, busy = None, exc
+                            if busy is not None:
+                                st.session_state._flash_delete_report_warning = t(
+                                    "error_patient_active_jobs", n=busy.count)
+                            elif deleted is None:
                                 st.session_state._flash_delete_report_warning = t(
                                     "msg_report_delete_stale")
                             else:
@@ -393,7 +400,8 @@ def render_reports_tab(session, patient):
                             # The next main run will choose the first remaining
                             # report (or render the empty state) instead of keeping
                             # the deleted ID in widget state.
-                            st.session_state.pop(delete_key, None)
+                            if deleted is not None:
+                                st.session_state.pop(delete_key, None)
                         st.rerun()
 
             with col_del2:
