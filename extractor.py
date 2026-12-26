@@ -24,7 +24,7 @@ from llm_client import (
 )
 from schemas import (
     bare_number, looks_like_range, parse_range_parts, value_comparison_operator,
-    qualitative_result_is_abnormal,
+    qualitative_result_is_abnormal, reference_bounds_error,
 )
 from translations import t, _get_lang
 
@@ -106,17 +106,26 @@ def _reference_details(entry, canonical: str | None, unit: str | None) -> dict:
     status = entry.reference_status or "missing"
     parsed = parse_range_parts(raw, entry.reference_unit or unit)
     low, high = (parsed[0], parsed[1]) if parsed else (None, None)
-    # The schema has already normalised structured bounds.  Prefer a supplied
-    # bound over the raw text, while retaining a one-sided None bound.
+    # The schema has already normalised structured bounds. Prefer a supplied
+    # bound over the raw text, while retaining a one-sided None bound. Also
+    # check here so legacy/directly constructed entries cannot bypass the
+    # schema's reversed-bound guard.
+    invalid_reference = bool(getattr(entry, "reference_invalid", False))
+    if reference_bounds_error(entry.reference_low, entry.reference_high) \
+            or (looks_like_range(raw) and parsed is None):
+        invalid_reference = True
     if entry.reference_low is not None:
         low = entry.reference_low
     if entry.reference_high is not None:
         high = entry.reference_high
+    if invalid_reference:
+        low = high = None
+        status = "unparseable"
     printed_unit = entry.reference_unit or (parsed[2] if parsed else None)
     reference_unit = sanitize_unit(printed_unit) if printed_unit else None
     has_numeric = low is not None or high is not None
     printed = bool(raw) or status in {"qualitative", "unparseable"}
-    issue = None
+    issue = "reference_unparseable" if invalid_reference else None
     if printed_unit and reference_unit is None:
         issue = "reference_unit"
     if has_numeric:
@@ -139,9 +148,13 @@ def _reference_details(entry, canonical: str | None, unit: str | None) -> dict:
                     issue = "reference_unit"
                 else:
                     low, high = converted_low, converted_high
-    elif printed and not _qualitative_reading(entry):
+    elif printed and not _qualitative_reading(entry) and issue is None:
         issue = ("reference_qualitative" if status == "qualitative"
                  else "reference_unparseable")
+    if invalid_reference:
+        # Contradictory or reversed reference evidence must not be downgraded
+        # to a unit/qualitative hint; it always needs review.
+        issue = "reference_unparseable"
     if has_numeric and issue is None:
         status = "numeric"
     return {
@@ -164,7 +177,7 @@ def _is_value_abnormal(value: float | None, ref_low: float | None, ref_high: flo
     only. A value beyond the single bound is abnormal. With no usable bound
     (or a non-numeric value) nothing can be flagged.
     """
-    if value is None:
+    if value is None or reference_bounds_error(ref_low, ref_high):
         return False
     if ref_low is not None and value < ref_low:
         return True
@@ -422,7 +435,12 @@ def _column_findings(
         # "unparseable reference" hint.
         dedicated_swap_shape = looks_like_range(entry.value_raw or "") or (
             layout.get("has_ref") and bare_number(ref_text, units[pos]) is not None)
-        if issue and not dedicated_swap_shape:
+        invalid_reference = bool(getattr(entry, "reference_invalid", False)) \
+            or reference_bounds_error(entry.reference_low, entry.reference_high) \
+            or (looks_like_range(ref_text)
+                and parse_range_parts(ref_text, entry.reference_unit or units[pos]) is None)
+        if issue and (not dedicated_swap_shape
+                      or (issue == "reference_unparseable" and invalid_reference)):
             findings.append({
                 "category": "reference" if issue != "missing_unit" else "unit",
                 "entry_positions": [pos],
@@ -441,17 +459,21 @@ def _column_findings(
         if entry.value is None and looks_like_range(entry.value_raw or ""):
             new_low, new_high = _parse_reference_range(entry.value_raw, entry.unit)
             new_value = bare_number(ref_text, units[pos])
-            findings.append({
-                "category": "column_swap",
-                "entry_positions": [pos],
-                "quarantine": "column_swap",
-                "description": t("dq_swap_value_is_range", lang=lang,
-                                 name=name, raw=entry.value_raw),
-                "action": "swap_value_ref_range",
-                "params": {"value": new_value, "low": new_low, "high": new_high,
-                           "unit": units[pos]},
-            })
-            continue
+            if new_low is not None or new_high is not None:
+                findings.append({
+                    "category": "column_swap",
+                    "entry_positions": [pos],
+                    "quarantine": "column_swap",
+                    "description": t("dq_swap_value_is_range", lang=lang,
+                                     name=name, raw=entry.value_raw),
+                    "action": "swap_value_ref_range",
+                    "params": {"value": new_value, "low": new_low, "high": new_high,
+                               "unit": units[pos]},
+                })
+                continue
+            # A reversed range is not a usable swap proposal. Fall through to
+            # the malformed-value quarantine rather than silently dropping the
+            # range or applying a correction with no bounds.
 
         # (M) Malformed value. The cell held something with digits in it that
         # parsed to NOTHING ("13.18.5", "7,,5", "13,18 mg/l" glued together) and

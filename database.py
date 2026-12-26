@@ -17,8 +17,8 @@ from sqlalchemy.exc import IntegrityError
 
 import config as _config
 from schemas import (
-    canonical_qualitative_value, parse_measurement_result, parse_number,
-    qualitative_result_is_abnormal,
+    canonical_qualitative_value, looks_like_range, parse_measurement_result,
+    parse_number, qualitative_result_is_abnormal, reference_bounds_error,
     parse_range_parts,
 )
 
@@ -111,16 +111,23 @@ def normalize_patient_name(raw: str) -> str:
 
     # Replace non-breaking spaces and collapse multiple spaces
     name = re.sub(r"\s+", " ", name).strip()
+    # Degenerate input such as '_', whitespace, or punctuation-only text has
+    # no patient identity. Return an empty normalized value rather than
+    # indexing an empty parts list or creating a meaningless name.
+    if not any(char.isalnum() for char in name):
+        return ""
 
     # Already in "Last, First" format (contains a comma)
     if "," in name:
         parts = [p.strip() for p in name.split(",", 1)]
-        last_name = parts[0]
+        last_name = parts[0] if parts else ""
         first_name = parts[1] if len(parts) > 1 else ""
         return f"{last_name}, {first_name}".strip()
 
     # Split by space — last word is last name, rest is first name
     parts = name.split()
+    if not parts:
+        return ""
     if len(parts) == 1:
         return f"{parts[0]}, "
     if len(parts) == 2:
@@ -1788,8 +1795,7 @@ def _parse_reference_bound(text, unit=None):
     raw = str(text).strip()
     if not raw or raw in {"—", "-", "–", "n.a", "n.a.", "n.n"}:
         return None, None
-    if re.match(r"^[<>≤≥]", raw) or re.match(
-            r"^[\d.,]+\s*[\u2013\u2014~-]\s*[\d.,]+", raw):
+    if re.match(r"^[<>≤≥]", raw) or looks_like_range(raw):
         return None, "range_not_a_bound"
     parsed = parse_number(raw, unit)
     if parsed is None:
@@ -1895,6 +1901,8 @@ def _set_dp_unit(dp: DataPoint, new_unit: str, *,
             c_low = c_high = None
         converted_low, converted_high = c_low, c_high
 
+    if reference_bounds_error(converted_low, converted_high):
+        return False
     dp.value = converted_value
     dp.ref_low, dp.ref_high = converted_low, converted_high
     dp.unit = new_unit
@@ -1985,6 +1993,9 @@ def update_data_point(session: SASession, dp_id: int, patient_id: int, *,
             if err:
                 return {"status": "skipped",
                         "detail": f"invalid reference maximum: {ref_high}", "changed": changed}
+        if reference_bounds_error(low, high):
+            return {"status": "skipped",
+                    "detail": "reference minimum must not exceed maximum", "changed": changed}
         new_range = (low, high)
         new_reference_raw = _format_reference_bounds(low, high)
         new_reference_unit = None
@@ -2001,6 +2012,9 @@ def update_data_point(session: SASession, dp_id: int, patient_id: int, *,
             if err_low or err_high:
                 return {"status": "skipped",
                         "detail": "reference bounds must be numbers", "changed": changed}
+            if reference_bounds_error(low, high):
+                return {"status": "skipped",
+                        "detail": "reference minimum must not exceed maximum", "changed": changed}
             new_reference_raw = _format_reference_bounds(low, high)
             new_reference_status = "missing" if low is None and high is None else "numeric"
         else:
@@ -2034,7 +2048,14 @@ def update_data_point(session: SASession, dp_id: int, patient_id: int, *,
                                                    f"'{range_unit}' to '{target_unit}'"),
                                         "changed": changed}
                             low, high = converted_low, converted_high
+            if reference_bounds_error(low, high):
+                return {"status": "skipped",
+                        "detail": "reference minimum must not exceed maximum", "changed": changed}
         new_range = (low, high)
+
+    if new_range is _UNSET and reference_bounds_error(dp.ref_low, dp.ref_high):
+        return {"status": "skipped",
+                "detail": "stored reference bounds are reversed", "changed": changed}
 
     new_value = _UNSET
     new_qualitative_value = _UNSET
@@ -2360,6 +2381,8 @@ def _review_corrected_values(session: SASession, entry: ExtractionEntry,
             high, err = _parse_reference_bound(ref_high, target_unit)
             if err:
                 return None, f"invalid reference maximum: {ref_high}"
+        if reference_bounds_error(low, high):
+            return None, "reference minimum must not exceed maximum"
         new_range = (low, high)
         new_reference_raw = _format_reference_bounds(low, high)
         new_reference_unit = None
@@ -2375,6 +2398,8 @@ def _review_corrected_values(session: SASession, entry: ExtractionEntry,
             high, err_high = _parse_reference_bound(raw_high, target_unit)
             if err_low or err_high:
                 return None, "reference bounds must be numbers"
+            if reference_bounds_error(low, high):
+                return None, "reference minimum must not exceed maximum"
             new_reference_raw = _format_reference_bounds(low, high)
             new_reference_status = "missing" if low is None and high is None else "numeric"
         else:
@@ -2402,7 +2427,12 @@ def _review_corrected_values(session: SASession, entry: ExtractionEntry,
                                 return None, (f"cannot convert the reference range from "
                                               f"'{range_unit}' to '{target_unit}'")
                             low, high = converted_low, converted_high
+            if reference_bounds_error(low, high):
+                return None, "reference minimum must not exceed maximum"
         new_range = (low, high)
+
+    if new_range is _UNSET and reference_bounds_error(probe.ref_low, probe.ref_high):
+        return None, "stored reference bounds are reversed"
 
     new_value = _UNSET
     new_qualitative_value = _UNSET
@@ -2484,6 +2514,10 @@ def _apply_review_decision(session: SASession, entry_id: int, patient_id: int,
             and entry.value is None:
         return {"status": "skipped",
                 "detail": "correct the malformed value before confirming",
+                "entry_id": entry.id, "data_point_id": None}
+    if action == "confirm" and reference_bounds_error(entry.ref_low, entry.ref_high):
+        return {"status": "skipped",
+                "detail": "correct the reversed reference bounds before confirming",
                 "entry_id": entry.id, "data_point_id": None}
 
     corrected_values = None
@@ -3748,6 +3782,8 @@ def get_session() -> SASession:
 
 def get_or_create_patient(session: SASession, name: str) -> Patient:
     normalized = normalize_patient_name(name)
+    if normalized is None or not normalized.strip():
+        raise ValueError("patient name is empty")
 
     # Try to find existing patient by normalized name first
     patient = session.query(Patient).filter(Patient.name_normalized == normalized).first()
@@ -3776,6 +3812,8 @@ def create_patient(session: SASession, name: str) -> tuple[Patient | None, str]:
     if not name:
         return None, "empty"
     normalized = normalize_patient_name(name)
+    if not normalized or not normalized.strip():
+        return None, "empty"
     clash = session.query(Patient.id).filter(Patient.name_normalized == normalized).first()
     if clash is not None:
         return None, "duplicate"
@@ -3849,7 +3887,7 @@ def patient_profile_dict(patient, reference_date=None) -> dict:
 
 
 def rename_patient(session: SASession, patient_id: int, new_name: str) -> str:
-    """Rename a patient. Returns "renamed", "not_found" or "duplicate".
+    """Rename a patient. Returns "renamed", "not_found", "duplicate" or "empty".
 
     Keyed by id, not by the display name: names were never unique, so a
     name lookup could rename the wrong one of two same-named patients. A new
@@ -3862,6 +3900,8 @@ def rename_patient(session: SASession, patient_id: int, new_name: str) -> str:
     if patient is None:
         return "not_found"
     normalized = normalize_patient_name(new_name)
+    if not normalized or not normalized.strip():
+        return "empty"
     clash = (
         session.query(Patient.id)
         .filter(Patient.name_normalized == normalized, Patient.id != patient_id)
@@ -4884,6 +4924,9 @@ def backfill_reference_ranges(session: SASession, patient_id: int | None = None)
         # Only set values that are actually None (preserve existing partial data).
         new_low = dp.ref_low if dp.ref_low is not None else ref_low
         new_high = dp.ref_high if dp.ref_high is not None else ref_high
+        if reference_bounds_error(new_low, new_high):
+            skipped_reference += 1
+            continue
         if (new_low, new_high) == (dp.ref_low, dp.ref_high):
             continue
         dp.ref_low, dp.ref_high = new_low, new_high
@@ -5097,6 +5140,9 @@ def _recompute_abnormal(dp: DataPoint) -> None:
     comparable when the printed reference is qualitative too; otherwise the
     flag is cleared instead of inventing a normal/abnormal judgement.
     """
+    if reference_bounds_error(dp.ref_low, dp.ref_high):
+        dp.is_abnormal = False
+        return
     if dp.value is None:
         dp.is_abnormal = bool(
             dp.qualitative_value
@@ -5236,6 +5282,8 @@ def _apply_data_point_fix(session: SASession, finding: DataQualityFinding, param
         unit = clean_unit(str(params.get("unit", "") or "")) or ""
         if low is None and high is None:
             return False, "no ref range bounds provided"
+        if reference_bounds_error(low, high):
+            return False, "reference minimum must not exceed maximum"
         import config as _config
         updated = 0
         for dp in dps:
@@ -5259,6 +5307,8 @@ def _apply_data_point_fix(session: SASession, finding: DataQualityFinding, param
             # ``< 5`` means high=5 and low=None, and ``> 90`` means low=90 and
             # high=None. Leaving a non-None old bound in place would silently
             # turn the corrected one-sided range into a different range.
+            if reference_bounds_error(c_low, c_high):
+                return False, "reference minimum must not exceed maximum"
             dp.ref_low = float(c_low) if c_low is not None else None
             dp.ref_high = float(c_high) if c_high is not None else None
             _recompute_abnormal(dp)
@@ -5275,6 +5325,8 @@ def _apply_data_point_fix(session: SASession, finding: DataQualityFinding, param
         updated = 0
         stale = 0
         for dp in dps:
+            if reference_bounds_error(dp.ref_low, dp.ref_high):
+                return False, "stored reference bounds are reversed"
             old_unit = clean_unit(dp.unit) or ""
             if old_unit and old_unit.lower() == new_unit.lower():
                 # Same unit — nothing to convert, just normalize the label.
@@ -5351,6 +5403,8 @@ def _apply_data_point_fix(session: SASession, finding: DataQualityFinding, param
                 c_low, c_high = _config._convert_ref_range(
                     dp.canonical_name, dp.ref_low, dp.ref_high, old_unit, new_unit
                 )
+                if reference_bounds_error(c_low, c_high):
+                    return False, "reference minimum must not exceed maximum"
                 dp.ref_low, dp.ref_high = c_low, c_high
             dp.unit = new_unit
             _recompute_abnormal(dp)
@@ -5382,12 +5436,14 @@ def _apply_data_point_fix(session: SASession, finding: DataQualityFinding, param
         value = params.get("value")
         if value is None:
             return False, "no value provided"
-        try:
-            value = float(value)
-        except (TypeError, ValueError):
-            return False, "value is not a number"
         for dp in dps:
-            dp.value = value
+            if reference_bounds_error(dp.ref_low, dp.ref_high):
+                return False, "stored reference bounds are reversed"
+            parsed_value = parse_measurement_result(value, dp.unit)
+            if parsed_value["error"] or parsed_value["value_kind"] != "numeric" \
+                    or parsed_value["value"] is None:
+                return False, "value is not a single numeric measurement"
+            dp.value = parsed_value["value"]
             _recompute_abnormal(dp)
         return True, f"{len(dps)} value(s) corrected"
 
@@ -5419,6 +5475,8 @@ def _apply_data_point_fix(session: SASession, finding: DataQualityFinding, param
         value = params.get("value")
         if low is None and high is None and value is None:
             return False, "no reference range bounds or value provided"
+        if reference_bounds_error(low, high):
+            return False, "reference minimum must not exceed maximum"
         unit = clean_unit(str(params.get("unit", "") or "")) or ""
         import config as _config
         updated = 0
@@ -5437,12 +5495,18 @@ def _apply_data_point_fix(session: SASession, finding: DataQualityFinding, param
                         return False, "no data point could be updated (unsupported unit conversion?)"
                 else:
                     c_low, c_high = low, high
+                if reference_bounds_error(c_low, c_high):
+                    return False, "reference minimum must not exceed maximum"
                 dp.ref_low = float(c_low) if c_low is not None else None
                 dp.ref_high = float(c_high) if c_high is not None else None
             # A value-only fix (auditor re-read the correct measurement) must keep
             # the existing range untouched — only restate the bounds when given.
             if value is not None:
-                dp.value = float(value)
+                parsed_value = parse_measurement_result(value, dp.unit)
+                if parsed_value["error"] or parsed_value["value_kind"] != "numeric" \
+                        or parsed_value["value"] is None:
+                    return False, "value is not a single numeric measurement"
+                dp.value = parsed_value["value"]
             _recompute_abnormal(dp)
             updated += 1
         if not updated:

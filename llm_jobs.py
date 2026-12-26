@@ -53,7 +53,10 @@ from llm_client import (
 )
 from analyzer import refresh_risk_flags
 from extractor import process_new_pdfs, _parse_reference_range
-from schemas import ExtractedPage, TableColumn, BiomarkerEntry, parse_number
+from schemas import (
+    ExtractedPage, TableColumn, BiomarkerEntry, parse_measurement_result,
+    reference_bounds_error,
+)
 from translations import t, _get_lang
 
 # Kinds that mutate data the main tabs render — when one of these finishes,
@@ -1243,6 +1246,12 @@ def _reapply_corrections(session, corrected, hashes=None) -> tuple[int, int]:
                 continue
             used.add(dp.id)
             fix = record["fix"] if "fix" in record else record
+            if reference_bounds_error(fix.get("ref_low"), fix.get("ref_high")):
+                # Never copy reversed stored bounds onto a replacement row.
+                # Leave the fresh extraction intact and report the correction
+                # as unmatched through the existing loud loss path.
+                unmatched += 1
+                continue
             dp.value = fix.get("value")
             dp.qualitative_value = fix.get("qualitative_value")
             dp.value_kind = fix.get("value_kind") or (
@@ -2488,9 +2497,10 @@ def _verify_parse_number(text, unit=None):
     """
     if text is None:
         return None
-    if isinstance(text, (int, float)):
-        return float(text)
-    return parse_number(str(text).strip(), unit)
+    parsed = parse_measurement_result(text, unit)
+    if parsed["error"] or parsed["value_kind"] != "numeric":
+        return None
+    return parsed["value"]
 
 
 def _parse_raw_pages(raw_text: str | None) -> list[dict]:
@@ -2579,9 +2589,13 @@ def _verify_problem_to_finding(prob, dp, registry, lang, report, skip_dp_ids,
 
     if problem == "value_from_reference_column":
         val = _verify_parse_number(prob.value, dp.unit)
+        supplied_range = bool((prob.reference_range or "").strip())
         low, high = (_parse_reference_range(prob.reference_range, dp.unit)
-                     if prob.reference_range else (None, None))
+                     if supplied_range else (None, None))
+        invalid_range = supplied_range and low is None and high is None
         unit = dp.unit
+        if invalid_range:
+            return finding("column_swap", "acknowledge", {}, target_dp=dp)
         if val is not None and (low is not None or high is not None):
             return finding("column_swap", "swap_value_ref_range",
                            {"value": val, "low": low, "high": high, "unit": unit}, target_dp=dp)

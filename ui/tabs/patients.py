@@ -75,6 +75,8 @@ def render_patients_tab(session, patients, selected_patient=None):
                     st.session_state._rerun_requested = True
                 elif status == "duplicate":
                     st.error(t("msg_rename_duplicate", name=name))
+                elif status == "empty":
+                    st.error(t("error_create_patient_empty"))
 
     if not patients:
         st.info(t("msg_no_patients"))
@@ -163,13 +165,17 @@ def render_patients_tab(session, patients, selected_patient=None):
                                  key=f"rename_patient_input_{rename_id}")
 
     if st.button(t("rename_patient"), type="secondary", width='stretch', key="btn_rename_patient_action"):
-        if new_name and new_name != selected_for_rename:
+        if new_name != selected_for_rename and not (new_name or "").strip():
+            _flash("patient_rename", "error", t("error_create_patient_empty"))
+        elif new_name and new_name != selected_for_rename:
             outcome = rename_patient(session, rename_id, new_name)
             if outcome == "renamed":
                 _flash("patient_rename", "success", t("msg_renamed", old=selected_for_rename, new=new_name))
                 st.session_state._rerun_requested = True
             elif outcome == "duplicate":
                 _flash("patient_rename", "error", t("msg_rename_duplicate", name=new_name))
+            elif outcome == "empty":
+                _flash("patient_rename", "error", t("error_create_patient_empty"))
             else:
                 _flash("patient_rename", "error", t("msg_rename_error"))
         elif new_name == selected_for_rename:

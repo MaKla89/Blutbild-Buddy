@@ -1,3 +1,4 @@
+import math
 import re
 
 from pydantic import BaseModel, Field, model_validator
@@ -143,6 +144,29 @@ _ONE_SIDED = re.compile(r"^(<=|>=|=<|=>|≤|≥|<|>|bis)\s*(%s)(.*)$" % _NUM_TOK
 _TWO_SIDED = re.compile(r"^(%s)\s*%s\s*(%s)(.*)$" % (_NUM_TOKEN, _RANGE_SEP, _NUM_TOKEN), re.IGNORECASE)
 
 
+def reference_bounds_error(low, high) -> str | None:
+    """Return why a numeric reference pair is unsafe, or None when valid.
+
+    One-sided ranges are valid, but a supplied bound must still be numeric.
+    Two-sided ranges must already be ordered; they are never silently sorted
+    because that would change the printed meaning.
+    """
+    if low is None and high is None:
+        return None
+    try:
+        low_value = float(low) if low is not None else None
+        high_value = float(high) if high is not None else None
+    except (TypeError, ValueError):
+        return "invalid_reference_bounds"
+    if (low_value is not None and not math.isfinite(low_value)) \
+            or (high_value is not None and not math.isfinite(high_value)):
+        return "invalid_reference_bounds"
+    if low_value is not None and high_value is not None \
+            and low_value > high_value:
+        return "reversed_reference_range"
+    return None
+
+
 def _is_trailing_text(rest: str) -> bool:
     """What follows a range must be nothing or a unit ('mmol/l', '10^3/µl'),
     never a further separator or comparison ('4-6-7', '< 5 - 6')."""
@@ -185,7 +209,7 @@ def parse_range_parts(text: str | None, unit: str | None = None
         grouped = any(_dot_is_thousands(re.sub(r"\s+", "", x).lstrip("+-−")) for x in (a, b))
         low = parse_number(a, ctx, dot_thousands=grouped)
         high = parse_number(b, ctx, dot_thousands=grouped)
-        if low is None or high is None:
+        if low is None or high is None or reference_bounds_error(low, high):
             return None
         return low, high, rest.strip()
     return None
@@ -197,13 +221,16 @@ def is_number(s: str) -> bool:
 
 
 def looks_like_range(s: str) -> bool:
-    """True for a reference-range shaped string, e.g. '4.2-6.1' or '120 - 200'."""
-    s = s.strip()
-    for sep in ("–", "—", "−", "-", "~"):
-        head, _, tail = s.partition(sep)
-        if _ and is_number(head) and is_number(tail):
-            return True
-    return False
+    """True for a range-shaped cell, including signed and reversed ranges.
+
+    Detection is deliberately separate from :func:`parse_range_parts`: a
+    reversed range is still range-shaped and must not be read as a signed
+    numeric prefix. The parser subsequently rejects its invalid bound order.
+    """
+    if not s:
+        return False
+    match = _TWO_SIDED.match(str(s).strip())
+    return bool(match and _is_trailing_text(match.group(3)))
 
 
 def bare_number(s: str | None, unit: str | None = None) -> float | None:
@@ -330,7 +357,9 @@ def parse_measurement_result(text: object, unit: str | None = None, *,
                 "value_raw": raw or None, "error": None}
 
     # A range in the result cell is the classic column-confusion signature.
-    if re.match(r"^[<>]?\s*[\d.,]+\s*[\u2013\u2014~-]\s*[\d.,]+", raw):
+    # Use the shared recognizer so a leading sign cannot hide '-3 - 3' and
+    # turn it into the numeric measurement '-3'.
+    if looks_like_range(raw):
         return {"value": None, "qualitative_value": None, "value_kind": "invalid",
                 "value_raw": raw, "error": "range_not_a_value"}
 
@@ -536,6 +565,10 @@ class BiomarkerEntry(BaseModel):
         default=None,
         description="missing | qualitative | unparseable | numeric; null is normalised by the schema",
     )
+    # Internal extraction flag for contradictory structured/raw reference
+    # evidence. It is excluded from serialized raw_text; the persisted status
+    # and raw cell retain the audit information instead.
+    reference_invalid: bool = Field(default=False, exclude=True)
     # Which declared result column this entry was read from. None when the page
     # declared no layout at all (single-column tables, older models) — the
     # extractor only validates it when a layout IS declared.
@@ -624,14 +657,23 @@ class BiomarkerEntry(BaseModel):
             unit_for_reference = reference_unit or data.get("unit")
 
             invalid_reference = False
+            structured_bounds = {}
             for field in ("reference_low", "reference_high"):
                 supplied = data.get(field)
                 parsed = _reference_bound(supplied, unit_for_reference)
-                if supplied is not None and parsed is None:
-                    invalid_reference = True
+                if supplied is not None:
+                    structured_bounds[field] = parsed
+                    if parsed is None:
+                        invalid_reference = True
                 data[field] = parsed
 
-            parsed_range = parse_range_parts(data.get("reference_range"), unit_for_reference)
+            raw_range_text = data.get("reference_range") or data.get("reference_raw")
+            parsed_range = parse_range_parts(raw_range_text, unit_for_reference)
+            # A range-shaped cell that cannot be parsed is still evidence of a
+            # bad reference (not a missing reference). In particular, reversed
+            # bounds must never fall through as two usable numbers.
+            if looks_like_range(raw_range_text) and parsed_range is None:
+                invalid_reference = True
             if parsed_range is not None:
                 low, high, trailing = parsed_range
                 # Explicit structural bounds win when supplied; otherwise use
@@ -641,16 +683,37 @@ class BiomarkerEntry(BaseModel):
                     data["reference_low"] = low
                 if data.get("reference_high") is None:
                     data["reference_high"] = high
+                # Non-None structured values that disagree with the printed
+                # range are contradictory evidence, not permission to choose
+                # whichever representation looks safer.
+                for field, parsed_value in (("reference_low", low),
+                                            ("reference_high", high)):
+                    supplied_value = structured_bounds.get(field)
+                    if supplied_value is not None and parsed_value is not None \
+                            and supplied_value != parsed_value:
+                        invalid_reference = True
                 if not reference_unit and trailing:
                     data["reference_unit"] = trailing
 
-            status_source = data.get("reference_status")
-            if status_source is None:
-                status_source = data.get("reference_raw")
-            data["reference_status"] = _normalise_reference_status(
-                status_source, data.get("reference_low"),
-                data.get("reference_high"), invalid_reference,
-            )
+            if reference_bounds_error(data.get("reference_low"),
+                                      data.get("reference_high")):
+                invalid_reference = True
+            if invalid_reference:
+                # Keep the verbatim reference for audit, but withhold every
+                # numeric bound. The extractor turns this into a pending review
+                # finding instead of activating a reversed/contradictory range.
+                data["reference_low"] = None
+                data["reference_high"] = None
+                data["reference_status"] = "unparseable"
+                data["reference_invalid"] = True
+            else:
+                status_source = data.get("reference_status")
+                if status_source is None:
+                    status_source = data.get("reference_raw")
+                data["reference_status"] = _normalise_reference_status(
+                    status_source, data.get("reference_low"),
+                    data.get("reference_high"), invalid_reference,
+                )
             if "confidence" in data:
                 data["confidence"] = _normalise_confidence(data.get("confidence"))
         return data

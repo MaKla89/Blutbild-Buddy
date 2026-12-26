@@ -7,7 +7,10 @@ from PIL import Image
 
 from config import get_unsloth_base_url, get_unsloth_model, get_unsloth_api_key, get_llm_timeout, _CANONICAL_BIOMARKERS
 from pdf_processor import image_to_base64_jpeg
-from schemas import ExtractedPage, NormalizationMapping, VerifyPageResult, parse_number
+from schemas import (
+    ExtractedPage, NormalizationMapping, VerifyPageResult, parse_number,
+    reference_bounds_error,
+)
 from translations import _get_lang
 
 # ── Rate limiting ─────────────────────────────────────────────────────────────
@@ -834,6 +837,8 @@ def _parse_findings(raw, allowed_categories=None, allowed_target_types=None) -> 
                         break
                     coerced[key] = num
                 if bad or (coerced["low"] is None and coerced["high"] is None):
+                    continue
+                if reference_bounds_error(coerced["low"], coerced["high"]):
                     continue
                 params = {**params, "low": coerced["low"], "high": coerced["high"]}
             if action == "set_unit" and not str(params.get("unit", "")).strip():

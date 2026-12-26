@@ -834,6 +834,11 @@ class TestNormalizePatientName(unittest.TestCase):
         result = database.normalize_patient_name("Anna Maria Schmidt")
         self.assertEqual(result, "Schmidt, Anna Maria")
 
+    def test_degenerate_names_have_no_identity(self):
+        for raw in ("_", "___", " ", "\t", ",", "—", "..."):
+            with self.subTest(raw=raw):
+                self.assertEqual(database.normalize_patient_name(raw), "")
+
 
 class TestLLMClient(unittest.TestCase):
     def test_strip_markdown_json(self):
@@ -4286,6 +4291,16 @@ class TestParseRefRange(unittest.TestCase):
         self.assertEqual(_parse_ref_range("-3 - 3"), (-3.0, 3.0, None))
         self.assertEqual(_parse_ref_range("150-400 10^3/µl"), (150.0, 400.0, "10^3/µl"))
 
+    def test_reversed_ranges_are_rejected_without_sorting(self):
+        from database import _parse_ref_range
+        from schemas import parse_range_parts
+        for raw in ("10-5", "10–5", "5--3"):
+            with self.subTest(raw=raw):
+                self.assertEqual(_parse_ref_range(raw), (None, None, None))
+                self.assertIsNone(parse_range_parts(raw))
+        # A signed negative lower bound is still a valid ordered range.
+        self.assertEqual(_parse_ref_range("-3 - 3"), (-3.0, 3.0, None))
+
 
 class TestUpdateBiomarkerRegistry(unittest.TestCase):
     """update_biomarker_registry: manual edits share LLM-accept semantics."""
@@ -5643,6 +5658,27 @@ class TestReprocessPdfs(unittest.TestCase):
         self.assertEqual((new_dp.ref_low, new_dp.ref_high), (0.5, 2.0))
         self.assertIn("manuell korrigierter", stored.result_text or "")
 
+    def test_reprocess_rejects_reversed_corrected_bounds(self):
+        """A corrupt stored correction must not be reapplied to a fresh row."""
+        dp = self.session.query(database.DataPoint).first()
+        dp.value = 99.0
+        dp.is_corrected = True
+        dp.ref_low = 10.0
+        dp.ref_high = 5.0
+        dp.is_abnormal = True
+        self.session.commit()
+        job = self._run_reprocess(
+            patient_id=self.patient.id,
+            entries=[{"name": "A", "value": 1.0, "unit": "mg/l",
+                      "reference_range": "0-2"}])
+        self.session.expire_all()
+        stored = database.get_llm_job(self.session, job.id)
+        self.assertEqual(stored.status, "done")
+        new_dp = self.session.query(database.DataPoint).first()
+        self.assertEqual(new_dp.value, 1.0)
+        self.assertEqual((new_dp.ref_low, new_dp.ref_high), (0.0, 2.0))
+        self.assertIn("NICHT wiederhergestellt", stored.result_text or "")
+
     def test_reprocess_reports_lost_correction(self):
         """A correction whose row the new extraction can't match is reported, not hidden.
 
@@ -6316,6 +6352,15 @@ class TestDataQualityParsing(unittest.TestCase):
                      "params": {"low": None, "high": None}, "data_points": [1]}]
         self.assertEqual(_parse_findings(raw_none), [])
 
+    def test_parse_drops_reversed_reference_range(self):
+        from llm_client import _parse_findings
+        raw = [{"category": "ref_range", "target_type": "data_point",
+                "biomarker": "CRP", "description": "d",
+                "action": "set_ref_range",
+                "params": {"low": 10, "high": 5, "unit": "mg/l"},
+                "data_points": [1]}]
+        self.assertEqual(_parse_findings(raw), [])
+
     def test_parse_drops_malformed_entries(self):
         from llm_client import _parse_findings
         raw = [
@@ -6520,6 +6565,36 @@ class TestApplyDataQualityFinding(unittest.TestCase):
         self.session.expire_all()
         self.assertEqual(self.crp.ref_low, 6.0)
         self.assertIsNone(self.crp.ref_high)
+
+    def test_reversed_set_ref_range_is_rejected(self):
+        fid = self._add_finding("data_point", "CRP", action="set_ref_range",
+                                params={"low": 10.0, "high": 5.0, "unit": "mg/l"},
+                                data_point_ids=[self.crp.id])
+        out = database.apply_data_quality_finding(self.session, fid)
+        self.assertEqual(out["status"], "skipped")
+        self.session.expire_all()
+        self.assertEqual((self.crp.ref_low, self.crp.ref_high), (None, 5.0))
+        self.assertEqual(self.session.get(
+            database.DataQualityFinding, fid).status, "pending")
+
+    def test_range_shaped_set_value_is_rejected(self):
+        fid = self._add_finding("data_point", "CRP", action="set_value",
+                                params={"value": "-3 - 3"},
+                                data_point_ids=[self.crp.id], category="value")
+        out = database.apply_data_quality_finding(self.session, fid)
+        self.assertEqual(out["status"], "skipped")
+        self.session.expire_all()
+        self.assertEqual(self.crp.value, 5.2)
+
+    def test_reversed_swap_range_is_rejected(self):
+        fid = self._add_finding("data_point", "CRP", action="swap_value_ref_range",
+                                params={"value": 6.0, "low": 10.0, "high": 5.0},
+                                data_point_ids=[self.crp.id], category="column_swap")
+        out = database.apply_data_quality_finding(self.session, fid)
+        self.assertEqual(out["status"], "skipped")
+        self.session.expire_all()
+        self.assertEqual(self.crp.value, 5.2)
+        self.assertEqual((self.crp.ref_low, self.crp.ref_high), (None, 5.0))
 
     def test_set_ref_range_converts_units(self):
         fid = self._add_finding("data_point", "Glukose (nüchtern)",
@@ -10130,6 +10205,59 @@ class TestPhase9ExtractionSemantics(unittest.TestCase):
         self.assertIsNone(dp.ref_high)
         self.assertEqual(result["skipped_reference"], 1)
 
+    def test_reversed_printed_reference_is_quarantined(self):
+        processed, errors = self._extract({
+            "name": "CRP", "value": 3.0, "unit": "mg/l",
+            "reference_range": "10-5",
+        })
+        self.assertEqual(errors, [])
+        self.assertEqual(len(processed), 1)
+        dp = self._dp()
+        self.assertIsNone(dp.ref_low)
+        self.assertIsNone(dp.ref_high)
+        self.assertTrue(dp.needs_review)
+        self.assertEqual(dp.review_reason, "reference_unparseable")
+        self.assertFalse(dp.is_abnormal)
+        findings = self._findings()
+        self.assertEqual(len(findings), 1)
+        self.assertEqual(findings[0].category, "reference")
+        self.assertEqual(findings[0].action, "acknowledge")
+
+    def test_reversed_structured_reference_is_quarantined(self):
+        processed, errors = self._extract({
+            "name": "CRP", "value": 3.0, "unit": "mg/l",
+            "reference_low": 10.0, "reference_high": 5.0,
+        })
+        self.assertEqual(errors, [])
+        self.assertEqual(len(processed), 1)
+        dp = self._dp()
+        self.assertIsNone(dp.ref_low)
+        self.assertIsNone(dp.ref_high)
+        self.assertTrue(dp.needs_review)
+        self.assertEqual(dp.review_reason, "reference_unparseable")
+
+    def test_signed_values_and_range_shaped_cells_are_distinguished(self):
+        from schemas import parse_measurement_result
+        negative = parse_measurement_result("-3")
+        self.assertEqual(negative["value_kind"], "numeric")
+        self.assertEqual(negative["value"], -3.0)
+        signed_range = parse_measurement_result("-3 - 3")
+        self.assertEqual(signed_range["error"], "range_not_a_value")
+        self.assertIsNone(signed_range["value"])
+        reversed_range = parse_measurement_result("3 - -3")
+        self.assertEqual(reversed_range["error"], "range_not_a_value")
+
+        _processed, errors = self._extract({
+            "name": "CRP", "value": "3 - -3", "unit": "mg/l",
+            "reference_range": "0-5",
+        })
+        self.assertEqual(errors, [])
+        dp = self._dp()
+        self.assertIsNone(dp.value)
+        self.assertEqual(dp.value_raw, "3 - -3")
+        self.assertTrue(dp.needs_review)
+        self.assertEqual(dp.review_reason, "malformed_value")
+
     def test_malformed_numeric_control_remains_quarantined(self):
         _processed, errors = self._extract({
             "name": "CRP", "value": "13.18.5", "unit": "mg/l",
@@ -10508,6 +10636,25 @@ class TestVerifyExtraction(unittest.TestCase):
         findings = self._verify_findings()
         self.assertEqual(len(findings), 1)
         self.assertEqual(findings[0].action, "set_value")
+
+    def test_verify_reversed_reference_becomes_acknowledge(self):
+        self._run_verify([{
+            "entry_index": 0, "problem": "value_from_reference_column",
+            "value": "15.5", "reference_range": "18-14",
+        }])
+        findings = self._verify_findings()
+        self.assertEqual(len(findings), 1)
+        self.assertEqual(findings[0].action, "acknowledge")
+        self.assertEqual(json.loads(findings[0].params_json), {})
+
+    def test_verify_range_shaped_value_is_not_accepted_as_number(self):
+        self._run_verify([{
+            "entry_index": 0, "problem": "value_from_reference_column",
+            "value": "-3 - 3",
+        }])
+        findings = self._verify_findings()
+        self.assertEqual(len(findings), 1)
+        self.assertEqual(findings[0].action, "acknowledge")
 
     def test_verify_is_idempotent(self):
         problems = [{"entry_index": 0, "problem": "value_from_reference_column",
@@ -11052,6 +11199,28 @@ class TestStagedReviewWorkflow(unittest.TestCase):
             database.ExtractionEntry, entries[2].id).activated_data_point_id)
         self.assertTrue(all(f.status == "dismissed" for f in self.session.query(
             database.DataQualityFinding).all()))
+
+    def test_reversed_bounds_require_correction_before_confirmation(self):
+        self._extract_staged()
+        report = self.session.query(database.Report).one()
+        entry = self.session.query(database.ExtractionEntry).order_by(
+            database.ExtractionEntry.id).first()
+        entry.ref_low = 10.0
+        entry.ref_high = 5.0
+        self.session.commit()
+
+        confirmed = database.review_extraction_entry(
+            self.session, entry.id, report.patient_id, "confirm")
+        self.assertEqual(confirmed["status"], "skipped")
+        self.assertIsNone(entry.activated_data_point_id)
+
+        corrected = database.review_extraction_entry(
+            self.session, entry.id, report.patient_id, "correct",
+            ref_range="14-18")
+        self.assertEqual(corrected["status"], "applied")
+        self.session.expire_all()
+        dp = self.session.get(database.DataPoint, corrected["data_point_id"])
+        self.assertEqual((dp.ref_low, dp.ref_high), (14.0, 18.0))
 
     def test_review_is_patient_scoped(self):
         self._extract_staged()
@@ -13246,6 +13415,23 @@ class TestPatientIsolation(unittest.TestCase):
         self.assertEqual(database.create_patient(self.session, "   ")[1], "empty")
         self.assertEqual(self.session.query(database.Patient).count(), 2)
 
+    def test_degenerate_patient_names_are_rejected_everywhere(self):
+        for raw in ("_", "___", " ", ",", "—"):
+            with self.subTest(create=raw):
+                self.assertEqual(database.create_patient(self.session, raw)[1], "empty")
+            with self.subTest(get_or_create=raw):
+                with self.assertRaises(ValueError):
+                    database.get_or_create_patient(self.session, raw)
+
+        patient = self._patient("Valid Synthetic")
+        self.session.commit()
+        for raw in ("_", "___", " ", ",", "—"):
+            with self.subTest(rename=raw):
+                self.assertEqual(
+                    database.rename_patient(self.session, patient.id, raw), "empty")
+        self.session.refresh(patient)
+        self.assertEqual(patient.name, "Valid Synthetic")
+
     def test_upload_never_overwrites_a_different_file(self):
         """REGRESSION: uploads went to reports_input/<original name> and silently
         replaced an existing file — patient B's generic ``Befund.pdf`` overwrote
@@ -14830,6 +15016,19 @@ class TestUpdateDataPoint(unittest.TestCase):
         self.assertEqual(self.dp.value, 5.2)
         self.assertFalse(bool(self.dp.is_corrected))
 
+    def test_signed_value_is_accepted_but_signed_range_is_rejected(self):
+        out = database.update_data_point(self.session, self.dp.id, self.pid,
+                                         value="-3")
+        self.assertEqual(out["status"], "applied")
+        self.session.expire_all()
+        self.assertEqual(self.dp.value, -3.0)
+
+        out = database.update_data_point(self.session, self.dp.id, self.pid,
+                                         value="-3 - 3")
+        self.assertEqual(out["status"], "skipped")
+        self.session.expire_all()
+        self.assertEqual(self.dp.value, -3.0)
+
     def test_garbage_value_rejected(self):
         out = database.update_data_point(self.session, self.dp.id, self.pid,
                                          value="abc")
@@ -15034,6 +15233,29 @@ class TestUpdateDataPoint(unittest.TestCase):
         self.assertEqual(out["status"], "skipped")
         self.session.expire_all()
         self.assertEqual(self.dp.ref_high, 5.0)
+
+    def test_reversed_ref_range_rejected(self):
+        out = database.update_data_point(self.session, self.dp.id, self.pid,
+                                         ref_range="10-5")
+        self.assertEqual(out["status"], "skipped")
+        self.session.expire_all()
+        self.assertEqual((self.dp.ref_low, self.dp.ref_high), (None, 5.0))
+
+    def test_partial_bound_edit_cannot_create_reversed_pair(self):
+        self.dp.ref_low = 2.0
+        self.dp.ref_high = 8.0
+        self.session.commit()
+        out = database.update_data_point(self.session, self.dp.id, self.pid,
+                                         ref_low="9")
+        self.assertEqual(out["status"], "skipped")
+        self.session.expire_all()
+        self.assertEqual((self.dp.ref_low, self.dp.ref_high), (2.0, 8.0))
+
+        out = database.update_data_point(self.session, self.dp.id, self.pid,
+                                         ref_low="9", ref_high="10")
+        self.assertEqual(out["status"], "applied")
+        self.session.expire_all()
+        self.assertEqual((self.dp.ref_low, self.dp.ref_high), (9.0, 10.0))
 
     def test_rejected_edit_leaves_no_half_mutation_for_a_later_commit(self):
         """A unit change + an invalid field is rejected as a whole: the unit
@@ -15462,6 +15684,15 @@ class TestDataIntegrityRegressions(unittest.TestCase):
         self.assertEqual(out["error"], "source_and_target_are_identical")
         self.assertFalse(out["source_deleted"])
         self.assertIsNotNone(self.session.get(database.Patient, patient_id))
+
+    def test_backfill_rejects_combined_reversed_bounds(self):
+        dp = self._dp(name="Glukose (nüchtern)", value=2.0, unit="mg/dl",
+                      low=1000.0, high=None)
+        result = database.backfill_reference_ranges(
+            self.session, patient_id=self.patient.id)
+        self.session.expire_all()
+        self.assertGreaterEqual(result["skipped_reference"], 1)
+        self.assertEqual((dp.ref_low, dp.ref_high), (1000.0, None))
 
     def test_backfill_skips_missing_unit_and_preserves_partial_range(self):
         missing = self._dp(value=5.0, unit=None, low=None, high=None)
