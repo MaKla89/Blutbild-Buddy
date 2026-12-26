@@ -1,5 +1,7 @@
-# 1. The interface. Runs on the computer that builds, whatever the target is.
-FROM --platform=$BUILDPLATFORM node:22-bookworm-slim AS web
+# Use only what Docker's classic builder knows as well. Many computers have no BuildKit.
+
+# 1. The interface.
+FROM node:22-bookworm-slim AS web
 WORKDIR /build/web
 COPY web/package.json web/package-lock.json ./
 RUN npm ci --no-audit --no-fund
