@@ -301,6 +301,7 @@ DE = {
     "cat_critical_value_plain": "Außerhalb Referenzbereich",
     "cat_concerning_trend": "Verdächtiger Trend",
     "cat_value_changed": "Neu abnormal",
+    "cat_qualitative_result": "Auffälliges Ergebnis",
     "cat_missing_marker": "Überfällige Kontrolle",
     "cat_cross_biomarker_correlation": "Muster mehrerer Marker",
     "col_unit": "Einheit",
@@ -949,6 +950,7 @@ EN = {
     "cat_critical_value_plain": "Out of Reference Range",
     "cat_concerning_trend": "Concerning Trend",
     "cat_value_changed": "Newly Abnormal",
+    "cat_qualitative_result": "Abnormal Result",
     "cat_missing_marker": "Overdue Check-up",
     "cat_cross_biomarker_correlation": "Multi-Marker Pattern",
     "col_unit": "Unit",
@@ -1366,7 +1368,30 @@ _DE_TO_EN_PATTERNS = [
     (r"\b(\d+(?:,\d+)?)%\s+unter\s+dem\b", r"\1% below"),
     (r"liegt\s+(\d+(?:,\d+)?)%\s+über\s+dem\s+Referenzbereich", r"is \1% above the reference range"),
     (r"liegt\s+(\d+(?:,\d+)?)%\s+unter\s+dem\s+Referenzbereich", r"is \1% below the reference range"),
-    # ── Cross-biomarker pattern sentences (full-sentence, most specific) ──
+    # ── Cross-biomarker patterns: names and sentences of the current wording ──
+    (r"\bCK erhöht ohne erhöhtes Troponin T\b", "CK high without high Troponin T"),
+    (r"\b(CK-MB|CK) \+ Troponin T erhöht(?=:)", r"\1 + Troponin T high"),
+    (r"\bCRP \+ BSG erhöht(?=:)", "CRP + ESR high"),
+    (r"\bGlukose \+ HbA1c erhöht(?=:)", "Glucose + HbA1c high"),
+    (r"\bKreatinin hoch \+ eGFR niedrig(?=:)", "Creatinine high + eGFR low"),
+    (r"\bEisen \+ Transferrinsättigung auffällig(?=:)", "Iron + transferrin saturation abnormal"),
+    (r"\b(LDL|TSH) hoch \+ (HDL|fT3|fT4) niedrig(?=:)", r"\1 high + \2 low"),
+    (r"\bTSH niedrig \+ (fT3|fT4) hoch(?=:)", r"TSH low + \1 high"),
+    (re.escape("Bitte ärztlich einordnen lassen."), "Please have this assessed by a doctor."),
+    (re.escape("Diese Kombination sollte zeitnah ärztlich beurteilt werden."), "This combination should be assessed by a doctor soon."),
+    (re.escape("CK und Troponin T liegen gleichzeitig über dem Referenzbereich."), "CK and Troponin T are both above the reference range."),
+    (re.escape("CK-MB und Troponin T liegen gleichzeitig über dem Referenzbereich."), "CK-MB and Troponin T are both above the reference range."),
+    (re.escape("CK liegt über dem Referenzbereich; Troponin T wurde in diesem Bericht nicht gemessen."), "CK is above the reference range; Troponin T was not measured in this report."),
+    (re.escape("CK liegt über dem Referenzbereich, Troponin T nicht."), "CK is above the reference range, Troponin T is not."),
+    (re.escape("CK kann zum Beispiel nach körperlicher Belastung ansteigen."), "CK can rise after physical exertion, for example."),
+    (re.escape("LDL liegt über und HDL unter dem Referenzbereich."), "LDL is above and HDL below the reference range."),
+    (re.escape("TSH und ein freies Schilddrüsenhormon weichen gleichzeitig vom Referenzbereich ab."), "TSH and a free thyroid hormone are both outside the reference range."),
+    (re.escape("CRP und BSG liegen gleichzeitig über dem Referenzbereich. Beide können bei Entzündungen ansteigen."), "CRP and ESR are both above the reference range. Both can rise with inflammation."),
+    (re.escape("Kreatinin liegt über und eGFR unter dem Referenzbereich. Beide Werte beziehen sich auf die Nierenfunktion."), "Creatinine is above and eGFR below the reference range. Both values relate to kidney function."),
+    (re.escape("Glukose und HbA1c liegen gleichzeitig über dem Referenzbereich. Beide Werte beziehen sich auf den Zuckerstoffwechsel."), "Glucose and HbA1c are both above the reference range. Both values relate to glucose metabolism."),
+    (re.escape("Eisen und Transferrinsättigung liegen gleichzeitig außerhalb des Referenzbereichs."), "Iron and transferrin saturation are both outside the reference range."),
+    (re.escape("Ergebnis weicht vom erwarteten Befund ab."), "The result differs from the expected finding."),
+    # ── The same patterns as stored by earlier versions (full sentences) ──
     # Whole clinical sentences are translated as a unit so they read naturally
     # instead of word-by-word. These must precede the generic fragments below.
     # The temporal-alignment prefix names the report the markers share — it is

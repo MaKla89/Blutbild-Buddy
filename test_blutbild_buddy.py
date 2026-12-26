@@ -784,8 +784,8 @@ class TestAnalyzerIdentityRegressions(unittest.TestCase):
         self.session.commit()
 
         flags = _detect_cross_biomarker_patterns(self.session, self.patient.id)
-        self.assertEqual([flag for flag in flags if "Herzinfarkt" in flag.description], [])
-        self.assertEqual([flag for flag in flags if "Isolierte" in flag.description], [])
+        self.assertEqual([flag for flag in flags if "CK + Troponin T erhöht" in flag.description], [])
+        self.assertEqual([flag for flag in flags if "ohne erhöhtes Troponin T" in flag.description], [])
 
     def test_cross_pattern_allows_one_aligned_series(self):
         from analyzer import _detect_cross_biomarker_patterns
@@ -797,7 +797,7 @@ class TestAnalyzerIdentityRegressions(unittest.TestCase):
         self.session.commit()
 
         flags = _detect_cross_biomarker_patterns(self.session, self.patient.id)
-        self.assertTrue(any("Herzinfarkt" in flag.description for flag in flags))
+        self.assertTrue(any("CK + Troponin T erhöht" in flag.description for flag in flags))
 
     def test_context_does_not_mix_units(self):
         from analyzer import _build_findings_with_context
@@ -836,6 +836,191 @@ class TestAnalyzerIdentityRegressions(unittest.TestCase):
         self.assertNotIn("trend_first", finding)
         self.assertNotIn("trend_last", finding)
         self.assertNotIn("n_measurements", finding)
+
+
+class TestMeasurementSeries(unittest.TestCase):
+    """The measurement date orders a series; column headers only split it when
+    one report holds several different results for the same date."""
+
+    def setUp(self):
+        self.session = _fresh_db(f"series_{self._testMethodName}.db")
+        self.patient = database.get_or_create_patient(self.session, "Series Dates")
+
+    def tearDown(self):
+        self.session.close()
+
+    def _report(self, name, date, rows):
+        """rows: (marker, value, low, high, result_date, label, index)"""
+        report = database.Report(
+            patient_id=self.patient.id, filename=f"{name}.pdf",
+            file_hash=f"{self._testMethodName}_{name}", report_date=date)
+        self.session.add(report)
+        self.session.flush()
+        for marker, value, low, high, rdate, label, index in rows:
+            self.session.add(database.DataPoint(
+                report_id=report.id, canonical_name=marker, original_name=marker,
+                value=value, unit="mg/l", ref_low=low, ref_high=high,
+                is_abnormal=bool((high is not None and value > high)
+                                 or (low is not None and value < low)),
+                result_date=rdate, column_label=label, column_index=index))
+        self.session.commit()
+        return report
+
+    def _categories(self):
+        from analyzer import _analyze_patient
+        return {flag.category for flag in _analyze_patient(self.session, self.patient)}
+
+    def _crp(self, *columns):
+        return [("CRP", value, None, 5.0, rdate, label, index)
+                for value, rdate, label, index in columns]
+
+    def test_trend_survives_every_way_a_date_can_be_printed(self):
+        dates = [datetime(2024, 1, 1), datetime(2024, 6, 1), datetime(2025, 1, 1)]
+        layouts = {
+            "plain": lambda i, d: (None, None, None),
+            "dated_header": lambda i, d: (d, d.strftime("%d.%m.%Y"), 1),
+            "moving_index": lambda i, d: (d, d.strftime("%d.%m.%y"), i + 1),
+            "header_text": lambda i, d: (None, ["Ergebnis", "Wert", "Resultat"][i], 1),
+        }
+        for name, layout in layouts.items():
+            with self.subTest(layout=name):
+                self.session.close()
+                self.session = _fresh_db(f"series_layout_{name}.db")
+                self.patient = database.get_or_create_patient(self.session, "Layout")
+                for i, (date, value) in enumerate(zip(dates, (3.0, 9.0, 20.0))):
+                    self._report(f"r{i}", date, self._crp((value, *layout(i, date))))
+                self.assertLessEqual({"critical_value", "concerning_trend", "value_changed"},
+                                     self._categories())
+
+    def test_cumulative_reports_do_not_break_or_duplicate_the_series(self):
+        from analyzer import _build_findings_with_context, _analyze_patient
+        d1, d2, d3 = datetime(2024, 1, 1), datetime(2024, 6, 1), datetime(2025, 1, 1)
+        self._report("a", d2, self._crp((3.0, d1, "01.01.2024", 1), (9.0, d2, "01.06.2024", 2)))
+        self._report("b", d3, self._crp((9.0, d2, "01.06.2024", 1), (20.0, d3, "01.01.2025", 2)))
+        flags = _analyze_patient(self.session, self.patient)
+        trend = next(f for f in flags if f.category == "concerning_trend")
+        finding = _build_findings_with_context(self.session, [trend])[0]
+        self.assertEqual((finding["n_measurements"], finding["trend_first"],
+                          finding["trend_last"]), (3, 3.0, 20.0))
+
+    def test_lying_and_standing_stay_two_series(self):
+        d1, d2 = datetime(2024, 1, 1), datetime(2025, 1, 1)
+        self._report("a", d1, self._crp((3.0, None, "liegend", 1), (4.0, None, "stehend", 2)))
+        self._report("b", d2, self._crp((3.1, None, "liegend", 1), (4.1, None, "stehend", 2)))
+        self.assertEqual(self._categories(), set())
+
+    def test_conflicting_values_for_one_date_are_not_ordered(self):
+        from measurements import chronological_series
+        d1, d2 = datetime(2024, 1, 1), datetime(2025, 1, 1)
+        self._report("a", d1, self._crp((3.0, None, None, None)))
+        self._report("b", d2, self._crp((8.0, None, None, None)))
+        self._report("c", d2, self._crp((2.0, None, None, None)))
+        self.assertEqual(chronological_series(self.session.query(database.DataPoint).all()), [])
+
+    def test_undated_value_never_replaces_a_dated_one(self):
+        self._report("undated", None, self._crp((90.0, None, None, None)))
+        self._report("dated", datetime(2025, 1, 1), self._crp((1.0, None, None, None)))
+        self.assertEqual(self._categories(), set())
+
+    def _pair(self, name, date, creatinine, egfr, columns=((None, None, 1), (None, None, 1))):
+        return self._report(name, date, [
+            ("Kreatinin", creatinine, 0.7, 1.3, *columns[0]),
+            ("eGFR (CKD-EPI)", egfr, 60.0, None, *columns[1])])
+
+    def _patterns(self):
+        from analyzer import _detect_cross_biomarker_patterns
+        return _detect_cross_biomarker_patterns(self.session, self.patient.id)
+
+    def test_pattern_ignores_column_numbers_of_different_pages(self):
+        self._pair("a", datetime(2025, 1, 1), 2.0, 40.0,
+                   ((None, "Ergebnis", 1), (None, "Wert", 3)))
+        self.assertEqual([f.severity for f in self._patterns()], [3])
+
+    def test_pattern_uses_the_newest_joint_measurement_only(self):
+        self._pair("old", datetime(2024, 1, 1), 2.0, 40.0)
+        self.assertEqual(len(self._patterns()), 1)
+        self._pair("new", datetime(2024, 6, 1), 1.0, 90.0)
+        self.assertEqual(self._patterns(), [])
+
+    def test_newer_single_value_ends_a_pattern(self):
+        self._pair("old", datetime(2024, 1, 1), 2.0, 40.0)
+        self._report("new", datetime(2024, 6, 1),
+                     [("Kreatinin", 1.0, 0.7, 1.3, None, None, None)])
+        self.assertEqual(self._patterns(), [])
+
+    def test_old_pattern_is_information_and_stays_it(self):
+        from analyzer import _apply_llm_ranking
+        self._pair("old", datetime(2015, 1, 1), 2.0, 40.0)
+        self._report("new", datetime(2025, 1, 1), self._crp((1.0, None, None, None)))
+        flags = self._patterns()
+        self.assertEqual([f.severity for f in flags], [1])
+        ranked = _apply_llm_ranking(
+            flags, [{"index": 1, "urgency": "critical", "explanation": "x"}])
+        self.assertEqual(ranked[0].severity, 1)
+
+    def test_low_values_never_match_an_elevation_rule(self):
+        self._report("low", datetime(2025, 1, 1), [
+            ("CK gesamt", 5.0, 30.0, 200.0, None, None, None),
+            ("Troponin T", 0.001, 0.003, 0.014, None, None, None),
+            ("CRP", 0.1, 0.5, 5.0, None, None, None),
+            ("BSG", 0.5, 1.0, 20.0, None, None, None)])
+        self.assertEqual(self._patterns(), [])
+
+    def test_high_egfr_is_not_critical(self):
+        self._report("egfr", datetime(2025, 1, 1),
+                     [("eGFR (CKD-EPI)", 160.0, 60.0, 90.0, None, None, None)])
+        self.assertNotIn("critical_value", self._categories())
+
+    def test_one_sided_range_is_never_printed_with_none(self):
+        from analyzer import _analyze_patient
+        self._report("a", datetime(2024, 1, 1), self._crp((3.0, None, None, None)))
+        self._report("b", datetime(2025, 1, 1), self._crp((9.0, None, None, None)))
+        for flag in _analyze_patient(self.session, self.patient):
+            self.assertNotIn("None", flag.description)
+
+    def _qualitative(self, name, date, text, abnormal):
+        report = self._report(name, date, [])
+        self.session.add(database.DataPoint(
+            report_id=report.id, canonical_name="HBs-Antigen", original_name="HBsAg",
+            value=None, value_raw=text, qualitative_value=text, value_kind="qualitative",
+            reference_raw="negativ", is_abnormal=abnormal))
+        self.session.commit()
+
+    def test_abnormal_qualitative_result_becomes_a_finding(self):
+        from analyzer import analyze_trends
+        self._qualitative("a", datetime(2025, 1, 1), "positiv", True)
+        flags = analyze_trends(self.session)
+        self.assertEqual([f.category for f in flags], ["qualitative_result"])
+        self.assertIn("HBs-Antigen: positiv (01.01.2025) (Referenz: negativ)",
+                      flags[0].description)
+        from translations import translate_description
+        self.assertIn("The result differs from the expected finding.",
+                      translate_description(flags[0].description))
+
+    def test_newer_normal_qualitative_result_clears_the_finding(self):
+        self._qualitative("a", datetime(2024, 1, 1), "positiv", True)
+        self._qualitative("b", datetime(2025, 1, 1), "negativ", False)
+        self.assertEqual(self._categories(), set())
+
+    def test_abort_during_the_last_llm_call_keeps_the_stored_cards(self):
+        import analyzer
+        import llm_client
+        report = self._report("a", datetime(2025, 1, 1), self._crp((50.0, None, None, None)))
+        self.session.add(database.RiskFlag(
+            report_id=report.id, category="critical_value", severity=3,
+            description="stored", explanation="stored explanation"))
+        self.session.commit()
+        state = {"aborted": False}
+
+        def interrupted(*_args, **_kwargs):
+            state["aborted"] = True
+            return []
+
+        with patch.object(llm_client, "assess_risks", interrupted), \
+                patch.object(llm_client, "is_job_aborted", lambda: state["aborted"]):
+            analyzer.refresh_risk_flags(self.session, llm=object(), patient_id=self.patient.id)
+        self.assertEqual([f.explanation for f in self.session.query(database.RiskFlag)],
+                         ["stored explanation"])
 
 
 class TestParseReferenceRange(unittest.TestCase):
@@ -1461,10 +1646,10 @@ class TestDedupDescriptionBelowRange(unittest.TestCase):
         finally:
             session.close()
 
-    def test_multi_column_parallel_series_do_not_create_trend(self):
-        """Parallel result columns are independent measurements, not a
-        chronological series.  With a normal latest column and no safe
-        multi-point series, the analyzer must not invent a trend card."""
+    def test_two_draw_dates_in_one_report_are_one_series(self):
+        """Two result columns with different draw dates are two measurements
+        in time.  The newest (normal) value must be the headline: no critical
+        card, but the large swing back from abnormal stays visible."""
         session = _fresh_db("test_dedup_multicolumn.db")
         try:
             patient = database.get_or_create_patient(session, "MultiColumnPatient")
@@ -1479,16 +1664,14 @@ class TestDedupDescriptionBelowRange(unittest.TestCase):
                     report_id=report.id, canonical_name="Kalium",
                     original_name="Kalium", value=value, unit="mmol/l",
                     ref_low=3.5, ref_high=5.1, is_abnormal=value > 5.1,
-                    result_date=rdate,
+                    result_date=rdate, column_label=rdate.strftime("%d.%m.%Y"),
                 ))
             session.commit()
             from analyzer import analyze_trends
             flags = analyze_trends(session)
-            categories = {f.category for f in flags}
-            self.assertNotIn("critical_value", categories)
-            self.assertNotIn("concerning_trend", categories)
-            k_flags = [f for f in flags if f.description.startswith("Kalium")]
-            self.assertEqual(k_flags, [], [f.description for f in flags])
+            self.assertEqual([f.category for f in flags], ["concerning_trend"])
+            self.assertTrue(flags[0].description.startswith("Kalium: 4.5"),
+                            flags[0].description)
         finally:
             session.close()
 
@@ -2242,43 +2425,43 @@ class TestCrossBiomarkerPatterns(unittest.TestCase):
         """Both CK and Troponin abnormal should trigger cross-biomarker flag."""
         from analyzer import _detect_cross_biomarker_patterns
         pid = self._add_patient_with_markers('CKTroponin', [
-            ('CK gesamt', 500.0, 'U/l', None, None, True),
-            ('Troponin T', 0.2, 'ng/ml', None, None, True),
+            ('CK gesamt', 500.0, 'U/l', None, 200, True),
+            ('Troponin T', 0.2, 'ng/ml', None, 0.014, True),
         ], report_date=datetime(2025, 6, 1))
         flags = _detect_cross_biomarker_patterns(self.session, pid, datetime(2025, 6, 1))
-        cross_flags = [f for f in flags if 'Herzinfarkt' in f.description]
+        cross_flags = [f for f in flags if 'CK + Troponin T erhöht' in f.description]
         self.assertGreater(len(cross_flags), 0)
 
     def test_ck_isolated_elevated(self):
         """Only CK elevated (Troponin normal) should trigger isolated CK flag."""
         from analyzer import _detect_cross_biomarker_patterns
         pid = self._add_patient_with_markers('CKIsolated', [
-            ('CK gesamt', 500.0, 'U/l', None, None, True),
-            ('Troponin T', 0.01, 'ng/ml', None, None, False),
+            ('CK gesamt', 500.0, 'U/l', None, 200, True),
+            ('Troponin T', 0.01, 'ng/ml', None, 0.014, False),
         ], report_date=datetime(2025, 6, 1))
         flags = _detect_cross_biomarker_patterns(self.session, pid, datetime(2025, 6, 1))
-        iso_flags = [f for f in flags if 'Isolierte' in f.description]
+        iso_flags = [f for f in flags if 'ohne erhöhtes Troponin T' in f.description]
         self.assertGreater(len(iso_flags), 0)
 
     def test_missing_marker_skips_required_rule(self):
         """Cross-biomarker rules requiring multiple markers skip if one missing."""
         from analyzer import _detect_cross_biomarker_patterns
         pid = self._add_patient_with_markers('MissingMarker', [
-            ('CK gesamt', 500.0, 'U/l', None, None, True),
+            ('CK gesamt', 500.0, 'U/l', None, 200, True),
         ], report_date=datetime(2025, 6, 1))
         flags = _detect_cross_biomarker_patterns(self.session, pid, datetime(2025, 6, 1))
-        cross_flags = [f for f in flags if 'Herzinfarkt' in f.description]
+        cross_flags = [f for f in flags if 'CK + Troponin T erhöht' in f.description]
         self.assertEqual(len(cross_flags), 0)
 
     def test_severity_upgrade_both_abnormal(self):
         """Both markers abnormal should produce higher severity."""
         from analyzer import _detect_cross_biomarker_patterns
         pid = self._add_patient_with_markers('SeverityUp', [
-            ('CK gesamt', 500.0, 'U/l', None, None, True),
-            ('Troponin T', 0.2, 'ng/ml', None, None, True),
+            ('CK gesamt', 500.0, 'U/l', None, 200, True),
+            ('Troponin T', 0.2, 'ng/ml', None, 0.014, True),
         ], report_date=datetime(2025, 6, 1))
         flags = _detect_cross_biomarker_patterns(self.session, pid, datetime(2025, 6, 1))
-        heart_flags = [f for f in flags if 'Herzinfarkt' in f.description]
+        heart_flags = [f for f in flags if 'CK + Troponin T erhöht' in f.description]
         self.assertGreater(len(heart_flags), 0)
         for f in heart_flags:
             self.assertEqual(f.severity, 3)
@@ -2287,11 +2470,11 @@ class TestCrossBiomarkerPatterns(unittest.TestCase):
         """Only one marker abnormal should produce lower severity."""
         from analyzer import _detect_cross_biomarker_patterns
         pid = self._add_patient_with_markers('SeverityDown', [
-            ('CK gesamt', 500.0, 'U/l', None, None, True),
-            ('Troponin T', 0.01, 'ng/ml', None, None, False),
+            ('CK gesamt', 500.0, 'U/l', None, 200, True),
+            ('Troponin T', 0.01, 'ng/ml', None, 0.014, False),
         ], report_date=datetime(2025, 6, 1))
         flags = _detect_cross_biomarker_patterns(self.session, pid, datetime(2025, 6, 1))
-        iso_flags = [f for f in flags if 'Isolierte' in f.description]
+        iso_flags = [f for f in flags if 'ohne erhöhtes Troponin T' in f.description]
         self.assertGreater(len(iso_flags), 0)
         for f in iso_flags:
             self.assertEqual(f.severity, 1)
@@ -2318,7 +2501,7 @@ class TestCrossBiomarkerPatterns(unittest.TestCase):
             ('HDL-Cholesterin', 25.0, 'mg/dl', 35, 80, True),    # low: 25 < 35
         ], report_date=datetime(2025, 6, 1))
         flags = _detect_cross_biomarker_patterns(self.session, pid, datetime(2025, 6, 1))
-        cardio_flags = [f for f in flags if 'Kardiovaskuläres Risiko' in f.description]
+        cardio_flags = [f for f in flags if 'LDL hoch + HDL niedrig' in f.description]
         self.assertGreater(len(cardio_flags), 0)
 
     def test_ldl_high_hdl_normal_no_cardio(self):
@@ -2329,18 +2512,18 @@ class TestCrossBiomarkerPatterns(unittest.TestCase):
             ('HDL-Cholesterin', 55.0, 'mg/dl', 35, 80, False),   # normal: not < 35
         ], report_date=datetime(2025, 6, 1))
         flags = _detect_cross_biomarker_patterns(self.session, pid, datetime(2025, 6, 1))
-        cardio_flags = [f for f in flags if 'Kardiovaskuläres Risiko' in f.description]
+        cardio_flags = [f for f in flags if 'LDL hoch + HDL niedrig' in f.description]
         self.assertEqual(len(cardio_flags), 0)
 
     def test_report_id_set_on_flags(self):
         """Cross-biomarker flags should have report_id set."""
         from analyzer import _detect_cross_biomarker_patterns
         pid = self._add_patient_with_markers('ReportId', [
-            ('CK gesamt', 500.0, 'U/l', None, None, True),
-            ('Troponin T', 0.2, 'ng/ml', None, None, True),
+            ('CK gesamt', 500.0, 'U/l', None, 200, True),
+            ('Troponin T', 0.2, 'ng/ml', None, 0.014, True),
         ], report_date=datetime(2025, 6, 1))
         flags = _detect_cross_biomarker_patterns(self.session, pid, datetime(2025, 6, 1))
-        cross_flags = [f for f in flags if 'Herzinfarkt' in f.description]
+        cross_flags = [f for f in flags if 'CK + Troponin T erhöht' in f.description]
         self.assertGreater(len(cross_flags), 0)
         for f in cross_flags:
             self.assertIsNotNone(f.report_id)
@@ -2356,7 +2539,7 @@ class TestCrossBiomarkerPatterns(unittest.TestCase):
             ('HbA1c (%)', 7.1, '%', 4.0, 5.7, True),                # high
         ], report_date=datetime(2025, 6, 1))
         flags = _detect_cross_biomarker_patterns(self.session, pid, datetime(2025, 6, 1))
-        dm_flags = [f for f in flags if 'Diabetes-Muster' in f.description]
+        dm_flags = [f for f in flags if 'Glukose + HbA1c erhöht' in f.description]
         self.assertGreater(len(dm_flags), 0)
 
     def test_unit_qualified_variants_stay_distinct(self):
@@ -3092,35 +3275,36 @@ class TestRiskDescriptionTranslation(unittest.TestCase):
             self.assertNotIn(de_word, out)
 
     # ── Task B: cross-biomarker sentences (real analyzer output) ──
+    # English parts that must appear, German words that must be gone.
     _CROSS_CASES = [
         ("risk_ck_troponin", [("CK", 1200), ("Troponin T", 0.5)],
-         ["Concurrent elevation of CK and Troponin T", "Clinical correlation recommended."],
-         ["Gleichzeitige Erhöhung", "Muskelschädigung", "Klinische Korrelation"]),
+         ["CK and Troponin T are both above the reference range.",
+          "should be assessed by a doctor soon."]),
         ("risk_ck_isolated", [("CK", 1200), ("Troponin T", 0.02)],
-         ["Isolated CK elevation with normal Troponin T", "skeletal muscle than a cardiac cause"],
-         ["Isolierte CK-Erhöhung", "skelettmuskuläre", "kardiale Ursache"]),
+         ["CK is above the reference range, Troponin T is not.", "physical exertion"]),
+        ("risk_ck_isolated", [("CK", 1200), ("Troponin T", None)],
+         ["Troponin T was not measured in this report.", "physical exertion"]),
         ("risk_ckmb_troponin", [("CK-MB", 80), ("Troponin T", 0.9)],
-         ["strong indicator of acute myocardial injury", "Immediate clinical assessment recommended."],
-         ["starkes Indiz", "Herzmuskelverletzung", "Sofortige klinische"]),
+         ["CK-MB and Troponin T are both above the reference range."]),
         ("risk_ldl_hdl", [("LDL", 190), ("HDL", 35)],
-         ["significantly increases cardiovascular risk", "pharmacological therapy"],
-         ["kardiovaskuläre Risiko", "Lebensstilmaßnahmen", "medikamentöse Therapie"]),
+         ["LDL is above and HDL below the reference range."]),
         ("risk_tsh_ft", [("TSH", 0.1), ("fT4", 2.5)],
-         ["clinically relevant thyroid dysfunction", "Clinical assessment recommended."],
-         ["Schilddrüsenfunktionsstörung", "klinisch relevante"]),
+         ["TSH and a free thyroid hormone are both outside the reference range."]),
         ("risk_crp_bsg", [("CRP", 80), ("BSG", 60)],
-         ["systemic inflammatory response", "Determine the cause."],
-         ["systemische Entzündungsreaktion", "Ursache abklären"]),
+         ["CRP and ESR are both above the reference range.", "rise with inflammation"]),
         ("risk_crea_egfr", [("Kreatinin", 2.5), ("eGFR", 35)],
-         ["confirm impaired renal function", "Staging and follow-up monitoring recommended."],
-         ["eingeschränkte Nierenfunktion", "Verlaufskontrolle"]),
+         ["Creatinine is above and eGFR below the reference range.", "kidney function"]),
         ("risk_glucose_hba1c", [("Glukose", 250), ("HbA1c", 9.5)],
-         ["confirm impaired glucose regulation or diabetes", "Review therapy adjustment."],
-         ["gestörte Glukoseregulation", "Therapieanpassung"]),
+         ["Glucose and HbA1c are both above the reference range.", "glucose metabolism"]),
         ("risk_iron_tsat", [("Ferritin", 20), ("Transferrinsättigung", 15)],
-         ["may indicate iron deficiency or iron overload", "Clinical interpretation recommended."],
-         ["Eisenmangel", "Eisenüberladung", "Klinische Einordnung"]),
+         ["Iron and transferrin saturation are both outside the reference range."]),
     ]
+    _GERMAN_REST = ("Referenzbereich", "gleichzeitig", "liegen", "liegt", "ärztlich",
+                    "ansteigen", "Werte", "nicht gemessen")
+    # Statements an informational app must not make.
+    _DIAGNOSTIC = ("Infarkt", "Herzmuskelverletzung", "Diabetes", "Therapie", "medikament",
+                   "bestätig", "Überfunktion", "Unterfunktion", "Eisenmangel",
+                   "Entzündungsreaktion", "eingeschränkte Nierenfunktion")
 
     def _cross(self, template, pairs):
         from analyzer import _build_cross_biomarker_description
@@ -3129,13 +3313,35 @@ class TestRiskDescriptionTranslation(unittest.TestCase):
         return _build_cross_biomarker_description(rule, marker_results)
 
     def test_cross_biomarker_sentences(self):
-        for template, pairs, en_subs, de_words in self._CROSS_CASES:
-            with self.subTest(template=template):
+        for template, pairs, en_subs in self._CROSS_CASES:
+            with self.subTest(template=template, pairs=pairs):
                 out = self._translate(self._cross(template, pairs))
                 for en in en_subs:
                     self.assertIn(en, out)
-                for w in de_words:
+                for w in self._GERMAN_REST:
                     self.assertNotIn(w, out)
+
+    def test_cross_rules_never_state_a_diagnosis(self):
+        """Every configured rule, name and sentence, stays informational."""
+        import config
+        from analyzer import _build_cross_biomarker_description
+        for rule in config.RISK_CONFIG["cross_biomarker_rules"]:
+            with self.subTest(rule=rule["id"]):
+                text = _build_cross_biomarker_description(rule, [
+                    {"canonical": m["canonical"], "value": 1.0, "condition": m["condition"]}
+                    for m in rule["markers"]])
+                for word in self._DIAGNOSTIC:
+                    self.assertNotIn(word.lower(), text.lower())
+                english = self._translate(text)
+                for word in ("erhöht", "hoch", "niedrig", "auffällig", "Referenz"):
+                    self.assertNotIn(word, english)
+
+    def test_stored_sentences_of_earlier_versions_still_translate(self):
+        out = self._translate(
+            "⚠️ Test: CK = 1. Gleichzeitige Erhöhung von CK und Troponin T deutet auf "
+            "eine Muskelschädigung mit möglicher Beteiligung des Herzmuskels hin. "
+            "Klinische Korrelation empfohlen.")
+        self.assertIn("Clinical correlation recommended.", out)
 
     def test_cross_not_measured(self):
         de = self._cross("risk_ck_troponin", [("CK", 1200), ("Troponin T", None)])
@@ -8035,7 +8241,7 @@ class TestHealthInsightPipeline(unittest.TestCase):
         self._add_report(p, "trop2025", datetime(2025, 6, 1),
                          [("Troponin T", 0.5, "ng/ml", 0, 0.014, True)])
         flags = _detect_cross_biomarker_patterns(self.session, p.id)
-        cardiac = [f for f in flags if "Herzinfarkt" in f.description]
+        cardiac = [f for f in flags if "CK + Troponin T erhöht" in f.description]
         self.assertEqual(cardiac, [], "Values from different reports must not correlate")
 
     def test_cross_pattern_dates_the_matching_report(self):
@@ -8050,7 +8256,7 @@ class TestHealthInsightPipeline(unittest.TestCase):
                          [("CK gesamt", 700.0, "U/l", 0, 200, True),
                           ("Troponin T", 0.3, "ng/ml", 0, 0.014, True)])
         flags = _detect_cross_biomarker_patterns(self.session, p.id)
-        cardiac = [f for f in flags if "Herzinfarkt" in f.description]
+        cardiac = [f for f in flags if "CK + Troponin T erhöht" in f.description]
         self.assertEqual(len(cardiac), 1, "Only the most recent match is reported")
         self.assertIn("Gemeinsam gemessen am 01.06.2025:", cardiac[0].description)
         self.assertIn("CK gesamt = 700.0 U/l", cardiac[0].description)
@@ -16664,6 +16870,7 @@ if __name__ == "__main__":
     suite.addTests(loader.loadTestsFromTestCase(TestDataIntegrityRegressions))
     suite.addTests(loader.loadTestsFromTestCase(TestQualitativeResultsAndBounds))
     suite.addTests(loader.loadTestsFromTestCase(TestRemediationBaseline))
+    suite.addTests(loader.loadTestsFromTestCase(TestMeasurementSeries))
 
     runner = unittest.TextTestRunner(verbosity=2)
     result = runner.run(suite)

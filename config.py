@@ -801,6 +801,7 @@ CANONICAL_BIOMARKERS = get_canonical_names()  # backward-compatible list
 # Any marker not listed here defaults to "both".
 CRITICAL_DIRECTIONS = {
     "cohb": "high",
+    "egfr": "low",
 }
 
 
@@ -926,27 +927,30 @@ RISK_CONFIG = {
         "ALT (GPT)", "AST (GOT)", "Gamma-GT (GGT)",
         "Natrium", "Kalium",
     ],
+    # A joint pattern older than this (seen from the newest measurement) is
+    # history: it stays visible as information, never as a current warning.
+    "cross_pattern_current_days": 365,
     # Cross-biomarker correlation rules
     "cross_biomarker_rules": [
         {
             "id": "ck_troponin_cardiac",
-            "name": "Herzinfarkt-Muster (CK + Troponin)",
+            "name": "CK + Troponin T erhöht",
             "description_template": "risk_ck_troponin",
             "pattern": "any_high",
             "markers": [
-                {"canonical": "CK gesamt", "condition": "abnormal"},
-                {"canonical": "Troponin T", "condition": "abnormal"},
+                {"canonical": "CK gesamt", "condition": "high"},
+                {"canonical": "Troponin T", "condition": "high"},
             ],
             "severity_modifier": 1,  # upgrade severity
             "category": "cross_biomarker_correlation",
         },
         {
             "id": "ck_troponin_isolated_ck",
-            "name": "Isolierte CK-Erhöhung (nicht-kardial)",
+            "name": "CK erhöht ohne erhöhtes Troponin T",
             "description_template": "risk_ck_isolated",
             "pattern": "any_high",
             "markers": [
-                {"canonical": "CK gesamt", "condition": "abnormal"},
+                {"canonical": "CK gesamt", "condition": "high"},
                 {"canonical": "Troponin T", "condition": "normal_or_missing"},
             ],
             "severity_modifier": -1,  # downgrade severity
@@ -954,19 +958,19 @@ RISK_CONFIG = {
         },
         {
             "id": "ck_mb_troponin_cardiac",
-            "name": "Herzmuskelverletzung (CK-MB + Troponin)",
+            "name": "CK-MB + Troponin T erhöht",
             "description_template": "risk_ckmb_troponin",
             "pattern": "any_high",
             "markers": [
-                {"canonical": "CK-MB", "condition": "abnormal"},
-                {"canonical": "Troponin T", "condition": "abnormal"},
+                {"canonical": "CK-MB", "condition": "high"},
+                {"canonical": "Troponin T", "condition": "high"},
             ],
             "severity_modifier": 1,
             "category": "cross_biomarker_correlation",
         },
         {
             "id": "ldl_hdl_cardio",
-            "name": "Kardiovaskuläres Risiko (LDL hoch + HDL niedrig)",
+            "name": "LDL hoch + HDL niedrig",
             "description_template": "risk_ldl_hdl",
             "pattern": "any_high",
             "markers": [
@@ -978,7 +982,7 @@ RISK_CONFIG = {
         },
         {
             "id": "tsh_ft3_ft4_hyper",
-            "name": "Schilddrüsenüberfunktion (TSH niedrig + fT3/fT4 hoch)",
+            "name": "TSH niedrig + fT3 hoch",
             "description_template": "risk_tsh_ft",
             "pattern": "any_high",
             "markers": [
@@ -990,7 +994,7 @@ RISK_CONFIG = {
         },
         {
             "id": "tsh_ft4_hyper",
-            "name": "Schilddrüsenüberfunktion (TSH niedrig + fT4 hoch)",
+            "name": "TSH niedrig + fT4 hoch",
             "description_template": "risk_tsh_ft",
             "pattern": "any_high",
             "markers": [
@@ -1002,7 +1006,7 @@ RISK_CONFIG = {
         },
         {
             "id": "tsh_ft3_ft4_hypo",
-            "name": "Schilddrüsenunterfunktion (TSH hoch + fT3/fT4 niedrig)",
+            "name": "TSH hoch + fT3 niedrig",
             "description_template": "risk_tsh_ft",
             "pattern": "any_high",
             "markers": [
@@ -1014,7 +1018,7 @@ RISK_CONFIG = {
         },
         {
             "id": "tsh_ft4_hypo",
-            "name": "Schilddrüsenunterfunktion (TSH hoch + fT4 niedrig)",
+            "name": "TSH hoch + fT4 niedrig",
             "description_template": "risk_tsh_ft",
             "pattern": "any_high",
             "markers": [
@@ -1026,19 +1030,19 @@ RISK_CONFIG = {
         },
         {
             "id": "crp_bsg_inflammation",
-            "name": "Entzündungsmarker (CRP + BSG erhöht)",
+            "name": "CRP + BSG erhöht",
             "description_template": "risk_crp_bsg",
             "pattern": "any_high",
             "markers": [
-                {"canonical": "CRP", "condition": "abnormal"},
-                {"canonical": "BSG", "condition": "abnormal"},
+                {"canonical": "CRP", "condition": "high"},
+                {"canonical": "BSG", "condition": "high"},
             ],
             "severity_modifier": 1,
             "category": "cross_biomarker_correlation",
         },
         {
             "id": "creatinine_egfr_renal",
-            "name": "Nierenfunktion (Kreatinin hoch + eGFR niedrig)",
+            "name": "Kreatinin hoch + eGFR niedrig",
             "description_template": "risk_crea_egfr",
             "pattern": "any_high",
             "markers": [
@@ -1050,7 +1054,7 @@ RISK_CONFIG = {
         },
         {
             "id": "glucose_hba1c_diabetes",
-            "name": "Diabetes-Muster (Glukose + HbA1c erhöht)",
+            "name": "Glukose + HbA1c erhöht",
             "description_template": "risk_glucose_hba1c",
             "pattern": "any_high",
             "markers": [
@@ -1062,7 +1066,7 @@ RISK_CONFIG = {
         },
         {
             "id": "iron_transferrin",
-            "name": "Eisenstoffwechsel (Eisen + Transferrinsättigung abnormal)",
+            "name": "Eisen + Transferrinsättigung auffällig",
             "description_template": "risk_iron_tsat",
             "pattern": "any_high",
             "markers": [
