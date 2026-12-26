@@ -1,5 +1,6 @@
 import { useEffect } from 'react'
 import { Navigate, Route, Routes, useLocation } from 'react-router'
+import { TasksProvider, UploadsProvider } from './data'
 import { browserLanguage, LanguageProvider, useWords } from './i18n'
 import { LinkPage, SetupPage, SignInPage } from './pages/entry'
 import { PersonScreens } from './pages/screens'
@@ -42,14 +43,18 @@ function Entry() {
   if (state.kind === 'setup') return <SetupPage />
   if (state.kind === 'signed-out') return <SignInPage />
   return (
+    <TasksProvider>
+    <UploadsProvider>
     <Shell>
       <Routes>
-        <Route path="/p/:personId/:screen" element={<PersonScreens />} />
+        <Route path="/p/:personId/:screen/*" element={<PersonScreens />} />
         <Route path="/settings/*" element={<SettingsPages />} />
         <Route path="/welcome" element={<WelcomePage />} />
         <Route path="*" element={<Home />} />
       </Routes>
     </Shell>
+    </UploadsProvider>
+    </TasksProvider>
   )
 }
 

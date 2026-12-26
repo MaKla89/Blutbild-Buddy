@@ -2,6 +2,7 @@ import { Dialog as BaseDialog } from '@base-ui/react/dialog'
 import {
   type ComponentProps, type ReactNode, type SubmitEvent, useEffect, useId, useRef, useState,
 } from 'react'
+import { Link, type LinkProps } from 'react-router'
 import { useWords } from './i18n'
 
 const LOOKS = {
@@ -20,6 +21,12 @@ export function Button(props: ComponentProps<'button'> & { look?: keyof typeof L
       className={`inline-flex min-h-11 items-center rounded-md text-left disabled:cursor-default disabled:opacity-50 ${LOOKS[look]} ${className}`}
     />
   )
+}
+
+/** Goes to another page, so it is a real link. */
+export function LinkButton(props: LinkProps & { look?: keyof typeof LOOKS }) {
+  const { look = 'link', className = '', ...rest } = props
+  return <Link {...rest} className={`inline-flex min-h-11 items-center rounded-md ${LOOKS[look]} ${className}`} />
 }
 
 type FieldProps = { label: string; help?: string; error?: string; className?: string }

@@ -124,5 +124,5 @@ def all_tasks(me: Admin, db: Db):
     rows = db.execute(select(Task, Account.name).join(Account, Account.id == Task.account_id)
                       .order_by(Task.finished_at.is_not(None), Task.created_at.desc())
                       .limit(RECENT))
-    hidden = {"person_id": None, "report_id": None, "outcome": None}
+    hidden = {"person_id": None, "report_id": None, "outcome": None, "items": None}
     return [tasks.out(task) | hidden | {"account": name} for task, name in rows]

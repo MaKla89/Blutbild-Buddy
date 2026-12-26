@@ -1,0 +1,195 @@
+import { type DragEvent, useRef, useState } from 'react'
+import { useParams } from 'react-router'
+import { isActive, post, type Report } from '../api'
+import { usePerson, useTasks, useUploads } from '../data'
+import { reason, useWords } from '../i18n'
+import { REPORT_FILES } from '../Shell'
+import { Button, LinkButton, Message, Notice, PageTitle, useAction } from '../ui'
+import { ReportPage } from './review'
+
+export function Reports() {
+  const { '*': id } = useParams()
+  const { reports } = usePerson()
+  const report = reports.find((one) => one.id === id)
+  return report ? <ReportPage key={report.id} report={report} /> : <ReportList />
+}
+
+const NOT_NOW = 'bb-skipped'
+const skipped = (): string[] => JSON.parse(sessionStorage.getItem(NOT_NOW) ?? '[]') as string[]
+export function skip(ids: string[]) {
+  sessionStorage.setItem(NOT_NOW, JSON.stringify([...new Set([...skipped(), ...ids])]))
+}
+
+export const reportName = (report: Report, date: (iso: string) => string) =>
+  report.date ? date(report.date) : report.file_name
+
+function ReportList() {
+  const { t, date } = useWords()
+  const { reports, canEdit, to } = usePerson()
+  const [, redraw] = useState(0)
+  const ready = reports.filter((one) => one.state === 'review' && !skipped().includes(one.id))
+  const running = reports.filter((one) => one.task)
+  const next = ready[0]
+  return (
+    <>
+      <PageTitle>{t.nav.reports}</PageTitle>
+      {next && canEdit && (
+        <section className="mt-4.5 flex flex-wrap items-center justify-between gap-x-6 gap-y-3 rounded-lg border border-accent px-5 py-4">
+          <div className="min-w-0 flex-[1_1_300px]">
+            <h2 className="text-[17px] font-semibold break-words">
+              {ready.length === 1 ? t.reports.ready(reportName(next, date)) : t.reports.readyMany(ready.length)}
+            </h2>
+            <p className="text-quiet">
+              {t.reports.found(ready.reduce((sum, one) => sum + one.entries, 0), ready.reduce((sum, one) => sum + one.open, 0))}
+            </p>
+          </div>
+          <div className="flex flex-wrap gap-2.5">
+            <LinkButton look="primary" to={to(`reports/${next.id}`)}>{t.reports.reviewNow}</LinkButton>
+            <Button onClick={() => { skip(ready.map((one) => one.id)); redraw((count) => count + 1) }}>{t.reports.skip}</Button>
+          </div>
+        </section>
+      )}
+      <div className="mt-4.5 flex flex-wrap gap-4">
+        {canEdit && <DropZone />}
+        {running.map((one) => <Progress key={one.id} report={one} />)}
+      </div>
+      <Uploading />
+      {reports.length > 0 ? (
+        <ul className="mt-6 border-t border-edge">
+          {reports.map((one) => (
+            <li key={one.id} className="flex min-h-16 flex-wrap items-center gap-x-6 gap-y-1 border-b border-line py-2">
+              <span className="min-w-0 flex-[2_1_200px] break-words">
+                <span className="font-medium">{reportName(one, date)}</span>
+                <span className="block text-[13px] text-quiet">{one.date ? one.file_name : t.reports.noDate}</span>
+              </span>
+              <span className="min-w-0 flex-[1_1_140px] break-words text-quiet max-sm:hidden">{one.lab}</span>
+              <span className={`flex-[1_1_180px] ${one.state === 'review' ? 'font-semibold' : ''}`}>
+                {t.reports.states[one.task?.state === 'no_model' ? 'no_model' : one.state]}
+                <span className="block text-[13px] font-normal text-quiet">
+                  {one.state === 'done' ? t.reports.saved(one.results)
+                    : one.state === 'review' ? t.reports.open(one.open)
+                    : one.state === 'failed' && one.error ? reason(t, one.error) : ''}
+                </span>
+              </span>
+              <LinkButton to={to(`reports/${one.id}`)} aria-label={`${one.state === 'review' && canEdit ? t.reports.review : t.reports.openIt}: ${reportName(one, date)}`}>
+                {one.state === 'review' && canEdit ? t.reports.review : t.reports.openIt}
+              </LinkButton>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="mt-6 text-quiet">{t.reports.none}</p>
+      )}
+    </>
+  )
+}
+
+function DropZone() {
+  const { t } = useWords()
+  const { person } = usePerson()
+  const { send } = useUploads()
+  const { model } = useTasks()
+  const input = useRef<HTMLInputElement>(null)
+  const [over, setOver] = useState(false)
+  const drag = (inside: boolean) => (event: DragEvent) => {
+    event.preventDefault()
+    setOver(inside)
+  }
+  return (
+    <section
+      onDragOver={drag(true)}
+      onDragLeave={drag(false)}
+      onDrop={(event) => {
+        event.preventDefault()
+        setOver(false)
+        send(person.id, [...event.dataTransfer.files])
+      }}
+      className={`min-w-0 flex-[1_1_320px] rounded-lg border border-dashed px-5 py-4.5 ${over ? 'border-accent bg-surface' : 'border-edge'}`}
+    >
+      <h2 className="font-semibold">{t.reports.drop}</h2>
+      <p className="mt-0.5 max-w-[56ch] text-quiet">{t.reports.dropText}</p>
+      {!model && <p className="mt-1.5 max-w-[56ch] text-[13px]">{t.reports.noModel}</p>}
+      <Button className="mt-3" onClick={() => input.current?.click()}>{t.reports.choose}</Button>
+      <input
+        ref={input}
+        type="file"
+        multiple
+        hidden
+        accept={REPORT_FILES}
+        onChange={(event) => {
+          send(person.id, [...(event.target.files ?? [])])
+          event.target.value = ''
+        }}
+      />
+    </section>
+  )
+}
+
+function Uploading() {
+  const { t, problem } = useWords()
+  const { person, to } = usePerson()
+  const { uploads, forget } = useUploads()
+  const mine = uploads.filter((one) => one.personId === person.id && one.state !== 'done')
+  return (
+    <div role="status" className="grid gap-3">
+      {mine.map((one) => (
+        <Notice key={one.id} className="mt-3 flex flex-wrap items-center justify-between gap-x-6">
+          <p className="min-w-0 break-words">
+            <strong className="font-semibold">{one.name}</strong>{' '}
+            {one.state === 'sending' ? t.reports.sending : <span className="text-bad">{problem(one.error)}</span>}
+          </p>
+          {one.state === 'failed' && (
+            <span className="flex gap-x-5">
+              {one.error?.details.report && <LinkButton to={to(`reports/${one.error.details.report}`)}>{t.reports.openIt}</LinkButton>}
+              <Button look="link" onClick={() => forget(one.id)}>{t.common.close}</Button>
+            </span>
+          )}
+        </Notice>
+      ))}
+    </div>
+  )
+}
+
+/** What the worker does with a report right now. */
+export function Progress(props: { report: Report }) {
+  const { t, dateTime } = useWords()
+  const { base, canEdit, reload } = usePerson()
+  const { tasks, refresh } = useTasks()
+  const { busy, error, run } = useAction()
+  const { report } = props
+  // The list of tasks is newer than the list of reports.
+  const task = tasks.find((one) => one.report_id === report.id && isActive(one)) ?? report.task
+  if (!task) return null
+  const then = async () => void (await Promise.all([refresh(), reload()]))
+  const total = task.total ?? 0
+  return (
+    <section className="min-w-0 flex-[1_1_320px] rounded-lg bg-surface px-5 py-4.5">
+      <h2 className="font-semibold break-words">{t.reports.reading(report.file_name)}</h2>
+      <p role="status" className="mt-0.5 text-quiet">
+        {task.state === 'no_model'
+          ? `${reason(t, task.error ?? 'unreachable')} ${task.next_try_at ? t.tasks.nextTry(dateTime(task.next_try_at)) : ''}`
+          : task.state === 'waiting' ? t.reports.waits
+          : total ? t.reports.page(Math.min(task.done + 1, total), total) : t.reports.preparing}
+      </p>
+      {total > 0 && (
+        <div className="mt-2.5 h-1 overflow-hidden rounded bg-line" aria-hidden="true">
+          <div className="h-full bg-text" style={{ width: `${(task.done / total) * 100}%` }} />
+        </div>
+      )}
+      <Message text={error} />
+      {canEdit && (
+        <div className="mt-1 flex flex-wrap gap-x-5">
+          {task.state === 'no_model' && task.error !== 'not_configured' && (
+            <Button look="link" disabled={busy} onClick={() => run(() => post('/tasks/try').then(then))}>{t.tasks.tryNow}</Button>
+          )}
+          {task.state === 'no_model' && (
+            <Button look="link" disabled={busy} onClick={() => run(() => post(`${base}/reports/${report.id}/by_hand`).then(then))}>{t.reports.byHand}</Button>
+          )}
+          <Button look="link" disabled={busy || task.stop} onClick={() => run(() => post(`${base}/reports/${report.id}/stop`).then(then))}>
+            {task.stop ? t.tasks.stopping : t.tasks.stop}
+          </Button>
+        </div>
+      )}
+    </section>
+  )
+}

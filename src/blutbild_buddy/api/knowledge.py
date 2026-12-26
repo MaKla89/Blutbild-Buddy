@@ -33,6 +33,8 @@ def catalog(request: Request, me: CurrentMe, db: Db):
         "units": [one.id for one in package.units],
         "areas": [{"id": one.id, "name": one.name.model_dump(), "core": one.core}
                   for one in package.areas],
+        "patterns": [{"id": one.id, "name": one.name.model_dump()} for one in package.patterns],
+        "rules": {one.id: one.value for one in package.rules},
     }
 
 

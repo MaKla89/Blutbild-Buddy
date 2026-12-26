@@ -1,0 +1,244 @@
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { NavLink, useParams, useSearchParams } from 'react-router'
+import type { Result } from '../api'
+import type { AreaId } from '../BodyMap'
+import { usePerson } from '../data'
+import { useWords } from '../i18n'
+import { Button, LinkButton, Notice, PageTitle } from '../ui'
+import { isOff, rowKey, series, statusSign, useValues } from '../values'
+import { DataCheck, useCheck } from './check'
+import { Findings } from './findings'
+import { AddResult, CorrectResult } from './result-form'
+import { Trends } from './trends'
+
+const VIEWS = ['', 'trends', 'findings', 'check'] as const
+
+export function Results() {
+  const { t } = useWords()
+  const { to, reports } = usePerson()
+  const { '*': rest = '' } = useParams()
+  const [view = '', id] = rest.split('/')
+  const [search] = useSearchParams()
+  const check = useCheck()
+  const review = reports.filter((one) => one.state === 'review').length
+  const open = Boolean(id || search.get('value') || search.get('add'))
+  return (
+    <>
+      <div className={open ? 'max-lg:hidden' : ''}>
+        <PageTitle>{t.results.title}</PageTitle>
+        <nav aria-label={t.results.views} className="mt-3 flex gap-x-6 overflow-x-auto border-b border-line text-quiet">
+          {VIEWS.map((one) => (
+            <NavLink
+              key={one}
+              end={one === ''}
+              to={to(one ? `results/${one}` : 'results')}
+              className={({ isActive }) =>
+                `flex min-h-11 shrink-0 items-center gap-1.5 ${isActive ? 'font-semibold text-text shadow-[inset_0_-2px_var(--ac)]' : 'hover:text-text'}`
+              }
+            >
+              {t.results.tabs[one || 'all']}
+              {one === 'check' && check.open.length > 0 && (
+                <span className="rounded-full border border-edge px-2 text-[13px] font-normal">{check.open.length}</span>
+              )}
+            </NavLink>
+          ))}
+        </nav>
+        {review > 0 && (
+          <Notice className="mt-4 flex flex-wrap items-center justify-between gap-x-6">
+            <p>{t.results.review(review)}</p>
+            <LinkButton to={to('reports')}>{t.results.toReview}</LinkButton>
+          </Notice>
+        )}
+      </div>
+      {view === 'trends' ? <Trends marker={id ? decodeURIComponent(id) : undefined} />
+        : view === 'findings' ? <Findings id={id} />
+        : view === 'check' ? <DataCheck check={check} />
+        : <AllValues asked={new Set(check.open.flatMap((one) => one.results.slice(0, 1)))} />}
+    </>
+  )
+}
+
+type Filter = 'all' | 'off' | 'unknown' | 'corrected'
+
+function AllValues(props: { asked: Set<string> }) {
+  const { t, day, language, date } = useWords()
+  const { everything, knowledge, canEdit, base } = usePerson()
+  const values = useValues()
+  const [search, setSearch] = useSearchParams()
+  const [query, setQuery] = useState('')
+  const [area, setArea] = useState('')
+  const [filter, setFilter] = useState<Filter>('all')
+  const scroll = useRef<HTMLDivElement>(null)
+  const { results } = everything
+
+  const dates = useMemo(() => [...new Set(results.map((one) => one.date))].sort(), [results])
+  useEffect(() => {
+    // The newest values are on the right.
+    if (scroll.current) scroll.current.scrollLeft = scroll.current.scrollWidth
+  }, [dates.length])
+  const lines = useMemo(() => series(results), [results])
+  const rows = useMemo(() => {
+    const found = new Map<string, Result[]>()
+    for (const one of results) found.set(rowKey(one), [...(found.get(rowKey(one)) ?? []), one])
+    const place = new Map(knowledge.catalog.areas.map((one, index) => [one.id, index]))
+    return [...found].map(([key, all]) => {
+      const marker = knowledge.markers.get(key)
+      const newest = lines.get(key)?.at(-1)
+      return {
+        key, all, newest, area: marker?.area ?? 'other', name: values.name(all[0]!),
+        words: [values.name(all[0]!), ...(marker?.spellings ?? []), ...all.map((one) => one.name)]
+          .join(' ').toLowerCase(),
+        order: place.get(marker?.area ?? 'other') ?? 99,
+      }
+    }).sort((a, b) => a.order - b.order || a.name.localeCompare(b.name, language))
+  }, [results, knowledge, lines, language])
+
+  const fits: Record<Filter, (row: (typeof rows)[number]) => boolean> = {
+    all: () => true,
+    off: (row) => row.newest !== undefined && isOff(row.newest.status),
+    unknown: (row) => row.newest?.status === 'unknown',
+    corrected: (row) => row.all.some((one) => one.corrected || !one.used),
+  }
+  const inArea = rows.filter(
+    (row) => (!area || row.area === area) && row.words.includes(query.trim().toLowerCase()),
+  )
+  const shown = inArea.filter(fits[filter])
+  const chosen = results.find((one) => one.id === search.get('value'))
+  const adding = canEdit && search.get('add') !== null
+  const open = Boolean(chosen) || adding
+  const close = () => setSearch({}, { replace: true, preventScrollReset: true })
+  const pick = (id: string) => {
+    setSearch({ value: id }, { replace: open, preventScrollReset: true })
+    if (!matchMedia('(min-width: 64rem)').matches) scrollTo(0, 0)
+  }
+  const areas = [...new Set(rows.map((row) => row.area))]
+
+  return (
+    <div className="mt-5 flex flex-wrap items-start gap-x-9 gap-y-7">
+      <div className={`min-w-0 flex-[999_1_min(620px,100%)] ${open ? 'max-lg:hidden' : ''}`}>
+        <div className="flex flex-wrap items-center gap-2.5">
+          <input
+            type="search"
+            aria-label={t.results.search}
+            placeholder={t.results.search}
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+            className="field flex-[1_1_200px]"
+          />
+          <select
+            aria-label={t.values.area}
+            value={area}
+            onChange={(event) => setArea(event.target.value)}
+            className="field flex-[1_1_190px] sm:max-w-[240px]"
+          >
+            <option value="">{t.results.allAreas}</option>
+            {areas.map((one) => (
+              <option key={one} value={one}>{t.areas[one as AreaId] ?? t.areaOther}</option>
+            ))}
+          </select>
+          {results.length > 0 && (
+            <a
+              href={`/api${base}/results.xlsx?language=${language}`}
+              download
+              className="inline-flex min-h-11 items-center rounded-md border border-edge px-3.5"
+            >
+              {t.results.excel}
+            </a>
+          )}
+          {canEdit && (
+            <Button onClick={() => { setSearch({ add: '1' }, { replace: open }); scrollTo(0, 0) }}>{t.results.add}</Button>
+          )}
+        </div>
+        <div role="group" aria-label={t.results.show} className="mt-2.5 flex flex-wrap gap-2">
+          {(['all', 'off', 'unknown', 'corrected'] as const).map((one) => (
+            <button
+              key={one}
+              type="button"
+              aria-pressed={filter === one}
+              onClick={() => setFilter(one)}
+              className={`min-h-11 rounded-full border px-3.5 ${filter === one ? 'border-text bg-surface font-semibold' : 'border-line'}`}
+            >
+              {t.results.filters[one]}{' '}
+              <span className="font-normal text-quiet">{inArea.filter(fits[one]).length}</span>
+            </button>
+          ))}
+        </div>
+        {shown.length === 0 ? (
+          <p className="my-6">{results.length ? t.results.noMatch : t.results.empty}</p>
+        ) : (
+          <div
+            ref={scroll}
+            tabIndex={0}
+            role="region"
+            aria-label={t.results.table}
+            className="relative mt-3.5 max-h-[75dvh] overflow-auto outline-offset-2 focus-visible:outline-2 focus-visible:outline-accent"
+          >
+            <table className="w-full border-separate border-spacing-0">
+              <thead>
+                <tr>
+                  <th scope="col" className="sticky top-0 left-0 z-2 min-w-[150px] border-b border-edge bg-bg py-2 pr-2.5 text-left text-[13px] font-medium text-quiet sm:min-w-[220px]">
+                    {t.results.markerAndRange}
+                  </th>
+                  {dates.map((one) => (
+                    <th key={one} scope="col" className="sticky top-0 z-1 border-b border-edge bg-bg px-2.5 py-2 text-right text-[13px] font-medium whitespace-nowrap text-quiet">
+                      {day(one)}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {shown.map((row) => (
+                  <tr key={row.key}>
+                    <th scope="row" className="sticky left-0 z-1 max-w-[42vw] border-b border-line bg-bg py-1.5 pr-2.5 text-left font-medium break-words">
+                      {row.name}
+                      <span className="block text-[13px] font-normal text-quiet">
+                        {[values.range(row.newest?.range ?? null), row.newest?.range && row.newest.unit].filter(Boolean).join(' ')}
+                      </span>
+                    </th>
+                    {dates.map((one) => (
+                      <td key={one} className="border-b border-line p-0 text-right">
+                        {row.all.filter((result) => result.date === one).map((result) => {
+                          const asked = props.asked.has(result.id)
+                          const sign = result.used ? statusSign(result.status) : ''
+                          const marks = [
+                            !result.used && t.results.notUsed, asked && t.results.asked,
+                            result.corrected && t.results.corrected,
+                          ].filter(Boolean)
+                          return (
+                            <button
+                              key={result.id}
+                              type="button"
+                              onClick={() => pick(result.id)}
+                              aria-pressed={result === chosen}
+                              aria-label={`${row.name}, ${date(one)}: ${values.withUnit(result)}, ${[values.status(result), ...marks].join(', ')}`}
+                              className={`min-h-12 w-full rounded px-2.5 whitespace-nowrap tabular-nums hover:bg-surface ${result === chosen ? 'bg-surface shadow-[inset_0_0_0_2px_var(--ac)]' : ''}`}
+                            >
+                              <span className="font-semibold" style={{ color: result.notable ? 'var(--bad)' : 'var(--watch)' }}>{sign}</span>
+                              {asked && <span className="font-semibold text-quiet"> ?</span>}
+                              {result.corrected && <span className="text-quiet"> ✎</span>}{' '}
+                              <span className={result.used ? '' : 'text-quiet line-through'}>{values.value(result)}</span>
+                              {row.newest && result.unit !== row.newest.unit && (
+                                <span className="block text-[12px] text-quiet">{result.unit}</span>
+                              )}
+                            </button>
+                          )
+                        })}
+                      </td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+        {results.length > 0 && <p className="mt-3.5 text-[13px] text-quiet">{t.results.legend}</p>}
+      </div>
+      {open && (
+        <section aria-label={t.results.selected} className="min-w-0 flex-[1_1_340px]">
+          <Button look="link" className="lg:hidden" onClick={close}>{t.results.back}</Button>
+          {adding ? <AddResult key="new" onDone={close} /> : <CorrectResult key={chosen!.id} result={chosen!} onClose={close} />}
+        </section>
+      )}
+    </div>
+  )
+}

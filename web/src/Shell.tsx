@@ -1,7 +1,8 @@
 import { Menu } from '@base-ui/react/menu'
-import { type ReactNode, useEffect } from 'react'
+import { type ReactNode, useEffect, useRef } from 'react'
 import { Link, NavLink, useLocation, useNavigate } from 'react-router'
 import { patch, type Person, post } from './api'
+import { useUploads } from './data'
 import { useWords } from './i18n'
 import { lastPerson, useSignedIn } from './session'
 import { applyTheme, currentTheme } from './theme'
@@ -105,6 +106,7 @@ export function Shell(props: { children: ReactNode }) {
             </svg>
           </button>
           {person && <PersonPicker person={person} />}
+          {person && person.role !== 'view' && <UploadButton person={person} />}
         </div>
       </header>
 
@@ -145,6 +147,44 @@ export function Shell(props: { children: ReactNode }) {
           ))}
         </nav>
       )}
+    </>
+  )
+}
+
+export const REPORT_FILES = 'application/pdf,image/jpeg,image/png,image/webp,.pdf'
+
+function UploadButton(props: { person: Person }) {
+  const { t } = useWords()
+  const { send } = useUploads()
+  const navigate = useNavigate()
+  const input = useRef<HTMLInputElement>(null)
+  return (
+    <>
+      <button
+        type="button"
+        onClick={() => input.current?.click()}
+        aria-label={t.reports.upload}
+        className="inline-flex min-h-11 shrink-0 items-center rounded-md border border-accent px-4 font-medium text-accent max-sm:px-3"
+      >
+        <span className="max-lg:hidden">{t.reports.upload}</span>
+        <span className="max-sm:hidden lg:hidden">{t.reports.uploadShort}</span>
+        <svg width="18" height="18" viewBox="0 0 20 20" aria-hidden="true" className="sm:hidden">
+          <path d="M10 14V4M5.500 8 10 3.500 14.500 8M3.500 17h13" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
+      </button>
+      <input
+        ref={input}
+        type="file"
+        multiple
+        accept={REPORT_FILES}
+        hidden
+        data-testid="upload"
+        onChange={(event) => {
+          send(props.person.id, [...(event.target.files ?? [])])
+          event.target.value = ''
+          navigate(`/p/${props.person.id}/reports`)
+        }}
+      />
     </>
   )
 }

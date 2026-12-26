@@ -1,0 +1,107 @@
+import { type AreaState, type Range, type Result, type Status, type Urgency } from './api'
+import { usePerson } from './data'
+import { useWords } from './i18n'
+
+/** Drawings beside every status, so that nobody has to rely on the colour. */
+const ICONS: Record<AreaState, [color: string, path: string]> = {
+  notable: ['var(--bad)', 'M10 1.5L18.5 10L10 18.5L1.5 10ZM10 6v5M10 13.700v.1'],
+  finding: ['var(--watch)', 'M5 18V2.500M5 3h10.500l-2.500 4 2.500 4H5'],
+  watch: ['var(--watch)', 'M10 2.500L18.500 17H1.500ZM10 8v4M10 14.400v.1'],
+  fine: ['var(--ok)', 'M10 2a8 8 0 1 0 0 16a8 8 0 1 0 0-16M6.500 10.200l2.500 2.400 4.500-5'],
+  nothing_open: ['var(--none)', 'M5 18V2.500M5 3h10.500l-2.500 4 2.500 4H5'],
+  outdated: ['var(--none)', 'M10 2a8 8 0 1 0 0 16a8 8 0 1 0 0-16M10 5.500V10l3 2'],
+  no_data: ['var(--none)', 'M10 2a8 8 0 1 0 0 16a8 8 0 1 0 0-16M6.500 10h7'],
+}
+export const areaColor = (state: AreaState) => ICONS[state][0]
+
+export function StateIcon(props: { state: AreaState; size?: number }) {
+  const [color, path] = ICONS[props.state]
+  const size = props.size ?? 20
+  return (
+    <svg width={size} height={size} viewBox="0 0 20 20" aria-hidden="true" className="shrink-0">
+      <path d={path} fill="none" stroke={color} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  )
+}
+
+export const URGENCY_STATE: Record<Urgency, AreaState> = {
+  act: 'notable', discuss: 'finding', watch: 'watch',
+}
+
+type Judged = Pick<Result, 'status' | 'notable'>
+export const isOff = (status: Status) => ['above', 'below', 'unexpected'].includes(status)
+export const statusColor = (one: Judged) =>
+  one.status === 'unknown' ? 'var(--none)'
+  : !isOff(one.status) ? 'var(--ok)'
+  : one.notable ? 'var(--bad)' : 'var(--watch)'
+/** The sign in front of a value. */
+export const statusSign = (status: Status) =>
+  ({ above: '↑', below: '↓', unexpected: '!', within: '', expected: '', unknown: '' })[status]
+
+export function Dot(props: { one: Judged }) {
+  return (
+    <span
+      aria-hidden="true"
+      className="inline-block size-2 shrink-0 rounded-full"
+      style={{ background: statusColor(props.one) }}
+    />
+  )
+}
+
+const decimals = (text: string) => text.match(/^\D*\d+[.,](\d+)/)?.[1]?.length ?? 0
+
+/** Everything that turns a result into text. */
+export function useValues() {
+  const { t, number, list } = useWords()
+  const { knowledge } = usePerson()
+
+  function value(one: Result): string {
+    if (one.kind === 'number' && one.value !== null) {
+      const places = decimals(one.text)
+      // 1.234 in German is more than one thousand, not three decimals.
+      const exact = Number(one.value.toFixed(places)) === one.value
+      return `${one.sign ? `${one.sign} ` : ''}${number(one.value, exact ? places : 0)}`
+    }
+    if (one.kind === 'titer') return `${one.sign ? `${one.sign} ` : ''}1:${one.titer}`
+    return one.word ? knowledge.word(one.word) : one.text
+  }
+  function range(one: Range | null): string {
+    if (!one) return t.values.noRange
+    if (one.words.length) return t.values.expect(list(one.words.map((word) => knowledge.word(word))))
+    if (one.titer !== null) return t.values.upTo(`1:${one.titer}`)
+    const round = (bound: number) => number(Number(bound.toPrecision(6)))
+    if (one.low !== null && one.high !== null) return t.values.between(round(one.low), round(one.high))
+    if (one.high !== null) return t.values.upTo(round(one.high))
+    return one.low !== null ? t.values.from(round(one.low)) : t.values.noRange
+  }
+  const status = (one: Result) => {
+    if (one.status === 'unknown' && one.reason) return t.values.reasons[one.reason]
+    const words = t.values.status[one.status]
+    return one.notable && isOff(one.status) ? t.values.clearly(words) : words
+  }
+  const withUnit = (one: Result) => [value(one), one.unit].filter(Boolean).join(' ')
+  const name = (one: Result) => knowledge.marker(one.marker_id, one.name)
+  return { value, range, status, withUnit, name }
+}
+
+export const rowKey = (one: Result) => one.marker_id ?? `:${one.name.trim().toLowerCase()}`
+
+const RANK: Record<Status, number> = {
+  within: 0, expected: 0, unknown: 1, above: 2, below: 2, unexpected: 2,
+}
+/** Used results by marker, oldest first. On the same day the worst one is last, as on the server. */
+export function series(results: Result[]): Map<string, Result[]> {
+  const found = new Map<string, Result[]>()
+  for (const one of results) {
+    if (!one.used) continue
+    const key = rowKey(one)
+    found.set(key, [...(found.get(key) ?? []), one])
+  }
+  for (const line of found.values())
+    line.sort(
+      (a, b) =>
+        a.date.localeCompare(b.date) || RANK[a.status] - RANK[b.status] ||
+        Number(a.notable) - Number(b.notable),
+    )
+  return found
+}

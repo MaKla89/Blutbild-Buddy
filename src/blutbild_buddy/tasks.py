@@ -66,6 +66,8 @@ def out(task: Task, person_name: str | None = None) -> dict:
         "person_id": task.person_id, "person": person_name, "report_id": task.report_id,
         "next_try_at": task.next_try_at, "created_at": task.created_at,
         "started_at": task.started_at, "finished_at": task.finished_at,
+        # Which texts are still to be written.
+        "items": task.payload.get("items") if task.kind == "texts" else None,
     }
 
 

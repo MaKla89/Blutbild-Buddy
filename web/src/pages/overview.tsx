@@ -1,0 +1,348 @@
+import { useMemo, useState } from 'react'
+import { useSearchParams } from 'react-router'
+import { type Area, type AreaState, isActive, type Result } from '../api'
+import { type AreaId, BodyMap } from '../BodyMap'
+import { canDraw, Spark, TrendChart } from '../chart'
+import { usePerson, useTasks } from '../data'
+import { useWords } from '../i18n'
+import { Folded, ModelText, useWriting } from '../texts'
+import { Button, LinkButton, Message, PageTitle } from '../ui'
+import { Dot, isOff, series, StateIcon, useValues } from '../values'
+import { FindingCard } from './finding-card'
+
+const GROUPS: [name: 'attention' | 'fine' | 'unclear', states: AreaState[]][] = [
+  ['attention', ['notable', 'finding', 'watch']],
+  ['fine', ['fine']],
+  ['unclear', ['outdated', 'nothing_open', 'no_data']],
+]
+const STATES: AreaState[] = [
+  'notable', 'finding', 'watch', 'fine', 'nothing_open', 'outdated', 'no_data',
+]
+
+export function Overview() {
+  const { t } = useWords()
+  const { person, everything, reports, canEdit, to } = usePerson()
+  const { results, findings } = everything
+  if (results.length || findings.length) return <Filled />
+  const waiting = reports.length > 0
+  return (
+    <div className="flex flex-wrap items-start gap-x-14 gap-y-8">
+      <div className="min-w-0 flex-[1_1_420px]">
+        <PageTitle>{t.overview.emptyTitle(person.name)}</PageTitle>
+        <p className="mt-2.5 max-w-[62ch] text-quiet">
+          {waiting ? t.overview.emptyWaiting : canEdit ? t.overview.empty : t.overview.emptyView}
+        </p>
+        <div className="mt-4 flex flex-wrap gap-x-6">
+          <LinkButton to={to('reports')}>{waiting ? t.overview.toReports : t.overview.firstReport}</LinkButton>
+          {canEdit && (
+            <LinkButton to={to('results?add=1')}>{t.results.add}</LinkButton>
+          )}
+        </div>
+      </div>
+      <div className="min-w-0 flex-[1_1_320px]">
+        <BodyMap areas={new Map()} active={null} />
+      </div>
+    </div>
+  )
+}
+
+function Filled() {
+  const { t, date } = useWords()
+  const { everything, reports, text, texts, to } = usePerson()
+  const { tasks } = useTasks()
+  const [search, setSearch] = useSearchParams()
+  const [pointed, setPointed] = useState<string | null>(null)
+  const [legend, setLegend] = useState(false)
+  const areas = useMemo(() => new Map(everything.areas.map((one) => [one.id, one])), [everything])
+  // "Other" is only worth a line if something is in it.
+  const listed = everything.areas.filter((one) => one.id !== 'other' || one.newest)
+  const sorted = GROUPS.map(([name, states]) => ({
+    name,
+    items: states.flatMap((state) => listed.filter((one) => one.status === state)),
+  }))
+  const chosen = search.get('area')
+  const open = chosen !== null && areas.has(chosen)
+  const selected = areas.get(chosen ?? '') ?? sorted.flatMap((one) => one.items)[0]!
+  const active = pointed ?? selected.id
+  const pick = (id: string) => {
+    setSearch({ area: id }, { replace: open, preventScrollReset: true })
+    if (!matchMedia('(min-width: 72rem)').matches) scrollTo(0, 0)
+  }
+
+  const count = (...states: AreaState[]) => listed.filter((one) => states.includes(one.status)).length
+  const newest = everything.results.reduce((day, one) => (one.date > day ? one.date : day), '')
+  const act = everything.risks.filter((one) => one.urgency === 'act').length
+  const review = reports.filter((one) => one.state === 'review').length
+  const reading = reports.filter((one) => one.task).length
+  const overall = text('overall', '')
+  const missing = texts.missing.length
+  const writing = useWriting()
+  const batch = tasks.find((one) => one.kind === 'texts' && isActive(one) && (one.total ?? 0) > 1)
+
+  const phone = open ? 'max-[72rem]:hidden' : ''
+  return (
+    <>
+      <div className={`flex flex-wrap items-start gap-x-10 gap-y-4 ${phone}`}>
+        <div className="min-w-0 flex-[1_1_min(420px,100%)]">
+          <PageTitle>
+            {t.overview.headline(count('notable'), count('watch', 'finding'), count('fine'))}
+          </PageTitle>
+          <p className="mt-2.5 text-quiet text-balance">
+            {newest && t.overview.latest(date(newest))} {t.overview.notHealth}
+          </p>
+          <div className="flex flex-wrap gap-x-6">
+            <LinkButton to={to('risks')}>{t.overview.risks(everything.risks.length, act)}</LinkButton>
+            {review > 0 && (
+              <LinkButton to={to('reports')}>{t.overview.review(review)}</LinkButton>
+            )}
+            {reading > 0 && (
+              <LinkButton to={to('reports')}>{t.overview.reading(reading)}</LinkButton>
+            )}
+          </div>
+        </div>
+        <section aria-label={t.overview.summary} className="min-w-0 flex-[1_1_min(560px,100%)]">
+          {overall ? (
+            <Folded>
+              <ModelText kind="overall" textKey="" name={t.overview.summary} saved={overall} large />
+            </Folded>
+          ) : (
+            <>
+              <h2 className="font-semibold">{t.overview.summary}</h2>
+              <ModelText kind="overall" textKey="" name={t.overview.summary} saved={undefined} />
+            </>
+          )}
+          {batch ? (
+            <p role="status" className="mt-1 text-[13px] text-quiet">
+              {t.texts.batch(batch.done, batch.total ?? 0)}
+            </p>
+          ) : (
+            writing.canWrite && missing > 1 && (
+              <Button
+                look="link"
+                disabled={writing.busy}
+                onClick={() => writing.write(['interpretation', 'area', 'risk', 'overall'])}
+              >
+                {t.texts.writeAll(missing)}
+              </Button>
+            )
+          )}
+          <Message text={writing.error} />
+        </section>
+      </div>
+
+      <hr className={`mt-6 border-edge ${phone}`} />
+      <div className="mt-7 flex flex-wrap items-start gap-x-10 gap-y-8 max-[72rem]:mt-5">
+        <div className={`flex min-w-0 flex-[1_1_min(620px,100%)] flex-wrap items-start gap-6 ${phone}`}>
+          <div className="min-w-0 flex-[1_1_250px] md:max-w-[400px]">
+            {sorted.map(
+              (group) =>
+                group.items.length > 0 && (
+                  <section key={group.name} className="mb-3.5">
+                    <h2 className="border-b border-line px-3 pb-1.5 text-[13px] font-medium text-quiet">
+                      {t.overview.groups[group.name]}
+                    </h2>
+                    {group.items.map((one) => (
+                      <button
+                        key={one.id}
+                        type="button"
+                        aria-pressed={one.id === selected.id}
+                        onClick={() => pick(one.id)}
+                        onMouseEnter={() => setPointed(one.id)}
+                        onMouseLeave={() => setPointed(null)}
+                        className={`flex min-h-11 w-full items-center gap-3 border-b border-line px-3 py-1.5 text-left hover:bg-surface ${one.id === active ? 'bg-surface' : ''} ${one.id === selected.id ? 'font-semibold' : ''}`}
+                      >
+                        <StateIcon state={one.status} />
+                        <span className="min-w-0 flex-1">{t.areas[one.id as AreaId] ?? t.areaOther}</span>
+                        <span className="text-right text-[13px] font-normal text-quiet">
+                          {t.areaStates[one.status]}
+                        </span>
+                      </button>
+                    ))}
+                  </section>
+                ),
+            )}
+            <button
+              type="button"
+              aria-expanded={legend}
+              onClick={() => setLegend(!legend)}
+              className="min-h-11 px-3 text-[13px] text-quiet underline underline-offset-3"
+            >
+              {t.overview.legend}
+            </button>
+          </div>
+          <div className="min-w-0 flex-[1_1_360px] max-md:order-first">
+            <BodyMap areas={areas} active={active} onPick={pick} onPoint={setPointed} />
+          </div>
+          {legend && (
+            <ul className="grid flex-[1_1_100%] grid-cols-[repeat(auto-fit,minmax(200px,1fr))] gap-x-6 gap-y-3 border-t border-line pt-4 text-[13px]">
+              {STATES.map((state) => (
+                <li key={state} className="flex gap-2.5">
+                  <StateIcon state={state} size={18} />
+                  <span>
+                    <strong className="font-semibold">{t.areaStates[state]}</strong>
+                    <span className="block text-quiet">{t.overview.means[state]}</span>
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+        <section
+          aria-label={t.overview.selected}
+          className={`min-w-0 flex-[1_1_min(420px,100%)] ${open ? '' : 'max-[72rem]:hidden'}`}
+        >
+          <Button
+            look="link"
+            className="mb-1 min-[72rem]:hidden"
+            onClick={() => setSearch({}, { replace: true })}
+          >
+            {t.overview.back}
+          </Button>
+          <AreaDetail key={selected.id} area={selected} />
+        </section>
+      </div>
+    </>
+  )
+}
+
+function AreaDetail(props: { area: Area }) {
+  const { t, date, list } = useWords()
+  const { everything, knowledge, text, to } = usePerson()
+  const values = useValues()
+  const { area } = props
+  const name = t.areas[area.id as AreaId] ?? t.areaOther
+  const lines = useMemo(() => {
+    const order = area.reason === 'core_missing' ? [] : area.markers
+    return [...series(everything.results)]
+      .filter(([id]) => (knowledge.markers.get(id)?.area ?? 'other') === area.id)
+      .sort(([a, one], [b, other]) => {
+        const place = (id: string) => (order.includes(id) ? order.indexOf(id) : 99)
+        return (
+          place(a) - place(b) ||
+          Number(isOff(other.at(-1)!.status)) - Number(isOff(one.at(-1)!.status)) ||
+          values.name(one[0]!).localeCompare(values.name(other[0]!))
+        )
+      })
+  }, [everything, area, knowledge])
+  const [picked, setPicked] = useState<string | null>(null)
+  const [all, setAll] = useState(false)
+  const [marker, line] = lines.find(([id]) => id === picked) ?? lines[0] ?? ['', []]
+  const now = line.at(-1)
+  const findings = everything.findings.filter((one) => one.area === area.id)
+  const shown = all ? lines : lines.slice(0, 8)
+  const fine = lines.filter(([, one]) => ['within', 'expected'].includes(one.at(-1)!.status)).length
+  return (
+    <>
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+        <h2 className="text-2xl leading-tight font-semibold tracking-tight">{name}</h2>
+        <span className="inline-flex items-center gap-1.5 font-medium">
+          <StateIcon state={area.status} size={18} />
+          {t.areaStates[area.status]}
+        </span>
+      </div>
+      <p className="mt-1.5 max-w-[60ch]">
+        {t.overview.reasons[area.reason](list(area.markers.map((id) => knowledge.marker(id))))}
+      </p>
+      {area.newest && (
+        <p className="mt-0.5 text-[13px] text-quiet">
+          {t.overview.basis(fine, lines.length, findings.length, date(area.newest))}
+        </p>
+      )}
+
+      {now && (
+        <div className="mt-4 border-t border-line pt-4">
+          <Current line={line} />
+          {canDraw(line) && <TrendChart key={marker} line={line} name={values.name(now)} height={190} />}
+          <div className="mt-3.5 border-t border-line">
+            {shown.map(([id, one]) => {
+              const last = one.at(-1)!
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  aria-pressed={id === marker}
+                  onClick={() => setPicked(id)}
+                  className={`grid min-h-12 w-full grid-cols-[minmax(0,1fr)_auto_72px] items-center gap-3 border-b border-line px-2.5 py-1.5 text-left hover:bg-surface ${id === marker ? 'bg-surface' : ''}`}
+                >
+                  <span className="min-w-0">
+                    <span className={`block break-words ${id === marker ? 'font-semibold' : ''}`}>
+                      {values.name(last)}
+                    </span>
+                    <span className="flex items-center gap-1.5 text-[13px] text-quiet">
+                      <Dot one={last} />
+                      {values.status(last)}
+                    </span>
+                  </span>
+                  <span className="text-right tabular-nums">
+                    {values.value(last)} <span className="text-[13px] text-quiet">{last.unit}</span>
+                  </span>
+                  <Spark line={one} />
+                </button>
+              )
+            })}
+          </div>
+          <div className="flex flex-wrap gap-x-6">
+            {lines.length > shown.length && (
+              <Button look="link" onClick={() => setAll(true)}>
+                {t.overview.allMarkers(lines.length)}
+              </Button>
+            )}
+            <LinkButton to={to(`results/trends/${encodeURIComponent(marker)}`)}>
+              {t.overview.openTrend}
+            </LinkButton>
+          </div>
+        </div>
+      )}
+
+      {findings.length > 0 && (
+        <section className="mt-5">
+          <h3 className="border-b border-line pb-1.5 font-semibold">{t.findings.title}</h3>
+          {findings.slice(0, 5).map((one) => (
+            <FindingCard key={one.id} finding={one} />
+          ))}
+          <LinkButton to={to('results/findings')}>{t.overview.openFindings}</LinkButton>
+        </section>
+      )}
+
+      {(lines.length > 0 || findings.length > 0) && (
+        <section className="mt-4.5 rounded-lg bg-surface px-4.5 py-4">
+          <h3 className="mb-1.5 font-semibold">{t.texts.summary}</h3>
+          <ModelText kind="area" textKey={area.id} name={name} saved={text('area', area.id)} />
+        </section>
+      )}
+    </>
+  )
+}
+
+/** The newest value in large letters. */
+export function Current(props: { line: Result[] }) {
+  const { date } = useWords()
+  const values = useValues()
+  const now = props.line.at(-1)!
+  return (
+    <div className="flex flex-wrap items-end justify-between gap-x-4 gap-y-1">
+      <div>
+        <div className="font-medium">{values.name(now)}</div>
+        <div className="flex items-baseline gap-2">
+          <span
+            className={`leading-tight font-medium tracking-[-0.04em] ${values.value(now).length > 8 ? 'text-[30px]' : 'text-[44px]'}`}
+          >
+            {values.value(now)}
+          </span>
+          <span className="text-quiet">{now.unit}</span>
+        </div>
+      </div>
+      <div className="pb-1.5 text-right text-[13px] text-quiet">
+        <span className="inline-flex items-center gap-1.5">
+          <Dot one={now} />
+          {values.status(now)}
+        </span>
+        <br />
+        {values.range(now.range)}
+        <br />
+        {date(now.date)}
+      </div>
+    </div>
+  )
+}
+

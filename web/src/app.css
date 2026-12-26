@@ -77,6 +77,17 @@
   font-size: 16px;
 }
 
+/* A piece of the report. It stays light in the dark theme, like the page itself. */
+@utility paper {
+  padding: 12px 14px;
+  border-radius: 4px;
+  background: #fbfaf6;
+  color: #1b1d1f;
+  font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+
 @media (prefers-reduced-motion: reduce) {
   * {
     transition: none !important;

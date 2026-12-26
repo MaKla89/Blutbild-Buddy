@@ -6,7 +6,10 @@ import { Notice, PageTitle } from '../ui'
 import { AboutPage } from './about'
 import { AccountPage } from './account'
 import { ActivityPage, UsersPage } from './admin'
+import { KnowledgePage } from './knowledge'
+import { ModelPage } from './model'
 import { PeoplePage } from './people'
+import { TasksPage } from './tasks'
 
 /** Browsers also count this computer itself as safe, without HTTPS. */
 const encrypted = window.isSecureContext
@@ -30,6 +33,9 @@ export function SettingsPages() {
         {me.is_admin && (
           <Group title={t.settings.administration} note={t.settings.adminOnly}>
             <Item to="users">{t.settings.users}</Item>
+            <Item to="model">{t.settings.model}</Item>
+            <Item to="knowledge">{t.settings.knowledge}</Item>
+            <Item to="tasks">{t.settings.tasks}</Item>
             <Item to="activity">{t.settings.activity}</Item>
           </Group>
         )}
@@ -46,6 +52,9 @@ export function SettingsPages() {
           <Route path="people/:personId?" element={<PeoplePage />} />
           <Route path="about" element={<AboutPage />} />
           {me.is_admin && <Route path="users" element={<UsersPage />} />}
+          {me.is_admin && <Route path="model" element={<ModelPage />} />}
+          {me.is_admin && <Route path="knowledge/:kind?/:entryId?" element={<KnowledgePage />} />}
+          {me.is_admin && <Route path="tasks" element={<TasksPage />} />}
           {me.is_admin && <Route path="activity" element={<ActivityPage />} />}
           <Route index element={<Start />} />
           <Route path="*" element={<Navigate replace to="/settings" />} />

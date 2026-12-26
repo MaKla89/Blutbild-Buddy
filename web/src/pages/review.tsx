@@ -1,0 +1,547 @@
+import { useEffect, useMemo, useState } from 'react'
+import { useNavigate, useSearchParams } from 'react-router'
+import { post, put, remove, type Report } from '../api'
+import { useLoad, usePerson, useTasks } from '../data'
+import { reason, useWords } from '../i18n'
+import { useWriting } from '../texts'
+import {
+  Button, FormDialog, LinkButton, Message, Notice, onSubmit, PageTitle, SelectField,
+  TextField, useAction,
+} from '../ui'
+import { FindingFields, type FindingText } from './findings'
+import { Progress, reportName, skip } from './reports'
+import { FORM, Printed, ResultFields, type ResultText } from './result-form'
+import { today } from './risks'
+
+type Printing = { name?: string; value: string; unit: string; range: string; quote?: string; column?: string }
+type Question = {
+  code: string
+  suggest?: { value: string }
+  usual?: number | string | null
+  unit?: string | null
+  similar?: string[]
+  same?: boolean
+  here?: boolean
+  text?: string
+  other?: [string, string, string] | null
+  header?: string
+  missing?: boolean
+  reversed?: boolean
+  unreadable?: boolean
+  printed?: string
+  confirmed?: boolean
+  saved?: Printing
+}
+type Entry = {
+  id: string
+  page: number
+  kind: 'value' | 'finding'
+  printed: Printing
+  content: (ResultText | FindingText) & { date: string | null }
+  questions: Question[]
+  decision: 'use' | 'skip' | null
+  edited: boolean
+  item_id: string | null
+  by_hand: boolean
+}
+type Detail = Report & {
+  head: { person: string; birth_date: string | null; questions: Question[] } | null
+  empty_pages: number[]
+  items: Entry[]
+}
+
+const isOpen = (one: Entry) => one.questions.length > 0 && one.decision === null
+const openHead = (one: Detail) =>
+  !one.date || (one.head?.questions ?? []).some((q) => q.code !== 'date_missing' && !q.confirmed)
+
+export function ReportPage(props: { report: Report }) {
+  const { t, date, problem } = useWords()
+  const { base, canEdit, to } = usePerson()
+  const { report } = props
+  // The state in the list changes when the background work is done.
+  const { data, error, reload } = useLoad<Detail>(`${base}/reports/${report.id}?v=${report.state}${report.task?.id ?? ''}`)
+  const [seen, setSeen] = useState<Detail | null>(null)
+  if (data && data !== seen) setSeen(data)
+  const shown = data ?? seen
+  return (
+    <>
+      <LinkButton to={to('reports')}>{t.reports.back}</LinkButton>
+      {error ? <p role="alert">{problem(error)}</p>
+        : !shown ? <p className="text-quiet">{t.common.loading}</p>
+        : report.task ? (
+          <>
+            <PageTitle>{t.reports.titleOf(reportName(report, date))}</PageTitle>
+            <div className="mt-5 max-w-[640px]"><Progress report={report} /></div>
+          </>
+        )
+        : shown.state === 'review' && canEdit ? <Review report={shown} reload={reload} />
+        : <Saved report={shown} />}
+    </>
+  )
+}
+
+// Reports that need no review
+
+function Saved(props: { report: Detail }) {
+  const { t, date } = useWords()
+  const { base, canEdit, reports, texts, to } = usePerson()
+  const { report } = props
+  const next = reports.find((one) => one.state === 'review' && one.id !== report.id)
+  const writing = useWriting()
+  const { busy, error, run } = useAction()
+  const { refresh } = useTasks()
+  const { reload } = usePerson()
+  const outdated = texts.missing.length
+  return (
+    <>
+      <PageTitle>{t.reports.titleOf(reportName(report, date))}</PageTitle>
+      <p className="mt-2 text-quiet">
+        {[report.lab, report.date && report.file_name].filter(Boolean).join(', ')}
+      </p>
+      <p className="mt-1">
+        {report.state === 'done' && report.imported_at
+          ? `${t.reports.saved(report.results)}. ${t.reports.importedBy(report.imported_by ?? '', date(report.imported_at))}`
+          : report.state === 'failed' ? `${t.reports.states.failed}. ${report.error ? reason(t, report.error) : ''}`
+          : t.reports.states[report.state]}
+      </p>
+      <div className="mt-2 flex flex-wrap gap-x-6">
+        {report.state === 'done' && <LinkButton to={to('overview')}>{t.reports.toOverview}</LinkButton>}
+        {next && canEdit && <LinkButton to={to(`reports/${next.id}`)}>{t.reports.nextReport}</LinkButton>}
+        {report.state === 'done' && writing.canWrite && outdated > 0 && (
+          <Button look="link" disabled={writing.busy} onClick={() => writing.write(['interpretation', 'area', 'risk', 'overall'])}>
+            {t.texts.writeAll(outdated)}
+          </Button>
+        )}
+      </div>
+      <Message text={writing.error ?? error} />
+      {report.state === 'failed' && canEdit && (
+        <div className="mt-2 flex flex-wrap gap-2.5">
+          <Button look="primary" disabled={busy} onClick={() => run(async () => { await post(`${base}/reports/${report.id}/read`); await Promise.all([refresh(), reload()]) })}>
+            {t.reports.readAgain}
+          </Button>
+          <Button disabled={busy} onClick={() => run(async () => { await post(`${base}/reports/${report.id}/by_hand`); await reload() })}>
+            {t.reports.byHand}
+          </Button>
+        </div>
+      )}
+      <div className="mt-5 flex flex-wrap items-start gap-x-10 gap-y-7">
+        <Pages report={report} />
+        <div className="min-w-0 flex-[1_1_min(400px,100%)]">
+          {report.items.length > 0 && <Entries report={report} selected={null} />}
+          <Manage report={report} />
+        </div>
+      </div>
+    </>
+  )
+}
+
+function Manage(props: { report: Detail }) {
+  const { t, date } = useWords()
+  const { base, canEdit, reload, to } = usePerson()
+  const { refresh, model } = useTasks()
+  const navigate = useNavigate()
+  const [deleting, setDeleting] = useState(false)
+  const { busy, error, run } = useAction()
+  const { report } = props
+  const path = `${base}/reports/${report.id}`
+  return (
+    <section className="mt-6 border-t border-line pt-3">
+      <h2 className="font-semibold">{t.reports.file}</h2>
+      <div className="flex flex-wrap gap-x-6">
+        <a href={`/api${path}/file`} className="inline-flex min-h-11 items-center font-medium text-accent">{t.reports.download}</a>
+        {canEdit && report.state !== 'failed' && (
+          <Button look="link" disabled={busy || !model} title={t.reports.readAgainHelp} onClick={() => run(async () => { await post(`${path}/read`); await Promise.all([refresh(), reload()]) })}>
+            {t.reports.readAgain}
+          </Button>
+        )}
+        {canEdit && <Button look="link" className="text-bad" onClick={() => setDeleting(true)}>{t.reports.delete}</Button>}
+      </div>
+      {canEdit && report.state === 'done' && model && <p className="text-[13px] text-quiet">{t.reports.readAgainHelp}</p>}
+      <Message text={deleting ? null : error} />
+      {deleting && (
+        <FormDialog
+          open
+          danger
+          onClose={() => setDeleting(false)}
+          title={t.reports.deleteTitle(reportName(report, date))}
+          text={t.reports.deleteText(report.results)}
+          button={t.reports.delete}
+          busy={busy}
+          error={error}
+          onSubmit={() => run(async () => { await remove(path); navigate(to('reports'), { replace: true }); await Promise.all([refresh(), reload()]) })}
+        />
+      )}
+    </section>
+  )
+}
+
+/** The pages as pictures. */
+function Pages(props: { report: Detail; page?: number; onPage?: (page: number) => void; className?: string }) {
+  const { t, date } = useWords()
+  const { base } = usePerson()
+  const [search] = useSearchParams()
+  const [own, setOwn] = useState(Number(search.get('page')) || 1)
+  const [large, setLarge] = useState(false)
+  const { report } = props
+  const pages = report.pages ?? 0
+  const page = Math.min(Math.max(props.page ?? own, 1), pages || 1)
+  const go = props.onPage ?? setOwn
+  if (!pages) return null
+  return (
+    <section aria-label={t.review.pages} className={`min-w-0 flex-[1_1_min(520px,100%)] ${props.className ?? ''}`}>
+      <div tabIndex={0} role="region" aria-label={t.review.pageOf(page, pages)} className={`rounded bg-white outline-offset-2 focus-visible:outline-2 focus-visible:outline-accent ${large ? 'max-h-[85dvh] overflow-auto' : ''}`}>
+        <img
+          src={`/api${base}/reports/${report.id}/pages/${page}`}
+          alt={t.review.pageAlt(page, reportName(report, date))}
+          className={`block h-auto rounded ${large ? 'w-[200%] max-w-none' : 'w-full'}`}
+        />
+      </div>
+      <div className="flex flex-wrap items-center justify-between gap-x-5">
+        <span className="text-[13px] text-quiet">{t.review.pageOf(page, pages)}</span>
+        <span className="flex flex-wrap gap-x-5">
+          <Button look="link" aria-pressed={large} onClick={() => setLarge(!large)}>{large ? t.review.smaller : t.review.larger}</Button>
+          {pages > 1 && (
+            <>
+              <Button look="link" disabled={page <= 1} onClick={() => go(page - 1)}>{t.review.pageBefore}</Button>
+              <Button look="link" disabled={page >= pages} onClick={() => go(page + 1)}>{t.review.pageAfter}</Button>
+            </>
+          )}
+        </span>
+      </div>
+      {report.empty_pages.length > 0 && <p className="text-[13px]">{t.review.emptyPages(report.empty_pages)}</p>}
+    </section>
+  )
+}
+
+function useEntryName() {
+  const { knowledge } = usePerson()
+  return (one: Entry) =>
+    'marker_id' in one.content
+      ? knowledge.marker(one.content.marker_id, one.content.name)
+      : (one.content as FindingText).title
+}
+
+function Entries(props: { report: Detail; selected: string | null; onPick?: (id: string) => void }) {
+  const { t } = useWords()
+  const nameOf = useEntryName()
+  const { report, selected, onPick } = props
+  return (
+    <section className="mt-6">
+      <h2 className="border-b border-edge pb-1.5 font-semibold">{t.review.all(report.items.length)}</h2>
+      <ul>
+        {report.items.map((one) => {
+          const open = isOpen(one)
+          const state = open ? t.review.state.open : one.decision === 'skip' ? t.review.state.skip : one.decision === 'use' || report.state === 'done' ? t.review.state.use : t.review.state.fine
+          const content = (
+            <>
+              <span aria-hidden="true" className={`w-4 text-center font-semibold ${open ? 'text-accent' : 'text-quiet'}`}>
+                {open ? '?' : one.decision === 'skip' ? '–' : '✓'}
+              </span>
+              <span className={`min-w-0 flex-1 break-words ${one.decision === 'skip' ? 'text-quiet line-through' : ''}`}>
+                {nameOf(one)}
+                <span className="sr-only">, {state}</span>
+              </span>
+              {'value' in one.content && (
+                <span className="text-right tabular-nums">
+                  {one.content.value} <span className="text-[13px] text-quiet">{one.content.unit}</span>
+                </span>
+              )}
+            </>
+          )
+          const line = 'flex min-h-11 w-full items-center gap-2.5 border-b border-line px-2 py-1 text-left'
+          return (
+            <li key={one.id}>
+              {onPick ? (
+                <button type="button" aria-pressed={one.id === selected} onClick={() => onPick(one.id)} className={`${line} hover:bg-surface ${one.id === selected ? 'bg-surface font-semibold' : ''}`}>
+                  {content}
+                </button>
+              ) : (
+                <div className={line}>{content}</div>
+              )}
+            </li>
+          )
+        })}
+      </ul>
+    </section>
+  )
+}
+
+// The review itself
+
+const HEAD = 'head'
+const NEW = { value: 'new-value', finding: 'new-finding' }
+
+function Review(props: { report: Detail; reload: () => Promise<void> }) {
+  const { t, date } = useWords()
+  const { base, person, reload: reloadPerson, to } = usePerson()
+  const { report } = props
+  const queue = useMemo(
+    () => [...(openHead(report) ? [HEAD] : []), ...report.items.filter(isOpen).map((one) => one.id)],
+    [report],
+  )
+  // The questions from the start keep their numbers while they are answered.
+  const [asked, setAsked] = useState(queue)
+  useEffect(() => {
+    setAsked((before) => [...before, ...queue.filter((one) => !before.includes(one))])
+  }, [queue])
+  const [selected, setSelected] = useState(queue[0] ?? report.items[0]?.id ?? HEAD)
+  const entry = report.items.find((one) => one.id === selected)
+  const [page, setPage] = useState(entry?.page || 1)
+  const { busy, error, run } = useAction()
+  const path = `${base}/reports/${report.id}`
+  const order = [HEAD, ...report.items.map((one) => one.id)]
+
+  function select(id: string) {
+    setSelected(id)
+    const found = report.items.find((one) => one.id === id)
+    if (found?.page) setPage(found.page)
+  }
+  /** After an answer: to the next open question, else stay. */
+  async function answered() {
+    await props.reload()
+    const rest = queue.filter((one) => one !== selected)
+    const after = order.slice(order.indexOf(selected) + 1).find((one) => rest.includes(one)) ?? rest[0]
+    if (after) select(after)
+    else if (selected.startsWith('new')) select(HEAD)
+  }
+  const step = (by: number) => {
+    const list = asked.length ? asked : order
+    const now = list.indexOf(selected)
+    select(list[(now + by + list.length) % list.length] ?? HEAD)
+  }
+  const place = asked.indexOf(selected)
+  const used = report.items.filter((one) => one.decision !== 'skip' && !isOpen(one)).length
+  return (
+    <>
+      <div className="flex flex-wrap items-end justify-between gap-x-8 gap-y-3">
+        <div className="min-w-0 flex-[1_1_360px]">
+          <PageTitle>{queue.length ? t.review.title(queue.length) : report.items.length ? t.review.ready : t.review.byHand}</PageTitle>
+          <p className="mt-2 break-words text-quiet">
+            {t.reports.titleOf(reportName(report, date))}, {t.review.for(person.name)}. {t.review.counts(report.items.length)}
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2.5">
+          <LinkButton look="normal" to={to('reports')} onClick={() => skip([report.id])} title={t.review.kept}>{t.reports.skip}</LinkButton>
+          <Button
+            look="primary"
+            disabled={busy || queue.length > 0 || report.items.length === 0}
+            onClick={() => run(async () => { await post(`${path}/import`); await Promise.all([reloadPerson(), props.reload()]); scrollTo(0, 0) })}
+          >
+            {t.review.finish(used)}
+          </Button>
+        </div>
+      </div>
+      <Message text={error} />
+      <div className="mt-5 flex flex-wrap items-start gap-x-10 gap-y-7">
+        <Pages report={report} page={page} onPage={setPage} className="max-lg:order-last lg:sticky lg:top-4" />
+        <div className="min-w-0 flex-[1_1_min(400px,100%)]">
+          <div className="flex items-center justify-between gap-3">
+            <span className="text-quiet" role="status">
+              {place >= 0 ? t.review.question(place + 1, asked.length) : selected.startsWith('new') ? t.review.adding : t.review.noQuestion}
+            </span>
+            {asked.length > 1 && (
+              <span className="flex gap-x-5">
+                <Button look="link" onClick={() => step(-1)}>{t.review.before}</Button>
+                <Button look="link" onClick={() => step(1)}>{t.review.after}</Button>
+              </span>
+            )}
+          </div>
+          {selected === HEAD ? <Head key={HEAD} report={report} path={path} onDone={answered} />
+            : entry ? <EntryPanel key={`${entry.id}${entry.decision}`} entry={entry} report={report} path={path} onDone={answered} onKept={props.reload} />
+            : <NewEntry key={selected} kind={selected === NEW.finding ? 'finding' : 'value'} page={page} path={path} onDone={props.reload} />}
+          <div className="mt-5 flex flex-wrap gap-x-6">
+            <Button look="link" onClick={() => setSelected(NEW.value)}>{t.review.addValue}</Button>
+            <Button look="link" onClick={() => setSelected(NEW.finding)}>{t.review.addFinding}</Button>
+            <Button look="link" onClick={() => setSelected(HEAD)}>{t.review.dateAndLab}</Button>
+          </div>
+          {report.items.length > 0 && <Entries report={report} selected={selected} onPick={select} />}
+          <Manage report={report} />
+        </div>
+      </div>
+    </>
+  )
+}
+
+const TITLE = 'mt-1 text-2xl leading-tight font-semibold tracking-tight break-words'
+
+function Head(props: { report: Detail; path: string; onDone: () => Promise<void> }) {
+  const { t, date } = useWords()
+  const { person } = usePerson()
+  const { report } = props
+  const [day, setDay] = useState(report.date ?? '')
+  const [source, setSource] = useState(report.date_source)
+  const [lab, setLab] = useState(report.lab)
+  const { busy, error, run } = useAction()
+  const doubts = (report.head?.questions ?? []).filter((one) => one.code !== 'date_missing' && !one.confirmed)
+  return (
+    <>
+      <h2 className={TITLE}>{doubts.length ? t.review.whose(person.name) : t.review.dateAndLab}</h2>
+      {doubts.map((one) => (
+        <p key={one.code} className="mt-1.5 max-w-[60ch]">
+          {one.code === 'name_differs' ? t.review.nameDiffers(one.printed ?? '') : t.review.birthDiffers(one.printed ? date(one.printed) : '')}
+        </p>
+      ))}
+      {doubts.length > 0 && <p className="mt-1.5 max-w-[60ch] text-[13px] text-quiet">{t.review.wrongPerson}</p>}
+      {!report.date && <p className="mt-1.5 max-w-[60ch]">{t.review.noDate}</p>}
+      <form
+        className={FORM}
+        onSubmit={onSubmit(async () => {
+          if (await run(() => put(props.path, { date: day, date_source: source, lab, confirmed: true }))) await props.onDone()
+        })}
+      >
+        <TextField label={t.values.date} type="date" required max={today()} value={day} onChange={(event) => setDay(event.target.value)} />
+        <SelectField label={t.review.dateIs} value={source} onPick={setSource} options={[['sample', t.review.sampleDay], ['report', t.review.reportDay]]} />
+        <TextField className="col-span-full" label={t.review.lab} maxLength={120} value={lab} onChange={(event) => setLab(event.target.value)} />
+        <div className="col-span-full grid justify-items-start gap-3">
+          <Message text={error} />
+          <Button type="submit" look="primary" disabled={busy}>{doubts.length ? t.review.belongs(person.name) : t.common.save}</Button>
+        </div>
+      </form>
+    </>
+  )
+}
+
+function useQuestionText() {
+  const { t, number } = useWords()
+  const { knowledge } = usePerson()
+  return (one: Question, entry: Entry): string => {
+    const words = t.review.questions
+    const usual = typeof one.usual === 'number' ? `${number(one.usual)} ${one.unit ?? ''}`.trim() : ''
+    const pair = (text: string | undefined, unit: string | null | undefined) => [text, unit].filter(Boolean).join(' ')
+    switch (one.code) {
+      case 'decimal_point': return usual ? words.decimal(entry.printed.value, usual) : words.decimalNew
+      case 'readings_differ': return one.other ? words.readings(one.other.filter(Boolean).join(', ')) : words.readingsOnce
+      case 'unit_unknown': return one.missing ? words.unitMissing(String(one.usual ?? '')) : words.unitUnknown
+      case 'unit_unusual': return words.unitUnusual(String(one.usual ?? ''))
+      case 'range_odd': return one.same ? words.rangeSame : one.reversed ? words.rangeReversed : words.rangeOdd
+      case 'words': return words.words
+      case 'columns': return words.columns(one.header ?? '')
+      case 'hard_to_read': return one.unreadable ? words.unreadable : words.hard
+      case 'duplicate': return one.here ? words.twiceHere(pair(one.text, one.unit)) : one.same ? words.duplicateSame : words.duplicateOther(pair(one.text, one.unit))
+      case 'differs_from_saved': return words.differs(pair(one.saved?.value, one.saved?.unit), one.saved?.range ?? '')
+      case 'marker_unknown': return words.marker_unknown(knowledge.marker(null, entry.printed.name))
+      default: return words[one.code as 'not_in_text'] ?? one.code
+    }
+  }
+}
+
+function EntryPanel(props: { entry: Entry; report: Detail; path: string; onDone: () => Promise<void>; onKept: () => Promise<void> }) {
+  const { t } = useWords()
+  const { knowledge } = usePerson()
+  const { entry, report } = props
+  const nameOf = useEntryName()
+  const explain = useQuestionText()
+  const [content, setContent] = useState(entry.content)
+  const { busy, error, run } = useAction()
+  const path = `${props.path}/entries/${entry.id}`
+  const suggestion = entry.questions.find((one) => one.suggest)?.suggest
+  const similar = entry.questions.flatMap((one) => one.similar ?? []).filter((id) => knowledge.markers.has(id))
+  const changed = JSON.stringify(content) !== JSON.stringify(entry.content)
+  const decide = async (decision: Entry['decision'], now = content) => {
+    const body = { decision, [entry.kind]: decision === 'use' ? now : null }
+    if (await run(() => put(path, body))) await (decision ? props.onDone() : props.onKept())
+  }
+  const isValue = entry.kind === 'value'
+  const showDate = Boolean(content.date) || entry.questions.some((one) => one.code === 'columns')
+  return (
+    <>
+      <h2 className={TITLE}>{nameOf(entry)}</h2>
+      {entry.decision && (
+        <p className="mt-1.5 font-medium">{entry.decision === 'use' ? t.review.willBeSaved : t.review.leftOut}</p>
+      )}
+      {entry.questions.length ? (
+        <ul className="mt-1.5 grid max-w-[60ch] gap-1.5">
+          {entry.questions.map((one) => <li key={one.code}>{explain(one, entry)}</li>)}
+        </ul>
+      ) : (
+        !entry.by_hand && <p className="mt-1.5 text-quiet">{t.review.noDoubt}</p>
+      )}
+      {!entry.by_hand && (
+        <div className="mt-3.5">
+          {isValue ? <Printed text={entry.printed} /> : <blockquote className="paper whitespace-pre-line">{entry.printed.quote}</blockquote>}
+        </div>
+      )}
+      {suggestion && entry.decision === null && 'value' in content && content.value !== suggestion.value && (
+        <Notice className="mt-3.5 flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5">
+          <span>
+            <span className="block text-[13px] text-quiet">{t.review.suggestion}</span>
+            <strong className="font-semibold">{[suggestion.value, content.unit].filter(Boolean).join(' ')}</strong>
+          </span>
+          <Button look="link" onClick={() => setContent({ ...content, value: suggestion.value })}>{t.review.editFirst}</Button>
+        </Notice>
+      )}
+      {similar.length > 0 && 'marker_id' in content && !content.marker_id && (
+        <div className="mt-3.5 flex flex-wrap items-center gap-2">
+          <span className="text-[13px] text-quiet">{t.review.similar}</span>
+          {similar.map((id) => (
+            <Button key={id} onClick={() => setContent({ ...content, marker_id: id, name: knowledge.marker(id) })}>{knowledge.marker(id)}</Button>
+          ))}
+        </div>
+      )}
+      <form className={FORM} onSubmit={onSubmit(() => decide('use'))}>
+        {'value' in content
+          ? <ResultFields text={content} onChange={(one) => setContent({ ...content, ...one })} />
+          : <FindingFields text={content as FindingText} onChange={(one) => setContent({ ...content, ...one })} withQuote />}
+        {(showDate || !isValue) && (
+          <TextField className="col-span-full" label={t.review.ownDay} help={t.review.ownDayHelp} type="date" max={today()} value={content.date ?? ''} onChange={(event) => setContent({ ...content, date: event.target.value || null })} />
+        )}
+        <div className="col-span-full grid gap-3">
+          <Message text={error} />
+          <div className="flex flex-wrap items-center gap-2.5">
+            {suggestion && !changed && entry.decision === null && 'value' in content && content.value !== suggestion.value ? (
+              <>
+                <Button look="primary" disabled={busy} onClick={() => decide('use', { ...content, value: suggestion.value })}>{t.review.useSuggestion}</Button>
+                <Button type="submit" disabled={busy}>{t.review.asRead}</Button>
+              </>
+            ) : (
+              <Button type="submit" look="primary" disabled={busy}>
+                {changed ? t.review.saveCorrection : isValue ? t.review.asRead : t.review.confirmFinding}
+              </Button>
+            )}
+            {entry.decision !== 'skip' && <Button disabled={busy} onClick={() => decide('skip')}>{t.review.dont}</Button>}
+            {entry.decision && entry.questions.length > 0 && (
+              <Button look="link" disabled={busy} onClick={() => decide(null)}>{t.review.takeBack}</Button>
+            )}
+            {entry.by_hand && !entry.item_id && (
+              <Button look="danger" disabled={busy} onClick={async () => { if (await run(() => remove(path))) await props.onDone() }}>{t.common.remove}</Button>
+            )}
+          </div>
+          {!report.date && <p className="text-[13px] text-quiet">{t.review.dateFirst}</p>}
+        </div>
+      </form>
+    </>
+  )
+}
+
+function NewEntry(props: { kind: 'value' | 'finding'; page: number; path: string; onDone: () => Promise<void> }) {
+  const { t } = useWords()
+  const empty = { marker_id: null, name: '', value: '', unit: '', range: '', note: '' }
+  const [value, setValue] = useState<ResultText>(empty)
+  const [finding, setFinding] = useState<FindingText>({ title: '', quote: '', area: 'other', follow_up: 'none', due: null, note: '' })
+  const [saved, setSaved] = useState(false)
+  const { busy, error, run } = useAction()
+  const isValue = props.kind === 'value'
+  const send = async () => {
+    setSaved(false)
+    const ok = await run(() => post(`${props.path}/entries`, { page: props.page, [props.kind]: isValue ? value : finding }))
+    if (!ok) return
+    setValue(empty)
+    setFinding({ ...finding, title: '', quote: '' })
+    setSaved(true)
+    await props.onDone()
+  }
+  return (
+    <>
+      <h2 className={TITLE}>{isValue ? t.review.addValue : t.review.addFinding}</h2>
+      <p className="mt-1.5 text-quiet">{t.review.addText}</p>
+      <form className={FORM} onSubmit={onSubmit(send)}>
+        {isValue ? <ResultFields text={value} onChange={(one) => { setValue(one); setSaved(false) }} /> : <FindingFields text={finding} onChange={setFinding} withQuote />}
+        <div className="col-span-full grid justify-items-start gap-3">
+          <Message text={error} />
+          <Message good text={saved ? t.results.added : null} />
+          <Button type="submit" look="primary" disabled={busy}>{t.review.add}</Button>
+        </div>
+      </form>
+    </>
+  )
+}
