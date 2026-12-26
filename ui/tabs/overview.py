@@ -14,6 +14,7 @@ import pandas as pd
 import plotly.express as px
 import streamlit as st
 
+from measurements import format_reference_range
 from translations import t
 from ui import queries
 from ui.helpers import (
@@ -95,10 +96,9 @@ def render_overview_tab(session, patient, patient_reports, min_date, max_date, t
                         f"{dp.value} {dp.unit or ''}" if dp.value is not None
                         else (dp.value_raw or dp.qualitative_value or "—")
                     )
-                    if dp.ref_low is not None and dp.ref_high is not None:
-                        reference_text = f"{dp.ref_low}–{dp.ref_high}"
-                    else:
-                        reference_text = dp.reference_raw or "—"
+                    reference_text = (
+                        format_reference_range(dp.ref_low, dp.ref_high)
+                        or dp.reference_raw or "—")
                     rows.append({
                         c_marker: f"{direction} {dp.canonical_name}",
                         c_value: value_text,

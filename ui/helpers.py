@@ -24,6 +24,7 @@ from database import (
     get_active_llm_jobs, add_pending_upload, get_session, measurement_date,
 )
 from llm_jobs import submit_job
+from measurements import prompt_row, usable_measurement
 from pdf_processor import file_hash
 from translations import t
 
@@ -569,7 +570,7 @@ def _collect_historical_data(session, patient_id, cutoff):
       - each biomarker is capped at the N most recent historical values.
 
     Returns the same tuple format as the recent data:
-    (report_date, canonical_name, value, unit, ref_low, ref_high, is_abnormal)
+    see ``measurements.prompt_row``.
     """
     measured = measurement_date()
     chronic = {
@@ -578,10 +579,8 @@ def _collect_historical_data(session, patient_id, cutoff):
         .join(Report)
         .filter(
             Report.patient_id == patient_id,
-            DataPoint.value.isnot(None),
+            usable_measurement(),
             DataPoint.is_abnormal == True,  # noqa: E712
-            DataPoint.is_disabled == False,  # noqa: E712
-            DataPoint.needs_review == False,  # noqa: E712
             measured >= cutoff,
         )
         .distinct()
@@ -595,10 +594,8 @@ def _collect_historical_data(session, patient_id, cutoff):
         .join(Report)
         .filter(
             Report.patient_id == patient_id,
-            DataPoint.value.isnot(None),
+            usable_measurement(),
             DataPoint.is_abnormal == True,  # noqa: E712
-            DataPoint.is_disabled == False,  # noqa: E712
-            DataPoint.needs_review == False,  # noqa: E712
             measured < cutoff,
         )
         .order_by(measured.desc())
@@ -612,7 +609,7 @@ def _collect_historical_data(session, patient_id, cutoff):
             continue
         bucket = per_biomarker.setdefault(key, [])
         if len(bucket) < _HISTORICAL_MAX_POINTS_PER_BIOMARKER:
-            bucket.append((rd, dp.canonical_name, dp.value, dp.unit, dp.ref_low, dp.ref_high, dp.is_abnormal))
+            bucket.append(prompt_row(dp, rd))
 
     # Flatten, oldest first, for readability in the prompt.
     result = []

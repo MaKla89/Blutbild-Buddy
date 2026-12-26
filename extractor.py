@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session as SASession
 
 from config import (
     REPORTS_DIR, resolve_canonical, get_default_ref_range,
+    marker_fits_specimen, specimen_marker_name, specimen_of,
     sanitize_unit, canonicalize_unit, unit_known_for_marker,
     resolve_unit_qualified_variant, STRUCTURAL_REVIEW_REASONS,
     _norm_unit, _convert_ref_range,
@@ -916,6 +917,10 @@ def _apply_global_normalization(
         new_canon = resolve_unit_qualified_variant(new_canon, dp.unit, registry=registry)
         if new_canon == dp.canonical_name:
             continue
+        if not marker_fits_specimen(
+                new_canon, specimen_of(dp.canonical_name) or specimen_of(dp.original_name),
+                registry):
+            continue
         old_canon = dp.canonical_name
         partner_rows = partners.get(dp.id, [])
         for row in (dp, *partner_rows):
@@ -1356,7 +1361,9 @@ def process_new_pdfs(session: SASession, progress_callback=None, dpi: int | None
                     unit = sanitize_unit(entry.unit)
                     # Deterministic registry resolution only — the LLM name mapping
                     # happens once for ALL reports in Phase 2, not once per PDF.
-                    canonical = _normalize_name(entry.name, unit, [], canonical_names, registry=registry)
+                    canonical = (
+                        specimen_marker_name(entry.name, entry.specimen, registry)
+                        or _normalize_name(entry.name, unit, [], canonical_names, registry=registry))
                     # Snap the unit to the marker's own registry spelling when the
                     # rewrite is value-preserving (case drift 'ML/MIN' → 'ml/min',
                     # notation variant 'Tsd/µl' → '10³/µl', 'ng/l' → 'pg/ml'). This
@@ -1509,7 +1516,8 @@ def process_new_pdfs(session: SASession, progress_callback=None, dpi: int | None
                     # variants. The cleaned unit also collapses 'ml/min' vs 'ml/ min'
                     # into one pending entry.
                     key = (entry.name.strip().lower(), unit or "")
-                    if key not in pending_entries:
+                    if key not in pending_entries and specimen_marker_name(
+                            entry.name, entry.specimen, registry) is None:
                         pending_entries[key] = {"name": entry.name, "unit": unit}
 
                 # Flush so every DataPoint on this page has a real id BEFORE the

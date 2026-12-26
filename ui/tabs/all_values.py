@@ -24,8 +24,9 @@ def _build_xlsx_bytes(df_pivot: pd.DataFrame, date_list: list, marker_col_label:
     """Build the styled XLSX workbook for the all-values matrix.
 
     ``cell_meta`` maps ``(row_offset, date_label)`` to
-    ``(ref_low, ref_high, is_disabled)`` for the exact measurement in that
-    cell. Reference bounds therefore never get borrowed from another date or
+    ``(ref_low, ref_high, is_disabled, is_abnormal_text)`` for the exact
+    measurement in that cell; the last one marks an abnormal result without a
+    number. Reference bounds therefore never get borrowed from another date or
     from a duplicate measurement in the same cell.
     """
     wb = Workbook()
@@ -48,9 +49,10 @@ def _build_xlsx_bytes(df_pivot: pd.DataFrame, date_list: list, marker_col_label:
         ref_low = row_data.get(ref_min_label)
         ref_high = row_data.get(ref_max_label)
 
-        ws.cell(row=row_idx, column=1, value=marker_value).alignment = Alignment(
-            horizontal="left", vertical="center"
-        )
+        marker_cell = ws.cell(row=row_idx, column=1, value=marker_value)
+        # Text read from a report must never become a formula.
+        marker_cell.data_type = "s"
+        marker_cell.alignment = Alignment(horizontal="left", vertical="center")
         ws.cell(row=row_idx, column=2,
                 value=ref_low if ref_low is not None else "").alignment = white_font_alignment
         ws.cell(row=row_idx, column=3,
@@ -59,13 +61,18 @@ def _build_xlsx_bytes(df_pivot: pd.DataFrame, date_list: list, marker_col_label:
         for col_idx, date_str in enumerate(date_list, 4):
             val = row_data.get(date_str, "—")
             cell = ws.cell(row=row_idx, column=col_idx, value=val)
+            if isinstance(val, str):
+                cell.data_type = "s"
             cell.alignment = white_font_alignment
             meta = cell_meta.get((row_offset, date_str))
             if val == "—" or meta is None:
                 continue
-            cell_ref_low, cell_ref_high, is_disabled = meta
+            cell_ref_low, cell_ref_high, is_disabled, is_abnormal_text = meta
             if is_disabled:
                 cell.fill = yellow_fill
+                continue
+            if is_abnormal_text:
+                cell.fill = dark_red_fill
                 continue
             try:
                 num_val = float(val)
@@ -95,7 +102,8 @@ def render_all_values_tab(session, patient, patient_reports):
         # Disabled measurements remain visible with a yellow highlight. The
         # query keys every value by its DataPoint id, so duplicate readings in
         # one report series remain separate rather than overwriting each other.
-        all_entries = queries.biomarkers(patient.id, include_disabled=True)
+        all_entries = queries.biomarkers(
+            patient.id, include_disabled=True, numeric_only=False)
         lookup, disabled_lookup, ref_lookup, columns, col_labels = (
             queries.measurement_matrix(patient.id)
         )
@@ -121,7 +129,8 @@ def render_all_values_tab(session, patient, patient_reports):
                     keys.sort(key=lambda key: key[3])
 
             pivot_rows = []
-            # (row offset, date label) -> (own ref low, own ref high, disabled)
+            # (row offset, date label) -> (own ref low, own ref high, disabled,
+            # abnormal text result)
             cell_meta: dict[tuple[int, str], tuple] = {}
             used_labels: set[str] = set()
             for cname, unit in all_entries:
@@ -156,6 +165,7 @@ def render_all_values_tab(session, patient, patient_reports):
                         row_refs.add((low, high))
                         cell_meta[(row_offset, col_label)] = (
                             low, high, bool(disabled_lookup[key]),
+                            getattr(lookup[key], "is_abnormal", False),
                         )
 
                     # A single range can be shown in the two summary columns.
@@ -186,11 +196,17 @@ def render_all_values_tab(session, patient, patient_reports):
                     meta = cell_meta.get((row_offset, col))
                     if meta is None:
                         continue
-                    ref_low, ref_high, is_disabled = meta
+                    ref_low, ref_high, is_disabled, is_abnormal_text = meta
                     if is_disabled:
                         styles[col] = (
                             "text-align: center; background-color: #f1c40f; "
                             "color: #1a1a1a"
+                        )
+                        continue
+                    if is_abnormal_text:
+                        styles[col] = (
+                            "text-align: center; background-color: #c0392b; "
+                            "color: #ffffff"
                         )
                         continue
                     try:

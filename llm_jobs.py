@@ -54,6 +54,10 @@ from llm_client import (
 )
 from analyzer import refresh_risk_flags, refresh_patient_risk_flags
 from extractor import process_new_pdfs, _parse_reference_range
+from measurements import (
+    format_reference_range, prompt_reference, prompt_row, result_text,
+    usable_measurement,
+)
 from schemas import (
     ExtractedPage, TableColumn, BiomarkerEntry, parse_measurement_result,
     reference_bounds_error,
@@ -407,18 +411,13 @@ def _gather_summary_data(session, patient):
         .join(Report)
         .filter(
             Report.patient_id == patient.id,
-            DataPoint.value.isnot(None),
-            DataPoint.is_disabled == False,  # noqa: E712
-            DataPoint.needs_review == False,  # noqa: E712
+            usable_measurement(),
             measured >= cutoff,
         )
         .order_by(measured)
         .all()
     )
-    recent_data = [
-        (rd, dp.canonical_name, dp.value, dp.unit, dp.ref_low, dp.ref_high, dp.is_abnormal)
-        for dp, rd in recent_dps
-    ]
+    recent_data = [prompt_row(dp, rd) for dp, rd in recent_dps]
 
     from ui.helpers import _collect_historical_data
     historical_data = _collect_historical_data(session, patient.id, cutoff)
@@ -1811,8 +1810,7 @@ def _patient_biomarkers(session, patient_id: int):
         .join(Report)
         .filter(
             Report.patient_id == patient_id,
-            DataPoint.is_disabled == False,  # noqa: E712
-            DataPoint.needs_review == False,  # noqa: E712
+            usable_measurement(),
         )
         .distinct()
         .order_by(DataPoint.canonical_name)
@@ -1821,7 +1819,7 @@ def _patient_biomarkers(session, patient_id: int):
     return [tuple(r) for r in rows]
 
 
-def _run_bulk(session, patient_id, llm, items, upsert_field, generate_one):
+def _run_bulk(session, patient_id, llm, items, upsert_field, generate_one, lang="de"):
     """Per-item LLM generation loop with per-item error isolation (R3-13).
 
     Worker-thread version of ui.helpers._run_bulk_generation: progress goes to
@@ -1842,6 +1840,9 @@ def _run_bulk(session, patient_id, llm, items, upsert_field, generate_one):
                     session, patient_id, cname, unit=unit, **{upsert_field: text}
                 )
                 ok += 1
+            elif not is_job_aborted():
+                # The generators return None when the model is unreachable.
+                errors.append(f"{cname}: {t('error_bulk_no_text', lang=lang)}")
         except Exception as e:
             errors.append(f"{cname}: {e}")
         _update_progress(session, getattr(_current_job_id_var, "job_id", None),
@@ -1875,6 +1876,7 @@ def _job_bulk_descriptions(session, cfg, lang, params):
     registry = get_registry(session)
     ok, errors = _run_bulk(
         session, patient_id, llm, items, "description",
+        lang=lang,
         generate_one=lambda llm_, item: generate_biomarker_description(
             llm_, item[0], item[1], lang, registry=registry,
         ),
@@ -1896,51 +1898,45 @@ def _related_context_lines(session, patient_id: int, cname: str) -> list[str]:
         return []
     measured = measurement_date()
     rows = (
-        session.query(
-            DataPoint.canonical_name,
-            DataPoint.value,
-            DataPoint.unit,
-            DataPoint.ref_low,
-            DataPoint.ref_high,
-            measured.label("report_date"),
-        )
+        session.query(DataPoint, measured.label("report_date"))
         .join(Report, DataPoint.report_id == Report.id)
         .filter(
             Report.patient_id == patient_id,
             func.lower(DataPoint.canonical_name).in_([r.lower() for r in related]),
-            DataPoint.value.isnot(None),
-            DataPoint.is_disabled == False,  # noqa: E712
-            DataPoint.needs_review == False,  # noqa: E712
+            usable_measurement(),
         )
         .order_by(measured.desc())
         .all()
     )
     latest: dict[str, tuple] = {}
-    for name, value, unit, ref_low, ref_high, rdate in rows:
-        key = name.lower()
-        if key not in latest:  # order_by desc → first hit is the latest
-            latest[key] = (name, value, unit, ref_low, ref_high, rdate)
+    for dp, rdate in rows:  # order_by desc → the first hit is the latest
+        latest.setdefault(dp.canonical_name.lower(), prompt_row(dp, rdate))
     lines = []
     for r in related:
-        hit = latest.get(r.lower())
-        if hit is None:
+        row = latest.get(r.lower())
+        if row is None:
             continue
-        _name, value, unit, ref_low, ref_high, rdate = hit
-        ref_str = ""
-        if ref_low is not None and ref_high is not None:
-            ref_str = f" (Ref {ref_low}-{ref_high})"
-        elif ref_high is not None:
-            ref_str = f" (Ref < {ref_high})"
-        elif ref_low is not None:
-            ref_str = f" (Ref > {ref_low})"
-        abnormal = (
+        rdate, _name, value, unit, ref_low, ref_high, is_abnormal = row[:7]
+        reference = format_reference_range(ref_low, ref_high) or prompt_reference(row)
+        abnormal = is_abnormal if len(row) > 7 else (
             (ref_low is not None and value < ref_low)
             or (ref_high is not None and value > ref_high)
         )
-        marker = " [ABNORMAL]" if abnormal else ""
-        date_str = rdate.strftime("%d.%m.%Y") if rdate else "?"
-        lines.append(f"{r} = {value} {unit or ''}{ref_str}{marker} ({date_str})")
+        text = f"{r} = {value} {unit or ''}".rstrip()
+        if reference:
+            text += f" (Ref {reference})"
+        if abnormal:
+            text += " [ABNORMAL]"
+        lines.append(f"{text} ({rdate.strftime('%d.%m.%Y') if rdate else '?'})")
     return lines
+
+
+def _interpretation_point(dp, rdate) -> tuple:
+    """One measurement as generate_biomarker_interpretation takes it."""
+    if dp.value is not None:
+        return rdate, dp.value, dp.ref_low, dp.ref_high
+    return (rdate, dp.value_raw or dp.qualitative_value, dp.ref_low, dp.ref_high,
+            dp.reference_raw, bool(dp.is_abnormal))
 
 
 def _patient_profile_for_llm(session, patient_id):
@@ -1974,15 +1970,13 @@ def _job_bulk_interpretations(session, cfg, lang, params):
             .filter(
                 DataPoint.canonical_name == cname,
                 DataPoint.unit == unit,
-                DataPoint.value.isnot(None),
-                DataPoint.is_disabled == False,  # noqa: E712
-                DataPoint.needs_review == False,  # noqa: E712
+                usable_measurement(),
                 Report.patient_id == patient_id,
             )
             .order_by(measured)
             .all()
         )
-        dp_tuples = [(rd, dp.value, dp.ref_low, dp.ref_high) for dp, rd in dp_rows]
+        dp_tuples = [_interpretation_point(dp, rd) for dp, rd in dp_rows]
         context_lines = _related_context_lines(session, patient_id, cname)
         return generate_biomarker_interpretation(
             llm_, cname, unit, dp_tuples, lang, context_lines=context_lines,
@@ -1991,6 +1985,7 @@ def _job_bulk_interpretations(session, cfg, lang, params):
 
     ok, errors = _run_bulk(
         session, patient_id, llm, items, "interpretation",
+        lang=lang,
         generate_one=gen_one,
     )
     return _bulk_result(ok, len(items), errors, "msg_all_interpretations_generated", lang)
@@ -2041,10 +2036,8 @@ def _job_gen_interpretation(session, cfg, lang, params):
         .join(Report)
         .filter(
             DataPoint.canonical_name == cname,
-            DataPoint.value.isnot(None),
             DataPoint.unit == unit,
-            DataPoint.is_disabled == False,  # noqa: E712
-            DataPoint.needs_review == False,  # noqa: E712
+            usable_measurement(),
             Report.patient_id == patient_id,
         )
     )
@@ -2055,7 +2048,10 @@ def _job_gen_interpretation(session, cfg, lang, params):
     if end is not None:
         q = q.filter(measured <= end)
     rows = q.order_by(measured).all()
-    dp_tuples = [(rd, dp.value, dp.ref_low, dp.ref_high) for dp, rd in rows]
+    dp_tuples = [_interpretation_point(dp, rd) for dp, rd in rows]
+    if not dp_tuples:
+        # Without data the model would invent a course.
+        return "info", t("info_no_biomarker_data", lang=lang)
 
     llm = _build_client()
     profile = _patient_profile_for_llm(session, patient_id)
@@ -2159,13 +2155,13 @@ def _job_data_quality_check(session, cfg, lang, params):
     if patient_id is None:
         raise ValueError("data_quality_check requires a patient_id")
 
-    # Build the ordered measurement list. Disabled values are included so the
-    # user can review them.
+    # Only rows the analyses use: a disabled value was already decided on, and
+    # a quarantined one already waits in the review list with its own finding.
     measured = measurement_date()
     dps = (
         session.query(DataPoint, measured.label("report_date"))
         .join(Report, DataPoint.report_id == Report.id)
-        .filter(Report.patient_id == patient_id)
+        .filter(Report.patient_id == patient_id, usable_measurement())
         .order_by(measured.asc(), DataPoint.id.asc())
         .all()
     )
@@ -2173,10 +2169,11 @@ def _job_data_quality_check(session, cfg, lang, params):
         {
             "id": dp.id,
             "name": dp.canonical_name,
-            "value": dp.value,
+            "value": dp.value if dp.value is not None else result_text(dp),
             "unit": dp.unit,
             "ref_low": dp.ref_low,
             "ref_high": dp.ref_high,
+            "reference_raw": dp.reference_raw,
             "report_date": rd.strftime("%Y-%m-%d") if rd else "",
         }
         for dp, rd in dps

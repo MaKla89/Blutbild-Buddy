@@ -6,6 +6,7 @@ from openai import OpenAI
 from PIL import Image
 
 from config import get_unsloth_base_url, get_unsloth_model, get_unsloth_api_key, get_llm_timeout, _CANONICAL_BIOMARKERS
+from measurements import format_reference_range, prompt_reference
 from pdf_processor import image_to_base64_jpeg
 from schemas import (
     ExtractedPage, NormalizationMapping, VerifyPageResult, parse_number,
@@ -141,6 +142,9 @@ STEP 2 — ROWS: read the table cell by cell, row by row. For each test provide:
   the measurement unit)
 - reference_status ("missing" only when the reference is genuinely absent,
   otherwise "numeric", "qualitative", or "unparseable" as appropriate)
+- specimen ("urine", "stool" or "csf" when the row belongs to such a section or
+  the report says so, otherwise null for blood; a urine table often prints just
+  "Leukozyten" or "Glukose" — keep that name and set specimen to "urine")
 - column_index (the "index" of the "result" column this value was read from —
   REQUIRED whenever you declared columns; one entry per result column per row)
 - confidence (OPTIONAL, only when unsure): a number 0..1 for how sure you are
@@ -182,7 +186,7 @@ Also extract NON-NUMERIC findings from the report's WRITTEN TEXT (not the numeri
 Return an empty "artifacts" list if the report contains no such written-text findings.
 
 Return ONLY valid JSON matching this structure, no markdown or explanation — the example entry below is a CLEAN read, so it carries no "confidence" field (add one only for a guessed cell, as described above):
-{"patient_name": "... or null", "report_date": "... or null", "panel_type": "... or null", "columns": [{"index": 0, "header": "...", "role": "name", "result_date": null}, {"index": 1, "header": "02.05.2024", "role": "result", "result_date": "2024-05-02"}, {"index": 2, "header": "Referenzbereich", "role": "reference", "result_date": null}], "entries": [{"name": "...", "value": number or null, "value_operator": null, "value_raw": null, "unit": "... or null", "reference_range": "... or null", "reference_raw": null, "reference_low": null, "reference_high": null, "reference_unit": null, "reference_status": "missing", "column_index": 1}], "artifacts": [{"category": "...", "text": "...", "source_excerpt": "... or null"}]}"""
+{"patient_name": "... or null", "report_date": "... or null", "panel_type": "... or null", "columns": [{"index": 0, "header": "...", "role": "name", "result_date": null}, {"index": 1, "header": "02.05.2024", "role": "result", "result_date": "2024-05-02"}, {"index": 2, "header": "Referenzbereich", "role": "reference", "result_date": null}], "entries": [{"name": "...", "value": number or null, "value_operator": null, "value_raw": null, "unit": "... or null", "reference_range": "... or null", "reference_raw": null, "reference_low": null, "reference_high": null, "reference_unit": null, "reference_status": "missing", "specimen": null, "column_index": 1}], "artifacts": [{"category": "...", "text": "...", "source_excerpt": "... or null"}]}"""
 
 EXTRACTION_SYSTEM_PROMPT_BATCH = """You are a medical data extraction assistant. Your task is to extract structured data from lab report PDF page images. You will receive multiple page images in a single request.
 
@@ -224,6 +228,9 @@ STEP 2 — ROWS: read that page's table cell by cell, row by row. For each test 
   the measurement unit)
 - reference_status ("missing" only when the reference is genuinely absent,
   otherwise "numeric", "qualitative", or "unparseable" as appropriate)
+- specimen ("urine", "stool" or "csf" when the row belongs to such a section or
+  the report says so, otherwise null for blood; a urine table often prints just
+  "Leukozyten" or "Glukose" — keep that name and set specimen to "urine")
 - column_index (the "index" of the "result" column this value was read from —
   REQUIRED whenever you declared columns; one entry per result column per row)
 - confidence (OPTIONAL, only when unsure): a number 0..1 for how sure you are
@@ -266,7 +273,7 @@ Also extract NON-NUMERIC findings from each page's WRITTEN TEXT (not the numeric
 Return an empty "artifacts" list for a page with no such findings.
 
 Return ONLY valid JSON matching this structure, no markdown or explanation — the example entry below is a CLEAN read, so it carries no "confidence" field (add one only for a guessed cell, as described above):
-{"pages": [{"page_index": 0, "patient_name": "... or null", "report_date": "... or null", "panel_type": "... or null", "columns": [{"index": 0, "header": "...", "role": "name", "result_date": null}, {"index": 1, "header": "02.05.2024", "role": "result", "result_date": "2024-05-02"}, {"index": 2, "header": "Referenzbereich", "role": "reference", "result_date": null}], "entries": [{"name": "...", "value": number or null, "value_operator": null, "value_raw": null, "unit": "... or null", "reference_range": "... or null", "reference_raw": null, "reference_low": null, "reference_high": null, "reference_unit": null, "reference_status": "missing", "column_index": 1}], "artifacts": [{"category": "...", "text": "...", "source_excerpt": "... or null"}]}]}"""
+{"pages": [{"page_index": 0, "patient_name": "... or null", "report_date": "... or null", "panel_type": "... or null", "columns": [{"index": 0, "header": "...", "role": "name", "result_date": null}, {"index": 1, "header": "02.05.2024", "role": "result", "result_date": "2024-05-02"}, {"index": 2, "header": "Referenzbereich", "role": "reference", "result_date": null}], "entries": [{"name": "...", "value": number or null, "value_operator": null, "value_raw": null, "unit": "... or null", "reference_range": "... or null", "reference_raw": null, "reference_low": null, "reference_high": null, "reference_unit": null, "reference_status": "missing", "specimen": null, "column_index": 1}], "artifacts": [{"category": "...", "text": "...", "source_excerpt": "... or null"}]}]}"""
 
 # Second pass over an already-extracted page: the model sees the page image
 # AGAIN plus its own previous output and only has to judge whether each value
@@ -355,7 +362,9 @@ def _build_client(config: dict | None = None) -> OpenAI:
     # OpenAI SDK rejects empty API keys; use a placeholder for local servers
     if not api_key:
         api_key = "not-needed"
-    return OpenAI(base_url=base_url, api_key=api_key)
+    # The client would silently repeat a timed-out request twice, which triples the
+    # configured timeout and keeps a local model busy with abandoned answers.
+    return OpenAI(base_url=base_url, api_key=api_key, max_retries=0)
 
 
 def _get_model(config: dict | None = None) -> str:
@@ -444,6 +453,10 @@ def extract_pages_batch(llm: OpenAI, page_images: list[Image.Image] | list[str],
                 f"mapped back to the page images. Refusing to trust "
                 f"positional order."
             )
+        if len(results) != 1:
+            # Which of several answers describes the one image is unknowable.
+            raise LLMBatchOrderError(
+                f"Batch page extraction returned {len(results)} pages for one image.")
         return results
     if any(idx is None for idx in indices):
         # Mixed list: some entries carry page_index, some don't — the response
@@ -954,9 +967,10 @@ def run_biomarker_quality_check(llm: OpenAI, registry: dict, biomarker_name: str
     info = registry.get(biomarker_name) or {}
     units = ", ".join(info.get("units", [])) or "(none)"
     ref = info.get("default_ref") or {}
-    if ref and (ref.get("low") is not None or ref.get("high") is not None):
-        low, high, r_unit = ref.get("low"), ref.get("high"), ref.get("unit", "")
-        reg_line = f"- {biomarker_name} | units: {units} | ref range: {low}–{high} {r_unit}".strip()
+    ref_text = format_reference_range(ref.get("low"), ref.get("high"))
+    if ref_text:
+        reg_line = (f"- {biomarker_name} | units: {units} | ref range: "
+                    f"{ref_text} {ref.get('unit') or ''}").strip()
     else:
         reg_line = f"- {biomarker_name} | units: {units}"
 
@@ -964,10 +978,9 @@ def run_biomarker_quality_check(llm: OpenAI, registry: dict, biomarker_name: str
     for i, dp in enumerate(data_points, start=1):
         value = dp.get("value")
         unit = (dp.get("unit") or "").strip()
-        ref_low, ref_high = dp.get("ref_low"), dp.get("ref_high")
-        ref_txt = "(none)"
-        if ref_low is not None or ref_high is not None:
-            ref_txt = f"{ref_low}–{ref_high} {unit}".strip()
+        ref_txt = format_reference_range(dp.get("ref_low"), dp.get("ref_high"))
+        ref_txt = (f"{ref_txt} {unit}".strip() if ref_txt
+                   else dp.get("reference_raw") or "(none)")
         date = dp.get("report_date") or ""
         dp_lines.append(
             f"#{i}  {dp.get('name')} | value {value} {unit} | ref {ref_txt} | report {date}".strip()
@@ -1410,8 +1423,9 @@ def _format_finding_context(finding: dict, lang: str) -> str:
         ref_low = finding.get("ref_low")
         ref_high = finding.get("ref_high")
         item = f"{value} {unit}".strip()
-        if ref_low is not None and ref_high is not None:
-            item += f" (Ref {ref_low}–{ref_high})"
+        ref_text = format_reference_range(ref_low, ref_high)
+        if ref_text:
+            item += f" (Ref {ref_text})"
         dev = _fmt_deviation(value, ref_low, ref_high, lang)
         if dev:
             item += dev
@@ -1617,6 +1631,22 @@ def _summarize_biomarker_series(series, lang):
     return " | ".join(parts)
 
 
+def _summarize_text_results(rows, lang) -> str:
+    """One line for results without a number ('negativ', '1:320'), oldest first."""
+    de = lang == "de"
+    n = len(rows)
+    dates = [r[0].strftime("%d.%m.%Y") if r[0] else "?" for r in rows]
+    reference = prompt_reference(rows[-1]) or "—"
+    noun = (("Befund" if n == 1 else "Befunde") if de
+            else ("result" if n == 1 else "results"))
+    parts = [f"{n} {noun} {dates[0]}→{dates[-1]}",
+             f"{'letzter' if de else 'latest'} {rows[-1][2]} ({dates[-1]}, Ref {reference})"]
+    if len({r[2] for r in rows}) > 1:
+        parts.append(f"{'Verlauf' if de else 'Course'} " + "→".join(str(r[2]) for r in rows))
+    parts.append(f"{sum(1 for r in rows if r[6])}/{n} {'auffällig' if de else 'abnormal'}")
+    return " | ".join(parts)
+
+
 def format_patient_profile(profile: dict | None, lang: str | None = None,
                            section: str | None = None) -> str:
     """Render the shared patient-profile section for an LLM prompt.
@@ -1716,53 +1746,59 @@ def build_patient_summary_prompt(patient_name, recent_dps, historical_dps, risk_
     # into trajectories itself. Grouping per biomarker + precomputed signals
     # serves the cross-examination goal directly and bounds the token count.
     series_by_marker: dict[tuple[str, str], list] = {}
+    text_rows_by_marker: dict[tuple[str, str], list] = {}
     latest_by_marker: dict[tuple[str, str], tuple] = {}
-    for rdate, cname, value, unit, ref_low, ref_high, is_abn in recent_dps:
+    for row in recent_dps:
+        rdate, cname, value, unit, ref_low, ref_high, is_abn = row[:7]
         key = (cname, unit or "")
-        series_by_marker.setdefault(key, []).append(
-            (rdate, value, unit, ref_low, ref_high, is_abn)
-        )
+        if len(row) > 7:
+            text_rows_by_marker.setdefault(key, []).append(row)
+        else:
+            series_by_marker.setdefault(key, []).append(
+                (rdate, value, unit, ref_low, ref_high, is_abn)
+            )
         prev = latest_by_marker.get(key)
         if prev is None or (rdate and (prev[0] is None or rdate >= prev[0])):
-            latest_by_marker[key] = (rdate, cname, value, unit, ref_low, ref_high, is_abn)
+            latest_by_marker[key] = row
 
     summary_lines = []
-    for key in sorted(series_by_marker):
-        series = sorted(series_by_marker[key], key=lambda r: r[0] or datetime.min)
+    for key in sorted(series_by_marker.keys() | text_rows_by_marker.keys()):
         cname, unit = key
-        line = _summarize_biomarker_series(series, lang)
-        if line:
+        lines = []
+        if key in series_by_marker:
+            lines.append(_summarize_biomarker_series(
+                sorted(series_by_marker[key], key=lambda r: r[0] or datetime.min), lang))
+        if key in text_rows_by_marker:
+            lines.append(_summarize_text_results(
+                sorted(text_rows_by_marker[key], key=lambda r: r[0] or datetime.min), lang))
+        for line in filter(None, lines):
             summary_lines.append(f"- {cname}{' (' + unit + ')' if unit else ''}: {line}")
     recent_text = "\n".join(summary_lines) + "\n" if summary_lines else "(none)\n"
 
     # ── Compact detail: the latest measurement of every marker ──────────────
     detail_lines = []
     for key in sorted(latest_by_marker):
-        rdate, cname, value, unit, ref_low, ref_high, is_abn = latest_by_marker[key]
+        row = latest_by_marker[key]
+        rdate, cname, value, unit, _low, _high, is_abn = row[:7]
         date_str = rdate.strftime("%d.%m.%Y") if rdate else "?"
-        ref_str = ""
-        if ref_low is not None and ref_high is not None:
-            ref_str = f" (Ref: {ref_low}-{ref_high} {unit or ''})".rstrip()
-        elif ref_high is not None:
-            ref_str = f" (Ref: < {ref_high} {unit or ''})".rstrip()
-        elif ref_low is not None:
-            ref_str = f" (Ref: > {ref_low} {unit or ''})".rstrip()
+        reference = prompt_reference(row)
+        ref_str = f" (Ref: {reference})" if reference else ""
         marker = " [ABNORMAL]" if is_abn else ""
         detail_lines.append(f"  {cname} = {value} {unit or ''}{ref_str}{marker} ({date_str})")
     detail_text = "\n".join(detail_lines) + "\n" if detail_lines else "(none)\n"
 
     # Format historical (chronically abnormal) data
-    historical_groups = {}
-    for rdate, cname, value, unit, ref_low, ref_high, is_abn in historical_dps:
-        date_key = rdate.strftime("%d.%m.%Y") if rdate else "?"
-        if date_key not in historical_groups:
-            historical_groups[date_key] = []
-        historical_groups[date_key].append(f"  {cname} = {value} {unit}")
+    # Oldest first: sorting the printed dates would put 01.02.2023 before
+    # 03.01.2020.
+    historical_groups: dict[str, list[str]] = {}
+    for row in sorted(historical_dps, key=lambda r: r[0] or datetime.min):
+        date_key = row[0].strftime("%d.%m.%Y") if row[0] else "?"
+        historical_groups.setdefault(date_key, []).append(
+            f"  {row[1]} = {row[2]} {row[3] or ''}".rstrip())
 
-    historical_text = ""
-    for cname in sorted(historical_groups.keys()):
-        entries = historical_groups[cname]
-        historical_text += f"{cname}:\n" + "\n".join(entries) + "\n"
+    historical_text = "".join(
+        f"{date_key}:\n" + "\n".join(entries) + "\n"
+        for date_key, entries in historical_groups.items())
 
     # Format risk flags — separate cross-biomarker patterns from individual
     # findings. Flags may carry the LLM's urgency + clinical explanation from
@@ -2047,7 +2083,8 @@ def generate_biomarker_interpretation(
         llm: OpenAI client instance
         biomarker_name: The canonical name of the biomarker
         unit: Unit of measurement (e.g. 'g/dl')
-        data_points: List of (report_date, value, ref_low, ref_high) tuples
+        data_points: List of (report_date, value, ref_low, ref_high) tuples; a
+            result without a number appends (reference_raw, is_abnormal)
         lang: 'de' or 'en'
         context_lines: optional latest values of clinically related markers
             (config.RELATED_BIOMARKERS), e.g.
@@ -2080,12 +2117,14 @@ def generate_biomarker_interpretation(
         label_ref = "Reference Range"
 
     measurements = []
-    for report_date, value, ref_low, ref_high in data_points:
+    for report_date, value, ref_low, ref_high, *extra in data_points:
         date_str = report_date.strftime("%d.%m.%Y") if hasattr(report_date, 'strftime') else str(report_date)
-        ref_str = f"{ref_low}–{ref_high}" if (ref_low is not None and ref_high is not None) else "—"
+        # A result without a number brings its printed reference and verdict.
+        reference_raw, is_abnormal = extra if extra else (None, None)
+        ref_str = format_reference_range(ref_low, ref_high) or reference_raw or "—"
         # Same [ABNORMAL] convention as build_patient_summary_prompt: one-sided
         # bounds count; a missing value can never be flagged.
-        abnormal = (
+        abnormal = is_abnormal if is_abnormal is not None else (
             value is not None
             and ((ref_low is not None and value < ref_low)
                  or (ref_high is not None and value > ref_high))
@@ -2133,13 +2172,13 @@ CHAT_SYSTEM_PROMPT_DE = """Du bist ein medizinischer Assistent, der einem Patien
 
 Du erhältst als Kontext:
 - Patientenprofil (Alter, Geschlecht, Vorerkrankungen/Medikamente) — soweit vorhanden. Referenzbereiche sind alters- und geschlechtsabhängig; ordne Werte entsprechend ein.
-- Alle nicht deaktivierten Messwerte des Patienten der letzten 5 Jahre, gruppiert nach Biomarker: Messdatum, Wert, Einheit und Referenzbereich. Mit [ABNORMAL] markierte Werte liegen außerhalb des Referenzbereichs.
+- Alle nicht deaktivierten Messwerte des Patienten aus dem gewählten Zeitraum (steht in der Überschrift der Messwerte), gruppiert nach Biomarker: Messdatum, Wert, Einheit und Referenzbereich. Auch Ergebnisse ohne Zahl (z. B. "negativ", "1:320") sind Messwerte. Mit [ABNORMAL] markierte Werte liegen außerhalb des Referenzbereichs.
 - Qualitative Befunde und Notizen aus dem Berichtstext (z. B. "Urinkultur negativ", beobachtete Symptome, Vorerkrankungen), falls vorhanden — nur aktivierte. Beziehe sie in die Antwort ein; behandle sie als vom Bericht überliefert, nicht als eigene Diagnose.
 - Die bisherige Unterhaltung und die aktuelle Frage.
 
 REGELN:
 - Beantworte Fragen ausschließlich auf Basis der bereitgestellten Messwerte und des Chatverlaufs. Erfinde oder unterstelle keine Werte, Trends, Diagnosen oder Zustände, die nicht durch die Daten belegt sind.
-- Fehlende Daten explizit benennen: Wurde ein Marker nie gemessen oder liegt die Messung außerhalb des 5-Jahres-Fensters, sage das ausdrücklich statt zu spekulieren.
+- Fehlende Daten explizit benennen: Wurde ein Marker nie gemessen oder liegt die Messung womöglich außerhalb des gewählten Zeitraums, sage das ausdrücklich statt zu spekulieren.
 - Belege Aussagen mit konkreten Werten und Messdaten (z.B. "LDL stieg von 130 mg/dl am 03.04.2023 auf 190 mg/dl am 12.06.2025").
 - Beurteile den aktuellen Stand nach dem NEUESTEN Wert pro Marker; historische Extreme sind nicht der aktuelle Stand.
 - Kreuzkorrelationen mehrerer Marker sind ausdrücklich erwünscht (z.B. MCV + Ferritin bei Anämie, ALT + GGT + Bilirubin bei Leberwerten), aber als Möglichkeit formulieren ("passt zu", "vereinbar mit"), nie als sichere Diagnose.
@@ -2151,13 +2190,13 @@ CHAT_SYSTEM_PROMPT_EN = """You are a medical assistant answering a patient's que
 
 You are given as context:
 - Patient profile (age, sex, conditions/medication) where available. Reference ranges depend on age and sex; interpret values accordingly.
-- All non-disabled measurements of the patient from the last 5 years, grouped per biomarker: measurement date, value, unit, and reference range. Lines marked [ABNORMAL] are outside the reference range.
+- All non-disabled measurements of the patient from the selected time range (named in the heading of the measurements), grouped per biomarker: measurement date, value, unit, and reference range. Results without a number (e.g. "negative", "1:320") are measurements too. Lines marked [ABNORMAL] are outside the reference range.
 - Qualitative findings and notes from the report prose (e.g. "urine culture negative", observed symptoms, pre-existing conditions), when present — only enabled ones. Incorporate them into your answer; treat them as reported by the document, not as your own diagnosis.
 - The conversation so far and the current question.
 
 RULES:
 - Answer strictly from the provided measurements and the chat history. Do not invent or assume values, trends, diagnoses, or conditions that are not supported by the data.
-- Explicitly name missing data: if a marker was never measured or a measurement falls outside the 5-year window, say so instead of speculating.
+- Explicitly name missing data: if a marker was never measured or a measurement may fall outside the selected time range, say so instead of speculating.
 - Support statements with concrete values and dates (e.g. "LDL rose from 130 mg/dl on 04/03/2023 to 190 mg/dl on 06/12/2025").
 - Judge the current status by the LATEST value per marker; historical extremes are not the current state.
 - Cross-correlating markers is explicitly encouraged (e.g. MCV + ferritin in anaemia, ALT + GGT + bilirubin in liver values), but phrase findings as possibilities ("consistent with", "compatible with"), never as certain diagnoses.

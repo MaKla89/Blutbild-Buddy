@@ -1081,6 +1081,178 @@ class TestReadingMeaning(unittest.TestCase):
         self.assertEqual(get_default_ref_range("Kalium", "mmol/l", sex=None)[:2], (3.5, 5.0))
 
 
+class TestTextResultsInAnalyses(unittest.TestCase):
+    """'negativ' and '1:320' are results: no analysis may drop them."""
+
+    def setUp(self):
+        self.session = _fresh_db(f"text_{self._testMethodName}.db")
+        self.patient = database.get_or_create_patient(self.session, "Text Patient")
+        year = datetime.now().year
+        for n, (date, raw, abnormal) in enumerate((
+                (datetime(year - 5, 2, 1), "positiv", True),
+                (datetime(year - 4, 1, 3), "positiv", True),
+                (datetime(year - 1, 3, 1), "negativ", False),
+                (datetime(year, 1, 2), "positiv", True))):
+            report = database.Report(patient_id=self.patient.id, filename=f"{n}.pdf",
+                                     file_hash=f"text{n}{self._testMethodName}", report_date=date)
+            self.session.add(report)
+            self.session.flush()
+            self.session.add(database.DataPoint(
+                report_id=report.id, canonical_name="HBs-Antigen", value=None, value_raw=raw,
+                qualitative_value={"positiv": "positive", "negativ": "negative"}[raw],
+                value_kind="qualitative", reference_raw="negativ",
+                reference_status="qualitative", is_abnormal=abnormal))
+        self.report = report
+        self.session.commit()
+
+    def tearDown(self):
+        self.session.close()
+
+    def test_summary_prompt_contains_them_in_date_order(self):
+        import llm_client
+        import llm_jobs
+        recent, historical, _risks, _profile, _art = llm_jobs._gather_summary_data(
+            self.session, self.patient)
+        self.assertEqual([r[2] for r in recent], ["negativ", "positiv"])
+        prompt = llm_client.build_patient_summary_prompt("X", recent, historical, [], "de")
+        self.assertIn("HBs-Antigen: 2 Befunde", prompt)
+        self.assertIn("Verlauf negativ→positiv | 1/2 auffällig", prompt)
+        self.assertIn("HBs-Antigen = positiv (Ref: negativ) [ABNORMAL]", prompt.replace("  ", " "))
+        year = datetime.now().year
+        self.assertLess(prompt.index(f"01.02.{year - 5}"), prompt.index(f"03.01.{year - 4}"))
+
+    def test_quality_check_reads_text_and_skips_excluded_rows(self):
+        import llm_jobs
+        self.session.add_all([
+            database.DataPoint(report_id=self.report.id, canonical_name="Off", value=1.0,
+                               is_disabled=True),
+            database.DataPoint(report_id=self.report.id, canonical_name="Doubt", value=1.0,
+                               needs_review=True)])
+        self.session.commit()
+        seen = {}
+        with patch.object(llm_jobs, "_build_client", return_value=object()), \
+             patch.object(llm_jobs, "run_biomarker_quality_check",
+                          side_effect=lambda llm, reg, name, group, lang: (
+                              seen.update({name: group}), {"findings": []})[1]), \
+             patch.object(llm_jobs, "run_duplicate_check", return_value={"findings": []}):
+            llm_jobs._job_data_quality_check(
+                self.session, {}, "de", {"patient_id": self.patient.id})
+        self.assertEqual(list(seen), ["HBs-Antigen"])
+        self.assertEqual(seen["HBs-Antigen"][0]["value"], "positiv")
+
+    def test_all_values_and_export_show_them(self):
+        from openpyxl import load_workbook
+        import io
+        import pandas as pd
+        from ui import queries
+        from ui.tabs.all_values import _build_xlsx_bytes
+        self.assertEqual(queries.biomarkers(self.patient.id), [])
+        self.assertEqual([tuple(r) for r in queries.biomarkers(
+            self.patient.id, include_disabled=True, numeric_only=False)], [("HBs-Antigen", None)])
+        lookup, *_rest = queries.measurement_matrix(self.patient.id)
+        self.assertEqual(sorted((str(v), v.is_abnormal) for v in lookup.values()),
+                         [("negativ", False)] + [("positiv", True)] * 3)
+        frame = pd.DataFrame([{"M": "=1+1", "lo": None, "hi": None,
+                               "d1": "=2+2", "d2": "negativ"}])
+        sheet = load_workbook(io.BytesIO(_build_xlsx_bytes(
+            frame, ["d1", "d2"], "M", "S",
+            {(0, "d1"): (None, None, False, True), (0, "d2"): (None, None, False, False)},
+            "lo", "hi"))).active
+        self.assertEqual((sheet["D2"].value, sheet["D2"].data_type), ("=2+2", "s"))
+        self.assertEqual(sheet["A2"].data_type, "s")
+        self.assertTrue(sheet["D2"].fill.start_color.rgb.endswith("C0392B"))
+        self.assertIsNone(sheet["E2"].fill.fill_type)
+
+    def test_interpretation_gets_text_and_verdict(self):
+        import llm_client
+        import llm_jobs
+        dps = self.session.query(database.DataPoint).order_by(database.DataPoint.id).all()
+        points = [llm_jobs._interpretation_point(dp, None) for dp in dps[-2:]]
+        with patch.object(llm_client, "_get_model", return_value="m"):
+            llm = _MockLLM("ok")
+            text = llm_client.generate_biomarker_interpretation(llm, "HBs-Antigen", None, points, "de")
+        self.assertEqual(text, "ok")
+
+    def test_one_sided_ranges_never_print_none(self):
+        import llm_client
+        captured = []
+        with patch.object(llm_client, "_dq_call", side_effect=lambda llm, s, prompt, *a, **k: (
+                captured.append(prompt), {"findings": []})[1]):
+            llm_client.run_biomarker_quality_check(
+                object(), {"CRP": {"units": ["mg/l"], "default_ref": {"high": 5, "unit": "mg/l"}}},
+                "CRP", [{"name": "CRP", "value": 1, "unit": "mg/l", "ref_high": 10}], "de")
+        self.assertIn("ref range: < 5 mg/l", captured[0])
+        self.assertIn("ref < 10 mg/l", captured[0])
+        self.assertNotIn("None", captured[0])
+
+    def test_two_answers_for_one_image_are_refused(self):
+        import llm_client
+        page = {"patient_name": None, "report_date": None, "panel_type": None,
+                "columns": [], "entries": [], "artifacts": []}
+        with patch.object(llm_client, "_get_model", return_value="m"), \
+             self.assertRaises(llm_client.LLMBatchOrderError):
+            llm_client.extract_pages_batch(
+                _MockLLM(json.dumps({"pages": [page, page]})), ["b64"])
+
+
+class TestSmallDataGaps(unittest.TestCase):
+    def setUp(self):
+        self.session = _fresh_db(f"gaps_{self._testMethodName}.db")
+        self.patient = database.get_or_create_patient(self.session, "Gap Patient")
+
+    def tearDown(self):
+        self.session.close()
+
+    def test_birth_date_can_be_cleared(self):
+        database.update_patient_profile(
+            self.session, self.patient.id, birth_date=datetime(1980, 1, 1))
+        database.update_patient_profile(self.session, self.patient.id, sex="f")
+        self.assertIsNotNone(self.patient.birth_date)
+        database.update_patient_profile(self.session, self.patient.id, birth_date=None)
+        self.assertIsNone(self.patient.birth_date)
+
+    def test_deleting_a_patient_removes_unprocessed_pdfs(self):
+        folder = Path(tempfile.mkdtemp(prefix="bb_gap_"))
+        (folder / "waiting.pdf").write_bytes(b"x")
+        self.session.add(database.PendingUpload(
+            filename="waiting.pdf", patient_id=self.patient.id))
+        self.session.commit()
+        with patch.object(config, "REPORTS_DIR", str(folder)):
+            result = database.delete_patient(
+                self.session, self.patient.id, delete_pdf_files=True)
+        self.assertEqual(result["pdf_files_deleted"], 1)
+        self.assertFalse((folder / "waiting.pdf").exists())
+
+    def test_unreachable_model_is_not_reported_as_success(self):
+        import llm_jobs
+        ok, errors = llm_jobs._run_bulk(
+            self.session, self.patient.id, None, [("CRP", "mg/l")], "description",
+            lambda llm, item: None, lang="de")
+        self.assertEqual((ok, len(errors)), (0, 1))
+        self.assertEqual(llm_jobs._bulk_result(ok, 1, errors, "x", "de")[0], "error")
+
+
+class TestSpecimen(unittest.TestCase):
+    """A urine value must not end up in the blood series of the same name."""
+
+    def test_urine_names(self):
+        from config import marker_fits_specimen, specimen_marker_name, specimen_of
+        self.assertEqual(specimen_marker_name("Leukozyten", "urine"), "Urin-Leukozyten")
+        self.assertEqual(specimen_marker_name("Erythrozyten", "urine"), "Urin-Erythrozyten")
+        self.assertIsNone(specimen_marker_name("Leukozyten", "blood"))
+        self.assertIsNone(specimen_marker_name("Leukozyten im Urin", "urine"))
+        for blood in ("Harnstoff", "Harnsäure", "Taurin", "Leukozyten", None):
+            self.assertIsNone(specimen_of(blood), blood)
+        self.assertFalse(marker_fits_specimen("Kreatinin", "urine"))
+        self.assertTrue(marker_fits_specimen("Urin-Leukozyten", "urine"))
+        self.assertTrue(marker_fits_specimen("Kreatinin", None))
+
+    def test_schema_accepts_german_and_unknown_words(self):
+        from schemas import BiomarkerEntry
+        for given, stored in (("Urin", "urine"), ("urine", "urine"), ("Haare", None), (3, None)):
+            self.assertEqual(BiomarkerEntry(name="X", value=1, specimen=given).specimen, stored)
+
+
 class TestAcceptedFixes(unittest.TestCase):
     """An accepted proposal leaves one consistent, durable measurement."""
 
@@ -1598,10 +1770,10 @@ class TestBiomarkerInterpretationPrompt(unittest.TestCase):
             "  - Date: 01.01.2024, Value: 5.0 mg/dl, Reference Range: 4.0–6.0",
             "  - Date: 01.01.2024, Value: 7.5 mg/dl, Reference Range: 4.0–6.0 [ABNORMAL]",
             "  - Date: 01.01.2024, Value: 3.0 mg/dl, Reference Range: 4.0–6.0 [ABNORMAL]",
-            "  - Date: 01.01.2024, Value: 140 mg/dl, Reference Range: — [ABNORMAL]",
-            "  - Date: 01.01.2024, Value: 120 mg/dl, Reference Range: —",
-            "  - Date: 01.01.2024, Value: 60 mg/dl, Reference Range: — [ABNORMAL]",
-            "  - Date: 01.01.2024, Value: 120 mg/dl, Reference Range: —",
+            "  - Date: 01.01.2024, Value: 140 mg/dl, Reference Range: < 130 [ABNORMAL]",
+            "  - Date: 01.01.2024, Value: 120 mg/dl, Reference Range: < 130",
+            "  - Date: 01.01.2024, Value: 60 mg/dl, Reference Range: > 90 [ABNORMAL]",
+            "  - Date: 01.01.2024, Value: 120 mg/dl, Reference Range: > 90",
             "  - Date: 01.01.2024, Value: 5.0 mg/dl, Reference Range: —",
             "  - Date: 01.01.2024, Value: None mg/dl, Reference Range: 4.0–6.0",
         ]
@@ -5414,7 +5586,8 @@ class TestLlmJobs(unittest.TestCase):
         self.session.expire_all()
         _st = database.get_llm_job(self.session, job.id)
         self.assertEqual(_st.status, "done", _st.error)
-        self.assertEqual(captured["n"], 0)  # window excludes the 2025 report
+        # The window excludes the 2025 report: the model is not asked at all.
+        self.assertEqual(captured, {})
 
     def test_interpretation_jobs_pass_complete_patient_profile(self):
         import llm_jobs
@@ -6476,6 +6649,16 @@ class TestReprocessPdfs(unittest.TestCase):
         database.review_extraction_entry(self.session, entry.id, self.patient.id, "confirm")
         self.session.refresh(dps[0])
         self.assertEqual(dps[0].value, 1.9)
+
+    def test_urine_reading_is_kept_apart_from_blood(self):
+        self._run_reprocess(patient_id=self.patient.id, entries=[
+            {"name": "Kreatinin", "value": 90, "unit": "mg/dl", "reference_range": None,
+             "specimen": "urine"}],
+            mappings=[{"original": "Kreatinin", "canonical": "Kreatinin", "unit": None}])
+        self.session.expire_all()
+        dp = self._stored()[1][0]
+        self.assertEqual((dp.canonical_name, dp.original_name, dp.ref_high),
+                         ("Urin-Kreatinin", "Kreatinin", None))
 
     def test_later_rename_reaches_the_review_entry(self):
         self._run_reprocess(patient_id=self.patient.id, mappings=[
@@ -9017,7 +9200,7 @@ class TestHealthInsightPipeline(unittest.TestCase):
                           ("Ferritin", 8.0, "ng/ml", 30, 400, True)])
         lines = _related_context_lines(self.session, p.id, "MCV")
         joined = "\n".join(lines)
-        self.assertIn("Ferritin = 8.0 ng/ml (Ref 30.0-400.0) [ABNORMAL]", joined)
+        self.assertIn("Ferritin = 8.0 ng/ml (Ref 30.0–400.0) [ABNORMAL]", joined)
         # Markers the patient never measured are simply absent.
         self.assertNotIn("Vitamin B12", joined)
         # A marker without configured relations yields no context.
@@ -9204,7 +9387,7 @@ class TestChatWithData(unittest.TestCase):
         self.assertIn("LDL (mg/dl):", ctx)
         ldl_block = ctx.split("LDL (mg/dl):")[1].split("HDL")[0]
         self.assertLess(ldl_block.index("03.04.2023"), ldl_block.index("01.06.2025"))
-        self.assertIn("01.06.2025: 190.0 mg/dl (Ref: 0.0-130.0 mg/dl) [ABNORMAL]", ctx)
+        self.assertIn("01.06.2025: 190.0 mg/dl (Ref: 0.0–130.0 mg/dl) [ABNORMAL]", ctx)
         # One-sided upper bound:
         self.assertIn("(Ref: < 80.0 mg/dl)", ctx)
 
@@ -9216,7 +9399,7 @@ class TestChatWithData(unittest.TestCase):
             range_label="01.01.2025 – 31.12.2025")
         self.assertNotIn("=== PATIENT PROFILE ===", ctx)  # no profile data → no section
         self.assertIn("=== MEASUREMENTS 01.01.2025 – 31.12.2025", ctx)
-        self.assertIn("01.01.2025: 8.0 ng/ml (Ref: 30.0-400.0 ng/ml) [ABNORMAL]", ctx)
+        self.assertIn("01.01.2025: 8.0 ng/ml (Ref: 30.0–400.0 ng/ml) [ABNORMAL]", ctx)
 
     # ── chat_with_data LLM call ─────────────────────────────────────────────
 
@@ -16893,8 +17076,8 @@ class TestDataIntegrityRegressions(unittest.TestCase):
         }])
         payload = _build_xlsx_bytes(
             frame, [first_date, second_date], "Marker", "Sheet",
-            {(0, first_date): (70.0, 100.0, False),
-             (0, second_date): (80.0, 90.0, False)},
+            {(0, first_date): (70.0, 100.0, False, False),
+             (0, second_date): (80.0, 90.0, False, False)},
             "Ref min", "Ref max")
         sheet = load_workbook(io.BytesIO(payload)).active
         # 95 is inside the historical 70–100 range, but above the later 80–90
@@ -17265,6 +17448,9 @@ if __name__ == "__main__":
     suite.addTests(loader.loadTestsFromTestCase(TestReadingMeaning))
     suite.addTests(loader.loadTestsFromTestCase(TestDateFromFilename))
     suite.addTests(loader.loadTestsFromTestCase(TestAcceptedFixes))
+    suite.addTests(loader.loadTestsFromTestCase(TestTextResultsInAnalyses))
+    suite.addTests(loader.loadTestsFromTestCase(TestSpecimen))
+    suite.addTests(loader.loadTestsFromTestCase(TestSmallDataGaps))
 
     runner = unittest.TextTestRunner(verbosity=2)
     result = runner.run(suite)

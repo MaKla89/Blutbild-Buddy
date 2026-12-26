@@ -17,6 +17,13 @@ from database import DataPoint
 
 # ── Selection ────────────────────────────────────────────────────────────────
 
+def has_result(numeric_only: bool = False):
+    """SQL condition: the row carries a number or, unless excluded, a text result."""
+    if numeric_only:
+        return DataPoint.value.isnot(None)
+    return or_(DataPoint.value.isnot(None), DataPoint.qualitative_value.isnot(None))
+
+
 def usable_measurement(numeric_only: bool = False):
     """SQL condition for rows an analysis may use.
 
@@ -24,14 +31,10 @@ def usable_measurement(numeric_only: bool = False):
     result ("positiv") is a real result, so it counts unless the caller does
     arithmetic and asks for ``numeric_only``.
     """
-    has_result = (
-        DataPoint.value.isnot(None) if numeric_only
-        else or_(DataPoint.value.isnot(None), DataPoint.qualitative_value.isnot(None))
-    )
     return and_(
         DataPoint.is_disabled.is_(False),
         DataPoint.needs_review.is_(False),
-        has_result,
+        has_result(numeric_only),
     )
 
 
@@ -54,6 +57,41 @@ def format_reference_range(low, high) -> str:
     if low is not None:
         return f"> {low}"
     return ""
+
+
+class TextResult(str):
+    """A qualitative reading that knows whether it is abnormal."""
+
+    def __new__(cls, text: str, is_abnormal: bool = False):
+        self = super().__new__(cls, text)
+        self.is_abnormal = is_abnormal
+        return self
+
+    def __getnewargs__(self):
+        return str(self), self.is_abnormal
+
+
+def prompt_row(dp, date) -> tuple:
+    """One measurement as the prompt builders take it.
+
+    ``(date, name, value, unit, ref_low, ref_high, is_abnormal)``; a result
+    without a number carries its text as value and appends
+    ``(qualitative_value, reference_raw)``.
+    """
+    row = (date, dp.canonical_name, dp.value, dp.unit,
+           dp.ref_low, dp.ref_high, dp.is_abnormal)
+    if dp.value is not None:
+        return row
+    return (row[:2] + (dp.value_raw or dp.qualitative_value,) + row[3:]
+            + (dp.qualitative_value, dp.reference_raw))
+
+
+def prompt_reference(row: tuple) -> str:
+    """Reference range of a :func:`prompt_row`, '' when none is known."""
+    text = format_reference_range(row[4], row[5])
+    if text:
+        return f"{text} {row[3] or ''}".rstrip()
+    return (row[8] or "") if len(row) > 8 else ""
 
 
 # ── Series ───────────────────────────────────────────────────────────────────

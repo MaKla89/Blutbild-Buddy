@@ -612,6 +612,48 @@ def unit_known_for_marker(canonical_name: str | None, unit: str | None,
     return not recognised
 
 
+_SPECIMEN_WORD = re.compile(
+    r"\b(?:(urin\w*|(?:sammel|spontan|mittelstrahl)urin|harn(?!stoff|s(?:ä|ae)ure)\w*)"
+    r"|(stuhl\w*|stool)|(liquor\w*|csf))\b", re.IGNORECASE)
+_SPECIMEN_PREFIX = {"urine": "Urin", "stool": "Stuhl", "csf": "Liquor"}
+
+
+def specimen_of(name: str | None) -> str | None:
+    """'urine', 'stool' or 'csf' when a marker name says so, else None (blood)."""
+    match = _SPECIMEN_WORD.search(name or "")
+    return ("urine", "stool", "csf")[match.lastindex - 1] if match else None
+
+
+def marker_fits_specimen(canonical_name: str, specimen: str | None,
+                         registry: dict | None = None) -> bool:
+    """False when a urine/stool/CSF reading would be filed under a blood marker."""
+    if specimen is None:
+        return True
+    active = registry if registry is not None else _CANONICAL_BIOMARKERS
+    names = [canonical_name, *((active.get(canonical_name) or {}).get("aliases") or [])]
+    return any(specimen_of(name) == specimen for name in names)
+
+
+def specimen_marker_name(name: str, specimen: str | None,
+                         registry: dict | None = None) -> str | None:
+    """Marker name for a reading that is printed without its material.
+
+    A urine section often just says 'Leukozyten'. Returns None when the name
+    can be used as it is (blood, or the material is already in the name).
+    """
+    prefix = _SPECIMEN_PREFIX.get(specimen or "")
+    if prefix is None or specimen_of(name) is not None:
+        return None
+    for candidate in (f"{prefix}-{name}", f"{name} {prefix}", f"{prefix} {name}"):
+        resolved = resolve_canonical(candidate, registry=registry)
+        if resolved:
+            return resolved
+    resolved = resolve_canonical(name, registry=registry)
+    if resolved and marker_fits_specimen(resolved, specimen, registry):
+        return resolved
+    return f"{prefix}-{name}"
+
+
 def marker_base(canonical_name: str | None) -> str:
     """Strip a trailing parenthetical from a canonical name.
 

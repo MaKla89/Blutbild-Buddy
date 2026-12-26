@@ -41,6 +41,7 @@ from database import (
     _finding_data_points_owned, _get_owned_data_quality_finding,
     commit_version, data_version, get_session, measurement_date,
 )
+from measurements import TextResult, has_result, usable_measurement
 
 # Lightweight, ORM-free stand-ins for the rows the tabs render.
 ReportRow = namedtuple("ReportRow", "id filename report_date panel_type")
@@ -186,20 +187,23 @@ def report_dates(patient_id: int) -> list:
 # ── Biomarker option lists ────────────────────────────────────────────────────
 
 @st.cache_data(max_entries=32, show_spinner=False)
-def _biomarkers(token, patient_id: int, include_disabled: bool):
+def _biomarkers(token, patient_id: int, include_disabled: bool, numeric_only: bool = True):
     with get_session() as s:
         q = s.query(DataPoint.canonical_name, DataPoint.unit).join(Report).filter(
-            Report.patient_id == patient_id, DataPoint.value.isnot(None)
-        )
+            Report.patient_id == patient_id, has_result(numeric_only))
         if not include_disabled:
-            q = q.filter(DataPoint.is_disabled == False,  # noqa: E712
-                         DataPoint.needs_review == False)  # noqa: E712
+            q = q.filter(usable_measurement(numeric_only))
         return q.distinct().order_by(DataPoint.canonical_name).all()
 
 
-def biomarkers(patient_id: int, include_disabled: bool = False) -> list:
-    """(canonical_name, unit) pairs a patient has measurements for."""
-    return _biomarkers(cache_token(), patient_id, include_disabled)
+def biomarkers(patient_id: int, include_disabled: bool = False,
+               numeric_only: bool = True) -> list:
+    """(canonical_name, unit) pairs a patient has measurements for.
+
+    ``numeric_only`` fits the charts; tables pass False to list results such
+    as "negativ" as well.
+    """
+    return _biomarkers(cache_token(), patient_id, include_disabled, numeric_only)
 
 
 @st.cache_data(max_entries=32, show_spinner=False)
@@ -210,9 +214,7 @@ def _out_of_range(token, patient_id: int, since):
             .join(Report)
             .filter(
                 Report.patient_id == patient_id,
-                DataPoint.value.isnot(None),
-                DataPoint.is_disabled == False,  # noqa: E712
-                DataPoint.needs_review == False,  # noqa: E712
+                usable_measurement(numeric_only=True),
                 ((DataPoint.ref_high.isnot(None)) & (DataPoint.value > DataPoint.ref_high))
                 | ((DataPoint.ref_low.isnot(None)) & (DataPoint.value < DataPoint.ref_low)),
             )
@@ -301,9 +303,7 @@ def _series(token, patient_id: int, cname, unit):
                 Report.patient_id == patient_id,
                 DataPoint.canonical_name == cname,
                 DataPoint.unit == unit,
-                DataPoint.value.isnot(None),
-                DataPoint.is_disabled == False,  # noqa: E712
-                DataPoint.needs_review == False,  # noqa: E712
+                usable_measurement(numeric_only=True),
             )
             .order_by(measured, DataPoint.id)
             .all()
@@ -338,15 +338,19 @@ def _matrix_rows(token, patient_id: int):
     for the same marker in one series; those are distinct measurements and must
     not overwrite one another. Reference bounds are per measurement as well,
     so historical cells never inherit a range from a different report.
+
+    A result without a number is a ``TextResult``: its text plus the stored
+    verdict, because no bounds can be compared with it.
     """
     with get_session() as s:
         rows = (
             s.query(DataPoint.id, DataPoint.canonical_name, DataPoint.unit, Report.id,
                     Report.report_date, DataPoint.result_date, DataPoint.column_label,
                     DataPoint.value, DataPoint.is_disabled,
-                    DataPoint.ref_low, DataPoint.ref_high)
+                    DataPoint.ref_low, DataPoint.ref_high, DataPoint.value_raw,
+                    DataPoint.qualitative_value, DataPoint.is_abnormal)
             .join(Report)
-            .filter(Report.patient_id == patient_id, DataPoint.value.isnot(None),
+            .filter(Report.patient_id == patient_id, has_result(),
                     # Quarantined rows stay out of the matrix AND its XLSX
                     # export until reviewed (same rule as every analysis).
                     DataPoint.needs_review == False)  # noqa: E712
@@ -369,14 +373,15 @@ def _matrix_rows(token, patient_id: int):
     ref_lookup = {}
     col_base: dict[tuple, datetime] = {}  # col_key -> date used for its label
     for (dp_id, cname, unit, rid, rdate, result_date, clabel, value, is_dis,
-         ref_low, ref_high) in rows:
+         ref_low, ref_high, value_raw, qualitative, abnormal) in rows:
         effective_date = result_date or rdate
         if effective_date is None:
             continue  # no timestamp at all — no matrix column to place it in
         slot = slot_by_report[rid][(result_date, clabel)]
         col_key = (rid, slot)
         key = (cname, unit, col_key, dp_id)
-        lookup[key] = value
+        lookup[key] = (value if value is not None else
+                       TextResult(value_raw or qualitative, bool(abnormal)))
         disabled_lookup[key] = bool(is_dis)
         ref_lookup[key] = (ref_low, ref_high)
         col_base.setdefault(col_key, effective_date)

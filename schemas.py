@@ -636,6 +636,14 @@ class TableColumn(BaseModel):
         return data
 
 
+_SPECIMEN_WORDS = {
+    "blood": "blood", "blut": "blood", "serum": "blood", "plasma": "blood",
+    "urine": "urine", "urin": "urine", "harn": "urine",
+    "stool": "stool", "stuhl": "stool", "feces": "stool",
+    "csf": "csf", "liquor": "csf", "other": "other",
+}
+
+
 class BiomarkerEntry(BaseModel):
     name: str = Field(description="Name of the biomarker/test")
     value: float | None = Field(default=None, description="Numeric value of the result")
@@ -681,6 +689,10 @@ class BiomarkerEntry(BaseModel):
         default=None,
         description="Model self-reported confidence 0..1 that this value was read "
                     "correctly; null when the model did not report one")
+    # What was measured. Urine sections print bare names ("Leukozyten") that
+    # would otherwise be filed under the blood marker of the same name.
+    specimen: str | None = Field(
+        default=None, description="blood | urine | stool | csf | other; null when unknown")
     value_operator: str | None = Field(
         default=None,
         description="Comparison printed on the measurement (<, >, <=, >=), when applicable")
@@ -689,6 +701,9 @@ class BiomarkerEntry(BaseModel):
     @classmethod
     def coerce_value(cls, data):
         if isinstance(data, dict):
+            specimen = data.get("specimen")
+            data["specimen"] = _SPECIMEN_WORDS.get(
+                specimen.strip().lower()) if isinstance(specimen, str) else None
             raw = data.get("value")
             raw_text = data.get("value_raw")
             if isinstance(raw, str):

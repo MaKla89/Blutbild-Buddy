@@ -36,6 +36,7 @@ from database import (
     chat_answer_job_matches_conversation, adopt_chat_answer_message,
 )
 from llm_client import format_patient_profile
+from measurements import prompt_reference, prompt_row, usable_measurement
 from llm_jobs import submit_job
 from translations import t
 from ui.helpers import _time_range_slider
@@ -64,9 +65,7 @@ def collect_chat_measurements(session, patient_id, start_date=None, end_date=Non
         .join(Report)
         .filter(
             Report.patient_id == patient_id,
-            (DataPoint.value.isnot(None)) | (DataPoint.qualitative_value.isnot(None)),
-            DataPoint.is_disabled == False,  # noqa: E712
-            DataPoint.needs_review == False,  # noqa: E712
+            usable_measurement(),
             measured.isnot(None),
         )
     )
@@ -75,20 +74,7 @@ def collect_chat_measurements(session, patient_id, start_date=None, end_date=Non
     if end_date is not None:
         query = query.filter(measured <= end_date)
     rows = query.order_by(measured, DataPoint.id).all()
-    result = []
-    for dp, rd in rows:
-        if dp.value is not None:
-            result.append((
-                rd, dp.canonical_name, dp.value, dp.unit,
-                dp.ref_low, dp.ref_high, dp.is_abnormal,
-            ))
-        else:
-            result.append((
-                rd, dp.canonical_name, dp.value_raw or dp.qualitative_value,
-                dp.unit, dp.ref_low, dp.ref_high, dp.is_abnormal,
-                dp.qualitative_value, dp.reference_raw,
-            ))
-    return result
+    return [prompt_row(dp, rd) for dp, rd in rows]
 
 
 def collect_chat_artifacts(session, patient_id, start_date=None, end_date=None):
@@ -128,30 +114,17 @@ def format_chat_data_context(patient, measurements, lang, range_label="", artifa
     # ── Measurements grouped per biomarker (chronological) ─────────────────
     groups: dict[tuple[str, str], list] = {}
     for row in measurements:
-        rdate, cname, value, unit, ref_low, ref_high, is_abn = row[:7]
-        qualitative_value = row[7] if len(row) > 7 else None
-        reference_raw = row[8] if len(row) > 8 else None
-        groups.setdefault((cname, unit or ""), []).append(
-            (rdate, value, unit, ref_low, ref_high, is_abn,
-             qualitative_value, reference_raw)
-        )
+        groups.setdefault((row[1], row[3] or ""), []).append(row)
     blocks = []
     for key in sorted(groups):
         cname, unit = key
         series = sorted(groups[key], key=lambda r: r[0] or datetime.min)
         lines = []
-        for rdate, value, u, ref_low, ref_high, is_abn, qualitative, reference_raw in series:
+        for row in series:
+            rdate, _name, value, u, _low, _high, is_abn = row[:7]
             date_str = rdate.strftime("%d.%m.%Y") if rdate else "?"
-            if ref_low is not None and ref_high is not None:
-                ref_str = f" (Ref: {ref_low}-{ref_high} {u or ''})".rstrip()
-            elif ref_high is not None:
-                ref_str = f" (Ref: < {ref_high} {u or ''})".rstrip()
-            elif ref_low is not None:
-                ref_str = f" (Ref: > {ref_low} {u or ''})".rstrip()
-            elif qualitative and reference_raw:
-                ref_str = f" (Ref: {reference_raw})"
-            else:
-                ref_str = ""
+            reference = prompt_reference(row)
+            ref_str = f" (Ref: {reference})" if reference else ""
             marker = " [ABNORMAL]" if is_abn else ""
             value_part = f"{value} {u or ''}".rstrip()
             lines.append(f"  - {date_str}: {value_part}{ref_str}{marker}".rstrip())

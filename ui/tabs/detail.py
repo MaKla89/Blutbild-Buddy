@@ -9,6 +9,7 @@ import streamlit as st
 
 from analyzer import refresh_patient_risk_flags
 from database import ReportArtifact, set_data_point_disabled, set_report_artifact_disabled
+from measurements import format_reference_range
 from translations import t, _get_lang
 from ui import queries
 from ui.helpers import _editor_revision, _flash, _show_flash
@@ -102,24 +103,18 @@ def render_detail_tab(session, patient, patient_reports):
             c_series = t("col_series") if series_labels else None
 
             def _detail_row(dp):
-                if dp.ref_low is not None and dp.ref_high is not None:
-                    ref_str = f"{dp.ref_low}–{dp.ref_high}"
-                elif dp.ref_high is not None:
-                    ref_str = f"< {dp.ref_high}"
-                elif dp.ref_low is not None:
-                    ref_str = f"> {dp.ref_low}"
-                elif dp.reference_raw:
-                    # A qualitative/unparseable printed reference is still
-                    # useful evidence even when no numeric bounds are safe.
-                    ref_str = dp.reference_raw
-                else:
-                    ref_str = "—"
+                # A qualitative/unparseable printed reference is still useful
+                # evidence even when no numeric bounds are safe.
+                bounds = format_reference_range(dp.ref_low, dp.ref_high)
+                ref_str = bounds or dp.reference_raw or "—"
                 if dp.needs_review:
                     status = "⏳"
                     marker_name = f"⏳ {dp.canonical_name}"
-                elif dp.qualitative_value and dp.reference_status != "qualitative":
-                    # Without a qualitative reference there is no safe
-                    # normal/abnormal comparison; do not show a green badge.
+                elif not dp.is_abnormal and (
+                        not bounds if dp.value is not None
+                        else dp.reference_status != "qualitative"):
+                    # Without a reference nothing was compared; a green badge
+                    # would claim the value is normal.
                     status = "ℹ️"
                     marker_name = (
                         f"⛔ {dp.canonical_name}" if dp.is_disabled else dp.canonical_name

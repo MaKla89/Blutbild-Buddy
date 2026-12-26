@@ -3899,10 +3899,12 @@ def delete_patient(session: SASession, patient_id: int, delete_pdf_files: bool =
     # rows are gone, so it would find nothing and silently keep every PDF even when
     # delete_pdf_files is set. The filename list is the only record of which files
     # belonged to this patient once the rows are deleted.
-    report_filenames = [
-        fn for (fn,) in session.query(Report.filename)
-        .filter(Report.patient_id == patient_id).all()
-    ]
+    # Uploads that were never processed belong to the patient just as much.
+    report_filenames = sorted({
+        fn for model in (Report, PendingUpload)
+        for (fn,) in session.query(model.filename)
+        .filter(model.patient_id == patient_id).all()
+    })
     # Every count key is seeded with 0 so the returned dict ALWAYS has the full
     # shape. The conditional deletes below only write a key when there is
     # something to delete — a patient with no reports (created by mistake, or
@@ -3989,8 +3991,10 @@ def delete_patient(session: SASession, patient_id: int, delete_pdf_files: bool =
                 pdf_kept += 1
                 continue
             try:
-                (pdf_dir / filename).unlink(missing_ok=True)
+                (pdf_dir / filename).unlink()
                 pdf_deleted += 1
+            except FileNotFoundError:
+                continue  # nothing on disk: neither deleted nor kept
             except OSError:
                 pdf_kept += 1
 
@@ -4190,7 +4194,7 @@ def create_patient(session: SASession, name: str) -> tuple[Patient | None, str]:
 def update_patient_profile(
     session: SASession,
     patient_id: int,
-    birth_date=None,
+    birth_date=_UNSET,
     sex: str | None = None,
     clinical_context: str | None = None,
     weight=_UNSET,
@@ -4198,16 +4202,15 @@ def update_patient_profile(
 ) -> bool:
     """Update a patient's demographic/clinical profile (LLM prompt context).
 
-    The original fields retain their partial-update behaviour: ``None`` means
-    "leave alone" for them, and an empty ``clinical_context`` string clears
-    that field. Weight and height use ``_UNSET`` so an omitted value leaves the
-    stored measurement unchanged while an explicit ``None`` clears it. This lets
-    the profile form save blank numeric inputs without affecting other patients.
+    For sex and clinical context ``None`` means "leave alone" and an empty
+    string clears the field. Birth date, weight and height use ``_UNSET`` so an omitted value leaves the
+    stored value unchanged while an explicit ``None`` clears it. This lets
+    the profile form save blank inputs without affecting other patients.
     """
     patient = session.query(Patient).filter(Patient.id == patient_id).first()
     if patient is None:
         return False
-    if birth_date is not None:
+    if birth_date is not _UNSET:
         patient.birth_date = birth_date
     if sex is not None:
         patient.sex = sex or None
