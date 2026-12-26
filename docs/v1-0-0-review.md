@@ -75,11 +75,12 @@ Format: ID | severity | category | status | evidence / impact | validation neede
 - U05 medium: chat lock is per patient while composer pending state is per selected conversation; second conversation can be enabled then fail to submit. `latest_chat_answer_job` only scans 50 jobs; worker updates conversation `updated_at` by id without identity check (`ui/tabs/chat.py:195-215/409/515-530`, `llm_jobs.py:142-146/1879-1908`). AppTest reproduced lock issue.
 - U06 medium: Overview risk counts filter to explained flags while Risks shows all; Risks shows green no-risk state with no data (`ui/tabs/overview.py:55-61`, `ui/tabs/risks.py:37-131`). Static confirmed; assess UX severity.
 - U07 low: empty registry Settings Apply can raise `AttributeError` on `canonical_name.lower()` (`ui/tabs/llm_settings.py:194`, `database.py:4749`). AppTest reproduced unusual empty-registry state.
-- U08 medium: main patient picker does not disambiguate duplicate legacy names (`app.py:134-149`), unlike Patients tab.
+- U08 medium: main patient picker formats options as name + report count/latest date (`app.py:134-149`, `app.py:217-224`) and does not disambiguate duplicate legacy labels, unlike the Patients tab's ID-qualified options (`ui/tabs/patients.py:91-104`). A synthetic AppTest probe with two same-named patients and identical stats produced identical formatted options; on rerun, direct state for the first patient resolved to the second/last duplicate. Reproduced in AppTest; real-browser duplicate selection was not conclusively distinguished because the labels are identical.
 - U09 low: `verify_extraction` missing from job finish flash keys; error results generally not routed to originating tabs (`ui/tabs/llm_jobs.py:46-60`, `ui/tabs/mapping.py:802-808`).
 - U10 low: deleting final patient delays queued success flash because early return precedes consumer (`ui/tabs/patients.py:79/368/445`).
 - U11 low: `load_data()` loads all reports and result is discarded on every rerun (`app.py:209`, `ui/helpers.py:512-535`).
 - U12 low: hardcoded English settings labels, `BERICTNOTIZEN` typo, stale reprocess wording, and translation placeholder mismatch (`ui/tabs/llm_settings.py:76-103`, `ui/tabs/chat.py:186`, `translations.py:137/783/416/1061`).
+- U13 medium: selected-patient state can reset after rename/merge. `_selected_patient` holds a `Patient` object (`app.py:211-224`), while rename and merge rerun paths do not re-key or clear it (`ui/tabs/patients.py:165-174`, `ui/tabs/patients.py:346-361`); Streamlit resets an invalid selectbox value to default index 0. Renaming the selected patient reproduced a reset to the first option in AppTest. Merge deleting or changing the selected patient is a related stale-selection risk, but was not directly reproduced. Unique-name manual-correction and accept-proposal probes preserved selection, so those actions alone do not explain the reset.
 - Negative checks: stale Trends/Mapping selectbox crash hypotheses did not reproduce; real-browser cancel and full concurrent restore fault injection remain unverified.
 
 ## Analyzer/LLM and jobs/release agent intake
@@ -126,3 +127,154 @@ Format: ID | severity | category | status | evidence / impact | validation neede
 - 2026-12-24: Final triage groups the qualitative state loss (P06–P08), qualitative analysis/export omissions (U01/U04/A03), series identity loss (P09/A04/A08), and reprocess matching (N01) into coherent findings for the user-facing report. No application code was modified.
 - 2026-12-24: Release/security check: Compose publishes `8501:8501` on all host interfaces while the app has no authentication and the patient picker exposes every patient; this is a release blocker if the supplied container deployment is exposed. `APP_VERSION` is still `0.9.0`, README says 702 tests, CHANGELOG says 704, and the current baseline is 712. No CI/release workflow, pre-commit config, or release script was found.
 - 2026-12-24: Final report will separate the critical conditional deployment exposure, high data-integrity/medical-risk findings, medium UI/LLM consistency findings, and low-severity polish/release items. The two pre-existing deleted documentation files remain untouched.
+- 2026-12-25: Patient-picker diagnostic added as U08/U13. U08 duplicate-label collision reproduced with synthetic AppTest data; U13 rename reset reproduced, while the merge path remains un-reproduced. Plain reruns and unique-name manual-correction/accept-proposal probes preserved selection. No application code was modified.
+
+## Implementation plan — 2026-12-26
+
+**Status:** proposed implementation plan only. This document update does not authorize or perform application, schema, deployment, or release-metadata changes. The pre-existing deleted documentation files remain untouched, and no real patient data may be used in tests or examples.
+
+**Ordering:** complete Phase 0 and the safety/validation parts of Phase 1 first. Identity and qualitative-data changes in Phase 2 must precede the durable reprocess and downstream-analysis work that depend on them. Each package should land with its regression tests; do not wait until the end of the whole plan to fix reproduced data-loss or medical-correctness issues.
+
+### Work packages
+
+| Package | Phase | Findings covered | Purpose |
+|---|---:|---|---|
+| `BASE` | 0 | All active findings; negative checks retained | Establish a repeatable synthetic test baseline and shared test helpers. |
+| `VAL` | 1 | C02, C03, P02, P03, P10, J03 | Make patient-name, value, and reference-bound parsing fail safely and consistently. |
+| `IDENT` | 2 | C01, C04, C06, P04, P05, P09, A04, A08, J04, N01 | Make renames, extraction entries, and result-series identities stable and repairable. |
+| `QUAL` | 2 | P06, P07, P08, P11, U01, U04, A03 | Define and preserve qualitative measurements, raw readings, review state, and abnormality. |
+| `LIFE` | 1/3 | C05, P01, P07, A06, A12, J01, J02, N01 | Make report deletion, reprocess, restore, and abort behavior atomic and recoverable. |
+| `REVIEW` | 4 | C06, P08, P09, U03, A05, J05 | Make entry-linked findings and accepted fixes apply completely or not at all. |
+| `ANALYZE` | 5 | U01, U04, A01–A04, A07–A11, A13, A14, N02 | Use consistent active data, series, units, dates, medical language, and LLM payloads. |
+| `UI` | 6 | U02, U04–U13, A11, J06, N03 | Align tabs, chat, patient selection, job feedback, and translations with backend state. |
+| `REL` | 7 | J07, J08 | Make deployment safe and release metadata accurate before v1.0.0. |
+
+### Phase 0 — Baseline and test harness (`BASE`)
+
+- Preserve the current HEAD and the two pre-existing documentation deletions. Use only temporary databases, synthetic PDFs, fictional markers, and synthetic patients.
+- Keep both required test commands in the verification loop: `python test_blutbild_buddy.py` and `python -m unittest test_blutbild_buddy`. Record the resulting counts rather than assuming the historical 712/702/704 numbers remain current.
+- Add reusable helpers for patient-scoped rows, active versus disabled/quarantined measurements, qualitative values, date/series identity, finding targets, and reprocess snapshots.
+- Convert each reproduced candidate into a focused regression test alongside its fix. Include AppTest cases for widget behavior and temporary-DB integration cases for transactions.
+- Retain the negative-check tests for transactional finding application, scoped `only_files`, one-sided range replacement, chat-adoption ownership, and stale selectbox handling. Do not “fix” the rejected progress-bar hypothesis in N04.
+
+### Phase 1 — Safety and input validity (`VAL`, with immediate `LIFE` guards)
+
+1. **Patient names (`C03`, `P10`)**
+   - Make `normalize_patient_name()` total for underscores, punctuation-only input, whitespace, and other degenerate strings; return a safe normalized/empty result rather than raising.
+   - Apply the same blank/duplicate validation at patient creation and rename call sites, with a translated user-facing error.
+   - Test direct normalization, UI creation, rename, and duplicate-name collisions.
+
+2. **Values and reference bounds (`C02`, `P02`, `P03`, `J03`)**
+   - Route extraction, manual edits, finding fixes, and reprocess restoration through one range/value parser.
+   - Reject reversed separate or raw bounds such as `10–5`; preserve valid one-sided `<`/`>` ranges and their existing opposite-bound-clearing behavior.
+   - Distinguish a signed numeric value from a range-shaped string, so `-3 - 3` cannot become numeric `-3`.
+   - Make abnormality calculation refuse invalid/reversed bounds and add extraction, manual-edit, finding-fix, and reprocess regression cases.
+
+3. **Immediate lifecycle containment (`C05`, `P01`, `A06`, `A12`, `J01`)**
+   - Guard report deletion with patient ownership and active-job checks so a user deletion cannot be undone by a reprocess snapshot.
+   - Check abort immediately before the risk/delete/insert write phase, not only before LLM calls, and roll back or abort the write if cancellation won the race.
+   - Restore persisted abort state when a worker starts, while retaining the existing startup stale-job marking. Test direct worker use separately from normal app startup.
+   - These guards are independent of the later durable-snapshot redesign and should not be delayed by it.
+
+### Phase 2 — Stable identity and qualitative data (`IDENT`, `QUAL`)
+
+1. **Renames and extraction-entry identity (`C01`, `C04`, `P04`, `P05`, `J04`)**
+   - Replace the custom-biomarker joined `Query.update()` path with a patient-scoped transactional row update that works with the current SQLAlchemy mapping.
+   - Make registry rename update extraction-entry identities as well as registry aliases and affected patient rows. A later review confirmation or reprocess must not resurrect the old canonical name.
+   - Use stable entry/report/source-location identity for matching; keep metadata fallback only when it is unambiguous. Add rename-then-confirm, rename-then-reprocess, and custom-marker rename tests.
+
+2. **Result-series identity (`C06`, `P09`, and the series portions of `A04`/`A08`/`N01`)**
+   - Validate duplicate or missing result-column assignments deterministically instead of allowing two entries to collapse into one series.
+   - Define a stable series key that retains report, result column/date/label, and extraction-entry identity where available. Repair must update entry column indices, DataPoint series fields, and related findings atomically.
+   - Test duplicate declared columns, missing column indices, staged Confirm/Correct/Reject, and subsequent reprocess matching. Do not use list position alone when an explicit entry identity exists.
+
+3. **Qualitative measurement model (`P06`, `P07`, `P08`, `P11`)**
+   - Make the value kind explicit (for example numeric, qualitative, empty, or parse failure), preserve `value_raw`, and keep value/unit/range/kind fields mutually consistent.
+   - Centralize abnormality recomputation so numeric `None`, qualitative text, cleared values, manual correction, and reprocess restoration cannot leave a stale or incorrectly cleared `is_abnormal` flag.
+   - Provide a review/manual-correction path for free-form qualitative readings, including registry-free values, with an explicit patient-scoped validation policy.
+   - Numeric finding fixes must reject a qualitative target or perform an explicitly defined conversion of all related fields; they must never leave `value_kind`, `value`, and `value_raw` describing different measurements.
+   - Add tests for normalization, reprocess correction restoration, numeric-fix attempts on qualitative rows, and qualitative correction/activation.
+
+### Phase 3 — Durable reprocess and recovery (`LIFE`)
+
+- Replace the memory-only reprocess restore payload with a durable snapshot/journal or an equivalent transactional recovery mechanism. A crash, abort, per-PDF failure, or concurrent deletion must not lose the only recoverable copy.
+- Restore every report-scoped child and identity field, including corrections, review entries/decisions, findings, artifacts, and `artifact_id` on restored artifact risk flags (`J02`). Add crash/failure injection around delete, extract, restore, and commit boundaries.
+- For `N01`, prefer stable page/position/entry identity when it is unique. Treat `original_name`, `result_date`, and `column_label` as fallback/matching evidence rather than reasons to discard valid corrections and review verdicts when page identity is stable.
+- Define the concurrency policy explicitly: either implement database-backed job/report leases for multiple workers, or document and enforce a single-worker deployment. The current in-process kind locks are not a multi-worker safety mechanism.
+- Reproduce the previously untested merge/delete and real-browser cancel paths; add integration tests for delete-during-reprocess, restart during restore, and abort during write.
+
+### Phase 4 — Review targets and atomic fixes (`REVIEW`)
+
+- Support `target_type="extraction_entry"` end to end for verify findings: rendering, Accept/Correct/Reject, patient ownership, activation, and finding dismissal must use the same entry identity. Remove the unknown-target/unapplyable path (`U03`, `J05`).
+- Reuse the Phase 2 qualitative validation for finding fixes (`P08`) and ensure duplicate-series repair updates all affected entry and DataPoint identities (`C06`, `P09`).
+- After an accepted fix, recompute derived abnormality and refresh affected risk flags with the same transactional outcome as the fix, or provide a recoverable, idempotent follow-up that cannot be partially skipped (`A05`). Match the manual-edit behavior without introducing duplicate findings.
+- Test accepted, rejected, repeated, and stale findings, including entry-linked verify findings and qualitative rows. Preserve the existing transactional property identified as a negative check.
+
+### Phase 5 — Analysis, LLM context, and extraction robustness (`ANALYZE`)
+
+- Introduce one shared measurement-selection policy for active, disabled, pending/quarantined, qualitative, and raw-value rows. The recommended fail-closed default is to exclude unreviewed/disabled rows from analyses and include confirmed active qualitative rows with their raw reading; document any quality-check exception explicitly (`A03`, `A13`, `U01`, `U04`).
+- Make analyzer grouping respect canonical marker, unit, result date, and series identity. Never collapse parallel result columns into a fabricated trend, and only claim cross-marker simultaneity when report/date/series evidence supports it (`A04`, `A08`).
+- Define marker/cross-marker directions explicitly. Rules requiring elevation must not fire for low values, and eGFR must follow its low-only configuration (`A01`, `N02`). Replace deterministic diagnostic/treatment assertions with informational, non-diagnostic wording (`A02`).
+- Select current measurements using dated evidence before undated rows, scoped to the same marker/unit/series. An undated row in another unit series must not override a newer dated normal result (`A07`).
+- Format one-sided ranges without `None–10` or `— [ABNORMAL]` artifacts, sort historical dates as actual dates rather than `dd.mm.yyyy` strings, and make chat prompts describe the selected UI range rather than a fixed five-year window (`A09`, `A10`, `A11`).
+- Build quality-check and summary/history payloads with the same active/qualitative/raw-value policy as analysis; do not send disabled/quarantined rows as though they were active measurements (`A03`, `A13`).
+- Validate single-image batch extraction responses even when page indices are absent: require exactly one matching page or retry/fail closed rather than accepting an unverifiable result (`A14`).
+
+### Phase 6 — UI, chat, patient selection, and job feedback (`UI`)
+
+- Make date-only range ends inclusive through the selected day across chat, Overview, Trends, artifacts, and interpretation/history paths; use one date/datetime boundary helper (`U02`).
+- Include active qualitative rows consistently in All Values, XLSX, Trends, and summary/history collection through the shared query policy (`U04`).
+- Align chat composer/lock state with the selected conversation, make the active-job lookup complete rather than limited to the newest 50, and ensure worker updates check conversation identity before changing `updated_at` (`U05`, `J06`). Pass the actual selected date range to the chat prompt (`A11`).
+- Use stable patient IDs as selectbox values/option keys and disambiguate duplicate display labels. Store the selected patient ID rather than a `Patient` ORM object, and re-key or clear selection after rename, merge, or delete. Reproduce and test the merge path and duplicate-label browser behavior (`U08`, `U13`).
+- Make Overview risk counts and Risks use the same explained/unexplained policy, and show an explicit no-data state instead of a misleading green no-risk state (`U06`). Validate empty-registry Settings Apply and show a safe message instead of raising (`U07`).
+- Include `verify_extraction` in job-finish flash routing, route error results to their originating tabs where applicable, and provide pagination/filtering or another complete view instead of silently showing only the newest 20 jobs (`U09`, `N03`).
+- Consume queued success flashes before the final-patient early return (`U10`). Remove or wire the discarded `load_data()` result so every rerun is not doing unused report loading (`U11`).
+- Complete the DE/EN labels, `BERICTNOTIZEN` typo, stale reprocess wording, and translation placeholder fixes (`U12`). Keep widget keys and tab-position regression tests in place.
+
+### Phase 7 — Deployment and v1.0.0 release (`REL`)
+
+- Treat the Compose exposure as a release blocker when the container is exposed beyond loopback: default to `127.0.0.1:8501:8501` for local use, or require authentication/authorization before publishing on other interfaces. Document the chosen security model and patient-data exposure (`J07`).
+- After the fixes are verified, update `config.APP_VERSION`, README, CHANGELOG, and test-count claims from the actual final baseline (`J08`). Record the qualitative-results and post-tag changes in the release notes.
+- Add a release checklist covering both test orders, AppTest/browser regressions, synthetic concurrency/recovery tests, deployment binding/authentication, and documentation counts. Do not claim multi-worker support unless the Phase 3 locking policy implements it.
+
+### Finding-to-package traceability
+
+| Finding IDs | Package(s) | Disposition |
+|---|---|---|
+| C01, C04, P04, P05, J04 | `IDENT` | Consolidated custom/registry rename and stale extraction-entry identity work. |
+| C02, P02, P03, J03 | `VAL` | Consolidated reversed-bound and range-shaped value validation. |
+| C03, P10 | `VAL` | Consolidated degenerate patient-name normalization. |
+| C05, P01, J01 | `LIFE` | Consolidated deletion/reprocess race and non-destructive recovery. |
+| C06, P09 | `IDENT` + `REVIEW` | Duplicate result-column identity and staged-repair work. |
+| P06, P07, P08, P11 | `QUAL` + `REVIEW` (+ `LIFE` for P07) | Qualitative state, correction, and finding-fix consistency. |
+| U01, A03 | `QUAL` + `ANALYZE` | Qualitative rows in analysis and downstream payloads. |
+| U02 | `UI` | Inclusive date-range end boundaries. |
+| U03, J05 | `REVIEW` | Entry-linked verify finding application. |
+| U04 | `QUAL` + `ANALYZE` + `UI` | Qualitative rows in queries, exports, Trends, and history. |
+| U05, J06 | `UI` | Chat lock scope, complete lookup, and conversation identity. |
+| U06 | `UI` | Risk-count policy and no-data empty state. |
+| U07 | `UI` | Empty-registry Settings validation. |
+| U08, U13 | `UI` | Unique patient-picker identity and selection restoration. |
+| U09, N03 | `UI` | Job flash/error routing and complete job listing. |
+| U10, U11, U12 | `UI` | Flash ordering, unused loading, and translations. |
+| A01, N02 | `ANALYZE` | Explicit high/low/both rule directions. |
+| A02 | `ANALYZE` | Informational rather than diagnostic medical text. |
+| A04, A08 | `IDENT` + `ANALYZE` | Series/unit-aware grouping and context. |
+| A05 | `REVIEW` | Risk refresh after accepted findings. |
+| A06, A12 | `LIFE` | Abort write barrier and persisted abort restoration. |
+| A07 | `ANALYZE` | Dated-versus-undated current-measurement selection. |
+| A09, A10 | `ANALYZE` | One-sided range formatting and chronological date sorting. |
+| A11 | `UI` + `ANALYZE` | Selected-range chat prompt. |
+| A13 | `ANALYZE` | Explicit quality-check payload policy. |
+| A14 | `ANALYZE` | Single-image extraction response validation. |
+| J02 | `LIFE` | Artifact identity in reprocess snapshot/restore. |
+| J07, J08 | `REL` | Safe deployment and accurate release metadata. |
+| N01 | `IDENT` + `LIFE` | Stable reprocess matching without losing verdicts. |
+| N04 | None | Rejected hypothesis; no implementation work. |
+
+### Final verification and no-action notes
+
+- Run focused package tests, the complete suite in both documented orders, AppTest UI regressions, and synthetic temporary-DB concurrency/recovery probes. Add a visible-browser check for duplicate patient labels and cancel/reprocess behavior where AppTest cannot prove the interaction.
+- Verify patient ownership on every changed read/write, pending/quarantined exclusion, date/series behavior, reprocess preservation, fail-closed LLM extraction/audit, and atomic finding application.
+- Keep the negative checks as regression coverage; they are not new defects. N04 remains explicitly rejected, and the stale-selectbox crash hypotheses that did not reproduce should not be reopened without new evidence.
+- Do not copy real patient names, values, PDFs, logs, or other private data into tests, documentation, or release artifacts.
