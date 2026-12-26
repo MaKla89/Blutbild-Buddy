@@ -3,7 +3,16 @@
 import secrets
 from datetime import UTC, date, datetime
 
-from sqlalchemy import JSON, CheckConstraint, ForeignKey, Index, String, TypeDecorator, types
+from sqlalchemy import (
+    JSON,
+    CheckConstraint,
+    ForeignKey,
+    Index,
+    String,
+    TypeDecorator,
+    UniqueConstraint,
+    types,
+)
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
 
@@ -30,7 +39,7 @@ class UtcDateTime(TypeDecorator):
 
 
 class Base(DeclarativeBase):
-    type_annotation_map = {datetime: UtcDateTime, dict: JSON}
+    type_annotation_map = {datetime: UtcDateTime, dict: JSON(none_as_null=True)}
 
 
 class Account(Base):
@@ -142,3 +151,31 @@ class Activity(Base):
     actor: Mapped[str | None] = mapped_column(String(60))  # None: the server itself
     action: Mapped[str] = mapped_column(String(40))
     target: Mapped[str | None] = mapped_column(String(60))  # name of an account
+
+
+class KnowledgePackage(Base):
+    """The package that an admin loaded. There is at most one, with the ID 1."""
+
+    __tablename__ = "knowledge_packages"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    version: Mapped[str] = mapped_column(String(40))
+    content: Mapped[dict]
+    loaded_at: Mapped[datetime] = mapped_column(default=now)
+    loaded_by: Mapped[str] = mapped_column(String(60))
+
+
+class KnowledgeChange(Base):
+    """One entry of the package as an admin of this server changed it."""
+
+    __tablename__ = "knowledge_changes"
+    __table_args__ = (UniqueConstraint("kind", "entry_id", name="uq_knowledge_changes_entry"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    kind: Mapped[str] = mapped_column(String(20))
+    entry_id: Mapped[str] = mapped_column(String(60))
+    content: Mapped[dict]
+    # The entry of the package at that time. None: the package had no such entry.
+    base: Mapped[dict | None]
+    changed_at: Mapped[datetime] = mapped_column(default=now)
+    changed_by: Mapped[str] = mapped_column(String(60))

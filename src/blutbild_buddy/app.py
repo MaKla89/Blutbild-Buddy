@@ -1,5 +1,7 @@
 """Puts the server together."""
 
+import re
+import tempfile
 from contextlib import asynccontextmanager
 
 import anyio.to_thread
@@ -7,13 +9,15 @@ from fastapi import FastAPI
 from fastapi.exceptions import RequestValidationError
 from sqlalchemy import update
 from starlette.exceptions import HTTPException
+from starlette.requests import cookie_parser as http_cookies
 from starlette.responses import JSONResponse
 
 from blutbild_buddy import web_files
-from blutbild_buddy.access import Public
-from blutbild_buddy.api import about, accounts, people, session
+from blutbild_buddy.access import COOKIE, Public, is_signed_in
+from blutbild_buddy.api import about, accounts, knowledge, people, session
 from blutbild_buddy.config import Folder
 from blutbild_buddy.db import Database
+from blutbild_buddy.knowledge.store import Store
 from blutbild_buddy.models import SignIn, now
 from blutbild_buddy.problems import Problem, not_found
 from blutbild_buddy.security import Busy, PasswordCheck, TooManyAttempts, new_setup_code
@@ -23,6 +27,11 @@ from blutbild_buddy.security import Busy, PasswordCheck, TooManyAttempts, new_se
 GUARD = "x-blutbild-buddy"
 MAX_BODY = 64 * 1024
 SAFE = ("GET", "HEAD", "OPTIONS")
+# Addresses that take a file. It is written to the disk while it arrives, and only
+# from someone who is signed in. The address finds it in `request.state.upload`.
+UPLOADS = (
+    (re.compile(r"/api/admin/knowledge/file(/preview)?"), 4 * 1024 * 1024),
+)
 
 HEADERS = {
     "Content-Security-Policy": (
@@ -74,17 +83,39 @@ class Gate:
             refused = _answer(Problem(403, "wrong_origin"))
             return await refused(scope, receive, send_with_headers)
 
-        # Read the body here, so that no address can be sent endless data.
-        body, more = b"", scope["method"] not in SAFE
+        state = scope.setdefault("state", {})
+        limit = next((size for pattern, size in UPLOADS if scope["method"] == "POST"
+                      and pattern.fullmatch(scope["path"])), None)
+        if limit and not await anyio.to_thread.run_sync(self._knows, headers.get("cookie", "")):
+            limit = None
+        if limit is None:
+            return await self._run(scope, receive, send_with_headers, state)
+        with tempfile.SpooledTemporaryFile(1024 * 1024, dir=self.database.folder.root) as file:
+            state["upload"] = file
+            return await self._run(scope, receive, send_with_headers, state, limit)
+
+    def _knows(self, cookies: str) -> bool:
+        with self.database.read() as db:
+            return is_signed_in(db, http_cookies(cookies).get(COOKIE))
+
+    async def _run(self, scope, receive, send, state, limit=None):
+        # Read the body here, so that no address can be sent endless data. Nothing
+        # is locked while a slow device is still sending.
+        body, size, more = [], 0, scope["method"] not in SAFE
         while more:
             message = await receive()
             if message["type"] == "http.disconnect":
                 return None
-            body += message.get("body", b"")
+            part = message.get("body", b"")
             more = message.get("more_body", False)
-            if len(body) > MAX_BODY:
-                refused = _answer(Problem(413, "too_large"))
-                return await refused(scope, receive, send_with_headers)
+            size += len(part)
+            if size > (limit or MAX_BODY):
+                refused = _answer(Problem(413, "file_too_large" if limit else "too_large"))
+                return await refused(scope, receive, send)
+            if limit:
+                await anyio.to_thread.run_sync(state["upload"].write, part)
+            else:
+                body.append(part)
         delivered = False
 
         async def receive_body():
@@ -92,10 +123,9 @@ class Gate:
             if delivered or scope["method"] in SAFE:
                 return await receive()
             delivered = True
-            return {"type": "http.request", "body": body, "more_body": False}
+            return {"type": "http.request", "body": b"".join(body), "more_body": False}
 
-        state = scope.setdefault("state", {})
-        await self.app(scope, receive_body, send_with_headers)
+        await self.app(scope, receive_body, send)
         if "touch" in state:
             await anyio.to_thread.run_sync(_touch, self.database, state["touch"])
 
@@ -114,6 +144,7 @@ def create_app(folder: Folder, announce=print) -> FastAPI:
                   redirect_slashes=False)
     app.state.database = Database(folder)
     app.state.passwords = PasswordCheck()
+    app.state.knowledge = Store()
     app.state.setup_code = None
     with app.state.database.read() as db:
         if not session.has_accounts(db):
@@ -145,7 +176,8 @@ def create_app(folder: Folder, announce=print) -> FastAPI:
         code = {404: "not_found", 405: "not_found"}.get(error.status_code, "failed")
         return _answer(Problem(404 if code == "not_found" else error.status_code, code))
 
-    for router in (session.router, people.router, accounts.router, about.router):
+    for router in (session.router, people.router, accounts.router, about.router,
+                   knowledge.router):
         app.include_router(router)
 
     @app.get("/{path:path}", dependencies=[Public])

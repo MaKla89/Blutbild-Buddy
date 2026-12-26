@@ -43,17 +43,14 @@ class Me:
     sign_in: SignIn
 
 
-def signed_in(request: Request, db: Db) -> Me:
-    token = request.cookies.get(COOKIE)
-    row = None
-    if token:
-        row = db.execute(
-            select(SignIn, Account)
-            .join(Account, Account.id == SignIn.account_id)
-            .where(SignIn.token_hash == token_hash(token))
-        ).first()
+def _find(db: Session, token: str | None) -> Me | None:
+    row = db.execute(
+        select(SignIn, Account)
+        .join(Account, Account.id == SignIn.account_id)
+        .where(SignIn.token_hash == token_hash(token))
+    ).first() if token else None
     if row is None:
-        raise Problem(401, "signed_out")
+        return None
     sign_in, account = row
     moment = now()
     if (
@@ -61,10 +58,21 @@ def signed_in(request: Request, db: Db) -> Me:
         or moment - sign_in.last_used_at > IDLE
         or moment - sign_in.created_at > LONGEST
     ):
-        raise Problem(401, "signed_out")
-    if moment - sign_in.last_used_at > TOUCH:
-        request.state.touch = sign_in.id
+        return None
     return Me(account, sign_in)
+
+
+def is_signed_in(db: Session, token: str | None) -> bool:
+    return _find(db, token) is not None
+
+
+def signed_in(request: Request, db: Db) -> Me:
+    me = _find(db, request.cookies.get(COOKIE))
+    if me is None:
+        raise Problem(401, "signed_out")
+    if now() - me.sign_in.last_used_at > TOUCH:
+        request.state.touch = me.sign_in.id
+    return me
 
 
 CurrentMe = Annotated[Me, Depends(signed_in)]

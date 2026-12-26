@@ -1,0 +1,6299 @@
+{
+ "format": 1,
+ "version": "2026.12.1",
+ "date": "2026-12-26",
+ "notes": {
+  "de": "Bereiche, Grenzen und Umrechnungen mit veröffentlichten Quellen verglichen, aber nicht ärztlich geprüft.",
+  "en": "Ranges, limits and conversions compared with published sources, but not reviewed by a doctor."
+ },
+ "units": [
+  {"id": "g/l", "dimension": "g/l"},
+  {"id": "g/dl", "dimension": "g/l", "scale": 10.0, "spellings": ["g%"]},
+  {"id": "mg/dl", "dimension": "g/l", "scale": 0.01, "spellings": ["mg%"]},
+  {"id": "mg/l", "dimension": "g/l", "scale": 0.001},
+  {"id": "µg/ml", "dimension": "g/l", "scale": 0.001, "spellings": ["mcg/ml"]},
+  {"id": "µg/dl", "dimension": "g/l", "scale": 1e-05, "spellings": ["mcg/dl"]},
+  {"id": "µg/l", "dimension": "g/l", "scale": 1e-06, "spellings": ["mcg/l"]},
+  {"id": "ng/ml", "dimension": "g/l", "scale": 1e-06},
+  {"id": "ng/dl", "dimension": "g/l", "scale": 1e-08},
+  {"id": "ng/l", "dimension": "g/l", "scale": 1e-09},
+  {"id": "pg/ml", "dimension": "g/l", "scale": 1e-09},
+  {"id": "mol/l", "dimension": "mol/l"},
+  {"id": "mmol/l", "dimension": "mol/l", "scale": 0.001},
+  {"id": "µmol/l", "dimension": "mol/l", "scale": 1e-06, "spellings": ["mcmol/l"]},
+  {"id": "nmol/l", "dimension": "mol/l", "scale": 1e-09},
+  {"id": "pmol/l", "dimension": "mol/l", "scale": 1e-12},
+  {"id": "mEq/l", "dimension": "eq/l", "scale": 0.001, "spellings": ["mval/l"]},
+  {"id": "U/l", "dimension": "U/l", "spellings": ["E/l"]},
+  {"id": "IU/l", "dimension": "U/l", "spellings": ["IE/l"]},
+  {"id": "mU/l", "dimension": "U/l", "scale": 0.001, "spellings": ["mE/l"]},
+  {"id": "mIU/l", "dimension": "U/l", "scale": 0.001, "spellings": ["mIE/l"]},
+  {"id": "mIU/ml", "dimension": "U/l", "spellings": ["mIE/ml", "mU/ml", "mE/ml"]},
+  {"id": "µIU/ml", "dimension": "U/l", "scale": 0.001, "spellings": ["µIE/ml", "µU/ml", "µE/ml", "ulu/ml"]},
+  {"id": "U/ml", "dimension": "U/l", "scale": 1000.0, "spellings": ["E/ml", "Einh./ml"]},
+  {"id": "IU/ml", "dimension": "U/l", "scale": 1000.0, "spellings": ["IE/ml"]},
+  {"id": "kU/l", "dimension": "U/l", "scale": 1000.0, "spellings": ["kIU/l", "kIE/l", "kE/l"]},
+  {"id": "/µl", "dimension": "/l", "scale": 1000000.0, "spellings": ["/mm³", "/cmm", "Zellen/µl"]},
+  {
+   "id": "10³/µl",
+   "dimension": "/l",
+   "scale": 1000000000.0,
+   "spellings": ["G/l", "Tsd/µl", "Tsd./µl", "/nl", "10^9/l", "K/µl", "Tausend/µl"]
+  },
+  {"id": "10⁶/µl", "dimension": "/l", "scale": 1000000000000.0, "spellings": ["Mio./µl", "Mio/µl", "T/l", "/pl", "10^12/l", "M/µl"]},
+  {"id": "%", "dimension": "fraction", "scale": 0.01, "spellings": ["Prozent"]},
+  {"id": "l/l", "dimension": "fraction"},
+  {"id": "fl", "dimension": "fl"},
+  {"id": "pg", "dimension": "pg"},
+  {"id": "mm/h", "dimension": "mm/h", "spellings": ["mm/1h", "mm/1.h", "mm/Std.", "mm n.W.", "mm/r"]},
+  {"id": "ml/min", "dimension": "ml/min"},
+  {"id": "ml/min/1.73m²", "dimension": "ml/min/1.73m²", "spellings": ["ml/min/1.73", "ml/min/1.73qm", "ml/min per 1.73m²"]},
+  {"id": "mmol/mol", "dimension": "mmol/mol"},
+  {"id": "mg/24h", "dimension": "g/24h", "scale": 0.001, "spellings": ["mg/d", "mg/Tag"]},
+  {"id": "g/24h", "dimension": "g/24h", "spellings": ["g/d", "g/Tag"]},
+  {"id": "mg/l FEU", "dimension": "g/l FEU", "scale": 0.001, "spellings": ["µg/ml FEU", "FEU"]},
+  {"id": "mg/l DDU", "dimension": "g/l DDU", "scale": 0.001, "spellings": ["µg/ml DDU", "DDU"]},
+  {"id": "Ratio", "dimension": "ratio", "spellings": ["Quotient"]},
+  {"id": "s", "dimension": "s", "spellings": ["sec", "Sek.", "Sekunden", "sek"]},
+  {"id": "mmHg", "dimension": "mmHg", "spellings": ["mm Hg", "Torr"]},
+  {"id": "mmol/kg", "dimension": "mmol/kg", "spellings": ["mOsm/kg", "mosmol/kg", "mOsmol/kg"]},
+  {"id": "µg/g", "dimension": "g/g stool", "scale": 1e-06, "spellings": ["mg/kg", "µg/g Stuhl", "mg/kg Stuhl"]},
+  {"id": "mg/g", "dimension": "g/g creatinine", "scale": 0.001, "spellings": ["mg/g Krea", "mg/g Kreatinin", "mg/g Crea", "µg/mg"]},
+  {"id": "mg/mmol", "dimension": "mg/mmol creatinine", "spellings": ["mg/mmol Krea", "mg/mmol Kreatinin"]}
+ ],
+ "words": [
+  {
+   "id": "negative",
+   "name": {"de": "negativ", "en": "negative"},
+   "spellings": [
+    "neg", "nicht nachweisbar", "nicht nachgewiesen", "kein Nachweis", "n.n.", "keine", "nicht reaktiv", "not detected", "non reactive",
+    "ø"
+   ]
+  },
+  {
+   "id": "positive",
+   "name": {"de": "positiv", "en": "positive"},
+   "spellings": ["pos", "nachweisbar", "nachgewiesen", "reaktiv", "detected", "reactive"]
+  },
+  {"id": "trace", "name": {"de": "Spur", "en": "trace"}, "spellings": ["Spuren", "(+)", "±", "+/-"]},
+  {"id": "plus_1", "name": {"de": "+", "en": "1+"}},
+  {"id": "plus_2", "name": {"de": "++", "en": "2+"}},
+  {"id": "plus_3", "name": {"de": "+++", "en": "3+"}},
+  {"id": "plus_4", "name": {"de": "++++", "en": "4+"}},
+  {
+   "id": "normal",
+   "name": {"de": "normal", "en": "normal"},
+   "spellings": ["unauffällig", "o.B.", "ohne Befund", "kein Befund", "nicht erhöht", "not elevated"]
+  },
+  {"id": "abnormal", "name": {"de": "auffällig", "en": "abnormal"}, "spellings": ["pathologisch"]},
+  {"id": "raised", "name": {"de": "erhöht", "en": "raised"}, "spellings": ["elevated"]},
+  {"id": "lowered", "name": {"de": "erniedrigt", "en": "lowered"}, "spellings": ["niedrig", "low"]},
+  {"id": "borderline", "name": {"de": "grenzwertig", "en": "borderline"}, "spellings": ["equivocal"]},
+  {"id": "undetermined", "name": {"de": "nicht bestimmbar", "en": "not determinable"}, "spellings": ["nicht bestimmt"]}
+ ],
+ "areas": [
+  {"id": "lipids", "name": {"de": "Blutfette", "en": "Blood lipids"}, "core": ["ldl_cholesterol", "hdl_cholesterol", "triglycerides"]},
+  {"id": "sugar", "name": {"de": "Blutzucker", "en": "Blood sugar"}, "core": ["hba1c"]},
+  {"id": "thyroid", "name": {"de": "Schilddrüse", "en": "Thyroid"}, "core": ["tsh"]},
+  {"id": "liver", "name": {"de": "Leber", "en": "Liver"}, "core": ["alt", "ggt"]},
+  {"id": "kidneys", "name": {"de": "Nieren und Elektrolyte", "en": "Kidneys and electrolytes"}, "core": ["creatinine", "potassium"]},
+  {"id": "blood", "name": {"de": "Blutbild und Eisen", "en": "Blood count and iron"}, "core": ["hemoglobin", "leukocytes", "platelets"]},
+  {"id": "immunity", "name": {"de": "Entzündung und Abwehr", "en": "Inflammation and immunity"}, "core": ["crp"]},
+  {"id": "urine", "name": {"de": "Urin", "en": "Urine"}, "core": ["urine_protein", "urine_blood", "urine_leukocytes"]},
+  {"id": "heart", "name": {"de": "Herz und Muskeln", "en": "Heart and muscles"}},
+  {"id": "vitamins", "name": {"de": "Vitamine und Knochen", "en": "Vitamins and bones"}, "core": ["vitamin_d", "vitamin_b12"]},
+  {"id": "hormones", "name": {"de": "Hormone", "en": "Hormones"}},
+  {"id": "clotting", "name": {"de": "Blutgerinnung", "en": "Blood clotting"}, "core": ["inr"]},
+  {"id": "digestion", "name": {"de": "Verdauung", "en": "Digestion"}},
+  {"id": "other", "name": {"de": "Sonstiges", "en": "Other"}}
+ ],
+ "rules": [
+  {"id": "notable_percent", "value": 30.0},
+  {"id": "near_limit_percent", "value": 10.0},
+  {"id": "trend_reports", "value": 3.0},
+  {"id": "repeat_reports", "value": 2.0},
+  {"id": "follow_up_months", "value": 3.0}
+ ],
+ "markers": [
+  {
+   "id": "leukocytes",
+   "name": {"de": "Leukozyten", "en": "Leukocytes"},
+   "spellings": ["Leukozyten (WBC)", "WBC", "weiße Blutkörperchen", "Leuko"],
+   "unit": "10³/µl",
+   "units": ["10³/µl", "/µl"],
+   "ranges": [
+    {
+     "low": 3.9,
+     "high": 10.2,
+     "unit": "10³/µl",
+     "age_from": 18.0,
+     "age_to": 66.0,
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    },
+    {
+     "low": 3.6,
+     "high": 10.5,
+     "unit": "10³/µl",
+     "age_from": 66.0,
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    }
+   ],
+   "limits": [
+    {
+     "level": "act_soon",
+     "side": "below",
+     "value": 2.0,
+     "unit": "10³/µl",
+     "review": {
+      "state": "checked",
+      "source": "Genzen and Tormey 2011, reporting of critical values (PMC7065418)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    },
+    {
+     "level": "act_soon",
+     "side": "above",
+     "value": 40.0,
+     "unit": "10³/µl",
+     "review": {
+      "state": "checked",
+      "source": "Genzen and Tormey 2011, reporting of critical values (PMC7065418)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    }
+   ],
+   "area": "blood",
+   "related": ["neutrophils", "lymphocytes", "crp"]
+  },
+  {
+   "id": "erythrocytes",
+   "name": {"de": "Erythrozyten", "en": "Erythrocytes"},
+   "spellings": ["Erythrozyten (RBC)", "RBC", "rote Blutkörperchen", "Erythro"],
+   "unit": "10⁶/µl",
+   "units": ["10⁶/µl"],
+   "ranges": [
+    {
+     "low": 4.3,
+     "high": 5.75,
+     "unit": "10⁶/µl",
+     "sex": "male",
+     "age_from": 18.0,
+     "age_to": 66.0,
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    },
+    {
+     "low": 4.0,
+     "high": 5.65,
+     "unit": "10⁶/µl",
+     "sex": "male",
+     "age_from": 66.0,
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    },
+    {
+     "low": 3.9,
+     "high": 5.2,
+     "unit": "10⁶/µl",
+     "sex": "female",
+     "age_from": 18.0,
+     "age_to": 66.0,
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    },
+    {
+     "low": 3.85,
+     "high": 5.2,
+     "unit": "10⁶/µl",
+     "sex": "female",
+     "age_from": 66.0,
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    }
+   ],
+   "area": "blood",
+   "related": ["hemoglobin", "mcv", "hematocrit"]
+  },
+  {
+   "id": "hemoglobin",
+   "name": {"de": "Hämoglobin", "en": "Hemoglobin"},
+   "spellings": ["Hämoglobin (Hb)", "Hb", "Haemoglobin", "Hgb"],
+   "unit": "g/dl",
+   "units": ["g/dl", "mmol/l"],
+   "conversions": [
+    {
+     "from": "g/dl",
+     "to": "mmol/l",
+     "factor": 0.62056,
+     "review": {"state": "checked", "source": "Calculated from the molar mass", "reviewer": "source-check", "date": "2026-12-26"}
+    }
+   ],
+   "ranges": [
+    {
+     "low": 13.5,
+     "high": 17.2,
+     "unit": "g/dl",
+     "sex": "male",
+     "age_from": 18.0,
+     "age_to": 66.0,
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    },
+    {
+     "low": 12.5,
+     "high": 17.2,
+     "unit": "g/dl",
+     "sex": "male",
+     "age_from": 66.0,
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    },
+    {
+     "low": 12.0,
+     "high": 15.6,
+     "unit": "g/dl",
+     "sex": "female",
+     "age_from": 18.0,
+     "age_to": 66.0,
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    },
+    {
+     "low": 11.8,
+     "high": 15.8,
+     "unit": "g/dl",
+     "sex": "female",
+     "age_from": 66.0,
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    },
+    {
+     "low": 11.0,
+     "high": 15.0,
+     "unit": "g/dl",
+     "sex": "female",
+     "age_from": 18.0,
+     "condition": {"de": "Schwangerschaft", "en": "Pregnancy"},
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    }
+   ],
+   "limits": [
+    {
+     "level": "act_soon",
+     "side": "below",
+     "value": 7.0,
+     "unit": "g/dl",
+     "review": {
+      "state": "checked",
+      "source": "Genzen and Tormey 2011, reporting of critical values (PMC7065418)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    },
+    {
+     "level": "act_soon",
+     "side": "above",
+     "value": 20.0,
+     "unit": "g/dl",
+     "review": {
+      "state": "checked",
+      "source": "Genzen and Tormey 2011, reporting of critical values (PMC7065418)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    },
+    {
+     "level": "notable",
+     "side": "below",
+     "value": 11.0,
+     "unit": "g/dl",
+     "review": {
+      "state": "checked",
+      "source": "WHO 2024, guideline on haemoglobin cutoffs: moderate anaemia 8.0 to 10.9 g/dl",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    }
+   ],
+   "clear_change": {"percent": 12.0},
+   "area": "blood",
+   "related": ["mcv", "mch", "hematocrit", "erythrocytes", "ferritin"]
+  },
+  {
+   "id": "hematocrit",
+   "name": {"de": "Hämatokrit", "en": "Hematocrit"},
+   "spellings": ["Hämatokrit (Hkt)", "Hkt", "Hct", "Packed Cell Volume", "PCV"],
+   "unit": "%",
+   "units": ["%", "l/l"],
+   "ranges": [
+    {
+     "low": 39.5,
+     "high": 50.5,
+     "unit": "%",
+     "sex": "male",
+     "age_from": 18.0,
+     "age_to": 66.0,
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    },
+    {
+     "low": 37.0,
+     "high": 49.0,
+     "unit": "%",
+     "sex": "male",
+     "age_from": 66.0,
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    },
+    {
+     "low": 35.5,
+     "high": 45.5,
+     "unit": "%",
+     "sex": "female",
+     "age_from": 18.0,
+     "age_to": 66.0,
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    },
+    {
+     "low": 35.0,
+     "high": 45.5,
+     "unit": "%",
+     "sex": "female",
+     "age_from": 66.0,
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    }
+   ],
+   "limits": [
+    {
+     "level": "act_soon",
+     "side": "below",
+     "value": 20.0,
+     "unit": "%",
+     "review": {
+      "state": "checked",
+      "source": "Genzen and Tormey 2011, reporting of critical values (PMC7065418)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    },
+    {
+     "level": "act_soon",
+     "side": "above",
+     "value": 60.0,
+     "unit": "%",
+     "review": {
+      "state": "checked",
+      "source": "Genzen and Tormey 2011, reporting of critical values (PMC7065418)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    }
+   ],
+   "area": "blood",
+   "related": ["hemoglobin", "mcv", "erythrocytes"]
+  },
+  {
+   "id": "mch",
+   "name": {"de": "MCH", "en": "MCH"},
+   "spellings": ["Mean Corpuscular Hemoglobin", "corpusculärer Hämoglobingehalt"],
+   "unit": "pg",
+   "units": ["pg"],
+   "ranges": [
+    {
+     "low": 27.0,
+     "high": 33.5,
+     "unit": "pg",
+     "age_from": 18.0,
+     "age_to": 66.0,
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    },
+    {
+     "low": 27.0,
+     "high": 34.0,
+     "unit": "pg",
+     "age_from": 66.0,
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    }
+   ],
+   "area": "blood",
+   "related": ["mcv", "mchc", "hemoglobin"]
+  },
+  {
+   "id": "mchc",
+   "name": {"de": "MCHC", "en": "MCHC"},
+   "spellings": ["Mean Corpuscular Hb Conc.", "corpusculäre Hämoglobinkonzentration"],
+   "unit": "g/dl",
+   "units": ["g/dl", "g/l"],
+   "ranges": [
+    {
+     "low": 31.5,
+     "high": 36.0,
+     "unit": "g/dl",
+     "age_from": 18.0,
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    }
+   ],
+   "area": "blood",
+   "related": ["mcv", "mch", "hemoglobin"]
+  },
+  {
+   "id": "mcv",
+   "name": {"de": "MCV", "en": "MCV"},
+   "spellings": ["Mean Corpuscular Volume", "corpusculäres Volumen"],
+   "unit": "fl",
+   "units": ["fl"],
+   "ranges": [
+    {
+     "low": 80.0,
+     "high": 99.0,
+     "unit": "fl",
+     "age_from": 18.0,
+     "age_to": 66.0,
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    },
+    {
+     "low": 80.0,
+     "high": 101.0,
+     "unit": "fl",
+     "age_from": 66.0,
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    }
+   ],
+   "area": "blood",
+   "related": ["hemoglobin", "mch", "mchc", "ferritin", "vitamin_b12", "folate"]
+  },
+  {
+   "id": "platelets",
+   "name": {"de": "Thrombozyten", "en": "Platelets"},
+   "spellings": ["Thrombozyten (PLT)", "PLT", "Blutplättchen"],
+   "unit": "10³/µl",
+   "units": ["10³/µl"],
+   "ranges": [
+    {
+     "low": 150.0,
+     "high": 370.0,
+     "unit": "10³/µl",
+     "age_from": 18.0,
+     "age_to": 66.0,
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    },
+    {
+     "low": 160.0,
+     "high": 370.0,
+     "unit": "10³/µl",
+     "age_from": 66.0,
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    }
+   ],
+   "limits": [
+    {
+     "level": "act_soon",
+     "side": "below",
+     "value": 40.0,
+     "unit": "10³/µl",
+     "review": {
+      "state": "checked",
+      "source": "Genzen and Tormey 2011, reporting of critical values (PMC7065418)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    },
+    {
+     "level": "act_soon",
+     "side": "above",
+     "value": 1000.0,
+     "unit": "10³/µl",
+     "review": {
+      "state": "checked",
+      "source": "Genzen and Tormey 2011, reporting of critical values (PMC7065418)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    }
+   ],
+   "area": "blood",
+   "related": ["leukocytes", "hemoglobin", "crp"]
+  },
+  {
+   "id": "neutrophils",
+   "name": {"de": "Neutrophile", "en": "Neutrophils"},
+   "spellings": ["Neutrophile Granulozyten", "NEUT", "Seg", "segmentierte", "Stabsegende"],
+   "unit": "%",
+   "units": ["10³/µl", "/µl", "%"],
+   "ranges": [
+    {
+     "low": 42.0,
+     "high": 77.0,
+     "unit": "%",
+     "age_from": 18.0,
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    },
+    {
+     "low": 1.5,
+     "high": 7.7,
+     "unit": "10³/µl",
+     "age_from": 18.0,
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    }
+   ],
+   "limits": [
+    {
+     "level": "act_soon",
+     "side": "below",
+     "value": 0.5,
+     "unit": "10³/µl",
+     "review": {
+      "state": "checked",
+      "source": "Shah 2025, critical limits, median 2024 (PMC11899349)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    }
+   ],
+   "area": "blood",
+   "related": ["leukocytes", "lymphocytes", "crp"]
+  },
+  {
+   "id": "lymphocytes",
+   "name": {"de": "Lymphozyten", "en": "Lymphocytes"},
+   "spellings": ["LYM", "Lympho"],
+   "unit": "%",
+   "units": ["10³/µl", "/µl", "%"],
+   "ranges": [
+    {
+     "low": 20.0,
+     "high": 44.0,
+     "unit": "%",
+     "age_from": 18.0,
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    },
+    {
+     "low": 1.1,
+     "high": 4.6,
+     "unit": "10³/µl",
+     "age_from": 18.0,
+     "age_to": 66.0,
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    },
+    {
+     "low": 1.1,
+     "high": 4.1,
+     "unit": "10³/µl",
+     "age_from": 66.0,
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    }
+   ],
+   "area": "blood",
+   "related": ["leukocytes", "neutrophils", "crp"]
+  },
+  {
+   "id": "monocytes",
+   "name": {"de": "Monozyten", "en": "Monocytes"},
+   "spellings": ["MONO"],
+   "unit": "%",
+   "units": ["10³/µl", "/µl", "%"],
+   "ranges": [
+    {
+     "low": 2.0,
+     "high": 9.5,
+     "unit": "%",
+     "age_from": 18.0,
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    },
+    {
+     "low": 0.1,
+     "high": 0.9,
+     "unit": "10³/µl",
+     "age_from": 18.0,
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    }
+   ],
+   "area": "blood"
+  },
+  {
+   "id": "eosinophils",
+   "name": {"de": "Eosinophile", "en": "Eosinophils"},
+   "spellings": ["Eosinophile Granulozyten", "EOS", "Eosino"],
+   "unit": "%",
+   "units": ["10³/µl", "/µl", "%"],
+   "ranges": [
+    {
+     "low": 0.5,
+     "high": 5.5,
+     "unit": "%",
+     "age_from": 18.0,
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    },
+    {
+     "low": 0.02,
+     "high": 0.5,
+     "unit": "10³/µl",
+     "age_from": 18.0,
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    }
+   ],
+   "direction": "high",
+   "area": "blood"
+  },
+  {
+   "id": "basophils",
+   "name": {"de": "Basophile", "en": "Basophils"},
+   "spellings": ["Basophile Granulozyten", "BASO"],
+   "unit": "%",
+   "units": ["10³/µl", "/µl", "%"],
+   "ranges": [
+    {
+     "high": 1.8,
+     "unit": "%",
+     "age_from": 18.0,
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    },
+    {
+     "high": 0.2,
+     "unit": "10³/µl",
+     "age_from": 18.0,
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    }
+   ],
+   "direction": "high",
+   "area": "blood"
+  },
+  {
+   "id": "ferritin",
+   "name": {"de": "Ferritin", "en": "Ferritin"},
+   "spellings": ["Fer", "Ferr"],
+   "unit": "µg/l",
+   "units": ["ng/ml", "µg/l"],
+   "ranges": [
+    {
+     "low": 27.0,
+     "high": 365.0,
+     "unit": "µg/l",
+     "sex": "male",
+     "age_from": 18.0,
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    },
+    {
+     "low": 13.0,
+     "high": 148.0,
+     "unit": "µg/l",
+     "sex": "female",
+     "age_from": 18.0,
+     "age_to": 51.0,
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    },
+    {
+     "low": 27.0,
+     "high": 365.0,
+     "unit": "µg/l",
+     "sex": "female",
+     "age_from": 51.0,
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    }
+   ],
+   "area": "blood",
+   "related": ["iron", "transferrin", "transferrin_saturation", "crp", "hemoglobin", "mcv"]
+  },
+  {
+   "id": "iron",
+   "name": {"de": "Eisen", "en": "Iron"},
+   "spellings": ["Serum-Eisen", "Fe", "serum iron", "Eisenspiegel", "serum Fe", "BFE"],
+   "unit": "µg/dl",
+   "units": ["µg/dl", "nmol/l", "µmol/l"],
+   "conversions": [
+    {
+     "from": "µg/dl",
+     "to": "µmol/l",
+     "factor": 0.17907,
+     "review": {
+      "state": "checked",
+      "source": "Calculated from the molar mass, agrees with the table in PMC10911431",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    }
+   ],
+   "ranges": [
+    {
+     "low": 6.0,
+     "high": 35.0,
+     "unit": "µmol/l",
+     "age_from": 18.0,
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    }
+   ],
+   "area": "blood",
+   "related": ["ferritin", "transferrin", "transferrin_saturation", "hemoglobin", "mcv"]
+  },
+  {
+   "id": "transferrin",
+   "name": {"de": "Transferrin", "en": "Transferrin"},
+   "spellings": ["Tf"],
+   "unit": "g/l",
+   "units": ["mg/dl", "g/l"],
+   "ranges": [
+    {
+     "low": 1.7,
+     "high": 3.3,
+     "unit": "g/l",
+     "sex": "male",
+     "age_from": 18.0,
+     "review": {"state": "checked", "source": "gesundheit.gv.at, Laborwerte (26.12.2026)", "reviewer": "source-check", "date": "2026-12-26"}
+    },
+    {
+     "low": 1.6,
+     "high": 3.5,
+     "unit": "g/l",
+     "sex": "female",
+     "age_from": 18.0,
+     "review": {"state": "checked", "source": "gesundheit.gv.at, Laborwerte (26.12.2026)", "reviewer": "source-check", "date": "2026-12-26"}
+    }
+   ],
+   "area": "blood",
+   "related": ["iron", "ferritin", "transferrin_saturation"]
+  },
+  {
+   "id": "transferrin_saturation",
+   "name": {"de": "Transferrinsättigung", "en": "Transferrin saturation"},
+   "spellings": ["TSAT", "TS", "Eisensättigung"],
+   "unit": "%",
+   "units": ["%"],
+   "ranges": [
+    {
+     "low": 15.0,
+     "high": 45.0,
+     "unit": "%",
+     "age_from": 18.0,
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    }
+   ],
+   "area": "blood",
+   "related": ["iron", "ferritin", "transferrin"]
+  },
+  {
+   "id": "vitamin_b12",
+   "name": {"de": "Vitamin B12", "en": "Vitamin B12"},
+   "spellings": ["B12", "Cobalamin", "Cyanocobalamin"],
+   "unit": "ng/l",
+   "units": ["pg/ml", "pmol/l", "ng/l"],
+   "conversions": [
+    {
+     "from": "ng/l",
+     "to": "pmol/l",
+     "factor": 0.73781,
+     "review": {
+      "state": "checked",
+      "source": "Calculated from the molar mass, agrees with the table in PMC10911431",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    }
+   ],
+   "ranges": [
+    {
+     "low": 197.0,
+     "high": 771.0,
+     "unit": "ng/l",
+     "age_from": 18.0,
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    }
+   ],
+   "area": "vitamins",
+   "related": ["folate", "mcv", "hemoglobin"]
+  },
+  {
+   "id": "vitamin_d",
+   "name": {"de": "Vitamin D (25-OH)", "en": "Vitamin D (25-OH)"},
+   "spellings": ["Vit D", "Vitamin D", "25-OH-Vitamin D", "Calcidiol", "VD", "Vitamin D3"],
+   "unit": "µg/l",
+   "units": ["ng/ml", "nmol/l", "µg/l"],
+   "conversions": [
+    {
+     "from": "µg/l",
+     "to": "nmol/l",
+     "factor": 2.496,
+     "review": {"state": "checked", "source": "Calculated from the molar mass", "reviewer": "source-check", "date": "2026-12-26"}
+    }
+   ],
+   "ranges": [
+    {
+     "low": 75.0,
+     "unit": "nmol/l",
+     "age_from": 18.0,
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    }
+   ],
+   "limits": [
+    {
+     "level": "notable",
+     "side": "below",
+     "value": 25.0,
+     "unit": "nmol/l",
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    }
+   ],
+   "direction": "low",
+   "area": "vitamins",
+   "related": ["calcium", "phosphate", "magnesium"]
+  },
+  {
+   "id": "folate",
+   "name": {"de": "Folsäure", "en": "Folate"},
+   "spellings": ["Folat", "Folic Acid", "Vitamin B9"],
+   "unit": "µg/l",
+   "units": ["ng/ml", "nmol/l", "µg/l"],
+   "conversions": [
+    {
+     "from": "µg/l",
+     "to": "nmol/l",
+     "factor": 2.2655,
+     "review": {
+      "state": "checked",
+      "source": "Calculated from the molar mass, agrees with the table in PMC10911431",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    }
+   ],
+   "ranges": [
+    {
+     "low": 3.9,
+     "high": 26.8,
+     "unit": "µg/l",
+     "age_from": 18.0,
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    }
+   ],
+   "area": "vitamins",
+   "related": ["vitamin_b12", "mcv", "hemoglobin"]
+  },
+  {
+   "id": "total_cholesterol",
+   "name": {"de": "Gesamtcholesterin", "en": "Total cholesterol"},
+   "spellings": ["Cholesterin gesamt", "Cholesterin", "TC", "Chol"],
+   "unit": "mg/dl",
+   "units": ["mg/dl", "mmol/l"],
+   "conversions": [
+    {
+     "from": "mg/dl",
+     "to": "mmol/l",
+     "factor": 0.025863,
+     "review": {
+      "state": "checked",
+      "source": "Calculated from the molar mass, agrees with the table in PMC10911431",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    }
+   ],
+   "ranges": [
+    {
+     "high": 5.2,
+     "unit": "mmol/l",
+     "age_from": 18.0,
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    }
+   ],
+   "direction": "high",
+   "area": "lipids",
+   "related": ["hdl_cholesterol", "ldl_cholesterol", "triglycerides"]
+  },
+  {
+   "id": "hdl_cholesterol",
+   "name": {"de": "HDL-Cholesterin", "en": "HDL cholesterol"},
+   "spellings": ["HDL", "HDL-Chol", "high-density lipoprotein"],
+   "unit": "mg/dl",
+   "units": ["mg/dl", "mmol/l"],
+   "conversions": [
+    {
+     "from": "mg/dl",
+     "to": "mmol/l",
+     "factor": 0.025863,
+     "review": {"state": "checked", "source": "Calculated from the molar mass", "reviewer": "source-check", "date": "2026-12-26"}
+    }
+   ],
+   "ranges": [
+    {
+     "low": 1.0,
+     "unit": "mmol/l",
+     "sex": "male",
+     "age_from": 18.0,
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    },
+    {
+     "low": 1.2,
+     "unit": "mmol/l",
+     "sex": "female",
+     "age_from": 18.0,
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    }
+   ],
+   "direction": "low",
+   "area": "lipids",
+   "related": ["total_cholesterol", "ldl_cholesterol", "triglycerides"]
+  },
+  {
+   "id": "ldl_cholesterol",
+   "name": {"de": "LDL-Cholesterin", "en": "LDL cholesterol"},
+   "spellings": ["LDL", "LDL-Chol", "low-density lipoprotein"],
+   "unit": "mg/dl",
+   "units": ["mg/dl", "mmol/l"],
+   "conversions": [
+    {
+     "from": "mg/dl",
+     "to": "mmol/l",
+     "factor": 0.025863,
+     "review": {"state": "checked", "source": "Calculated from the molar mass", "reviewer": "source-check", "date": "2026-12-26"}
+    }
+   ],
+   "ranges": [
+    {
+     "high": 3.0,
+     "unit": "mmol/l",
+     "age_from": 18.0,
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    }
+   ],
+   "direction": "high",
+   "area": "lipids",
+   "related": ["total_cholesterol", "hdl_cholesterol", "triglycerides"]
+  },
+  {
+   "id": "triglycerides",
+   "name": {"de": "Triglyceride", "en": "Triglycerides"},
+   "spellings": ["TG", "Triglyzeride", "Triacylglycerole", "TAG"],
+   "unit": "mg/dl",
+   "units": ["mg/dl", "mmol/l"],
+   "conversions": [
+    {
+     "from": "mg/dl",
+     "to": "mmol/l",
+     "factor": 0.011294,
+     "review": {
+      "state": "checked",
+      "source": "Calculated from the molar mass, agrees with the table in PMC10911431",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    }
+   ],
+   "ranges": [
+    {
+     "high": 2.0,
+     "unit": "mmol/l",
+     "age_from": 18.0,
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    }
+   ],
+   "limits": [
+    {
+     "level": "act_soon",
+     "side": "above",
+     "value": 20.0,
+     "unit": "mmol/l",
+     "review": {
+      "state": "checked",
+      "source": "Campbell and Horvath 2012, survey of laboratories, median (PMC3529552)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    },
+    {
+     "level": "notable",
+     "side": "above",
+     "value": 10.0,
+     "unit": "mmol/l",
+     "review": {
+      "state": "checked",
+      "source": "ESC/EAS: severe hypertriglyceridaemia, cited in PMC10224445",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    }
+   ],
+   "direction": "high",
+   "area": "lipids",
+   "related": ["total_cholesterol", "hdl_cholesterol", "ldl_cholesterol", "glucose_fasting"]
+  },
+  {
+   "id": "vldl_cholesterol",
+   "name": {"de": "VLDL-Cholesterin", "en": "VLDL cholesterol"},
+   "spellings": ["VLDL", "very-low-density lipoprotein"],
+   "unit": "mg/dl",
+   "units": ["mg/dl", "mmol/l"],
+   "conversions": [
+    {
+     "from": "mg/dl",
+     "to": "mmol/l",
+     "factor": 0.025863,
+     "review": {"state": "checked", "source": "Calculated from the molar mass", "reviewer": "source-check", "date": "2026-12-26"}
+    }
+   ],
+   "ranges": [{"low": 2.0, "high": 30.0, "unit": "mg/dl", "age_from": 18.0}],
+   "area": "lipids"
+  },
+  {
+   "id": "lipoprotein_a",
+   "name": {"de": "Lipoprotein (a)", "en": "Lipoprotein (a)"},
+   "spellings": ["Lp(a)", "Lipoprotein a", "LPa"],
+   "unit": "nmol/l",
+   "units": ["mg/dl", "nmol/l", "mg/l", "g/l"],
+   "ranges": [
+    {
+     "high": 105.0,
+     "unit": "nmol/l",
+     "age_from": 18.0,
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    },
+    {
+     "high": 0.25,
+     "unit": "g/l",
+     "age_from": 18.0,
+     "review": {"state": "checked", "source": "gesundheit.gv.at, Laborwerte (26.12.2026)", "reviewer": "source-check", "date": "2026-12-26"}
+    }
+   ],
+   "direction": "high",
+   "area": "lipids"
+  },
+  {
+   "id": "alt",
+   "name": {"de": "GPT (ALT)", "en": "ALT (GPT)"},
+   "spellings": ["ALT", "GPT", "Alanin-Aminotransferase", "SGPT"],
+   "unit": "U/l",
+   "units": ["U/l", "IU/l"],
+   "ranges": [
+    {
+     "high": 45.0,
+     "unit": "U/l",
+     "sex": "male",
+     "age_from": 18.0,
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    },
+    {
+     "high": 34.0,
+     "unit": "U/l",
+     "sex": "female",
+     "age_from": 18.0,
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    }
+   ],
+   "limits": [
+    {
+     "level": "act_soon",
+     "side": "above",
+     "value": 500.0,
+     "unit": "U/l",
+     "review": {
+      "state": "checked",
+      "source": "Campbell and Horvath 2012, survey of laboratories, median (PMC3529552)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    }
+   ],
+   "direction": "high",
+   "area": "liver",
+   "related": ["ast", "ggt", "alkaline_phosphatase", "bilirubin_total", "albumin"]
+  },
+  {
+   "id": "ast",
+   "name": {"de": "GOT (AST)", "en": "AST (GOT)"},
+   "spellings": ["AST", "GOT", "Aspartat-Aminotransferase", "SGOT"],
+   "unit": "U/l",
+   "units": ["U/l", "IU/l"],
+   "ranges": [
+    {
+     "high": 35.0,
+     "unit": "U/l",
+     "sex": "male",
+     "age_from": 18.0,
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    },
+    {
+     "high": 31.0,
+     "unit": "U/l",
+     "sex": "female",
+     "age_from": 18.0,
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    }
+   ],
+   "limits": [
+    {
+     "level": "act_soon",
+     "side": "above",
+     "value": 750.0,
+     "unit": "U/l",
+     "review": {
+      "state": "checked",
+      "source": "Campbell and Horvath 2012, survey of laboratories, median (PMC3529552)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    }
+   ],
+   "direction": "high",
+   "area": "liver",
+   "related": ["alt", "ggt", "bilirubin_total", "albumin"]
+  },
+  {
+   "id": "ggt",
+   "name": {"de": "Gamma-GT", "en": "Gamma-GT"},
+   "spellings": ["Gamma-GT (GGT)", "GGT", "γ-GT", "Gamma-glutamyltransferase"],
+   "unit": "U/l",
+   "units": ["U/l", "IU/l"],
+   "ranges": [
+    {
+     "high": 55.0,
+     "unit": "U/l",
+     "sex": "male",
+     "age_from": 18.0,
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    },
+    {
+     "high": 38.0,
+     "unit": "U/l",
+     "sex": "female",
+     "age_from": 18.0,
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    }
+   ],
+   "direction": "high",
+   "area": "liver",
+   "related": ["alt", "ast", "alkaline_phosphatase", "bilirubin_total"]
+  },
+  {
+   "id": "alkaline_phosphatase",
+   "name": {"de": "Alkalische Phosphatase", "en": "Alkaline phosphatase"},
+   "spellings": ["Alkalische Phosphatase (AP)", "AP", "ALP", "alk. Phosphatase"],
+   "unit": "U/l",
+   "units": ["U/l", "IU/l"],
+   "ranges": [
+    {
+     "low": 40.0,
+     "high": 129.0,
+     "unit": "U/l",
+     "sex": "male",
+     "age_from": 18.0,
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    },
+    {
+     "low": 35.0,
+     "high": 104.0,
+     "unit": "U/l",
+     "sex": "female",
+     "age_from": 18.0,
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    }
+   ],
+   "area": "liver",
+   "related": ["ggt", "alt", "bilirubin_total", "calcium"]
+  },
+  {
+   "id": "bilirubin_total",
+   "name": {"de": "Bilirubin gesamt", "en": "Total bilirubin"},
+   "spellings": ["Bili ges.", "Gesamtbilirubin", "TBil"],
+   "unit": "mg/dl",
+   "units": ["mg/dl", "µmol/l"],
+   "conversions": [
+    {
+     "from": "mg/dl",
+     "to": "µmol/l",
+     "factor": 17.104,
+     "review": {
+      "state": "checked",
+      "source": "Calculated from the molar mass, agrees with the table in PMC10911431",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    }
+   ],
+   "ranges": [
+    {
+     "high": 21.0,
+     "unit": "µmol/l",
+     "age_from": 18.0,
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    }
+   ],
+   "limits": [
+    {
+     "level": "act_soon",
+     "side": "above",
+     "value": 100.0,
+     "unit": "µmol/l",
+     "review": {
+      "state": "checked",
+      "source": "Campbell and Horvath 2012, survey of laboratories, median (PMC3529552)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    }
+   ],
+   "area": "liver",
+   "related": ["alt", "ast", "ggt", "alkaline_phosphatase", "hemoglobin"]
+  },
+  {
+   "id": "bilirubin_direct",
+   "name": {"de": "Bilirubin direkt", "en": "Direct bilirubin"},
+   "spellings": ["Bili dir.", "Direktes Bilirubin", "Conjugated Bilirubin", "DBil"],
+   "unit": "mg/dl",
+   "units": ["mg/dl", "µmol/l"],
+   "conversions": [
+    {
+     "from": "mg/dl",
+     "to": "µmol/l",
+     "factor": 17.104,
+     "review": {"state": "checked", "source": "Calculated from the molar mass", "reviewer": "source-check", "date": "2026-12-26"}
+    }
+   ],
+   "ranges": [
+    {
+     "high": 0.25,
+     "unit": "mg/dl",
+     "age_from": 18.0,
+     "review": {"state": "checked", "source": "gesundheit.gv.at, Laborwerte (26.12.2026)", "reviewer": "source-check", "date": "2026-12-26"}
+    }
+   ],
+   "area": "liver"
+  },
+  {
+   "id": "total_protein",
+   "name": {"de": "Gesamteiweiß", "en": "Total protein"},
+   "spellings": ["Gesamtprotein", "TP", "Protein gesamt", "Protein"],
+   "unit": "g/dl",
+   "units": ["g/dl", "g/l"],
+   "ranges": [
+    {
+     "low": 65.0,
+     "high": 80.0,
+     "unit": "g/l",
+     "age_from": 18.0,
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    }
+   ],
+   "area": "liver"
+  },
+  {
+   "id": "albumin",
+   "name": {"de": "Albumin", "en": "Albumin"},
+   "spellings": ["Alb"],
+   "unit": "g/dl",
+   "units": ["g/dl", "g/l"],
+   "ranges": [
+    {
+     "low": 35.0,
+     "high": 52.0,
+     "unit": "g/l",
+     "age_from": 18.0,
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    }
+   ],
+   "area": "liver",
+   "related": ["total_protein", "creatinine", "alt", "crp"]
+  },
+  {
+   "id": "creatinine",
+   "name": {"de": "Kreatinin", "en": "Creatinine"},
+   "spellings": ["Crea", "Kreat"],
+   "unit": "mg/dl",
+   "units": ["mg/dl", "µmol/l"],
+   "conversions": [
+    {
+     "from": "mg/dl",
+     "to": "µmol/l",
+     "factor": 88.402,
+     "review": {
+      "state": "checked",
+      "source": "Calculated from the molar mass, agrees with the table in PMC10911431",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    }
+   ],
+   "ranges": [
+    {
+     "low": 0.67,
+     "high": 1.17,
+     "unit": "mg/dl",
+     "sex": "male",
+     "age_from": 18.0,
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    },
+    {
+     "low": 0.51,
+     "high": 0.95,
+     "unit": "mg/dl",
+     "sex": "female",
+     "age_from": 18.0,
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    }
+   ],
+   "limits": [
+    {
+     "level": "act_soon",
+     "side": "above",
+     "value": 300.0,
+     "unit": "µmol/l",
+     "review": {
+      "state": "checked",
+      "source": "Campbell and Horvath 2012, survey of laboratories, median (PMC3529552)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    }
+   ],
+   "clear_change": {
+    "percent": 20.0,
+    "review": {"state": "checked", "source": "Paal 2021, laboratory comparison (PMC8340502)", "reviewer": "source-check", "date": "2026-12-26"}
+   },
+   "area": "kidneys",
+   "related": ["egfr_ckd_epi", "urea", "uric_acid", "cystatin_c", "albumin"]
+  },
+  {
+   "id": "urea",
+   "name": {"de": "Harnstoff", "en": "Urea"},
+   "spellings": ["Blutharnstoff"],
+   "unit": "mg/dl",
+   "units": ["mg/dl", "mmol/l"],
+   "conversions": [
+    {
+     "from": "mg/dl",
+     "to": "mmol/l",
+     "factor": 0.16651,
+     "review": {"state": "checked", "source": "Calculated from the molar mass", "reviewer": "source-check", "date": "2026-12-26"}
+    }
+   ],
+   "ranges": [
+    {
+     "low": 2.8,
+     "high": 7.2,
+     "unit": "mmol/l",
+     "age_from": 18.0,
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    }
+   ],
+   "limits": [
+    {
+     "level": "act_soon",
+     "side": "above",
+     "value": 30.0,
+     "unit": "mmol/l",
+     "review": {
+      "state": "checked",
+      "source": "Campbell and Horvath 2012, survey of laboratories, median (PMC3529552)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    }
+   ],
+   "area": "kidneys",
+   "related": ["creatinine", "egfr_ckd_epi", "albumin"]
+  },
+  {
+   "id": "uric_acid",
+   "name": {"de": "Harnsäure", "en": "Uric acid"},
+   "spellings": ["Harns.", "UA", "Harnsaure", "SA"],
+   "unit": "mg/dl",
+   "units": ["mg/dl", "µmol/l"],
+   "conversions": [
+    {
+     "from": "mg/dl",
+     "to": "µmol/l",
+     "factor": 59.485,
+     "review": {"state": "checked", "source": "Calculated from the molar mass", "reviewer": "source-check", "date": "2026-12-26"}
+    }
+   ],
+   "ranges": [
+    {
+     "low": 200.0,
+     "high": 420.0,
+     "unit": "µmol/l",
+     "sex": "male",
+     "age_from": 18.0,
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    },
+    {
+     "low": 140.0,
+     "high": 340.0,
+     "unit": "µmol/l",
+     "sex": "female",
+     "age_from": 18.0,
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    }
+   ],
+   "limits": [
+    {
+     "level": "act_soon",
+     "side": "above",
+     "value": 773.0,
+     "unit": "µmol/l",
+     "review": {
+      "state": "checked",
+      "source": "Genzen and Tormey 2011, reporting of critical values (PMC7065418)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    }
+   ],
+   "area": "kidneys",
+   "related": ["creatinine", "egfr_ckd_epi"]
+  },
+  {
+   "id": "egfr_ckd_epi",
+   "name": {"de": "eGFR (CKD-EPI)", "en": "eGFR (CKD-EPI)"},
+   "spellings": ["eGFR", "CKD-EPI", "estimated GFR", "Estimated Glomerular Filtration Rate", "glomeruläre Filtrationsrate"],
+   "unit": "ml/min/1.73m²",
+   "units": ["ml/min/1.73m²", "ml/min"],
+   "ranges": [
+    {
+     "low": 90.0,
+     "unit": "ml/min/1.73m²",
+     "age_from": 18.0,
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    }
+   ],
+   "limits": [
+    {
+     "level": "notable",
+     "side": "below",
+     "value": 60.0,
+     "unit": "ml/min/1.73m²",
+     "review": {"state": "checked", "source": "KDIGO definition, cited in PMC9259065", "reviewer": "source-check", "date": "2026-12-26"}
+    }
+   ],
+   "direction": "low",
+   "area": "kidneys",
+   "related": ["creatinine", "urea", "cystatin_c", "albumin"]
+  },
+  {
+   "id": "egfr_mdrd",
+   "name": {"de": "eGFR (MDRD)", "en": "eGFR (MDRD)"},
+   "spellings": ["eGFR MDRD", "MDRD", "estimated GFR MDRD"],
+   "unit": "ml/min/1.73m²",
+   "units": ["ml/min/1.73m²"],
+   "ranges": [
+    {
+     "low": 90.0,
+     "unit": "ml/min/1.73m²",
+     "age_from": 18.0,
+     "review": {"state": "checked", "source": "gesundheit.gv.at, Laborwerte (26.12.2026)", "reviewer": "source-check", "date": "2026-12-26"}
+    }
+   ],
+   "limits": [
+    {
+     "level": "notable",
+     "side": "below",
+     "value": 60.0,
+     "unit": "ml/min/1.73m²",
+     "review": {"state": "checked", "source": "KDIGO definition, cited in PMC9259065", "reviewer": "source-check", "date": "2026-12-26"}
+    }
+   ],
+   "direction": "low",
+   "area": "kidneys"
+  },
+  {
+   "id": "creatinine_clearance",
+   "name": {"de": "Kreatinin-Clearance", "en": "Creatinine clearance"},
+   "spellings": ["CrCl", "Krea-Clearance"],
+   "unit": "ml/min/1.73m²",
+   "units": ["ml/min", "ml/min/1.73m²"],
+   "ranges": [
+    {
+     "low": 80.0,
+     "unit": "ml/min/1.73m²",
+     "age_from": 18.0,
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    }
+   ],
+   "direction": "low",
+   "area": "kidneys"
+  },
+  {
+   "id": "cystatin_c",
+   "name": {"de": "Cystatin C", "en": "Cystatin C"},
+   "spellings": ["Cystatin", "Cyst C", "Zystatin"],
+   "unit": "mg/l",
+   "units": ["mg/l", "mg/dl", "µg/l"],
+   "ranges": [
+    {
+     "low": 0.61,
+     "high": 0.95,
+     "unit": "mg/l",
+     "age_from": 18.0,
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    }
+   ],
+   "area": "kidneys"
+  },
+  {
+   "id": "sodium",
+   "name": {"de": "Natrium", "en": "Sodium"},
+   "spellings": ["Na", "Na+"],
+   "unit": "mmol/l",
+   "units": ["mmol/l", "mEq/l"],
+   "conversions": [
+    {
+     "from": "mEq/l",
+     "to": "mmol/l",
+     "factor": 1.0,
+     "review": {"state": "checked", "source": "One charge per particle; table in PMC10911431", "reviewer": "source-check", "date": "2026-12-26"}
+    }
+   ],
+   "ranges": [
+    {
+     "low": 135.0,
+     "high": 145.0,
+     "unit": "mmol/l",
+     "age_from": 18.0,
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    }
+   ],
+   "limits": [
+    {
+     "level": "act_soon",
+     "side": "below",
+     "value": 125.0,
+     "unit": "mmol/l",
+     "review": {
+      "state": "checked",
+      "source": "Campbell and Horvath 2012, survey of laboratories, median (PMC3529552)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    },
+    {
+     "level": "act_soon",
+     "side": "above",
+     "value": 155.0,
+     "unit": "mmol/l",
+     "review": {
+      "state": "checked",
+      "source": "Campbell and Horvath 2012, survey of laboratories, median (PMC3529552)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    },
+    {
+     "level": "notable",
+     "side": "below",
+     "value": 130.0,
+     "unit": "mmol/l",
+     "review": {"state": "checked", "source": "Grades in PMC5846010", "reviewer": "source-check", "date": "2026-12-26"}
+    }
+   ],
+   "area": "kidneys",
+   "related": ["potassium", "chloride", "calcium", "creatinine"]
+  },
+  {
+   "id": "potassium",
+   "name": {"de": "Kalium", "en": "Potassium"},
+   "spellings": ["K", "K+"],
+   "unit": "mmol/l",
+   "units": ["mmol/l", "mEq/l"],
+   "conversions": [
+    {
+     "from": "mEq/l",
+     "to": "mmol/l",
+     "factor": 1.0,
+     "review": {"state": "checked", "source": "One charge per particle; table in PMC10911431", "reviewer": "source-check", "date": "2026-12-26"}
+    }
+   ],
+   "ranges": [
+    {
+     "low": 3.7,
+     "high": 5.1,
+     "unit": "mmol/l",
+     "age_from": 18.0,
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    }
+   ],
+   "limits": [
+    {
+     "level": "act_soon",
+     "side": "below",
+     "value": 2.8,
+     "unit": "mmol/l",
+     "review": {
+      "state": "checked",
+      "source": "Campbell and Horvath 2012, survey of laboratories, median (PMC3529552)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    },
+    {
+     "level": "act_soon",
+     "side": "above",
+     "value": 6.0,
+     "unit": "mmol/l",
+     "review": {
+      "state": "checked",
+      "source": "Campbell and Horvath 2012, survey of laboratories, median (PMC3529552)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    },
+    {
+     "level": "notable",
+     "side": "below",
+     "value": 3.0,
+     "unit": "mmol/l",
+     "review": {
+      "state": "checked",
+      "source": "Grades in PMC1972434 (low) and of the European Society of Cardiology, cited in PMC9804940 (high)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    },
+    {
+     "level": "notable",
+     "side": "above",
+     "value": 5.5,
+     "unit": "mmol/l",
+     "review": {
+      "state": "checked",
+      "source": "Grades in PMC1972434 (low) and of the European Society of Cardiology, cited in PMC9804940 (high)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    }
+   ],
+   "area": "kidneys",
+   "related": ["sodium", "calcium", "creatinine", "egfr_ckd_epi"]
+  },
+  {
+   "id": "calcium",
+   "name": {"de": "Calcium", "en": "Calcium"},
+   "spellings": ["Ca", "Ca2+", "Gesamtkalzium"],
+   "unit": "mmol/l",
+   "units": ["mg/dl", "mmol/l"],
+   "conversions": [
+    {
+     "from": "mg/dl",
+     "to": "mmol/l",
+     "factor": 0.24951,
+     "review": {
+      "state": "checked",
+      "source": "Calculated from the molar mass, agrees with the table in PMC10911431",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    }
+   ],
+   "ranges": [
+    {
+     "low": 2.15,
+     "high": 2.5,
+     "unit": "mmol/l",
+     "age_from": 18.0,
+     "age_to": 61.0,
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    },
+    {
+     "low": 2.2,
+     "high": 2.55,
+     "unit": "mmol/l",
+     "age_from": 61.0,
+     "age_to": 91.0,
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    },
+    {
+     "low": 2.05,
+     "high": 2.4,
+     "unit": "mmol/l",
+     "age_from": 91.0,
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    }
+   ],
+   "limits": [
+    {
+     "level": "act_soon",
+     "side": "below",
+     "value": 1.78,
+     "unit": "mmol/l",
+     "review": {
+      "state": "checked",
+      "source": "Campbell and Horvath 2012, survey of laboratories, median (PMC3529552)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    },
+    {
+     "level": "act_soon",
+     "side": "above",
+     "value": 3.0,
+     "unit": "mmol/l",
+     "review": {
+      "state": "checked",
+      "source": "Campbell and Horvath 2012, survey of laboratories, median (PMC3529552)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    }
+   ],
+   "clear_change": {
+    "percent": 13.5,
+    "review": {"state": "checked", "source": "Paal 2021, laboratory comparison (PMC8340502)", "reviewer": "source-check", "date": "2026-12-26"}
+   },
+   "area": "kidneys",
+   "related": ["albumin", "phosphate", "magnesium", "vitamin_d", "creatinine", "pth"]
+  },
+  {
+   "id": "magnesium",
+   "name": {"de": "Magnesium", "en": "Magnesium"},
+   "spellings": ["Mg", "Mg2+"],
+   "unit": "mmol/l",
+   "units": ["mg/dl", "mmol/l"],
+   "conversions": [
+    {
+     "from": "mg/dl",
+     "to": "mmol/l",
+     "factor": 0.41144,
+     "review": {"state": "checked", "source": "Calculated from the molar mass", "reviewer": "source-check", "date": "2026-12-26"}
+    }
+   ],
+   "ranges": [
+    {
+     "low": 0.73,
+     "high": 1.06,
+     "unit": "mmol/l",
+     "sex": "male",
+     "age_from": 18.0,
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    },
+    {
+     "low": 0.77,
+     "high": 1.03,
+     "unit": "mmol/l",
+     "sex": "female",
+     "age_from": 18.0,
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    }
+   ],
+   "limits": [
+    {
+     "level": "act_soon",
+     "side": "below",
+     "value": 0.4,
+     "unit": "mmol/l",
+     "review": {
+      "state": "checked",
+      "source": "Campbell and Horvath 2012, survey of laboratories, median (PMC3529552)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    },
+    {
+     "level": "act_soon",
+     "side": "above",
+     "value": 2.0,
+     "unit": "mmol/l",
+     "review": {
+      "state": "checked",
+      "source": "Campbell and Horvath 2012, survey of laboratories, median (PMC3529552)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    }
+   ],
+   "area": "kidneys",
+   "related": ["calcium", "potassium", "sodium"]
+  },
+  {
+   "id": "chloride",
+   "name": {"de": "Chlorid", "en": "Chloride"},
+   "spellings": ["Cl"],
+   "unit": "mmol/l",
+   "units": ["mmol/l", "mEq/l"],
+   "conversions": [
+    {
+     "from": "mEq/l",
+     "to": "mmol/l",
+     "factor": 1.0,
+     "review": {"state": "checked", "source": "One charge per particle; table in PMC10911431", "reviewer": "source-check", "date": "2026-12-26"}
+    }
+   ],
+   "ranges": [
+    {
+     "low": 95.0,
+     "high": 105.0,
+     "unit": "mmol/l",
+     "age_from": 18.0,
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    }
+   ],
+   "limits": [
+    {
+     "level": "act_soon",
+     "side": "below",
+     "value": 75.0,
+     "unit": "mmol/l",
+     "review": {
+      "state": "checked",
+      "source": "Genzen and Tormey 2011, reporting of critical values (PMC7065418)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    },
+    {
+     "level": "act_soon",
+     "side": "above",
+     "value": 125.0,
+     "unit": "mmol/l",
+     "review": {
+      "state": "checked",
+      "source": "Genzen and Tormey 2011, reporting of critical values (PMC7065418)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    }
+   ],
+   "area": "kidneys",
+   "related": ["sodium", "potassium"]
+  },
+  {
+   "id": "phosphate",
+   "name": {"de": "Phosphat", "en": "Phosphate"},
+   "spellings": ["P", "PO4", "Phosphor", "Inorganisches Phosphat"],
+   "unit": "mmol/l",
+   "units": ["mg/dl", "mmol/l"],
+   "conversions": [
+    {
+     "from": "mg/dl",
+     "to": "mmol/l",
+     "factor": 0.32285,
+     "review": {
+      "state": "checked",
+      "source": "Calculated from the molar mass, agrees with the table in PMC10911431",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    }
+   ],
+   "ranges": [
+    {
+     "low": 0.81,
+     "high": 1.45,
+     "unit": "mmol/l",
+     "age_from": 18.0,
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    }
+   ],
+   "limits": [
+    {
+     "level": "act_soon",
+     "side": "below",
+     "value": 0.4,
+     "unit": "mmol/l",
+     "review": {
+      "state": "checked",
+      "source": "Campbell and Horvath 2012, survey of laboratories, median (PMC3529552)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    },
+    {
+     "level": "act_soon",
+     "side": "above",
+     "value": 3.0,
+     "unit": "mmol/l",
+     "review": {
+      "state": "checked",
+      "source": "Campbell and Horvath 2012, survey of laboratories, median (PMC3529552)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    }
+   ],
+   "area": "kidneys",
+   "related": ["calcium", "vitamin_d", "creatinine"]
+  },
+  {
+   "id": "tsh",
+   "name": {"de": "TSH", "en": "TSH"},
+   "spellings": ["TSH basal", "Thyreoidea-stimulierendes Hormon", "Thyrotropin"],
+   "unit": "mU/l",
+   "units": ["µIU/ml", "mIU/l", "mU/l"],
+   "ranges": [
+    {
+     "low": 0.27,
+     "high": 4.2,
+     "unit": "mU/l",
+     "age_from": 18.0,
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    }
+   ],
+   "limits": [
+    {
+     "level": "notable",
+     "side": "above",
+     "value": 10.0,
+     "unit": "mU/l",
+     "review": {"state": "checked", "source": "European Thyroid Association 2013 (PMC3923601)", "reviewer": "source-check", "date": "2026-12-26"}
+    }
+   ],
+   "area": "thyroid",
+   "related": ["free_t3", "free_t4", "tpo_antibodies", "trab"]
+  },
+  {
+   "id": "free_t3",
+   "name": {"de": "Freies T3", "en": "Free T3"},
+   "spellings": ["fT3", "Triiodthyronin frei"],
+   "unit": "ng/l",
+   "units": ["ng/l", "pg/ml", "pmol/l"],
+   "conversions": [
+    {
+     "from": "ng/l",
+     "to": "pmol/l",
+     "factor": 1.5362,
+     "review": {"state": "checked", "source": "Calculated from the molar mass", "reviewer": "source-check", "date": "2026-12-26"}
+    }
+   ],
+   "ranges": [
+    {
+     "low": 3.13,
+     "high": 6.76,
+     "unit": "pmol/l",
+     "age_from": 18.0,
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    }
+   ],
+   "area": "thyroid",
+   "related": ["tsh", "free_t4"]
+  },
+  {
+   "id": "free_t4",
+   "name": {"de": "Freies T4", "en": "Free T4"},
+   "spellings": ["fT4", "Thyroxin frei"],
+   "unit": "ng/l",
+   "units": ["ng/l", "ng/dl", "pmol/l"],
+   "conversions": [
+    {
+     "from": "ng/l",
+     "to": "pmol/l",
+     "factor": 1.2872,
+     "review": {
+      "state": "checked",
+      "source": "Calculated from the molar mass, agrees with the table in PMC10911431",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    }
+   ],
+   "ranges": [
+    {
+     "low": 11.9,
+     "high": 21.6,
+     "unit": "pmol/l",
+     "age_from": 18.0,
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    }
+   ],
+   "limits": [
+    {
+     "level": "act_soon",
+     "side": "above",
+     "value": 45.0,
+     "unit": "pmol/l",
+     "review": {"state": "checked", "source": "Thomas 2003, critical limits (PMC6178782)", "reviewer": "source-check", "date": "2026-12-26"}
+    }
+   ],
+   "area": "thyroid",
+   "related": ["tsh", "free_t3"]
+  },
+  {
+   "id": "tpo_antibodies",
+   "name": {"de": "TPO-Antikörper", "en": "TPO antibodies"},
+   "spellings": ["TPO-Ab", "Anti-TPO", "TPO-AK", "Thyroperoxidase-Antikörper"],
+   "unit": "IU/ml",
+   "units": ["IU/ml", "IU/l", "U/ml", "U/l"],
+   "ranges": [{"high": 34.0, "unit": "IU/ml", "age_from": 18.0}],
+   "area": "thyroid",
+   "related": ["tsh", "free_t4", "free_t3"]
+  },
+  {
+   "id": "trab",
+   "name": {"de": "TSH-Rezeptor-Antikörper", "en": "TSH receptor antibodies"},
+   "spellings": ["TRAK", "TSI", "TSHR-Ab"],
+   "unit": "IU/l",
+   "units": ["IU/l"],
+   "ranges": [{"high": 1.5, "unit": "IU/l", "age_from": 18.0}],
+   "area": "thyroid",
+   "related": ["tsh", "free_t4", "free_t3"]
+  },
+  {
+   "id": "crp",
+   "name": {"de": "CRP", "en": "CRP"},
+   "spellings": ["C-reaktives Protein", "hs-CRP", "high-sensitivity CRP"],
+   "unit": "mg/l",
+   "units": ["mg/dl", "mg/l"],
+   "ranges": [
+    {
+     "high": 5.0,
+     "unit": "mg/l",
+     "age_from": 18.0,
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    }
+   ],
+   "limits": [
+    {
+     "level": "act_soon",
+     "side": "above",
+     "value": 100.0,
+     "unit": "mg/l",
+     "review": {
+      "state": "checked",
+      "source": "Campbell and Horvath 2012, survey of laboratories, median (PMC3529552)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    }
+   ],
+   "direction": "high",
+   "area": "immunity",
+   "related": ["esr", "il_6", "albumin", "leukocytes", "ferritin"]
+  },
+  {
+   "id": "esr",
+   "name": {"de": "Blutsenkung (BSG)", "en": "Sedimentation rate (ESR)"},
+   "spellings": ["BSG", "Blutsenkungsgeschwindigkeit", "ESR", "Sedimentation rate"],
+   "unit": "mm/h",
+   "units": ["mm/h"],
+   "ranges": [
+    {
+     "high": 15.0,
+     "unit": "mm/h",
+     "sex": "male",
+     "age_from": 18.0,
+     "age_to": 51.0,
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    },
+    {
+     "high": 20.0,
+     "unit": "mm/h",
+     "sex": "male",
+     "age_from": 51.0,
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    },
+    {
+     "high": 20.0,
+     "unit": "mm/h",
+     "sex": "female",
+     "age_from": 18.0,
+     "age_to": 51.0,
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    },
+    {
+     "high": 30.0,
+     "unit": "mm/h",
+     "sex": "female",
+     "age_from": 51.0,
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    }
+   ],
+   "direction": "high",
+   "area": "immunity",
+   "related": ["crp", "albumin", "leukocytes"]
+  },
+  {
+   "id": "il_6",
+   "name": {"de": "Interleukin-6", "en": "Interleukin-6"},
+   "spellings": ["IL-6"],
+   "unit": "ng/l",
+   "units": ["pg/ml", "ng/l"],
+   "ranges": [
+    {
+     "high": 7.0,
+     "unit": "ng/l",
+     "age_from": 18.0,
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    }
+   ],
+   "direction": "high",
+   "area": "immunity",
+   "related": ["crp", "esr", "leukocytes"]
+  },
+  {
+   "id": "tnf_alpha",
+   "name": {"de": "TNF-alpha", "en": "TNF-alpha"},
+   "spellings": ["TNF-a", "Tumor Necrosis Factor alpha", "TNF-α"],
+   "unit": "pg/ml",
+   "units": ["pg/ml"],
+   "ranges": [{"high": 8.0, "unit": "pg/ml", "age_from": 18.0}],
+   "direction": "high",
+   "area": "immunity"
+  },
+  {
+   "id": "ldh",
+   "name": {"de": "LDH", "en": "LDH"},
+   "spellings": ["Lactatdehydrogenase (LDH)", "Lactatdehydrogenase", "Lactic Dehydrogenase"],
+   "unit": "U/l",
+   "units": ["U/l", "IU/l"],
+   "ranges": [
+    {
+     "high": 248.0,
+     "unit": "U/l",
+     "age_from": 18.0,
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    }
+   ],
+   "area": "other"
+  },
+  {
+   "id": "ige_total",
+   "name": {"de": "IgE gesamt", "en": "Total IgE"},
+   "spellings": ["IgE", "Gesamt IgE", "Immunoglobulin E"],
+   "unit": "IU/ml",
+   "units": ["IU/ml", "kU/l"],
+   "ranges": [
+    {
+     "high": 100.0,
+     "unit": "IU/ml",
+     "age_from": 18.0,
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    }
+   ],
+   "area": "immunity"
+  },
+  {
+   "id": "rheumatoid_factor",
+   "name": {"de": "Rheumafaktor", "en": "Rheumatoid factor"},
+   "spellings": ["RF", "RF-IgM"],
+   "unit": "IU/ml",
+   "units": ["IU/ml", "IU/l", "U/ml", "U/l"],
+   "ranges": [
+    {
+     "high": 14.0,
+     "unit": "IU/ml",
+     "age_from": 18.0,
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    }
+   ],
+   "direction": "high",
+   "area": "immunity"
+  },
+  {
+   "id": "antistreptolysin_o",
+   "name": {"de": "Antistreptolysin O", "en": "Antistreptolysin O"},
+   "spellings": ["Anti-Streptolysin O (ASO)", "ASO", "ASL", "Antistreptolysin", "Streptozym"],
+   "unit": "IU/ml",
+   "units": ["IU/ml", "IU/l", "U/ml", "U/l"],
+   "ranges": [
+    {
+     "high": 200.0,
+     "unit": "IU/ml",
+     "age_from": 18.0,
+     "review": {"state": "checked", "source": "gesundheit.gv.at, Laborwerte (26.12.2026)", "reviewer": "source-check", "date": "2026-12-26"}
+    }
+   ],
+   "area": "immunity"
+  },
+  {
+   "id": "ana",
+   "name": {"de": "Antinukleäre Antikörper (ANA)", "en": "Antinuclear antibodies (ANA)"},
+   "spellings": ["ANA (Antikörper)", "ANA", "Antinukleäre Antikörper", "Antinuclear Antibodies", "Autoantikörper"],
+   "results": ["titer", "words", "number"],
+   "unit": "Ratio",
+   "units": ["Ratio", "U/ml", "IU/ml"],
+   "ranges": [
+    {
+     "expected": ["negative"],
+     "review": {"state": "checked", "source": "gesundheit.gv.at, Laborwerte (26.12.2026)", "reviewer": "source-check", "date": "2026-12-26"}
+    }
+   ],
+   "area": "immunity"
+  },
+  {
+   "id": "ena_screen",
+   "name": {"de": "ENA-Suchtest", "en": "ENA screen"},
+   "spellings": ["ENA Pool", "ENA Pool Plus", "Extractable Nuclear Antigens"],
+   "results": ["number", "words"],
+   "unit": "IU/ml",
+   "units": ["IU/ml", "U/ml"],
+   "ranges": [
+    {
+     "expected": ["negative"],
+     "review": {"state": "checked", "source": "gesundheit.gv.at, Laborwerte (26.12.2026)", "reviewer": "source-check", "date": "2026-12-26"}
+    }
+   ],
+   "area": "immunity"
+  },
+  {
+   "id": "thyroglobulin_antibodies",
+   "name": {"de": "Thyreoglobulin-Antikörper", "en": "Thyroglobulin antibodies"},
+   "spellings": ["Anti-Thyroglobulin (TgAb)", "Anti-Tg", "Anti-Thyroglobulin Antibody", "TgAb", "Thyroglobulin-Antikörper"],
+   "unit": "IU/ml",
+   "units": ["IU/ml", "U/ml"],
+   "ranges": [{"high": 40.0, "unit": "IU/ml", "age_from": 18.0}],
+   "area": "thyroid"
+  },
+  {
+   "id": "base_excess",
+   "name": {"de": "Basenüberschuss", "en": "Base excess"},
+   "spellings": ["Base Excess (BE)", "BE"],
+   "unit": "mmol/l",
+   "units": ["mmol/l", "mEq/l"],
+   "conversions": [
+    {
+     "from": "mEq/l",
+     "to": "mmol/l",
+     "factor": 1.0,
+     "review": {"state": "checked", "source": "One charge per particle; table in PMC10911431", "reviewer": "source-check", "date": "2026-12-26"}
+    }
+   ],
+   "ranges": [
+    {
+     "low": -3.0,
+     "high": 3.0,
+     "unit": "mmol/l",
+     "age_from": 18.0,
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    }
+   ],
+   "area": "kidneys"
+  },
+  {
+   "id": "glucose_fasting",
+   "name": {"de": "Glukose, nüchtern", "en": "Glucose, fasting"},
+   "spellings": ["Glukose (nüchtern)", "fasting glucose", "Nüchternglukose", "Nüchternblutzucker", "Glukose nüchtern", "Glucose (nüchtern)"],
+   "unit": "mg/dl",
+   "units": ["mg/dl", "mmol/l"],
+   "conversions": [
+    {
+     "from": "mg/dl",
+     "to": "mmol/l",
+     "factor": 0.055507,
+     "review": {"state": "checked", "source": "Calculated from the molar mass", "reviewer": "source-check", "date": "2026-12-26"}
+    }
+   ],
+   "ranges": [
+    {
+     "low": 70.0,
+     "high": 99.0,
+     "unit": "mg/dl",
+     "age_from": 18.0,
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    }
+   ],
+   "limits": [
+    {
+     "level": "act_soon",
+     "side": "below",
+     "value": 2.5,
+     "unit": "mmol/l",
+     "review": {
+      "state": "checked",
+      "source": "Campbell and Horvath 2012, survey of laboratories, median (PMC3529552)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    },
+    {
+     "level": "act_soon",
+     "side": "above",
+     "value": 20.0,
+     "unit": "mmol/l",
+     "review": {
+      "state": "checked",
+      "source": "Campbell and Horvath 2012, survey of laboratories, median (PMC3529552)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    },
+    {
+     "level": "notable",
+     "side": "above",
+     "value": 125.9,
+     "unit": "mg/dl",
+     "review": {
+      "state": "checked",
+      "source": "Threshold for diabetes 126 mg/dl, AACE 2022 (PMC10200071)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    }
+   ],
+   "area": "sugar",
+   "related": ["hba1c", "insulin_fasting", "triglycerides"]
+  },
+  {
+   "id": "hba1c",
+   "name": {"de": "HbA1c", "en": "HbA1c"},
+   "spellings": [
+    "HbA1c (%)", "Glykogenisiertes Hämoglobin", "A1c", "Hemoglobin A1c", "HbA1c (TDH)", "HbA1c (mmol/mol)", "HbA1c IFCC", "HbA1c (IFCC)",
+    "HbA1c (SI)", "Hemoglobin A1c IFCC"
+   ],
+   "unit": "%",
+   "units": ["%", "mmol/mol"],
+   "conversions": [
+    {
+     "from": "mmol/mol",
+     "to": "%",
+     "factor": 0.09148,
+     "offset": 2.152,
+     "review": {
+      "state": "checked",
+      "source": "NGSP/IFCC master equation; agrees with both ranges of the Hannover laboratory",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    }
+   ],
+   "ranges": [
+    {
+     "low": 4.8,
+     "high": 5.6,
+     "unit": "%",
+     "age_from": 18.0,
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    },
+    {
+     "low": 29.0,
+     "high": 38.0,
+     "unit": "mmol/mol",
+     "age_from": 18.0,
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    }
+   ],
+   "limits": [
+    {
+     "level": "notable",
+     "side": "above",
+     "value": 6.49,
+     "unit": "%",
+     "review": {
+      "state": "checked",
+      "source": "Threshold for diabetes 6.5 %, Hannover laboratory and AACE 2022 (PMC10200071)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    }
+   ],
+   "clear_change": {
+    "percent": 16.0,
+    "review": {"state": "checked", "source": "Paal 2021, laboratory comparison (PMC8340502)", "reviewer": "source-check", "date": "2026-12-26"}
+   },
+   "direction": "high",
+   "area": "sugar",
+   "related": ["glucose_fasting"]
+  },
+  {
+   "id": "insulin_fasting",
+   "name": {"de": "Insulin, nüchtern", "en": "Insulin, fasting"},
+   "spellings": ["Insulin (nüchtern)", "Insulin", "fasting insulin", "Nüchterinsulin"],
+   "unit": "mU/l",
+   "units": ["µIU/ml", "mIU/l", "pmol/l", "mU/l"],
+   "ranges": [
+    {
+     "low": 2.6,
+     "high": 24.9,
+     "unit": "mU/l",
+     "age_from": 18.0,
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    }
+   ],
+   "area": "sugar",
+   "related": ["glucose_fasting", "hba1c"]
+  },
+  {
+   "id": "homa_index",
+   "name": {"de": "HOMA-Index", "en": "HOMA index"},
+   "spellings": ["HOMA", "HOMA-IR", "Homeostasis Model Assessment"],
+   "ranges": [{"high": 2.5, "age_from": 18.0}],
+   "direction": "high",
+   "area": "sugar"
+  },
+  {
+   "id": "homocysteine",
+   "name": {"de": "Homocystein", "en": "Homocysteine"},
+   "spellings": ["Hcy", "Homocyst(e)in"],
+   "unit": "µmol/l",
+   "units": ["µmol/l", "mg/l"],
+   "conversions": [
+    {
+     "from": "mg/l",
+     "to": "µmol/l",
+     "factor": 7.3975,
+     "review": {"state": "checked", "source": "Calculated from the molar mass", "reviewer": "source-check", "date": "2026-12-26"}
+    }
+   ],
+   "ranges": [
+    {
+     "high": 12.0,
+     "unit": "µmol/l",
+     "age_from": 18.0,
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    }
+   ],
+   "direction": "high",
+   "area": "heart"
+  },
+  {
+   "id": "ck",
+   "name": {"de": "Creatinkinase (CK)", "en": "Creatine kinase (CK)"},
+   "spellings": ["CK gesamt", "CK", "CPK", "Creatin-Kinase", "Creatine Kinase"],
+   "unit": "U/l",
+   "units": ["U/l", "IU/l"],
+   "ranges": [
+    {
+     "high": 171.0,
+     "unit": "U/l",
+     "sex": "male",
+     "age_from": 18.0,
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    },
+    {
+     "high": 145.0,
+     "unit": "U/l",
+     "sex": "female",
+     "age_from": 18.0,
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    }
+   ],
+   "limits": [
+    {
+     "level": "act_soon",
+     "side": "above",
+     "value": 1000.0,
+     "unit": "U/l",
+     "review": {
+      "state": "checked",
+      "source": "Campbell and Horvath 2012, survey of laboratories, median (PMC3529552)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    }
+   ],
+   "direction": "high",
+   "area": "heart",
+   "related": ["ck_mb", "troponin_t", "creatinine"]
+  },
+  {
+   "id": "ck_mb",
+   "name": {"de": "CK-MB", "en": "CK-MB"},
+   "spellings": ["CK-Mass", "CK-MB Mass"],
+   "unit": "U/l",
+   "units": ["U/l", "IU/l", "ng/ml", "µg/l"],
+   "ranges": [
+    {
+     "high": 24.0,
+     "unit": "U/l",
+     "age_from": 18.0,
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    },
+    {
+     "high": 4.9,
+     "unit": "µg/l",
+     "sex": "male",
+     "age_from": 18.0,
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    },
+    {
+     "high": 2.9,
+     "unit": "µg/l",
+     "sex": "female",
+     "age_from": 18.0,
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    }
+   ],
+   "direction": "high",
+   "area": "heart",
+   "related": ["ck", "troponin_t"]
+  },
+  {
+   "id": "troponin_t",
+   "name": {"de": "Troponin T", "en": "Troponin T"},
+   "spellings": ["TnT", "cTnT", "cardiac Troponin T", "Troponin", "hs-TnT", "high-sens Troponin T"],
+   "unit": "ng/l",
+   "units": ["ng/ml", "µg/l", "ng/l", "pg/ml"],
+   "ranges": [
+    {
+     "high": 15.0,
+     "unit": "ng/l",
+     "age_from": 18.0,
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    }
+   ],
+   "limits": [
+    {
+     "level": "act_soon",
+     "side": "above",
+     "value": 15.0,
+     "unit": "ng/l",
+     "review": {
+      "state": "checked",
+      "source": "Campbell and Horvath 2012, survey of laboratories, median (PMC3529552)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    }
+   ],
+   "direction": "high",
+   "area": "heart",
+   "related": ["ck", "nt_probnp"]
+  },
+  {
+   "id": "nt_probnp",
+   "name": {"de": "NT-proBNP", "en": "NT-proBNP"},
+   "spellings": ["N-terminal pro B-type Natriuretic Peptide"],
+   "unit": "ng/l",
+   "units": ["pg/ml", "ng/l"],
+   "ranges": [
+    {
+     "high": 125.0,
+     "unit": "ng/l",
+     "age_from": 18.0,
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    }
+   ],
+   "direction": "high",
+   "area": "heart",
+   "related": ["troponin_t", "creatinine", "albumin"]
+  },
+  {
+   "id": "fibrinogen",
+   "name": {"de": "Fibrinogen", "en": "Fibrinogen"},
+   "spellings": ["Factor I", "FG"],
+   "unit": "g/l",
+   "units": ["mg/dl", "g/l"],
+   "ranges": [
+    {
+     "low": 1.7,
+     "high": 4.2,
+     "unit": "g/l",
+     "age_from": 18.0,
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    }
+   ],
+   "limits": [
+    {
+     "level": "act_soon",
+     "side": "below",
+     "value": 0.9,
+     "unit": "g/l",
+     "review": {
+      "state": "checked",
+      "source": "Genzen and Tormey 2011, reporting of critical values (PMC7065418)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    },
+    {
+     "level": "act_soon",
+     "side": "above",
+     "value": 8.0,
+     "unit": "g/l",
+     "review": {
+      "state": "checked",
+      "source": "Genzen and Tormey 2011, reporting of critical values (PMC7065418)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    }
+   ],
+   "area": "clotting"
+  },
+  {
+   "id": "d_dimer",
+   "name": {"de": "D-Dimere", "en": "D-dimer"},
+   "spellings": ["D-Dimers", "D-Dim"],
+   "unit": "mg/l",
+   "units": ["µg/ml", "mg/l", "mg/l FEU", "mg/l DDU"],
+   "ranges": [
+    {
+     "high": 0.5,
+     "unit": "mg/l",
+     "age_from": 18.0,
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    }
+   ],
+   "direction": "high",
+   "area": "clotting"
+  },
+  {
+   "id": "cortisol",
+   "name": {"de": "Cortisol", "en": "Cortisol"},
+   "spellings": ["Hydrocortison", "Cort"],
+   "unit": "µg/dl",
+   "units": ["µg/dl", "nmol/l", "µg/l"],
+   "conversions": [
+    {
+     "from": "µg/l",
+     "to": "nmol/l",
+     "factor": 2.7589,
+     "review": {
+      "state": "checked",
+      "source": "Calculated from the molar mass, agrees with the table in PMC10911431",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    }
+   ],
+   "ranges": [
+    {
+     "low": 4.82,
+     "high": 19.5,
+     "unit": "µg/dl",
+     "age_from": 18.0,
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    }
+   ],
+   "area": "hormones"
+  },
+  {
+   "id": "testosterone_total",
+   "name": {"de": "Testosteron gesamt", "en": "Total testosterone"},
+   "spellings": ["Testosteron", "T"],
+   "unit": "µg/l",
+   "units": ["ng/dl", "nmol/l", "µg/l"],
+   "conversions": [
+    {
+     "from": "µg/l",
+     "to": "nmol/l",
+     "factor": 3.4672,
+     "review": {"state": "checked", "source": "Calculated from the molar mass", "reviewer": "source-check", "date": "2026-12-26"}
+    }
+   ],
+   "ranges": [
+    {
+     "low": 2.49,
+     "high": 8.36,
+     "unit": "µg/l",
+     "sex": "male",
+     "age_from": 18.0,
+     "age_to": 50.0,
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    },
+    {
+     "low": 1.93,
+     "high": 7.4,
+     "unit": "µg/l",
+     "sex": "male",
+     "age_from": 50.0,
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    },
+    {
+     "low": 0.08,
+     "high": 0.48,
+     "unit": "µg/l",
+     "sex": "female",
+     "age_from": 18.0,
+     "age_to": 50.0,
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    },
+    {
+     "low": 0.03,
+     "high": 0.41,
+     "unit": "µg/l",
+     "sex": "female",
+     "age_from": 50.0,
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    }
+   ],
+   "area": "hormones"
+  },
+  {
+   "id": "testosterone_free",
+   "name": {"de": "Testosteron frei", "en": "Free testosterone"},
+   "spellings": ["Freies Testosteron", "fT"],
+   "unit": "pg/ml",
+   "units": ["pg/ml", "pmol/l", "ng/l"],
+   "conversions": [
+    {
+     "from": "ng/l",
+     "to": "pmol/l",
+     "factor": 3.4672,
+     "review": {"state": "checked", "source": "Calculated from the molar mass", "reviewer": "source-check", "date": "2026-12-26"}
+    }
+   ],
+   "ranges": [
+    {
+     "low": 1.0,
+     "high": 28.28,
+     "unit": "ng/l",
+     "sex": "male",
+     "age_from": 19.0,
+     "age_to": 56.0,
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    },
+    {
+     "low": 0.7,
+     "high": 21.45,
+     "unit": "ng/l",
+     "sex": "male",
+     "age_from": 56.0,
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    },
+    {
+     "low": 0.04,
+     "high": 2.85,
+     "unit": "ng/l",
+     "sex": "female",
+     "age_from": 19.0,
+     "age_to": 56.0,
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    },
+    {
+     "low": 0.04,
+     "high": 1.56,
+     "unit": "ng/l",
+     "sex": "female",
+     "age_from": 56.0,
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    }
+   ],
+   "area": "hormones"
+  },
+  {
+   "id": "estradiol",
+   "name": {"de": "Östradiol (E2)", "en": "Estradiol (E2)"},
+   "spellings": ["E2", "Östradiol", "Estradiol", "Estradiol E2"],
+   "unit": "ng/l",
+   "units": ["pg/ml", "pmol/l", "ng/l"],
+   "conversions": [
+    {
+     "from": "ng/l",
+     "to": "pmol/l",
+     "factor": 3.6713,
+     "review": {"state": "checked", "source": "Calculated from the molar mass", "reviewer": "source-check", "date": "2026-12-26"}
+    }
+   ],
+   "ranges": [
+    {
+     "low": 11.3,
+     "high": 43.2,
+     "unit": "ng/l",
+     "sex": "male",
+     "age_from": 18.0,
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    },
+    {
+     "low": 30.9,
+     "high": 90.4,
+     "unit": "ng/l",
+     "sex": "female",
+     "age_from": 18.0,
+     "condition": {"de": "Follikelphase", "en": "Follicular phase"},
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    },
+    {
+     "low": 60.4,
+     "high": 533.0,
+     "unit": "ng/l",
+     "sex": "female",
+     "age_from": 18.0,
+     "condition": {"de": "Ovulationsphase", "en": "Ovulation"},
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    },
+    {
+     "low": 60.4,
+     "high": 232.0,
+     "unit": "ng/l",
+     "sex": "female",
+     "age_from": 18.0,
+     "condition": {"de": "Lutealphase", "en": "Luteal phase"},
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    },
+    {
+     "high": 138.0,
+     "unit": "ng/l",
+     "sex": "female",
+     "age_from": 18.0,
+     "condition": {"de": "Nach der Menopause", "en": "After menopause"},
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    }
+   ],
+   "area": "hormones"
+  },
+  {
+   "id": "progesterone",
+   "name": {"de": "Progesteron", "en": "Progesterone"},
+   "unit": "ng/ml",
+   "units": ["ng/ml", "nmol/l", "ng/dl", "µg/l"],
+   "conversions": [
+    {
+     "from": "µg/l",
+     "to": "nmol/l",
+     "factor": 3.1801,
+     "review": {"state": "checked", "source": "Calculated from the molar mass", "reviewer": "source-check", "date": "2026-12-26"}
+    }
+   ],
+   "ranges": [
+    {
+     "high": 1.5,
+     "unit": "µg/l",
+     "sex": "male",
+     "age_from": 18.0,
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    },
+    {
+     "high": 0.193,
+     "unit": "µg/l",
+     "sex": "female",
+     "age_from": 18.0,
+     "condition": {"de": "Follikelphase", "en": "Follicular phase"},
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    },
+    {
+     "low": 0.055,
+     "high": 4.14,
+     "unit": "µg/l",
+     "sex": "female",
+     "age_from": 18.0,
+     "condition": {"de": "Ovulationsphase", "en": "Ovulation"},
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    },
+    {
+     "low": 4.11,
+     "high": 14.5,
+     "unit": "µg/l",
+     "sex": "female",
+     "age_from": 18.0,
+     "condition": {"de": "Lutealphase", "en": "Luteal phase"},
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    },
+    {
+     "high": 0.126,
+     "unit": "µg/l",
+     "sex": "female",
+     "age_from": 18.0,
+     "condition": {"de": "Nach der Menopause", "en": "After menopause"},
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    }
+   ],
+   "area": "hormones"
+  },
+  {
+   "id": "shbg",
+   "name": {"de": "SHBG", "en": "SHBG"},
+   "spellings": ["Sexual Hormone Binding Globulin", "HBG", "Sexualhormon-bindendes Globulin"],
+   "unit": "nmol/l",
+   "units": ["nmol/l", "IU/l"],
+   "ranges": [
+    {
+     "low": 18.3,
+     "high": 54.1,
+     "unit": "nmol/l",
+     "sex": "male",
+     "age_from": 18.0,
+     "age_to": 50.0,
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    },
+    {
+     "low": 20.6,
+     "high": 76.7,
+     "unit": "nmol/l",
+     "sex": "male",
+     "age_from": 50.0,
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    },
+    {
+     "low": 32.4,
+     "high": 128.0,
+     "unit": "nmol/l",
+     "sex": "female",
+     "age_from": 18.0,
+     "age_to": 50.0,
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    },
+    {
+     "low": 27.1,
+     "high": 128.0,
+     "unit": "nmol/l",
+     "sex": "female",
+     "age_from": 50.0,
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    }
+   ],
+   "area": "hormones"
+  },
+  {
+   "id": "lh",
+   "name": {"de": "LH", "en": "LH"},
+   "spellings": ["Luteinisierendes Hormon", "Lutropin"],
+   "unit": "U/l",
+   "units": ["IU/l", "mIU/ml", "U/l"],
+   "ranges": [
+    {
+     "low": 1.5,
+     "high": 14.0,
+     "unit": "U/l",
+     "sex": "male",
+     "age_from": 18.0,
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    },
+    {
+     "low": 2.4,
+     "high": 12.6,
+     "unit": "U/l",
+     "sex": "female",
+     "age_from": 18.0,
+     "condition": {"de": "Follikelphase", "en": "Follicular phase"},
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    },
+    {
+     "low": 14.0,
+     "high": 95.6,
+     "unit": "U/l",
+     "sex": "female",
+     "age_from": 18.0,
+     "condition": {"de": "Ovulationsphase", "en": "Ovulation"},
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    },
+    {
+     "low": 1.0,
+     "high": 11.4,
+     "unit": "U/l",
+     "sex": "female",
+     "age_from": 18.0,
+     "condition": {"de": "Lutealphase", "en": "Luteal phase"},
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    },
+    {
+     "low": 7.7,
+     "high": 58.5,
+     "unit": "U/l",
+     "sex": "female",
+     "age_from": 18.0,
+     "condition": {"de": "Nach der Menopause", "en": "After menopause"},
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    }
+   ],
+   "area": "hormones"
+  },
+  {
+   "id": "fsh",
+   "name": {"de": "FSH", "en": "FSH"},
+   "spellings": ["Follikel-stimulierendes Hormon", "Follicle Stimulating Hormone"],
+   "unit": "U/l",
+   "units": ["IU/l", "mIU/ml", "U/l"],
+   "ranges": [
+    {
+     "low": 1.5,
+     "high": 12.4,
+     "unit": "U/l",
+     "sex": "male",
+     "age_from": 18.0,
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    },
+    {
+     "low": 3.5,
+     "high": 12.5,
+     "unit": "U/l",
+     "sex": "female",
+     "age_from": 18.0,
+     "condition": {"de": "Follikelphase", "en": "Follicular phase"},
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    },
+    {
+     "low": 4.7,
+     "high": 21.5,
+     "unit": "U/l",
+     "sex": "female",
+     "age_from": 18.0,
+     "condition": {"de": "Ovulationsphase", "en": "Ovulation"},
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    },
+    {
+     "low": 1.7,
+     "high": 7.7,
+     "unit": "U/l",
+     "sex": "female",
+     "age_from": 18.0,
+     "condition": {"de": "Lutealphase", "en": "Luteal phase"},
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    },
+    {
+     "low": 25.8,
+     "high": 134.8,
+     "unit": "U/l",
+     "sex": "female",
+     "age_from": 18.0,
+     "condition": {"de": "Nach der Menopause", "en": "After menopause"},
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    }
+   ],
+   "area": "hormones"
+  },
+  {
+   "id": "prolactin",
+   "name": {"de": "Prolaktin", "en": "Prolactin"},
+   "spellings": ["PRL"],
+   "unit": "µg/l",
+   "units": ["ng/ml", "µg/l", "pg/ml"],
+   "ranges": [
+    {
+     "low": 4.0,
+     "high": 15.2,
+     "unit": "µg/l",
+     "sex": "male",
+     "age_from": 18.0,
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    },
+    {
+     "low": 4.8,
+     "high": 23.2,
+     "unit": "µg/l",
+     "sex": "female",
+     "age_from": 18.0,
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    }
+   ],
+   "area": "hormones"
+  },
+  {
+   "id": "urine_ph",
+   "name": {"de": "pH-Wert (Urin)", "en": "pH (urine)"},
+   "spellings": ["Urin-pH", "pH Urin", "pH im Urin", "pH", "pH-Wert"],
+   "material": "urine",
+   "ranges": [
+    {
+     "low": 4.8,
+     "high": 7.4,
+     "age_from": 18.0,
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    }
+   ],
+   "area": "urine"
+  },
+  {
+   "id": "urine_specific_gravity",
+   "name": {"de": "Spezifisches Gewicht (Urin)", "en": "Specific gravity (urine)"},
+   "spellings": [
+    "Urin-spezifisches Gewicht", "spez. Gewicht Urin", "Dichte Urin", "SG Urin", "Specific Gravity", "spez. Gewicht",
+    "Spezifisches Gewicht", "Dichte"
+   ],
+   "material": "urine",
+   "ranges": [
+    {
+     "low": 1.005,
+     "high": 1.03,
+     "age_from": 18.0,
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    }
+   ],
+   "area": "urine"
+  },
+  {
+   "id": "urine_protein",
+   "name": {"de": "Eiweiß (Urin)", "en": "Protein (urine)"},
+   "spellings": ["Urin-Protein", "Protein Urin", "UP", "Eiweiß", "Protein"],
+   "material": "urine",
+   "results": ["number", "words"],
+   "unit": "mg/l",
+   "units": ["mg/l", "mg/dl", "g/l", "mg/24h", "g/24h"],
+   "ranges": [
+    {
+     "expected": ["negative"],
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    },
+    {
+     "high": 0.12,
+     "unit": "g/l",
+     "age_from": 18.0,
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    },
+    {
+     "high": 0.14,
+     "unit": "g/24h",
+     "age_from": 18.0,
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    }
+   ],
+   "area": "urine"
+  },
+  {
+   "id": "urine_glucose",
+   "name": {"de": "Glukose (Urin)", "en": "Glucose (urine)"},
+   "spellings": ["Urin-Glukose", "Glukose Urin", "Zucker Urin", "Glykosurie", "Glukose", "Glucose", "Zucker"],
+   "material": "urine",
+   "results": ["words", "number"],
+   "unit": "mg/dl",
+   "units": ["mg/dl", "mmol/l"],
+   "ranges": [
+    {
+     "expected": ["negative"],
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    },
+    {
+     "high": 30.6,
+     "unit": "mg/dl",
+     "age_from": 18.0,
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    }
+   ],
+   "area": "urine"
+  },
+  {
+   "id": "urine_ketones",
+   "name": {"de": "Ketone (Urin)", "en": "Ketones (urine)"},
+   "spellings": ["Urin-Keton", "Keton Urin", "Ketone Urine", "Ketonurie", "Keton", "Ketone", "Ketonkörper"],
+   "material": "urine",
+   "results": ["words"],
+   "ranges": [
+    {
+     "expected": ["negative"],
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    }
+   ],
+   "area": "urine"
+  },
+  {
+   "id": "urine_bilirubin",
+   "name": {"de": "Bilirubin (Urin)", "en": "Bilirubin (urine)"},
+   "spellings": ["Urin-Bilirubin", "Bilirubin Urin", "Bilirubin"],
+   "material": "urine",
+   "results": ["words"],
+   "ranges": [
+    {
+     "expected": ["negative"],
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    }
+   ],
+   "area": "urine"
+  },
+  {
+   "id": "urine_urobilinogen",
+   "name": {"de": "Urobilinogen (Urin)", "en": "Urobilinogen (urine)"},
+   "spellings": ["Urin-Urobilinogen", "Urobilinogen", "Urobilinogen Urin", "Uro"],
+   "material": "urine",
+   "results": ["number", "words"],
+   "unit": "mg/dl",
+   "units": ["mg/dl", "mg/l"],
+   "ranges": [
+    {
+     "expected": ["negative", "normal"],
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    }
+   ],
+   "area": "urine"
+  },
+  {
+   "id": "urine_nitrite",
+   "name": {"de": "Nitrit (Urin)", "en": "Nitrite (urine)"},
+   "spellings": ["Urin-Nitrit", "Nitrit Urin", "Nitrite Urine", "Nitrit", "Nitrite"],
+   "material": "urine",
+   "results": ["words"],
+   "ranges": [
+    {
+     "expected": ["negative"],
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    }
+   ],
+   "area": "urine"
+  },
+  {
+   "id": "urine_leukocytes",
+   "name": {"de": "Leukozyten (Urin)", "en": "Leukocytes (urine)"},
+   "spellings": ["Urin-Leukozyten", "Leukozyten Urin", "Pyurie", "WBC Urine", "Leukozyten", "Leukocytes"],
+   "material": "urine",
+   "results": ["words", "number"],
+   "unit": "/µl",
+   "units": ["/µl"],
+   "ranges": [
+    {
+     "expected": ["negative"],
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    },
+    {
+     "high": 25.0,
+     "unit": "/µl",
+     "age_from": 18.0,
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    }
+   ],
+   "area": "urine"
+  },
+  {
+   "id": "rdw",
+   "name": {"de": "Erythrozyten-Verteilungsbreite (RDW)", "en": "Red cell distribution width (RDW)"},
+   "spellings": ["RDW", "RDW-CV", "EVB", "Erythrozytenverteilungsbreite"],
+   "unit": "%",
+   "units": ["%"],
+   "ranges": [
+    {
+     "low": 11.5,
+     "high": 15.0,
+     "unit": "%",
+     "age_from": 18.0,
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    }
+   ],
+   "area": "blood"
+  },
+  {
+   "id": "mpv",
+   "name": {"de": "Mittleres Thrombozytenvolumen (MPV)", "en": "Mean platelet volume (MPV)"},
+   "spellings": ["MPV"],
+   "unit": "fl",
+   "units": ["fl"],
+   "ranges": [
+    {
+     "low": 8.5,
+     "high": 11.5,
+     "unit": "fl",
+     "age_from": 18.0,
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    }
+   ],
+   "area": "blood"
+  },
+  {
+   "id": "reticulocytes",
+   "name": {"de": "Retikulozyten", "en": "Reticulocytes"},
+   "spellings": ["Retikulozyten relativ", "Retikulozyten absolut", "Reti"],
+   "unit": "%",
+   "units": ["%", "10³/µl"],
+   "ranges": [
+    {
+     "low": 0.5,
+     "high": 2.0,
+     "unit": "%",
+     "age_from": 18.0,
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    },
+    {
+     "low": 25.0,
+     "high": 105.0,
+     "unit": "10³/µl",
+     "age_from": 18.0,
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    }
+   ],
+   "area": "blood",
+   "related": ["hemoglobin", "ferritin"]
+  },
+  {
+   "id": "soluble_transferrin_receptor",
+   "name": {"de": "Löslicher Transferrin-Rezeptor", "en": "Soluble transferrin receptor"},
+   "spellings": ["sTfR", "Transferrinrezeptor", "Transferrin-Rezeptor, löslich"],
+   "unit": "nmol/l",
+   "units": ["nmol/l", "mg/l"],
+   "ranges": [
+    {
+     "low": 20.2,
+     "high": 48.7,
+     "unit": "nmol/l",
+     "age_from": 18.0,
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    },
+    {
+     "low": 2.2,
+     "high": 5.0,
+     "unit": "mg/l",
+     "sex": "male",
+     "age_from": 18.0,
+     "review": {"state": "checked", "source": "gesundheit.gv.at, Laborwerte (26.12.2026)", "reviewer": "source-check", "date": "2026-12-26"}
+    },
+    {
+     "low": 1.9,
+     "high": 4.4,
+     "unit": "mg/l",
+     "sex": "female",
+     "age_from": 18.0,
+     "review": {"state": "checked", "source": "gesundheit.gv.at, Laborwerte (26.12.2026)", "reviewer": "source-check", "date": "2026-12-26"}
+    }
+   ],
+   "area": "blood"
+  },
+  {
+   "id": "haptoglobin",
+   "name": {"de": "Haptoglobin", "en": "Haptoglobin"},
+   "spellings": ["Hp"],
+   "unit": "g/l",
+   "units": ["g/l"],
+   "ranges": [
+    {
+     "low": 0.3,
+     "high": 2.0,
+     "unit": "g/l",
+     "age_from": 18.0,
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    }
+   ],
+   "area": "blood"
+  },
+  {
+   "id": "iron_binding_capacity",
+   "name": {"de": "Eisenbindungskapazität", "en": "Iron-binding capacity"},
+   "spellings": ["EBK", "TEBK", "TIBC", "Totale Eisenbindungskapazität"],
+   "unit": "µmol/l",
+   "units": ["µmol/l", "µg/dl"],
+   "conversions": [
+    {
+     "from": "µg/dl",
+     "to": "µmol/l",
+     "factor": 0.17907,
+     "review": {"state": "checked", "source": "Calculated from the molar mass", "reviewer": "source-check", "date": "2026-12-26"}
+    }
+   ],
+   "ranges": [
+    {
+     "low": 45.0,
+     "high": 81.0,
+     "unit": "µmol/l",
+     "age_from": 18.0,
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    }
+   ],
+   "area": "blood"
+  },
+  {
+   "id": "non_hdl_cholesterol",
+   "name": {"de": "Non-HDL-Cholesterin", "en": "Non-HDL cholesterol"},
+   "spellings": ["Non-HDL", "Nicht-HDL-Cholesterin", "Non-HDL-Chol."],
+   "unit": "mg/dl",
+   "units": ["mg/dl", "mmol/l"],
+   "conversions": [
+    {
+     "from": "mg/dl",
+     "to": "mmol/l",
+     "factor": 0.025863,
+     "review": {"state": "checked", "source": "Calculated from the molar mass", "reviewer": "source-check", "date": "2026-12-26"}
+    }
+   ],
+   "ranges": [
+    {
+     "high": 3.9,
+     "unit": "mmol/l",
+     "age_from": 18.0,
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    }
+   ],
+   "direction": "high",
+   "area": "lipids",
+   "related": ["ldl_cholesterol", "apolipoprotein_b"]
+  },
+  {
+   "id": "apolipoprotein_b",
+   "name": {"de": "Apolipoprotein B", "en": "Apolipoprotein B"},
+   "spellings": ["ApoB", "Apo B-100", "Apolipoprotein B-100"],
+   "unit": "mg/dl",
+   "units": ["mg/dl"],
+   "ranges": [
+    {
+     "low": 55.0,
+     "high": 100.0,
+     "unit": "mg/dl",
+     "age_from": 18.0,
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    }
+   ],
+   "direction": "high",
+   "area": "lipids",
+   "related": ["ldl_cholesterol", "lipoprotein_a"]
+  },
+  {
+   "id": "apolipoprotein_a1",
+   "name": {"de": "Apolipoprotein A-I", "en": "Apolipoprotein A-I"},
+   "spellings": ["ApoA1", "Apo A-I", "Apolipoprotein A1"],
+   "unit": "mg/dl",
+   "units": ["mg/dl"],
+   "ranges": [
+    {
+     "low": 120.0,
+     "high": 205.0,
+     "unit": "mg/dl",
+     "sex": "male",
+     "age_from": 18.0,
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    },
+    {
+     "low": 140.0,
+     "high": 215.0,
+     "unit": "mg/dl",
+     "sex": "female",
+     "age_from": 18.0,
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    }
+   ],
+   "area": "lipids"
+  },
+  {
+   "id": "c_peptide",
+   "name": {"de": "C-Peptid", "en": "C-peptide"},
+   "unit": "µg/l",
+   "units": ["µg/l"],
+   "ranges": [
+    {
+     "low": 1.1,
+     "high": 4.4,
+     "unit": "µg/l",
+     "age_from": 18.0,
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    }
+   ],
+   "area": "sugar",
+   "related": ["insulin_fasting", "glucose_fasting"]
+  },
+  {
+   "id": "glucose",
+   "name": {"de": "Glukose (nicht nüchtern oder ohne Angabe)", "en": "Glucose (not fasting or not stated)"},
+   "spellings": ["Glukose", "Glucose", "Blutzucker", "Blutglukose", "Blood glucose", "Glukose i.P.", "Glucose im Plasma"],
+   "unit": "mg/dl",
+   "units": ["mg/dl", "mmol/l"],
+   "conversions": [
+    {
+     "from": "mg/dl",
+     "to": "mmol/l",
+     "factor": 0.055507,
+     "review": {
+      "state": "checked",
+      "source": "Calculated from the molar mass, agrees with the table in PMC10911431",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    }
+   ],
+   "limits": [
+    {
+     "level": "act_soon",
+     "side": "below",
+     "value": 2.5,
+     "unit": "mmol/l",
+     "review": {
+      "state": "checked",
+      "source": "Campbell and Horvath 2012, survey of laboratories, median (PMC3529552)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    },
+    {
+     "level": "act_soon",
+     "side": "above",
+     "value": 20.0,
+     "unit": "mmol/l",
+     "review": {
+      "state": "checked",
+      "source": "Campbell and Horvath 2012, survey of laboratories, median (PMC3529552)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    }
+   ],
+   "area": "sugar"
+  },
+  {
+   "id": "gldh",
+   "name": {"de": "GLDH", "en": "GLDH"},
+   "spellings": ["Glutamatdehydrogenase"],
+   "unit": "U/l",
+   "units": ["U/l"],
+   "ranges": [
+    {
+     "high": 7.0,
+     "unit": "U/l",
+     "sex": "male",
+     "age_from": 18.0,
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    },
+    {
+     "high": 5.0,
+     "unit": "U/l",
+     "sex": "female",
+     "age_from": 18.0,
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    }
+   ],
+   "area": "liver"
+  },
+  {
+   "id": "cholinesterase",
+   "name": {"de": "Cholinesterase", "en": "Cholinesterase"},
+   "spellings": ["CHE", "Pseudocholinesterase"],
+   "unit": "kU/l",
+   "units": ["kU/l"],
+   "ranges": [
+    {
+     "low": 5.32,
+     "high": 12.92,
+     "unit": "kU/l",
+     "sex": "male",
+     "age_from": 18.0,
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    },
+    {
+     "low": 4.26,
+     "high": 11.25,
+     "unit": "kU/l",
+     "sex": "female",
+     "age_from": 18.0,
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    }
+   ],
+   "area": "liver"
+  },
+  {
+   "id": "ammonia",
+   "name": {"de": "Ammoniak", "en": "Ammonia"},
+   "spellings": ["NH3"],
+   "unit": "µmol/l",
+   "units": ["µmol/l"],
+   "ranges": [
+    {
+     "low": 15.0,
+     "high": 60.0,
+     "unit": "µmol/l",
+     "sex": "male",
+     "age_from": 18.0,
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    },
+    {
+     "low": 11.0,
+     "high": 51.0,
+     "unit": "µmol/l",
+     "sex": "female",
+     "age_from": 18.0,
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    }
+   ],
+   "limits": [
+    {
+     "level": "act_soon",
+     "side": "above",
+     "value": 150.0,
+     "unit": "µmol/l",
+     "review": {
+      "state": "checked",
+      "source": "Campbell and Horvath 2012, survey of laboratories, median (PMC3529552)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    }
+   ],
+   "area": "liver"
+  },
+  {
+   "id": "ceruloplasmin",
+   "name": {"de": "Coeruloplasmin", "en": "Ceruloplasmin"},
+   "spellings": ["Caeruloplasmin", "Zöruloplasmin"],
+   "unit": "mg/l",
+   "units": ["mg/l"],
+   "ranges": [
+    {
+     "low": 150.0,
+     "high": 300.0,
+     "unit": "mg/l",
+     "sex": "male",
+     "age_from": 18.0,
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    },
+    {
+     "low": 160.0,
+     "high": 450.0,
+     "unit": "mg/l",
+     "sex": "female",
+     "age_from": 18.0,
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    }
+   ],
+   "area": "liver"
+  },
+  {
+   "id": "copper",
+   "name": {"de": "Kupfer", "en": "Copper"},
+   "spellings": ["Cu"],
+   "unit": "µg/dl",
+   "units": ["µg/dl", "µmol/l"],
+   "conversions": [
+    {
+     "from": "µg/dl",
+     "to": "µmol/l",
+     "factor": 0.15737,
+     "review": {
+      "state": "checked",
+      "source": "Calculated from the molar mass, agrees with the table in PMC10911431",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    }
+   ],
+   "ranges": [
+    {
+     "low": 79.0,
+     "high": 131.0,
+     "unit": "µg/dl",
+     "sex": "male",
+     "age_from": 18.0,
+     "review": {"state": "checked", "source": "gesundheit.gv.at, Laborwerte (26.12.2026)", "reviewer": "source-check", "date": "2026-12-26"}
+    },
+    {
+     "low": 74.0,
+     "high": 122.0,
+     "unit": "µg/dl",
+     "sex": "female",
+     "age_from": 18.0,
+     "review": {"state": "checked", "source": "gesundheit.gv.at, Laborwerte (26.12.2026)", "reviewer": "source-check", "date": "2026-12-26"}
+    }
+   ],
+   "area": "vitamins"
+  },
+  {
+   "id": "ionized_calcium",
+   "name": {"de": "Calcium, ionisiert", "en": "Ionized calcium"},
+   "spellings": ["Ionisiertes Calcium", "freies Calcium", "Ca++"],
+   "unit": "mmol/l",
+   "units": ["mmol/l", "mg/dl"],
+   "conversions": [
+    {
+     "from": "mg/dl",
+     "to": "mmol/l",
+     "factor": 0.24951,
+     "review": {"state": "checked", "source": "Calculated from the molar mass", "reviewer": "source-check", "date": "2026-12-26"}
+    }
+   ],
+   "ranges": [
+    {
+     "low": 1.15,
+     "high": 1.29,
+     "unit": "mmol/l",
+     "age_from": 18.0,
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    }
+   ],
+   "limits": [
+    {
+     "level": "act_soon",
+     "side": "below",
+     "value": 0.8,
+     "unit": "mmol/l",
+     "review": {
+      "state": "checked",
+      "source": "Campbell and Horvath 2012, survey of laboratories, median (PMC3529552)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    },
+    {
+     "level": "act_soon",
+     "side": "above",
+     "value": 1.5,
+     "unit": "mmol/l",
+     "review": {
+      "state": "checked",
+      "source": "Campbell and Horvath 2012, survey of laboratories, median (PMC3529552)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    }
+   ],
+   "area": "kidneys"
+  },
+  {
+   "id": "bicarbonate",
+   "name": {"de": "Bikarbonat", "en": "Bicarbonate"},
+   "spellings": ["Bicarbonat", "Standardbikarbonat", "HCO3", "Standard-Bicarbonat"],
+   "unit": "mmol/l",
+   "units": ["mmol/l", "mEq/l"],
+   "conversions": [
+    {
+     "from": "mEq/l",
+     "to": "mmol/l",
+     "factor": 1.0,
+     "review": {"state": "checked", "source": "One charge per particle; table in PMC10911431", "reviewer": "source-check", "date": "2026-12-26"}
+    }
+   ],
+   "ranges": [
+    {
+     "low": 20.0,
+     "high": 27.0,
+     "unit": "mmol/l",
+     "age_from": 18.0,
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    }
+   ],
+   "limits": [
+    {
+     "level": "act_soon",
+     "side": "below",
+     "value": 15.0,
+     "unit": "mmol/l",
+     "review": {
+      "state": "checked",
+      "source": "Campbell and Horvath 2012, survey of laboratories, median (PMC3529552)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    },
+    {
+     "level": "act_soon",
+     "side": "above",
+     "value": 40.0,
+     "unit": "mmol/l",
+     "review": {
+      "state": "checked",
+      "source": "Campbell and Horvath 2012, survey of laboratories, median (PMC3529552)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    }
+   ],
+   "area": "kidneys"
+  },
+  {
+   "id": "osmolality",
+   "name": {"de": "Osmolalität", "en": "Osmolality"},
+   "spellings": ["Serumosmolalität"],
+   "unit": "mmol/kg",
+   "units": ["mmol/kg"],
+   "ranges": [
+    {
+     "low": 280.0,
+     "high": 300.0,
+     "unit": "mmol/kg",
+     "age_from": 18.0,
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    }
+   ],
+   "limits": [
+    {
+     "level": "act_soon",
+     "side": "below",
+     "value": 255.0,
+     "unit": "mmol/kg",
+     "review": {
+      "state": "checked",
+      "source": "Campbell and Horvath 2012, survey of laboratories, median (PMC3529552)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    },
+    {
+     "level": "act_soon",
+     "side": "above",
+     "value": 309.0,
+     "unit": "mmol/kg",
+     "review": {
+      "state": "checked",
+      "source": "Campbell and Horvath 2012, survey of laboratories, median (PMC3529552)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    }
+   ],
+   "area": "kidneys"
+  },
+  {
+   "id": "lactate",
+   "name": {"de": "Laktat", "en": "Lactate"},
+   "spellings": ["Lactat", "Milchsäure"],
+   "unit": "mmol/l",
+   "units": ["mmol/l", "mg/dl"],
+   "conversions": [
+    {
+     "from": "mg/dl",
+     "to": "mmol/l",
+     "factor": 0.11101,
+     "review": {
+      "state": "checked",
+      "source": "Calculated from the molar mass, agrees with the table in PMC10911431",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    }
+   ],
+   "ranges": [
+    {
+     "low": 0.5,
+     "high": 2.2,
+     "unit": "mmol/l",
+     "age_from": 18.0,
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    }
+   ],
+   "limits": [
+    {
+     "level": "act_soon",
+     "side": "above",
+     "value": 5.0,
+     "unit": "mmol/l",
+     "review": {
+      "state": "checked",
+      "source": "Campbell and Horvath 2012, survey of laboratories, median (PMC3529552)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    }
+   ],
+   "area": "other"
+  },
+  {
+   "id": "procalcitonin",
+   "name": {"de": "Procalcitonin", "en": "Procalcitonin"},
+   "spellings": ["PCT", "Prokalzitonin"],
+   "unit": "µg/l",
+   "units": ["µg/l"],
+   "ranges": [
+    {
+     "high": 0.05,
+     "unit": "µg/l",
+     "age_from": 18.0,
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    }
+   ],
+   "direction": "high",
+   "area": "immunity"
+  },
+  {
+   "id": "igg",
+   "name": {"de": "Immunglobulin G", "en": "Immunoglobulin G"},
+   "spellings": ["IgG", "IgG gesamt"],
+   "unit": "g/l",
+   "units": ["g/l"],
+   "ranges": [
+    {
+     "low": 7.0,
+     "high": 16.0,
+     "unit": "g/l",
+     "age_from": 18.0,
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    }
+   ],
+   "area": "immunity"
+  },
+  {
+   "id": "iga",
+   "name": {"de": "Immunglobulin A", "en": "Immunoglobulin A"},
+   "spellings": ["IgA", "IgA gesamt"],
+   "unit": "g/l",
+   "units": ["g/l"],
+   "ranges": [
+    {
+     "low": 0.7,
+     "high": 4.0,
+     "unit": "g/l",
+     "age_from": 18.0,
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    }
+   ],
+   "area": "immunity"
+  },
+  {
+   "id": "igm",
+   "name": {"de": "Immunglobulin M", "en": "Immunoglobulin M"},
+   "spellings": ["IgM", "IgM gesamt"],
+   "unit": "g/l",
+   "units": ["g/l"],
+   "ranges": [
+    {
+     "low": 0.4,
+     "high": 2.3,
+     "unit": "g/l",
+     "age_from": 18.0,
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    }
+   ],
+   "area": "immunity"
+  },
+  {
+   "id": "complement_c3",
+   "name": {"de": "Komplement C3", "en": "Complement C3"},
+   "spellings": ["C3", "C3c", "Komplementfaktor C3"],
+   "unit": "g/l",
+   "units": ["g/l"],
+   "ranges": [
+    {
+     "low": 0.9,
+     "high": 1.8,
+     "unit": "g/l",
+     "age_from": 18.0,
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    }
+   ],
+   "area": "immunity"
+  },
+  {
+   "id": "complement_c4",
+   "name": {"de": "Komplement C4", "en": "Complement C4"},
+   "spellings": ["C4", "Komplementfaktor C4"],
+   "unit": "g/l",
+   "units": ["g/l"],
+   "ranges": [
+    {
+     "low": 0.1,
+     "high": 0.4,
+     "unit": "g/l",
+     "age_from": 18.0,
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    }
+   ],
+   "area": "immunity"
+  },
+  {
+   "id": "ccp_antibodies",
+   "name": {"de": "CCP-Antikörper", "en": "Anti-CCP antibodies"},
+   "spellings": ["Anti-CCP", "CCP-AK", "ACPA", "Citrullin-Antikörper"],
+   "unit": "U/ml",
+   "units": ["U/ml"],
+   "ranges": [
+    {
+     "high": 7.0,
+     "unit": "U/ml",
+     "age_from": 18.0,
+     "review": {"state": "checked", "source": "gesundheit.gv.at, Laborwerte (26.12.2026)", "reviewer": "source-check", "date": "2026-12-26"}
+    }
+   ],
+   "area": "immunity"
+  },
+  {
+   "id": "ttg_iga",
+   "name": {"de": "Transglutaminase-Antikörper (IgA)", "en": "Transglutaminase antibodies (IgA)"},
+   "spellings": ["tTG-IgA", "Gewebstransglutaminase-IgA", "tTG-AK IgA", "Transglutaminase-IgA"],
+   "results": ["words", "number"],
+   "ranges": [
+    {
+     "expected": ["negative"],
+     "review": {"state": "checked", "source": "gesundheit.gv.at, Laborwerte (26.12.2026)", "reviewer": "source-check", "date": "2026-12-26"}
+    }
+   ],
+   "area": "digestion"
+  },
+  {
+   "id": "lipase",
+   "name": {"de": "Lipase", "en": "Lipase"},
+   "spellings": ["Pankreaslipase"],
+   "unit": "U/l",
+   "units": ["U/l"],
+   "ranges": [
+    {
+     "low": 13.0,
+     "high": 60.0,
+     "unit": "U/l",
+     "age_from": 18.0,
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    }
+   ],
+   "limits": [
+    {
+     "level": "act_soon",
+     "side": "above",
+     "value": 700.0,
+     "unit": "U/l",
+     "review": {"state": "checked", "source": "Thomas 2003, critical limits (PMC6178782)", "reviewer": "source-check", "date": "2026-12-26"}
+    }
+   ],
+   "direction": "high",
+   "area": "digestion",
+   "related": ["amylase", "triglycerides"]
+  },
+  {
+   "id": "amylase",
+   "name": {"de": "Amylase", "en": "Amylase"},
+   "spellings": ["Alpha-Amylase", "α-Amylase"],
+   "unit": "U/l",
+   "units": ["U/l"],
+   "ranges": [
+    {
+     "high": 100.0,
+     "unit": "U/l",
+     "age_from": 18.0,
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    }
+   ],
+   "limits": [
+    {
+     "level": "act_soon",
+     "side": "above",
+     "value": 350.0,
+     "unit": "U/l",
+     "review": {
+      "state": "checked",
+      "source": "Campbell and Horvath 2012, survey of laboratories, median (PMC3529552)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    }
+   ],
+   "direction": "high",
+   "area": "digestion"
+  },
+  {
+   "id": "pancreatic_amylase",
+   "name": {"de": "Pankreas-Amylase", "en": "Pancreatic amylase"},
+   "spellings": ["P-Amylase"],
+   "unit": "U/l",
+   "units": ["U/l"],
+   "ranges": [
+    {
+     "high": 53.0,
+     "unit": "U/l",
+     "age_from": 18.0,
+     "review": {"state": "checked", "source": "gesundheit.gv.at, Laborwerte (26.12.2026)", "reviewer": "source-check", "date": "2026-12-26"}
+    }
+   ],
+   "area": "digestion"
+  },
+  {
+   "id": "calprotectin",
+   "name": {"de": "Calprotectin", "en": "Calprotectin"},
+   "spellings": ["Calprotectin im Stuhl"],
+   "material": "stool",
+   "unit": "µg/g",
+   "units": ["µg/g"],
+   "ranges": [
+    {
+     "high": 50.0,
+     "unit": "µg/g",
+     "age_from": 18.0,
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    }
+   ],
+   "direction": "high",
+   "area": "digestion"
+  },
+  {
+   "id": "elastase",
+   "name": {"de": "Pankreas-Elastase", "en": "Pancreatic elastase"},
+   "spellings": ["Elastase", "Elastase-1"],
+   "material": "stool",
+   "unit": "µg/g",
+   "units": ["µg/g"],
+   "ranges": [
+    {
+     "low": 200.0,
+     "unit": "µg/g",
+     "age_from": 18.0,
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    }
+   ],
+   "area": "digestion"
+  },
+  {
+   "id": "stool_blood",
+   "name": {"de": "Blut im Stuhl", "en": "Blood in stool"},
+   "spellings": ["iFOBT", "FIT", "Okkultes Blut", "Hämoglobin im Stuhl", "occult blood"],
+   "material": "stool",
+   "results": ["number", "words"],
+   "unit": "µg/g",
+   "units": ["µg/g"],
+   "ranges": [
+    {
+     "expected": ["negative"],
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    },
+    {
+     "high": 15.0,
+     "unit": "µg/g",
+     "age_from": 18.0,
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    }
+   ],
+   "area": "digestion"
+  },
+  {
+   "id": "inr",
+   "name": {"de": "INR", "en": "INR"},
+   "spellings": ["International Normalized Ratio", "INR-Wert"],
+   "ranges": [
+    {
+     "low": 0.9,
+     "high": 1.25,
+     "age_from": 18.0,
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    }
+   ],
+   "limits": [
+    {
+     "level": "act_soon",
+     "side": "above",
+     "value": 5.0,
+     "review": {
+      "state": "checked",
+      "source": "Shah 2025, critical limits, median 2024 (PMC11899349)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    }
+   ],
+   "area": "clotting",
+   "related": ["prothrombin_time"]
+  },
+  {
+   "id": "prothrombin_time",
+   "name": {"de": "Quick-Wert (TPZ)", "en": "Prothrombin time (Quick)"},
+   "spellings": ["Quick", "TPZ", "Thromboplastinzeit", "Prothrombinzeit", "PTZ", "Quickwert"],
+   "unit": "%",
+   "units": ["%"],
+   "ranges": [
+    {
+     "low": 70.0,
+     "high": 130.0,
+     "unit": "%",
+     "age_from": 18.0,
+     "review": {"state": "checked", "source": "gesundheit.gv.at, Laborwerte (26.12.2026)", "reviewer": "source-check", "date": "2026-12-26"}
+    }
+   ],
+   "area": "clotting"
+  },
+  {
+   "id": "aptt",
+   "name": {"de": "aPTT", "en": "aPTT"},
+   "spellings": ["PTT", "partielle Thromboplastinzeit", "aktivierte partielle Thromboplastinzeit"],
+   "unit": "s",
+   "units": ["s"],
+   "ranges": [
+    {
+     "low": 25.1,
+     "high": 37.7,
+     "unit": "s",
+     "age_from": 18.0,
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    }
+   ],
+   "limits": [
+    {
+     "level": "act_soon",
+     "side": "above",
+     "value": 80.0,
+     "unit": "s",
+     "review": {
+      "state": "checked",
+      "source": "Genzen and Tormey 2011, reporting of critical values (PMC7065418)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    }
+   ],
+   "area": "clotting"
+  },
+  {
+   "id": "antithrombin",
+   "name": {"de": "Antithrombin", "en": "Antithrombin"},
+   "spellings": ["Antithrombin III", "AT III", "Antithrombin-Aktivität"],
+   "unit": "%",
+   "units": ["%"],
+   "ranges": [
+    {
+     "low": 79.0,
+     "high": 119.8,
+     "unit": "%",
+     "age_from": 18.0,
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    }
+   ],
+   "area": "clotting"
+  },
+  {
+   "id": "pth",
+   "name": {"de": "Parathormon (PTH)", "en": "Parathyroid hormone (PTH)"},
+   "spellings": ["PTH", "Parathormon", "PTH intakt", "intaktes Parathormon"],
+   "unit": "ng/l",
+   "units": ["ng/l"],
+   "ranges": [
+    {
+     "low": 15.0,
+     "high": 65.0,
+     "unit": "ng/l",
+     "age_from": 18.0,
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    }
+   ],
+   "area": "vitamins",
+   "related": ["calcium", "phosphate", "vitamin_d"]
+  },
+  {
+   "id": "zinc",
+   "name": {"de": "Zink", "en": "Zinc"},
+   "spellings": ["Zn"],
+   "unit": "µmol/l",
+   "units": ["µmol/l", "µg/dl"],
+   "conversions": [
+    {
+     "from": "µg/dl",
+     "to": "µmol/l",
+     "factor": 0.15295,
+     "review": {"state": "checked", "source": "Calculated from the molar mass", "reviewer": "source-check", "date": "2026-12-26"}
+    }
+   ],
+   "ranges": [
+    {
+     "low": 9.0,
+     "high": 18.0,
+     "unit": "µmol/l",
+     "age_from": 18.0,
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    }
+   ],
+   "area": "vitamins"
+  },
+  {
+   "id": "selenium",
+   "name": {"de": "Selen", "en": "Selenium"},
+   "spellings": ["Se"],
+   "unit": "µmol/l",
+   "units": ["µmol/l", "µg/l"],
+   "conversions": [
+    {
+     "from": "µg/l",
+     "to": "µmol/l",
+     "factor": 0.012663,
+     "review": {"state": "checked", "source": "Calculated from the molar mass", "reviewer": "source-check", "date": "2026-12-26"}
+    }
+   ],
+   "ranges": [
+    {
+     "low": 0.6,
+     "high": 1.5,
+     "unit": "µmol/l",
+     "age_from": 18.0,
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    }
+   ],
+   "area": "vitamins"
+  },
+  {
+   "id": "holotranscobalamin",
+   "name": {"de": "Holotranscobalamin", "en": "Holotranscobalamin"},
+   "spellings": ["Holo-TC", "aktives Vitamin B12", "aktives B12"],
+   "unit": "pmol/l",
+   "units": ["pmol/l"],
+   "area": "vitamins",
+   "related": ["vitamin_b12", "methylmalonic_acid"]
+  },
+  {
+   "id": "methylmalonic_acid",
+   "name": {"de": "Methylmalonsäure", "en": "Methylmalonic acid"},
+   "spellings": ["MMS", "MMA"],
+   "unit": "µg/l",
+   "units": ["µg/l", "nmol/l"],
+   "conversions": [
+    {
+     "from": "µg/l",
+     "to": "nmol/l",
+     "factor": 8.4681,
+     "review": {"state": "checked", "source": "Calculated from the molar mass", "reviewer": "source-check", "date": "2026-12-26"}
+    }
+   ],
+   "ranges": [
+    {
+     "low": 9.0,
+     "high": 32.0,
+     "unit": "µg/l",
+     "age_from": 18.0,
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    }
+   ],
+   "area": "vitamins"
+  },
+  {
+   "id": "vitamin_b1",
+   "name": {"de": "Vitamin B1", "en": "Vitamin B1"},
+   "spellings": ["Thiamin"],
+   "unit": "µg/l",
+   "units": ["µg/l"],
+   "ranges": [
+    {
+     "low": 28.0,
+     "high": 85.0,
+     "unit": "µg/l",
+     "age_from": 18.0,
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    }
+   ],
+   "area": "vitamins"
+  },
+  {
+   "id": "vitamin_b6",
+   "name": {"de": "Vitamin B6", "en": "Vitamin B6"},
+   "spellings": ["Pyridoxalphosphat", "Pyridoxal-5-Phosphat"],
+   "unit": "µg/l",
+   "units": ["µg/l"],
+   "ranges": [
+    {
+     "low": 5.0,
+     "high": 30.0,
+     "unit": "µg/l",
+     "age_from": 18.0,
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    }
+   ],
+   "area": "vitamins"
+  },
+  {
+   "id": "vitamin_a",
+   "name": {"de": "Vitamin A", "en": "Vitamin A"},
+   "spellings": ["Retinol"],
+   "unit": "mg/l",
+   "units": ["mg/l"],
+   "ranges": [
+    {
+     "low": 0.3,
+     "high": 0.6,
+     "unit": "mg/l",
+     "age_from": 18.0,
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    }
+   ],
+   "area": "vitamins"
+  },
+  {
+   "id": "vitamin_e",
+   "name": {"de": "Vitamin E", "en": "Vitamin E"},
+   "spellings": ["Tocopherol", "alpha-Tocopherol"],
+   "unit": "mg/l",
+   "units": ["mg/l"],
+   "ranges": [
+    {
+     "low": 5.0,
+     "high": 18.0,
+     "unit": "mg/l",
+     "age_from": 18.0,
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    }
+   ],
+   "area": "vitamins"
+  },
+  {
+   "id": "dhea_s",
+   "name": {"de": "DHEA-S", "en": "DHEA-S"},
+   "spellings": ["DHEA-Sulfat", "Dehydroepiandrosteronsulfat"],
+   "unit": "µg/dl",
+   "units": ["µg/dl", "µmol/l"],
+   "conversions": [
+    {
+     "from": "µg/dl",
+     "to": "µmol/l",
+     "factor": 0.027138,
+     "review": {"state": "checked", "source": "Calculated from the molar mass", "reviewer": "source-check", "date": "2026-12-26"}
+    }
+   ],
+   "ranges": [
+    {
+     "low": 70.2,
+     "high": 492.0,
+     "unit": "µg/dl",
+     "sex": "male",
+     "age_from": 18.0,
+     "age_to": 21.0,
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    },
+    {
+     "low": 211.0,
+     "high": 492.0,
+     "unit": "µg/dl",
+     "sex": "male",
+     "age_from": 21.0,
+     "age_to": 26.0,
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    },
+    {
+     "low": 160.0,
+     "high": 449.0,
+     "unit": "µg/dl",
+     "sex": "male",
+     "age_from": 26.0,
+     "age_to": 36.0,
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    },
+    {
+     "low": 88.9,
+     "high": 427.0,
+     "unit": "µg/dl",
+     "sex": "male",
+     "age_from": 36.0,
+     "age_to": 46.0,
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    },
+    {
+     "low": 44.3,
+     "high": 331.0,
+     "unit": "µg/dl",
+     "sex": "male",
+     "age_from": 46.0,
+     "age_to": 56.0,
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    },
+    {
+     "low": 51.7,
+     "high": 295.0,
+     "unit": "µg/dl",
+     "sex": "male",
+     "age_from": 56.0,
+     "age_to": 66.0,
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    },
+    {
+     "low": 33.6,
+     "high": 249.0,
+     "unit": "µg/dl",
+     "sex": "male",
+     "age_from": 66.0,
+     "age_to": 76.0,
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    },
+    {
+     "low": 16.2,
+     "high": 123.0,
+     "unit": "µg/dl",
+     "sex": "male",
+     "age_from": 76.0,
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    },
+    {
+     "low": 65.1,
+     "high": 368.0,
+     "unit": "µg/dl",
+     "sex": "female",
+     "age_from": 18.0,
+     "age_to": 21.0,
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    },
+    {
+     "low": 148.0,
+     "high": 407.0,
+     "unit": "µg/dl",
+     "sex": "female",
+     "age_from": 21.0,
+     "age_to": 26.0,
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    },
+    {
+     "low": 98.8,
+     "high": 340.0,
+     "unit": "µg/dl",
+     "sex": "female",
+     "age_from": 26.0,
+     "age_to": 36.0,
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    },
+    {
+     "low": 60.9,
+     "high": 337.0,
+     "unit": "µg/dl",
+     "sex": "female",
+     "age_from": 36.0,
+     "age_to": 46.0,
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    },
+    {
+     "low": 35.4,
+     "high": 256.0,
+     "unit": "µg/dl",
+     "sex": "female",
+     "age_from": 46.0,
+     "age_to": 56.0,
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    },
+    {
+     "low": 18.9,
+     "high": 205.0,
+     "unit": "µg/dl",
+     "sex": "female",
+     "age_from": 56.0,
+     "age_to": 66.0,
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    },
+    {
+     "low": 9.4,
+     "high": 246.0,
+     "unit": "µg/dl",
+     "sex": "female",
+     "age_from": 66.0,
+     "age_to": 76.0,
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    },
+    {
+     "low": 12.0,
+     "high": 154.0,
+     "unit": "µg/dl",
+     "sex": "female",
+     "age_from": 76.0,
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    }
+   ],
+   "area": "hormones"
+  },
+  {
+   "id": "amh",
+   "name": {"de": "Anti-Müller-Hormon (AMH)", "en": "Anti-Müllerian hormone (AMH)"},
+   "spellings": ["AMH", "Anti-Müller-Hormon"],
+   "unit": "µg/l",
+   "units": ["µg/l"],
+   "ranges": [
+    {
+     "low": 0.77,
+     "high": 14.5,
+     "unit": "µg/l",
+     "sex": "male",
+     "age_from": 18.0,
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    },
+    {
+     "low": 1.22,
+     "high": 11.7,
+     "unit": "µg/l",
+     "sex": "female",
+     "age_from": 18.0,
+     "age_to": 25.0,
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    },
+    {
+     "low": 0.89,
+     "high": 9.85,
+     "unit": "µg/l",
+     "sex": "female",
+     "age_from": 25.0,
+     "age_to": 30.0,
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    },
+    {
+     "low": 0.576,
+     "high": 8.13,
+     "unit": "µg/l",
+     "sex": "female",
+     "age_from": 30.0,
+     "age_to": 35.0,
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    },
+    {
+     "low": 0.147,
+     "high": 7.49,
+     "unit": "µg/l",
+     "sex": "female",
+     "age_from": 35.0,
+     "age_to": 40.0,
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    },
+    {
+     "low": 0.027,
+     "high": 5.47,
+     "unit": "µg/l",
+     "sex": "female",
+     "age_from": 40.0,
+     "age_to": 45.0,
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    },
+    {
+     "low": 0.01,
+     "high": 2.71,
+     "unit": "µg/l",
+     "sex": "female",
+     "age_from": 45.0,
+     "age_to": 51.0,
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    }
+   ],
+   "area": "hormones"
+  },
+  {
+   "id": "igf_1",
+   "name": {"de": "IGF-1", "en": "IGF-1"},
+   "spellings": ["Somatomedin C", "Insulin-like growth factor 1"],
+   "unit": "µg/l",
+   "units": ["µg/l"],
+   "ranges": [
+    {
+     "low": 125.0,
+     "high": 460.0,
+     "unit": "µg/l",
+     "age_from": 18.0,
+     "age_to": 56.0,
+     "review": {"state": "checked", "source": "gesundheit.gv.at, Laborwerte (26.12.2026)", "reviewer": "source-check", "date": "2026-12-26"}
+    }
+   ],
+   "area": "hormones"
+  },
+  {
+   "id": "acth",
+   "name": {"de": "ACTH", "en": "ACTH"},
+   "spellings": ["Adrenocorticotropes Hormon"],
+   "unit": "ng/l",
+   "units": ["ng/l"],
+   "ranges": [
+    {
+     "low": 7.2,
+     "high": 63.3,
+     "unit": "ng/l",
+     "age_from": 18.0,
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    }
+   ],
+   "area": "hormones"
+  },
+  {
+   "id": "aldosterone",
+   "name": {"de": "Aldosteron", "en": "Aldosterone"},
+   "unit": "ng/l",
+   "units": ["ng/l", "pmol/l"],
+   "conversions": [
+    {
+     "from": "ng/l",
+     "to": "pmol/l",
+     "factor": 2.7744,
+     "review": {"state": "checked", "source": "Calculated from the molar mass", "reviewer": "source-check", "date": "2026-12-26"}
+    }
+   ],
+   "ranges": [
+    {
+     "low": 30.0,
+     "high": 257.0,
+     "unit": "ng/l",
+     "age_from": 18.0,
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    }
+   ],
+   "area": "hormones"
+  },
+  {
+   "id": "growth_hormone",
+   "name": {"de": "Wachstumshormon (HGH)", "en": "Growth hormone (HGH)"},
+   "spellings": ["STH", "hGH", "Somatotropin", "Wachstumshormon"],
+   "unit": "µg/l",
+   "units": ["µg/l"],
+   "ranges": [
+    {
+     "high": 2.47,
+     "unit": "µg/l",
+     "sex": "male",
+     "age_from": 20.0,
+     "age_to": 80.0,
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    },
+    {
+     "high": 9.88,
+     "unit": "µg/l",
+     "sex": "female",
+     "age_from": 21.0,
+     "age_to": 78.0,
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    }
+   ],
+   "area": "hormones"
+  },
+  {
+   "id": "hydroxyprogesterone_17",
+   "name": {"de": "17-OH-Progesteron", "en": "17-OH progesterone"},
+   "spellings": ["17-Hydroxyprogesteron", "17-OHP"],
+   "unit": "ng/dl",
+   "units": ["ng/dl", "nmol/l"],
+   "conversions": [
+    {
+     "from": "ng/dl",
+     "to": "nmol/l",
+     "factor": 0.030261,
+     "review": {"state": "checked", "source": "Calculated from the molar mass", "reviewer": "source-check", "date": "2026-12-26"}
+    }
+   ],
+   "ranges": [
+    {
+     "low": 50.0,
+     "high": 210.0,
+     "unit": "ng/dl",
+     "sex": "male",
+     "age_from": 18.0,
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    },
+    {
+     "low": 10.0,
+     "high": 100.0,
+     "unit": "ng/dl",
+     "sex": "female",
+     "age_from": 18.0,
+     "condition": {"de": "Follikelphase", "en": "Follicular phase"},
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    },
+    {
+     "low": 30.0,
+     "high": 150.0,
+     "unit": "ng/dl",
+     "sex": "female",
+     "age_from": 18.0,
+     "condition": {"de": "Ovulationsphase", "en": "Ovulation"},
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    },
+    {
+     "low": 60.0,
+     "high": 250.0,
+     "unit": "ng/dl",
+     "sex": "female",
+     "age_from": 18.0,
+     "condition": {"de": "Lutealphase", "en": "Luteal phase"},
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    }
+   ],
+   "area": "hormones"
+  },
+  {
+   "id": "androstenedione",
+   "name": {"de": "Androstendion", "en": "Androstenedione"},
+   "unit": "ng/dl",
+   "units": ["ng/dl", "nmol/l"],
+   "conversions": [
+    {
+     "from": "ng/dl",
+     "to": "nmol/l",
+     "factor": 0.034915,
+     "review": {"state": "checked", "source": "Calculated from the molar mass", "reviewer": "source-check", "date": "2026-12-26"}
+    }
+   ],
+   "ranges": [
+    {
+     "low": 40.0,
+     "high": 350.0,
+     "unit": "ng/dl",
+     "sex": "male",
+     "age_from": 18.0,
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    },
+    {
+     "low": 30.0,
+     "high": 240.0,
+     "unit": "ng/dl",
+     "sex": "female",
+     "age_from": 18.0,
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    }
+   ],
+   "area": "hormones"
+  },
+  {
+   "id": "total_t3",
+   "name": {"de": "Gesamt-T3", "en": "Total T3"},
+   "spellings": ["T3", "T3 gesamt", "Trijodthyronin"],
+   "unit": "µg/l",
+   "units": ["µg/l", "nmol/l"],
+   "conversions": [
+    {
+     "from": "µg/l",
+     "to": "nmol/l",
+     "factor": 1.5362,
+     "review": {"state": "checked", "source": "Calculated from the molar mass", "reviewer": "source-check", "date": "2026-12-26"}
+    }
+   ],
+   "ranges": [
+    {
+     "low": 0.8,
+     "high": 2.0,
+     "unit": "µg/l",
+     "age_from": 18.0,
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    }
+   ],
+   "area": "thyroid"
+  },
+  {
+   "id": "total_t4",
+   "name": {"de": "Gesamt-T4", "en": "Total T4"},
+   "spellings": ["T4", "T4 gesamt", "Thyroxin"],
+   "unit": "µg/dl",
+   "units": ["µg/dl", "nmol/l"],
+   "conversions": [
+    {
+     "from": "µg/dl",
+     "to": "nmol/l",
+     "factor": 12.872,
+     "review": {"state": "checked", "source": "Calculated from the molar mass", "reviewer": "source-check", "date": "2026-12-26"}
+    }
+   ],
+   "ranges": [
+    {
+     "low": 5.1,
+     "high": 14.1,
+     "unit": "µg/dl",
+     "age_from": 18.0,
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    }
+   ],
+   "area": "thyroid"
+  },
+  {
+   "id": "thyroglobulin",
+   "name": {"de": "Thyreoglobulin", "en": "Thyroglobulin"},
+   "spellings": ["hTG"],
+   "unit": "µg/l",
+   "units": ["µg/l"],
+   "ranges": [
+    {
+     "low": 3.5,
+     "high": 77.0,
+     "unit": "µg/l",
+     "age_from": 18.0,
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    }
+   ],
+   "area": "thyroid"
+  },
+  {
+   "id": "myoglobin",
+   "name": {"de": "Myoglobin", "en": "Myoglobin"},
+   "unit": "µg/l",
+   "units": ["µg/l"],
+   "ranges": [
+    {
+     "low": 28.0,
+     "high": 72.0,
+     "unit": "µg/l",
+     "sex": "male",
+     "age_from": 18.0,
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    },
+    {
+     "low": 25.0,
+     "high": 58.0,
+     "unit": "µg/l",
+     "sex": "female",
+     "age_from": 18.0,
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    }
+   ],
+   "area": "heart"
+  },
+  {
+   "id": "troponin_i",
+   "name": {"de": "Troponin I", "en": "Troponin I"},
+   "spellings": ["hs-Troponin I", "TnI", "cTnI"],
+   "unit": "ng/l",
+   "units": ["ng/l"],
+   "ranges": [
+    {
+     "high": 45.0,
+     "unit": "ng/l",
+     "age_from": 18.0,
+     "review": {"state": "checked", "source": "gesundheit.gv.at, Laborwerte (26.12.2026)", "reviewer": "source-check", "date": "2026-12-26"}
+    }
+   ],
+   "direction": "high",
+   "area": "heart",
+   "related": ["ck", "ck_mb"]
+  },
+  {
+   "id": "urine_blood",
+   "name": {"de": "Blut (Urin)", "en": "Blood (urine)"},
+   "spellings": ["Blut", "Erythrozyten", "Hämoglobin", "Erythrozyten/Hb", "Urin-Erythrozyten", "Hb", "Blood"],
+   "material": "urine",
+   "results": ["number", "words"],
+   "unit": "/µl",
+   "units": ["/µl"],
+   "ranges": [
+    {
+     "expected": ["negative"],
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    },
+    {
+     "high": 23.0,
+     "unit": "/µl",
+     "age_from": 18.0,
+     "review": {
+      "state": "checked",
+      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    }
+   ],
+   "area": "urine"
+  },
+  {
+   "id": "urine_albumin_creatinine_ratio",
+   "name": {"de": "Albumin/Kreatinin-Quotient (Urin)", "en": "Albumin/creatinine ratio (urine)"},
+   "spellings": ["ACR", "UACR", "Albumin/Kreatinin", "Albumin-Kreatinin-Quotient", "Albumin/Kreatinin-Ratio", "Mikroalbumin/Kreatinin"],
+   "material": "urine",
+   "unit": "mg/g",
+   "units": ["mg/g"],
+   "ranges": [
+    {
+     "high": 30.0,
+     "unit": "mg/g",
+     "age_from": 18.0,
+     "review": {"state": "checked", "source": "KDIGO definition, cited in PMC9259065", "reviewer": "source-check", "date": "2026-12-26"}
+    }
+   ],
+   "direction": "high",
+   "area": "urine",
+   "related": ["egfr_ckd_epi", "creatinine"]
+  },
+  {
+   "id": "psa",
+   "name": {"de": "PSA", "en": "PSA"},
+   "spellings": ["PSA gesamt", "Prostataspezifisches Antigen", "Total-PSA"],
+   "unit": "µg/l",
+   "units": ["µg/l"],
+   "area": "other",
+   "judged": false
+  },
+  {
+   "id": "cea",
+   "name": {"de": "CEA", "en": "CEA"},
+   "spellings": ["Carcinoembryonales Antigen"],
+   "unit": "µg/l",
+   "units": ["µg/l"],
+   "area": "other",
+   "judged": false
+  },
+  {"id": "ca_19_9", "name": {"de": "CA 19-9", "en": "CA 19-9"}, "unit": "kU/l", "units": ["kU/l"], "area": "other", "judged": false},
+  {"id": "ca_125", "name": {"de": "CA 125", "en": "CA 125"}, "unit": "kU/l", "units": ["kU/l"], "area": "other", "judged": false},
+  {"id": "ca_15_3", "name": {"de": "CA 15-3", "en": "CA 15-3"}, "unit": "kU/l", "units": ["kU/l"], "area": "other", "judged": false},
+  {
+   "id": "afp",
+   "name": {"de": "AFP", "en": "AFP"},
+   "spellings": ["Alpha-Fetoprotein", "α-Fetoprotein"],
+   "unit": "µg/l",
+   "units": ["µg/l"],
+   "area": "other",
+   "judged": false
+  },
+  {
+   "id": "hbs_antigen",
+   "name": {"de": "HBs-Antigen", "en": "Hepatitis B surface antigen"},
+   "spellings": ["HBsAg", "Hepatitis B s-Antigen"],
+   "results": ["words", "number"],
+   "area": "other",
+   "judged": false
+  },
+  {
+   "id": "hbs_antibodies",
+   "name": {"de": "Anti-HBs", "en": "Hepatitis B surface antibodies"},
+   "spellings": ["HBs-Antikörper", "Hepatitis-B-Impftiter"],
+   "unit": "IU/l",
+   "units": ["IU/l"],
+   "area": "other",
+   "judged": false
+  },
+  {
+   "id": "hepatitis_c_antibodies",
+   "name": {"de": "Hepatitis-C-Antikörper", "en": "Hepatitis C antibodies"},
+   "spellings": ["Anti-HCV", "HCV-AK", "HCV-Antikörper"],
+   "results": ["words", "number"],
+   "area": "other",
+   "judged": false
+  },
+  {
+   "id": "hiv_test",
+   "name": {"de": "HIV-Suchtest", "en": "HIV screening test"},
+   "spellings": ["HIV", "HIV 1/2", "HIV-Ak/Ag", "HIV Combo", "HIV-1/2-Antikörper"],
+   "results": ["words", "number"],
+   "area": "other",
+   "judged": false
+  },
+  {
+   "id": "lithium",
+   "name": {"de": "Lithium", "en": "Lithium"},
+   "spellings": ["Li"],
+   "unit": "mmol/l",
+   "units": ["mmol/l"],
+   "area": "other",
+   "judged": false
+  },
+  {"id": "digoxin", "name": {"de": "Digoxin", "en": "Digoxin"}, "unit": "µg/l", "units": ["µg/l"], "area": "other", "judged": false}
+ ],
+ "patterns": [
+  {
+   "id": "tsh_low_t4_high",
+   "name": {"de": "TSH niedrig und freies T4 hoch", "en": "Low TSH and high free T4"},
+   "results": [{"marker": "tsh", "state": "below"}, {"marker": "free_t4", "state": "above"}],
+   "review": {
+    "state": "checked",
+    "source": "Endotext, classification of thyroid dysfunction (NBK285870)",
+    "reviewer": "source-check",
+    "date": "2026-12-26"
+   }
+  },
+  {
+   "id": "tsh_low_t3_high",
+   "name": {"de": "TSH niedrig und freies T3 hoch", "en": "Low TSH and high free T3"},
+   "results": [{"marker": "tsh", "state": "below"}, {"marker": "free_t3", "state": "above"}],
+   "review": {
+    "state": "checked",
+    "source": "Endotext, classification of thyroid dysfunction (NBK285870)",
+    "reviewer": "source-check",
+    "date": "2026-12-26"
+   }
+  },
+  {
+   "id": "tsh_high_t4_low",
+   "name": {"de": "TSH hoch und freies T4 niedrig", "en": "High TSH and low free T4"},
+   "results": [{"marker": "tsh", "state": "above"}, {"marker": "free_t4", "state": "below"}],
+   "review": {"state": "checked", "source": "European Thyroid Association 2013 (PMC3923601)", "reviewer": "source-check", "date": "2026-12-26"}
+  },
+  {
+   "id": "glucose_and_hba1c_high",
+   "name": {"de": "Nüchternglukose und HbA1c erhöht", "en": "Fasting glucose and HbA1c raised"},
+   "results": [{"marker": "glucose_fasting", "state": "above"}, {"marker": "hba1c", "state": "above"}],
+   "review": {"state": "checked", "source": "AACE guideline 2022 (PMC10200071)", "reviewer": "source-check", "date": "2026-12-26"}
+  },
+  {
+   "id": "ferritin_and_hemoglobin_low",
+   "name": {"de": "Ferritin und Hämoglobin niedrig", "en": "Low ferritin and low hemoglobin"},
+   "results": [{"marker": "ferritin", "state": "below"}, {"marker": "hemoglobin", "state": "below"}],
+   "review": {"state": "checked", "source": "British Society of Gastroenterology 2021 (PMC8515119)", "reviewer": "source-check", "date": "2026-12-26"}
+  },
+  {
+   "id": "ferritin_and_saturation_high",
+   "name": {"de": "Ferritin und Transferrinsättigung hoch", "en": "High ferritin and high transferrin saturation"},
+   "results": [{"marker": "ferritin", "state": "above"}, {"marker": "transferrin_saturation", "state": "above"}],
+   "review": {
+    "state": "checked",
+    "source": "EASL guideline on haemochromatosis 2022 (PubMed 35662478)",
+    "reviewer": "source-check",
+    "date": "2026-12-26"
+   }
+  },
+  {
+   "id": "mcv_high_b12_low",
+   "name": {"de": "MCV hoch und Vitamin B12 niedrig", "en": "High MCV and low vitamin B12"},
+   "results": [{"marker": "mcv", "state": "above"}, {"marker": "vitamin_b12", "state": "below"}],
+   "review": {
+    "state": "checked",
+    "source": "Kaferle and Strzoda 2009, Evaluation of Macrocytosis (PubMed 19202968)",
+    "reviewer": "source-check",
+    "date": "2026-12-26"
+   }
+  },
+  {
+   "id": "calcium_and_pth_high",
+   "name": {"de": "Calcium und Parathormon hoch", "en": "High calcium and high parathyroid hormone"},
+   "results": [{"marker": "calcium", "state": "above"}, {"marker": "pth", "state": "above"}],
+   "review": {
+    "state": "checked",
+    "source": "American Family Physician 2004, primary hyperparathyroidism (PubMed 14765772)",
+    "reviewer": "source-check",
+    "date": "2026-12-26"
+   }
+  },
+  {
+   "id": "egfr_low_albumin_high",
+   "name": {"de": "eGFR niedrig und Albumin im Urin hoch", "en": "Low eGFR and high albumin in urine"},
+   "results": [{"marker": "egfr_ckd_epi", "state": "below"}, {"marker": "urine_albumin_creatinine_ratio", "state": "above"}],
+   "review": {"state": "checked", "source": "KDIGO definition, cited in PMC9259065", "reviewer": "source-check", "date": "2026-12-26"}
+  },
+  {
+   "id": "triglycerides_high_hdl_low",
+   "name": {"de": "Triglyceride hoch und HDL niedrig", "en": "High triglycerides and low HDL"},
+   "results": [{"marker": "triglycerides", "state": "above"}, {"marker": "hdl_cholesterol", "state": "below"}],
+   "review": {
+    "state": "checked",
+    "source": "McMaster Textbook of Internal Medicine, atherogenic dyslipidemia",
+    "reviewer": "source-check",
+    "date": "2026-12-26"
+   }
+  },
+  {
+   "id": "alt_and_ast_high",
+   "name": {"de": "GPT und GOT erhöht", "en": "ALT and AST raised"},
+   "results": [{"marker": "alt", "state": "above"}, {"marker": "ast", "state": "above"}],
+   "review": {
+    "state": "checked",
+    "source": "ACG guideline on abnormal liver chemistries 2017 (PubMed 27995906)",
+    "reviewer": "source-check",
+    "date": "2026-12-26"
+   }
+  },
+  {
+   "id": "ggt_and_ap_high",
+   "name": {"de": "Gamma-GT und alkalische Phosphatase erhöht", "en": "Gamma-GT and alkaline phosphatase raised"},
+   "results": [{"marker": "ggt", "state": "above"}, {"marker": "alkaline_phosphatase", "state": "above"}],
+   "review": {
+    "state": "checked",
+    "source": "ACG guideline on abnormal liver chemistries 2017 (PubMed 27995906)",
+    "reviewer": "source-check",
+    "date": "2026-12-26"
+   }
+  },
+  {
+   "id": "creatinine_high_egfr_low",
+   "name": {"de": "Kreatinin hoch und eGFR niedrig", "en": "High creatinine and low eGFR"},
+   "results": [{"marker": "creatinine", "state": "above"}, {"marker": "egfr_ckd_epi", "state": "below"}]
+  },
+  {
+   "id": "crp_and_esr_high",
+   "name": {"de": "CRP und Blutsenkung erhöht", "en": "CRP and sedimentation rate raised"},
+   "results": [{"marker": "crp", "state": "above"}, {"marker": "esr", "state": "above"}]
+  },
+  {
+   "id": "ck_and_troponin_high",
+   "name": {"de": "CK und Troponin T erhöht", "en": "CK and troponin T raised"},
+   "results": [{"marker": "ck", "state": "above"}, {"marker": "troponin_t", "state": "above"}]
+  },
+  {
+   "id": "ck_mb_and_troponin_high",
+   "name": {"de": "CK-MB und Troponin T erhöht", "en": "CK-MB and troponin T raised"},
+   "results": [{"marker": "ck_mb", "state": "above"}, {"marker": "troponin_t", "state": "above"}]
+  },
+  {
+   "id": "ldl_high_hdl_low",
+   "name": {"de": "LDL hoch und HDL niedrig", "en": "High LDL and low HDL"},
+   "results": [{"marker": "ldl_cholesterol", "state": "above"}, {"marker": "hdl_cholesterol", "state": "below"}]
+  },
+  {
+   "id": "tsh_high_t3_low",
+   "name": {"de": "TSH hoch und freies T3 niedrig", "en": "High TSH and low free T3"},
+   "results": [{"marker": "tsh", "state": "above"}, {"marker": "free_t3", "state": "below"}]
+  }
+ ]
+}
