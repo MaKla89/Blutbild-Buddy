@@ -33,6 +33,7 @@ _log = logging.getLogger(__name__)
 import streamlit as st
 
 import config
+from config import specimen_of
 from openai import APIConnectionError, APITimeoutError
 from sqlalchemy import func
 from database import (
@@ -635,6 +636,11 @@ def _reprocess_base_key(row):
     )
 
 
+def _reprocess_specimen(row):
+    return (specimen_of(_reprocess_row_get(row, "canonical_name"))
+            or specimen_of(_reprocess_row_get(row, "original_name")))
+
+
 def _reprocess_column_index(row):
     value = _reprocess_row_get(row, "column_index")
     if value is None:
@@ -683,8 +689,19 @@ def _match_reprocess_rows(old_rows: list, new_rows: list) -> tuple[list, list]:
         matched_old.add(id(old))
         used_new.add(id(new))
 
+    pairs = []
     for key, old_group in old_groups.items():
         new_group = new_groups.get(key, [])
+        if len(old_group) == len(new_group) == 1:
+            pairs.append((old_group, new_group))
+            continue
+        # The same printed name can stand in the blood and the urine section.
+        for material in {_reprocess_specimen(row) for row in old_group}:
+            pairs.append(tuple(
+                [row for row in group if _reprocess_specimen(row) == material]
+                for group in (old_group, new_group)))
+
+    for old_group, new_group in pairs:
         old_group = [
             row for row in old_group
             if not (isinstance(row, dict) and row.get("legacy_ambiguous"))
@@ -1061,6 +1078,8 @@ def _diff_reprocess(before: dict, session, hashes: list[str]) -> dict:
     name_changes = 0
     ref_changes = 0
     value_changes = 0
+    rows_added = 0
+    rows_missing = 0
     missing = []
     for h in hashes:
         old = before["reports"].get(h)
@@ -1083,7 +1102,9 @@ def _diff_reprocess(before: dict, session, hashes: list[str]) -> dict:
                  "ref_low": row[4], "ref_high": row[5]}
                 for row in old.get("dps", [])
             ]
-        matches, _unmatched = _match_reprocess_rows(old_rows, new_dps)
+        matches, unmatched = _match_reprocess_rows(old_rows, new_dps)
+        rows_missing += len(unmatched)
+        rows_added += len(new_dps) - len(matches)
         for old_dp, new_dp in matches:
             if old_dp.get("canonical_name") != new_dp.canonical_name:
                 name_changes += 1
@@ -1096,6 +1117,8 @@ def _diff_reprocess(before: dict, session, hashes: list[str]) -> dict:
         "name_changes": name_changes,
         "ref_changes": ref_changes,
         "value_changes": value_changes,
+        "rows_added": rows_added,
+        "rows_missing": rows_missing,
         "missing": missing,
     }
 
@@ -1712,7 +1735,11 @@ def _job_reprocess_pdfs(session, cfg, lang, params):
         parts.append(t("reprocess_diff_refs", lang=lang, n=diff["ref_changes"]))
     if diff["value_changes"]:
         parts.append(t("reprocess_diff_values", lang=lang, n=diff["value_changes"]))
-    if not (diff["name_changes"] or diff["ref_changes"] or diff["value_changes"]):
+    if diff["rows_added"] or diff["rows_missing"]:
+        parts.append(t("reprocess_diff_rows", lang=lang, added=diff["rows_added"],
+                       missing=diff["rows_missing"]))
+    if not (diff["name_changes"] or diff["ref_changes"] or diff["value_changes"]
+            or diff["rows_added"] or diff["rows_missing"]):
         parts.append(t("reprocess_diff_none", lang=lang))
     parts += replacement.notes(lang)
     if pending_review:

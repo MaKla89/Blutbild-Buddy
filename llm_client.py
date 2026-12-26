@@ -389,7 +389,6 @@ def extract_pages_batch(llm: OpenAI, page_images: list[Image.Image] | list[str],
             (R3-12: a short response must surface as an error instead of
             silently dropping pages).
     """
-    import threading
     content_parts = [{"type": "text", "text": "Extract all lab data from each page."}]
 
     # Convert images to base64 only if not already encoded
@@ -1583,7 +1582,6 @@ def _summarize_biomarker_series(series, lang):
     values = [v for (_d, v, *_r) in series if v is not None]
     if not values:
         return ""
-    unit = next((u for (_d, _v, u, *_r) in series if u), "")
     first_date, last_date = series[0][0], series[-1][0]
     last_value = values[-1]
     # Reference bounds of the LATEST measurement — labs reissue ranges and the

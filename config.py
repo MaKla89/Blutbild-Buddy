@@ -9,7 +9,7 @@ DATA_DIR.mkdir(exist_ok=True)
 DB_PATH = DATA_DIR / "blutbild_buddy.db"
 
 # User-facing release version; keep in sync with CHANGELOG.md.
-APP_VERSION = "0.9.0"
+APP_VERSION = "1.0.0"
 
 # Default values (used when env var is not set)
 _DEFAULT_UNSLOTH_BASE_URL = "http://localhost:8888/v1"

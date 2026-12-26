@@ -131,9 +131,33 @@ Format: ID | severity | category | status | evidence / impact | validation neede
 - 2026-12-24: Final report will separate the critical conditional deployment exposure, high data-integrity/medical-risk findings, medium UI/LLM consistency findings, and low-severity polish/release items. The two pre-existing deleted documentation files remain untouched.
 - 2026-12-25: Patient-picker diagnostic added as U08/U13. U08 duplicate-label collision reproduced with synthetic AppTest data; U13 rename reset reproduced, while the merge path remains un-reproduced. Plain reruns and unique-name manual-correction/accept-proposal probes preserved selection. No application code was modified.
 
+- 2026-12-26: Review of BASE, VAL, and IDENT: sound apart from one regression in IDENT (reports whose result columns carry a date produced no trend) and incomplete rules for multi-marker patterns; both fixed in `2d5c2f4`.
+- 2026-12-26: QUAL, LIFE, REVIEW, ANALYZE, and REL completed. An additional independent review found issues that this document had missed, among them titers read as numbers, urine values filed under blood markers, dates invented from file names, tripled timeouts through client retries, and an accepted fix that a later re-extraction undid. They are fixed; the ones left open are listed below.
+- 2026-12-26: End-to-end check with synthetic data on Python 3.14: a database written by v0.9.0 was opened with 1.0.0, every tab was visited in a browser, reports were re-extracted, and the process was killed during a re-extraction. No data was lost, no page raised an error, and the interrupted job was marked after the restart. Full suite: 813 tests, 0 failures, 3 skipped in both orders.
+
+## Open after v1.0.0
+
+- Package `UI`. The most relevant items: renaming or merging a patient can move the selection to the first patient in the list (U13), two patients with the same label cannot be told apart in the picker (U08), and Risks shows the green "no risk" state when no analysis has run yet (U06).
+- Renaming a built-in marker switches off its rules and unit conversion, because these are keyed by the built-in name.
+- An upload that was assigned to the wrong patient cannot be removed before processing.
+- Merging two patients drops the favourites of the merged one.
+- Comparison results ("< 5") can only be corrected to a number.
+- The container runs as root, and an API key entered in Settings is stored in plain text with each job.
+- Extraction quality depends on the model. It was tested with a stand-in, not with a real one.
+
+## Release checklist
+
+- [x] `python test_blutbild_buddy.py` and `python -m unittest test_blutbild_buddy` pass.
+- [x] Upgrade from a v0.9.0 database, all tabs, re-extraction, and recovery after a kill checked with synthetic data.
+- [x] Compose listens on `127.0.0.1` by default; README documents the missing login and the single-instance rule.
+- [x] `config.APP_VERSION`, README, and CHANGELOG agree on version and test count.
+- [ ] Back up the real database, then process one or two real reports with the real model and compare them with the paper.
+- [ ] Build the Docker image and open the app from the device that will use it (`BLUTBILD_BIND`).
+- [ ] Set the date in `CHANGELOG.md`, merge, tag `v1.0.0`, and publish.
+
 ## Implementation plan — 2026-12-26
 
-**Status:** implementation plan and progress record. Work packages are implemented incrementally as authorized; deployment and release-metadata changes remain subject to their own package. The pre-existing deleted documentation files remain untouched, and no real patient data may be used in tests or examples.
+**Status:** completed for v1.0.0, except package `UI`. Implementation plan and progress record. Work packages are implemented incrementally as authorized; deployment and release-metadata changes remain subject to their own package. The pre-existing deleted documentation files remain untouched, and no real patient data may be used in tests or examples.
 
 **Ordering:** complete Phase 0 and the safety/validation parts of Phase 1 first. Identity and qualitative-data changes in Phase 2 must precede the durable reprocess and downstream-analysis work that depend on them. Each package should land with its regression tests; do not wait until the end of the whole plan to fix reproduced data-loss or medical-correctness issues.
 
@@ -144,12 +168,12 @@ Format: ID | severity | category | status | evidence / impact | validation neede
 | `BASE` | Complete | `4d67b25` — synthetic remediation fixtures and negative-check regressions. |
 | `VAL` | Complete | `988c5ac` — patient-name, signed range, and reference-bound validation; 732 tests OK (3 skipped) in both orders. |
 | `IDENT` | Complete | `a621730` — rename, extraction-entry, series identity, analyzer safeguards, and UI regressions; 752 tests OK (3 skipped) in both orders. |
-| `QUAL` | Pending | Qualitative measurement consistency and correction. |
-| `LIFE` | Pending | Report lifecycle, durable reprocess recovery, and abort guards. |
-| `REVIEW` | Pending | Entry-linked findings and atomic accepted fixes. |
-| `ANALYZE` | Pending | Analysis selection, series/unit/date handling, and LLM payloads. |
-| `UI` | Pending | Tabs, chat, patient selection, job feedback, and translations. |
-| `REL` | Pending | Deployment safety and v1.0.0 release metadata. |
+| `QUAL` | Complete | `1edc8e6` — one meaning for qualitative results and titers, consistent value/kind/raw fields, corrections and accepted fixes; existing rows are healed once at startup. |
+| `LIFE` | Complete | `99a67e7` — a report is replaced in one transaction instead of snapshot and restore; deletion is refused while a job is active; abort is checked before every write; interrupted jobs rebuild the risk list. |
+| `REVIEW` | Complete | `1edc8e6`, `99a67e7` — entry-linked findings work end to end; an accepted fix updates value, review entry, abnormal flag, and risks together. |
+| `ANALYZE` | Complete | `2d5c2f4`, `7d25eac` — shared selection policy (`measurements.py`), text results everywhere, one-sided ranges, date order, selected range in chat, single-image validation, urine/stool/CSF kept apart from blood. |
+| `UI` | Not done | Skipped on purpose (2026-12-26): version 2.0 replaces the interface. U02, U05–U13, J06, and N03 stay open, apart from the parts covered by `ANALYZE`. |
+| `REL` | Complete | Compose binds to `127.0.0.1` unless `BLUTBILD_BIND` is set; security model, single-instance rule, version, changelog, and release checklist are written. Tagging and publishing are manual. |
 
 ### Work packages
 

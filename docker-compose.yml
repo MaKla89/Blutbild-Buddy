@@ -5,9 +5,13 @@ services:
       dockerfile: Dockerfile
     container_name: blutbild-buddy
 
-    # Bind to localhost only — add a reverse proxy with TLS for external access
+    # The app has NO login: whoever reaches this port can read, change and
+    # delete every patient. By default only this machine can reach it. To open
+    # it from other devices in a trusted home network, set BLUTBILD_BIND in
+    # .env (e.g. the NAS address, or 0.0.0.0 for all interfaces). Never forward
+    # the port to the internet; use a VPN or a reverse proxy with a login.
     ports:
-      - "8501:8501"
+      - "${BLUTBILD_BIND:-127.0.0.1}:8501:8501"
 
     environment:
       # TODO: Replace with your LLM server's actual IP address!

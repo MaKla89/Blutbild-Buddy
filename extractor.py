@@ -170,6 +170,18 @@ def _reference_details(entry, canonical: str | None, unit: str | None) -> dict:
     }
 
 
+def _row_name(entry) -> str:
+    """Identity of a table row within one page: printed name plus material.
+
+    'Leukozyten' in the blood section and in the urine section are two rows.
+    """
+    name = (entry.name or "").strip().lower()
+    specimen = getattr(entry, "specimen", None)
+    if not name or specimen in (None, "blood"):
+        return name
+    return f"{name}\0{specimen}"
+
+
 def _is_value_abnormal(value: float | None, ref_low: float | None, ref_high: float | None) -> bool:
     """Return True if value is outside the reference range.
 
@@ -604,7 +616,7 @@ def _column_findings(
     if n_result >= 2:
         by_name: dict[str, list[int]] = {}
         for pos, entry in enumerate(entries):
-            nm = (entry.name or "").strip().lower()
+            nm = _row_name(entry)
             if nm:
                 by_name.setdefault(nm, []).append(pos)
         for nm, positions in by_name.items():
@@ -629,7 +641,7 @@ def _column_findings(
     if layout.get("declared"):
         by_name_col: dict[tuple[str, int], list[int]] = {}
         for pos, entry in enumerate(entries):
-            nm = (entry.name or "").strip().lower()
+            nm = _row_name(entry)
             ci = entry.column_index
             if not nm or ci is None or ci not in (layout.get("result_cols") or {}):
                 continue  # invalid indices are check (4)'s job
@@ -676,7 +688,7 @@ def _column_findings(
     if not layout.get("declared"):
         by_name10: dict[str, list[int]] = {}
         for pos, entry in enumerate(entries):
-            nm = (entry.name or "").strip().lower()
+            nm = _row_name(entry)
             if nm:
                 by_name10.setdefault(nm, []).append(pos)
         for nm, positions in by_name10.items():

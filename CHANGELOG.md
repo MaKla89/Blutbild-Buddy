@@ -3,6 +3,43 @@
 All notable changes to Blutbild-Buddy are documented here.
 This project adheres to [Semantic Versioning](https://semver.org/).
 
+## [v1.0.0] — unreleased
+
+*Correctness release: every backend finding of the v1.0.0 code review is fixed.*
+
+### Changed — please read before updating
+
+- **Docker: the app is now reachable only from the machine that runs it.** It has no login, but the old setting opened it to the whole network. To use it from other devices, set `BLUTBILD_BIND` in `.env` (see README, "Access and security").
+- Rules that combine several markers now describe what was measured instead of naming a diagnosis or treatment.
+- On the first start, existing qualitative results and titers are corrected once. Make a backup of the database before updating, and run "Risikoanalyse aktualisieren" for each patient afterwards. Titers that were waiting for review stay there until you confirm them.
+
+### Added
+
+- Qualitative results ("negativ", "Spuren") and titers ("1:320") are results in their own right: judged against their printed reference, correctable, and included in summaries, quality checks, interpretations, chat, All Values, and the Excel export.
+- Values from urine, stool, and CSF sections are kept apart from the blood marker of the same name.
+
+### Fixed
+
+- Re-extracting a report replaces it in one step. An error, an abort, or a crash leaves the previous report untouched, and manual corrections, reviews, and accepted fixes are carried over only when the row is clearly the same.
+- A report cannot be deleted while a job works on its patient; an aborted job no longer writes; interrupted jobs rebuild the risk list at the next start.
+- Trends follow the measurement date and never mix units or result columns. Rules respect the direction of a deviation.
+- Reversed ranges, ranges in the value field, and unusable patient names are refused everywhere.
+- Accepting a proposed fix updates the value, its review entry, the abnormal flag, and the risks together; findings from the second-pass check can be accepted and dismissed.
+- Renaming a marker keeps review entries, findings, and history together.
+- One-sided ranges are shown as "< 5"; a value without any range is no longer shown as normal in Report Details.
+- LLM requests are no longer silently repeated by the client library, which could triple the timeout. Bulk jobs report an unreachable model as an error.
+- A birth date can be cleared again; deleting a patient with PDFs also deletes files that were uploaded but never processed; `.PDF` files are accepted.
+
+### Known limitations
+
+- No login, one instance per database.
+- Results printed as a comparison ("< 5") always go to review and can only be corrected to a number.
+- User-interface findings of the review (package `UI`) are open; they are addressed by the planned version 2.0 interface.
+
+### Tests
+
+- Full verification: **813 tests, 0 failures, 3 skipped** in both required test orders.
+
 ## [v0.9.0] — 2026-12-23
 
 *Shared biomarker explanations and richer patient context.*

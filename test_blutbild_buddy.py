@@ -1235,6 +1235,17 @@ class TestSmallDataGaps(unittest.TestCase):
 class TestSpecimen(unittest.TestCase):
     """A urine value must not end up in the blood series of the same name."""
 
+    def test_titer_reference_is_not_a_number(self):
+        from extractor import _reference_details
+        from schemas import BiomarkerEntry, parse_range_parts
+        self.assertIsNone(parse_range_parts("< 1:80"))
+        self.assertEqual(parse_range_parts("< 180")[1], 180)
+        for extra in ({}, {"reference_high": 80, "reference_status": "numeric"}):
+            entry = BiomarkerEntry(name="ANA", value="1:320", reference_range="< 1:80", **extra)
+            self.assertFalse(entry.reference_invalid)
+            self.assertEqual((entry.reference_status, entry.reference_high), ("qualitative", None))
+            self.assertIsNone(_reference_details(entry, "ANA", None)["issue"])
+
     def test_urine_names(self):
         from config import marker_fits_specimen, specimen_marker_name, specimen_of
         self.assertEqual(specimen_marker_name("Leukozyten", "urine"), "Urin-Leukozyten")
@@ -6659,6 +6670,25 @@ class TestReprocessPdfs(unittest.TestCase):
         dp = self._stored()[1][0]
         self.assertEqual((dp.canonical_name, dp.original_name, dp.ref_high),
                          ("Urin-Kreatinin", "Kreatinin", None))
+
+    def test_same_name_in_blood_and_urine_section(self):
+        """Neither value is a duplicate, and a correction stays on the blood row."""
+        columns = [{"index": 0, "header": "Name", "role": "name"},
+                   {"index": 1, "header": "Wert", "role": "result"}]
+        rows = [{"name": "Leukozyten", "value": 6.1, "unit": "10³/µl",
+                 "reference_range": "4-10", "column_index": 1},
+                {"name": "Leukozyten", "value": 25, "unit": "/µl",
+                 "reference_range": "< 10", "column_index": 1, "specimen": "urine"}]
+        for _round in range(2):
+            job = self._run_reprocess(patient_id=self.patient.id, entries=[
+                dict(r) for r in rows], columns=columns, mappings=[])
+            self.session.expire_all()
+            _report, dps = self._stored()
+            self.assertEqual([(d.canonical_name, d.needs_review) for d in dps],
+                             [("Leukozyten (WBC)", False), ("Urin-Leukozyten", False)])
+            if _round == 0:
+                database.update_data_point(self.session, dps[0].id, self.patient.id, value=6.6)
+        self.assertEqual([d.value for d in dps], [6.6, 25])
 
     def test_later_rename_reaches_the_review_entry(self):
         self._run_reprocess(patient_id=self.patient.id, mappings=[

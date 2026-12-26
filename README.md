@@ -73,6 +73,8 @@ Create an optional `.env` file (it is gitignored) with your LLM overrides:
 LLM_MODEL=unsloth/Qwen3.8-27B-GGUF:UD-Q4_K_M
 LLM_API_KEY=your-api-key-here
 LLM_TIMEOUT=300
+# Who may open the app. Default: only the machine that runs Docker.
+# BLUTBILD_BIND=192.168.1.50
 ```
 
 Then build and start the app:
@@ -81,7 +83,9 @@ Then build and start the app:
 docker compose up -d --build
 ```
 
-Open http://localhost:8501. Compose uses `http://172.17.0.1:8888/v1` for `LLM_BASE_URL` when the variable is unset. That is its bridge-network default; set `LLM_BASE_URL` to an address reachable from the container if your LLM is elsewhere. **Do not use `localhost` for a host LLM while the app runs in Docker.** The database and uploaded PDFs persist in the `blutbild-data` and `blutbild-reports` Docker volumes.
+Open http://localhost:8501. **The app is reachable only from the machine that runs Docker.** To open it from other devices, for example when it runs on a NAS, set `BLUTBILD_BIND` to the address of that machine in your home network (or `0.0.0.0` for all interfaces). Read [Access and security](#access-and-security) first.
+
+Compose uses `http://172.17.0.1:8888/v1` for `LLM_BASE_URL` when the variable is unset. That is its bridge-network default; set `LLM_BASE_URL` to an address reachable from the container if your LLM is elsewhere. **Do not use `localhost` for a host LLM while the app runs in Docker.** The database and uploaded PDFs persist in the `blutbild-data` and `blutbild-reports` Docker volumes.
 
 ## Configuration and storage
 
@@ -93,12 +97,23 @@ The local defaults are `LLM_BASE_URL=http://localhost:8888/v1`, `LLM_MODEL=unslo
 | `LLM_MODEL` | Model identifier expected by the endpoint |
 | `LLM_API_KEY` | Optional API key |
 | `LLM_TIMEOUT` | Maximum wait time per LLM request, in seconds |
+| `BLUTBILD_BIND` | Docker only: address the app listens on (default `127.0.0.1`) |
 
 Settings are edited as drafts in the Settings tab. **Save** applies them to the current app session; **Test Connection** tests the drafts without saving them. Environment variables provide the startup defaults.
 
 The SQLite database is stored at `data/blutbild_buddy.db`. Uploaded PDFs are kept under `reports_input/` (or `/app/reports_input` in Docker), and each pending upload is associated with its patient in the database.
 
 The biomarker registry covers common German lab markers, aliases, units, and default reference ranges. Names, units, and ranges can be maintained in Settings and Data Quality. Qualitative report text is captured as artifacts, can be enabled or disabled in Report Details, and is available to summaries, risk analysis, and Chat.
+
+## Access and security
+
+- **There is no login.** Anyone who can open the page can read, change, export, and delete the data of every patient. The patient picker separates records; it does not protect them.
+- Keep the app on one machine or in a home network you trust. Never forward its port to the internet. For access from outside, use a VPN or a reverse proxy with TLS and its own login.
+- `streamlit run app.py` listens on all network interfaces unless told otherwise. Use `streamlit run app.py --server.address localhost` to keep it on your computer.
+- PDF pages, measurements, and profile details are sent to the LLM endpoint you configure. With a cloud endpoint they leave your network; with a local one they do not.
+- An API key entered in Settings is stored with each background job in the database in plain text. Treat the `data/` folder as confidential.
+- **Run one instance per database.** Background jobs live inside the app process. A second process on the same database would treat the running jobs of the first one as interrupted.
+- Back up `data/` and `reports_input/` (or the two Docker volumes) before an update.
 
 ## Privacy and data safety
 
@@ -113,11 +128,11 @@ Run both commands from the project root; they use different test ordering:
 .venv/bin/python -m unittest test_blutbild_buddy
 ```
 
-Tests use `unittest` and mock LLM calls for the extractor and analyzer tests. The v0.9.0 release candidate passes **702 tests, 0 failures, 3 skipped** in both orders. See `CHANGELOG.md` for the release notes.
+Tests use `unittest` and mock LLM calls for the extractor and analyzer tests. Version 1.0.0 passes **813 tests, 0 failures, 3 skipped** in both orders. See `CHANGELOG.md` for the release notes.
 
 ## Development documentation
 
-See `AGENTS.md` for architecture, data-model, and workflow notes, `CHANGELOG.md` for changes, and `docs/implementation-plan.md` for implementation phases.
+See `AGENTS.md` for architecture, data-model, and workflow notes, `CHANGELOG.md` for changes, and `docs/v1-0-0-review.md` for the code review behind version 1.0.0 with its release checklist.
 
 ## License
 

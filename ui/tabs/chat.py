@@ -156,7 +156,7 @@ def format_chat_data_context(patient, measurements, lang, range_label="", artifa
             if provenance:
                 line += " " + " ".join(provenance)
             art_lines.append(line)
-        art_header = ("=== QUALITATIVE BEFUNDE UND BERICTNOTIZEN ===" if de else
+        art_header = ("=== QUALITATIVE BEFUNDE UND BERICHTNOTIZEN ===" if de else
                       "=== QUALITATIVE FINDINGS AND REPORT NOTES ===")
         parts.append(art_header + "\n" + "\n".join(art_lines))
 

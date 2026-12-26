@@ -17,7 +17,7 @@ from sqlalchemy.exc import IntegrityError
 
 import config as _config
 from schemas import (
-    canonical_qualitative_value, is_qualitative_reference, is_scale_reading,
+    is_qualitative_reference, is_scale_reading,
     looks_like_range, parse_measurement_result,
     parse_number, qualitative_result_is_abnormal, reference_bounds_error,
     parse_range_parts,

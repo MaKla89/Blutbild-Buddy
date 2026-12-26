@@ -190,6 +190,8 @@ def parse_range_parts(text: str | None, unit: str | None = None
     if not text:
         return None
     s = str(text).strip()
+    if _titer_limit(s) is not None:
+        return None  # '< 1:80' is a dilution, not the number 1
     m = _ONE_SIDED.match(s)
     if m:
         op, num, rest = m.group(1), m.group(2), m.group(3)
@@ -757,6 +759,11 @@ class BiomarkerEntry(BaseModel):
                 reference_unit = str(reference_unit).strip() or None
                 data["reference_unit"] = reference_unit
             unit_for_reference = reference_unit or data.get("unit")
+
+            if _titer_limit(data.get("reference_range") or raw_reference) is not None:
+                # A dilution has no numeric bounds, whatever the model supplied.
+                data["reference_low"] = data["reference_high"] = None
+                data["reference_status"] = "qualitative"
 
             invalid_reference = False
             structured_bounds = {}
