@@ -6,6 +6,7 @@ comes back as "not readable", and the original text is always kept.
 
 import re
 from dataclasses import dataclass
+from datetime import date
 from typing import Literal
 
 from blutbild_buddy.knowledge.lookup import Knowledge
@@ -218,3 +219,36 @@ def looks_reversed(text: str) -> bool:
 def unit_of(text: str, knowledge: Knowledge, marker: Marker | None) -> str | None:
     found = knowledge.find_unit(text, marker) if text.strip() else None
     return found.id if found else None
+
+
+_DAY = re.compile(r"(?<!\d)(\d{1,2})([./-])\s?(\d{1,2})\2\s?(\d{4}|\d{2})(?!\d)")
+_ISO = re.compile(r"(?<!\d)(\d{4})-(\d{1,2})-(\d{1,2})(?!\d)")
+_MONTHS = ("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec")
+_GERMAN = {"mär": "mar", "mrz": "mar", "mai": "may", "okt": "oct", "dez": "dec"}
+_NAMED = re.compile(r"(?<!\d)(\d{1,2})\.?\s+([a-zäöü]{3,9})\.?\s+(\d{4})(?!\d)", re.IGNORECASE)
+
+
+def day(text: str) -> date | None:
+    """A printed date, day before month. The time behind it does not matter."""
+    match = _ISO.search(text)
+    if match:
+        year, month, number = (int(one) for one in match.groups())
+    elif match := _DAY.search(text):
+        number, month, year = int(match[1]), int(match[3]), int(match[4])
+        if match[2] == "/" and month > 12 >= number:
+            number, month = month, number  # can only be the American order
+        if year < 100:
+            year += 2000 if year <= date.today().year % 100 else 1900
+    elif match := _NAMED.search(text):
+        name = match[2].lower()[:3]
+        name = _GERMAN.get(name, name)
+        if name not in _MONTHS:
+            return None
+        number, month, year = int(match[1]), _MONTHS.index(name) + 1, int(match[3])
+    else:
+        return None
+    try:
+        found = date(year, month, number)
+    except ValueError:
+        return None
+    return found if year >= 1880 else None

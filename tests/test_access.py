@@ -10,7 +10,7 @@ import pytest
 from conftest import ok, refused
 from fastapi.routing import APIRoute
 
-from blutbild_buddy import access
+from blutbild_buddy import access, samples
 
 PUBLIC = {
     ("GET", "/api/health"), ("GET", "/api/start"), ("POST", "/api/setup"),
@@ -19,6 +19,8 @@ PUBLIC = {
 }
 
 FINDING = {"date": "2026-01-02", "title": "Invented finding", "area": "liver"}
+
+CONTENT = {"marker_id": "potassium", "value": "4", "unit": "mmol/l"}
 
 # Valid bodies, so that a refusal is never just a wrong input.
 EXAMPLES = {
@@ -37,6 +39,10 @@ EXAMPLES = {
     ("PUT", "/api/people/{person_id}/results/{result_id}/used"): {"used": False},
     ("PUT", "/api/people/{person_id}/ranges/{marker_id}"): {"range": "3-4", "unit": "mmol/l"},
     ("POST", "/api/people/{person_id}/findings"): FINDING,
+    ("PUT", "/api/people/{person_id}/reports/{report_id}"): {"date": "2026-01-02"},
+    ("POST", "/api/people/{person_id}/reports/{report_id}/entries"): {"value": CONTENT},
+    ("PUT", "/api/people/{person_id}/reports/{report_id}/entries/{entry_id}"): {
+        "decision": "use"},
     ("PUT", "/api/people/{person_id}/findings/{finding_id}"): FINDING,
 }
 
@@ -85,12 +91,14 @@ def test_every_address_has_exactly_one_rule(routes):
 
 # What the owner has. Without it, "not found" could mean anything.
 IDS = {"link_id": "0" * 16, "device_id": "0" * 16, "kind": "markers", "entry_id": "potassium",
-       "marker_id": "potassium"}
+       "marker_id": "potassium", "page": 1}
 
 
 def ask(client, method, path, person, account="0" * 16, ids=None):
     known = IDS | {"person_id": person, "account_id": account} | (ids or {})
     address = re.sub(r"{(\w+)(:path)?}", lambda one: str(known[one[1]]), path)
+    if (method, path) == ("POST", "/api/people/{person_id}/reports"):
+        return client.post(address, content=samples.pdf(samples.URINE))
     return client.request(method, address, json=EXAMPLES.get((method, path)))
 
 
@@ -103,7 +111,11 @@ def things(family):
     finding = ok(owner.post(f"{base}/findings", json=FINDING))
     ok(owner.put(f"{base}/ranges/potassium", json={"range": "3-4", "unit": "mmol/l"}))
     change = ok(owner.get(f"{base}/changes"))[0]["id"]
-    return {"result_id": result["id"], "finding_id": finding["id"], "change_id": change}
+    report = ok(owner.post(f"{base}/reports", content=samples.pdf(samples.SHORT)))["id"]
+    ok(owner.post(f"{base}/reports/{report}/by_hand"))
+    ok(owner.put(f"{base}/reports/{report}", json={"date": "2026-01-02"}))
+    return {"result_id": result["id"], "finding_id": finding["id"], "change_id": change,
+            "report_id": report}
 
 
 def test_without_signing_in_nothing_is_open(family, routes, things):

@@ -1,0 +1,130 @@
+"""A stand-in for a language model server on the local network.
+
+It can answer correctly, slowly or wrongly, so that the tests cover what the many
+real programs do. It copies the invented pages of samples.py.
+"""
+
+import json
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+from blutbild_buddy import samples
+
+
+def copied(one: samples.Sample, **head) -> dict:
+    """The correct answer for a sample page."""
+    dates = one.dates or [""]
+    columns = [{"index": 0, "header": "Untersuchung", "role": "name", "date": ""}]
+    columns += [{"index": number + 1, "header": header or "Ergebnis", "role": "result",
+                 "date": header} for number, header in enumerate(dates)]
+    last = len(columns)
+    columns += [{"index": last, "header": "Einheit", "role": "unit", "date": ""},
+                {"index": last + 1, "header": "Referenzbereich", "role": "range", "date": ""}]
+    material, rows = "blood", []
+    for row in one.rows:
+        if len(row) == 1:
+            material = "urine" if row[0].startswith("Urin") else "blood"
+            continue
+        rows.append({"name": row[0], "material": material, "unit": row[3], "range": row[2],
+                     "unsure": False, "values": [{"column": number + 1, "text": value}
+                                                 for number, value in enumerate(row[1])]})
+    findings = [{"quote": text, "title": text.rstrip("."), "area": "urine",
+                 "follow_up": "empfehlen" in text} for text in one.remarks]
+    return {"person": one.patient, "birth_date": one.birth_date, "sample_date": one.taken,
+            "report_date": one.reported, "laboratory": one.laboratory, "columns": columns,
+            "rows": rows, "findings": findings} | head
+
+
+class FakeModel:
+    def __init__(self):
+        self.answers: list = []  # used one after the other: text, dict or (status, text)
+        self.otherwise = copied(samples.BLOOD)
+        self.requests: list[dict] = []
+        self.keys: list[str | None] = []
+        self.models = ["sample-model", "second-model"]
+        self.key = ""
+        self.delay = 0.0  # between two pieces
+        self.first_delay = 0.0
+        self.refuse: tuple[str, ...] = ()  # fields that lead to an error
+        self.broken = threading.Event()  # set when the app closed a request
+        outer = self
+
+        class Handler(BaseHTTPRequestHandler):
+            def log_message(self, *_args):
+                pass
+
+            def _json(self, status, value):
+                body = value.encode() if isinstance(value, str) else json.dumps(value).encode()
+                self.send_response(status)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def _allowed(self):
+                outer.keys.append(self.headers.get("Authorization"))
+                if outer.key and outer.keys[-1] != f"Bearer {outer.key}":
+                    self._json(401, {"error": {"message": "invalid key"}})
+                    return False
+                return True
+
+            def do_GET(self):
+                if self._allowed():
+                    if self.path == "/v1/models":
+                        self._json(200, {"data": [{"id": one} for one in outer.models]})
+                    else:
+                        self._json(404, "not found")
+
+            def do_POST(self):
+                body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+                if not self._allowed():
+                    return
+                outer.requests.append(body)
+                if self.path != "/v1/chat/completions":
+                    self._json(404, "not found")
+                    return
+                if body["model"] not in outer.models:
+                    self._json(404, {"error": {"message": "model not found"}})
+                    return
+                for name in outer.refuse:
+                    kind = body.get("response_format", {}).get("type")
+                    if name in body or kind == name:
+                        self._json(400, {"error": {"message": f"unknown field {name}"}})
+                        return
+                answer = outer.answers.pop(0) if outer.answers else outer.otherwise
+                if callable(answer):
+                    answer = answer(body)
+                if isinstance(answer, tuple):
+                    self._json(*answer)
+                    return
+                text = answer if isinstance(answer, str) else json.dumps(answer)
+                self._stream(text)
+
+            def _stream(self, text):
+                self.send_response(200)
+                self.send_header("Content-Type", "text/event-stream")
+                self.end_headers()
+                try:
+                    time.sleep(outer.first_delay)
+                    for start in range(0, len(text), 400):
+                        piece = {"choices": [{"delta": {"content": text[start:start + 400]}}]}
+                        self.wfile.write(b"data: " + json.dumps(piece).encode() + b"\n\n")
+                        self.wfile.flush()
+                        time.sleep(outer.delay)
+                    self.wfile.write(b'data: {"choices":[{"delta":{},"finish_reason":"stop"}]}\n\n'
+                                     b"data: [DONE]\n\n")
+                except OSError:
+                    outer.broken.set()
+
+        self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.server.daemon_threads = True
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+
+    @property
+    def url(self) -> str:
+        return f"http://127.0.0.1:{self.server.server_port}/v1"
+
+    def close(self):
+        self.server.shutdown()
+        self.server.server_close()

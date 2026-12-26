@@ -1,11 +1,12 @@
-"""Backups: one ZIP file with a copy of the database.
+"""Backups: one ZIP file with a copy of the database and the files of all reports.
 
-Report files will be added with the step that introduces them.
+The key for the access to the language model is not part of it.
 """
 
 import hashlib
 import json
 import os
+import re
 import sqlite3
 import tempfile
 import zipfile
@@ -17,6 +18,9 @@ from blutbild_buddy.config import ConfigError, Folder
 
 DATABASE = "blutbild.db"
 MANIFEST = "backup.json"
+REPORTS = "reports"
+_REPORT_FILE = re.compile(
+    r"reports/[0-9a-f]{16}/(original\.(pdf|jpg|png|webp)|\d+\.(jpg|txt)|pages\.json)")
 
 
 class BackupError(ConfigError):
@@ -52,7 +56,15 @@ def _checksum(file: Path) -> str:
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
-def create(folder: Folder, target: Path | None = None, label: str = "backup") -> Path:
+def _report_files(folder: Folder) -> list[tuple[str, Path]]:
+    found = ((f"{REPORTS}/{one.parent.name}/{one.name}", one)
+             for one in sorted(folder.reports.glob("*/*")))
+    return [(name, file) for name, file in found if _REPORT_FILE.fullmatch(name)]
+
+
+def create(folder: Folder, target: Path | None = None, label: str = "backup",
+           reports: bool = True) -> Path:
+    """Without `reports` only the database, for the copy before an upgrade."""
     if not folder.database.exists():
         raise BackupError(f"There is no database in {folder.root}.")
     if target is None:
@@ -68,16 +80,24 @@ def create(folder: Folder, target: Path | None = None, label: str = "backup") ->
         with tempfile.TemporaryDirectory(dir=folder.root, prefix=".backup-") as work:
             copy = Path(work) / DATABASE
             _copy_database(folder.database, copy)
+            files = {}
             manifest = {"app": "blutbild-buddy", "version": __version__,
                         "created": datetime.now().astimezone().isoformat(timespec="seconds"),
-                        "sha256": _checksum(copy)}
+                        "sha256": _checksum(copy), "reports": reports, "files": files}
             descriptor = os.open(unfinished, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
             with os.fdopen(descriptor, "wb") as stream, zipfile.ZipFile(
                     stream, "w", zipfile.ZIP_DEFLATED) as archive:
-                archive.writestr(MANIFEST, json.dumps(manifest, indent=2))
                 archive.write(copy, DATABASE)
+                for name, file in _report_files(folder) if reports else ():
+                    try:
+                        files[name] = _checksum(file)
+                        # PDF files and pictures do not get smaller.
+                        archive.write(file, name, zipfile.ZIP_STORED)
+                    except FileNotFoundError:
+                        files.pop(name, None)  # the report was deleted in this moment
+                archive.writestr(MANIFEST, json.dumps(manifest, indent=1))
             # A backup counts only after it was opened and read again.
-            _unpack(unfinished, Path(work) / "check")
+            _unpack(unfinished, Path(work) / "check", keep_files=False)
         unfinished.replace(target)
     except OSError as error:
         raise BackupError(f"The backup could not be written: {error.strerror}") from error
@@ -86,22 +106,43 @@ def create(folder: Folder, target: Path | None = None, label: str = "backup") ->
     return target
 
 
-def _unpack(file: Path, into: Path) -> Path:
-    """Take the database out of a backup and check it."""
+def _unpack(file: Path, into: Path, keep_files: bool = True) -> tuple[Path, bool]:
+    """Take everything out of a backup and check it. (database, whether it has the reports)"""
     into.mkdir()
     database = into / DATABASE
+    damaged = BackupError(f"{file} is damaged or not a backup of Blutbild-Buddy.")
     try:
         with zipfile.ZipFile(file) as archive:
             manifest = json.loads(archive.read(MANIFEST))
-            with archive.open(DATABASE) as source, open(database, "wb") as target:
-                while block := source.read(1 << 20):
-                    target.write(block)
-    except (zipfile.BadZipFile, KeyError, ValueError) as error:
+            if manifest.get("app") != "blutbild-buddy":
+                raise damaged
+            if _take_out(archive, DATABASE, database) != manifest.get("sha256"):
+                raise damaged
+            for name, checksum in manifest.get("files", {}).items():
+                if not _REPORT_FILE.fullmatch(name):
+                    raise damaged
+                if _take_out(archive, name, into / name if keep_files else None) != checksum:
+                    raise damaged
+    except (zipfile.BadZipFile, KeyError, ValueError, AttributeError) as error:
         raise BackupError(f"{file} is not a backup of Blutbild-Buddy.") from error
-    if manifest.get("app") != "blutbild-buddy" or manifest.get("sha256") != _checksum(database):
-        raise BackupError(f"{file} is damaged or not a backup of Blutbild-Buddy.")
     _check_database(database)
-    return database
+    return database, bool(manifest.get("reports"))
+
+
+def _take_out(archive: zipfile.ZipFile, name: str, target: Path | None) -> str:
+    checksum = hashlib.sha256()
+    if target is not None:
+        target.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        descriptor = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with archive.open(name) as source, os.fdopen(descriptor, "wb") as stream:
+            while block := source.read(1 << 20):
+                checksum.update(block)
+                stream.write(block)
+    else:
+        with archive.open(name) as source:
+            while block := source.read(1 << 20):
+                checksum.update(block)
+    return checksum.hexdigest()
 
 
 def _forget_sign_ins(database: Path) -> None:
@@ -110,11 +151,18 @@ def _forget_sign_ins(database: Path) -> None:
     with connection:
         connection.execute("DELETE FROM sign_ins")
         connection.execute("DELETE FROM links")
+        if connection.execute(
+                "SELECT 1 FROM sqlite_master WHERE name = 'tasks'").fetchone():
+            # What was running at that time does not start again by surprise.
+            connection.execute("DELETE FROM tasks")
+            connection.execute("UPDATE reports SET state = CASE WHEN imported_at IS NOT NULL "
+                               "THEN 'done' WHEN reading > 0 THEN 'review' ELSE 'failed' END, "
+                               "error = 'stopped' WHERE state IN ('waiting', 'reading')")
     connection.close()
 
 
 def restore(folder: Folder, file: Path) -> Path | None:
-    """Replace the database. Returns the backup of the state before.
+    """Replace all data. Returns the backup of the state before.
 
     The caller holds the lock of the folder.
     """
@@ -123,7 +171,7 @@ def restore(folder: Folder, file: Path) -> Path | None:
     if not file.is_file():
         raise BackupError(f"{file} does not exist.")
     with tempfile.TemporaryDirectory(dir=folder.root, prefix=".restore-") as work:
-        database = _unpack(file, Path(work) / "new")
+        database, with_reports = _unpack(file, Path(work) / "new")
         if current_revision(database) not in known_revisions():
             raise BackupError("The backup was written by a newer version of Blutbild-Buddy.")
         before = create(folder, label="before-restore") if folder.database.exists() else None
@@ -134,5 +182,11 @@ def restore(folder: Folder, file: Path) -> Path | None:
             old.execute("PRAGMA journal_mode=DELETE")
             old.close()
         database.chmod(0o600)
+        if with_reports:
+            if folder.reports.exists():
+                folder.reports.rename(Path(work) / "old-reports")  # it is in `before`
+            new = Path(work) / "new" / REPORTS
+            if new.exists():
+                new.rename(folder.reports)
         os.replace(database, folder.database)
     return before

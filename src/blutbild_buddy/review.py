@@ -1,0 +1,158 @@
+"""From a reading to saved results: comparing with an older reading, and the import."""
+
+from datetime import date
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from blutbild_buddy import extract, records
+from blutbild_buddy.assess import Profile
+from blutbild_buddy.knowledge.lookup import Knowledge, name_key
+from blutbild_buddy.models import Entry, Finding, Person, Report, Result, now
+from blutbild_buddy.problems import Problem
+
+SAVED = {"value": Result, "finding": Finding}
+
+
+def known(db: Session, person: Person, report: Report) -> extract.Known:
+    results = db.scalars(select(Result).where(Result.person_id == person.id).order_by(Result.date))
+    others = db.scalars(select(Report).where(
+        Report.person_id == person.id, Report.id != report.id, Report.imported_at.is_not(None)))
+    names = {name_key(one.printed["person"]) for one in others
+             if one.printed and one.printed.get("person")}
+    return extract.Known(
+        person.name, person.birth_date, person.sex,
+        tuple(one for one in results if one.report_id != report.id), frozenset(names))
+
+
+def _same(entry: Entry, new: dict) -> bool:
+    if entry.kind != new["kind"] or entry.page != new["page"]:
+        return False
+    names = ("quote",) if new["kind"] == "finding" else ("name", "column")
+    return all(name_key(entry.printed.get(one, "")) == name_key(new["printed"].get(one, ""))
+               for one in names)
+
+
+def _equal(entry: Entry, new: dict) -> bool:
+    return all("".join(str(entry.printed.get(one, "")).split()) == "".join(
+        str(new["printed"].get(one, "")).split()) for one in ("value", "unit", "range"))
+
+
+def save_reading(db: Session, report: Report, head: dict, found: list[dict]) -> None:
+    """Replace the entries. What was decided before stays, if it was read the same way."""
+    old = list(db.scalars(select(Entry).where(Entry.report_id == report.id)
+                          .order_by(Entry.position)))
+    report.reading += 1
+    if report.imported_at is None:
+        report.date = date.fromisoformat(head["date"]) if head["date"] else None
+        report.date_source, report.lab = head["date_source"], head["lab"]
+        report.printed = head
+    for position, new in enumerate(found):
+        before = next((one for one in old if _same(one, new)), None)
+        entry = Entry(report_id=report.id, reading=report.reading, position=position, **new)
+        questions = new["questions"]
+        if before is not None:
+            old.remove(before)
+            entry.item_id = before.item_id
+            if _equal(before, new):
+                entry.content, entry.edited = before.content, before.edited
+                entry.decision, questions = before.decision, before.questions
+                if entry.decision is None and before.item_id:
+                    entry.decision = "use"
+            elif before.item_id:
+                questions = [{"code": "differs_from_saved", "saved": before.printed}, *questions]
+        elif report.imported_at is not None and new["kind"] == "value":
+            questions = questions or [{"code": "new_in_report"}]
+        entry.questions = questions
+        if entry.decision is None and _already_there(questions):
+            entry.decision = "skip"
+        db.add(entry)
+    for entry in old:
+        if entry.item_id is None and not entry.edited:
+            db.delete(entry)
+            continue
+        # Saved or typed in before, but not found this time. It stays until somebody decides.
+        entry.position += len(found)
+        if entry.item_id and entry.decision != "skip" and entry.reading:
+            entry.decision, entry.questions = None, [{"code": "not_read_again"}]
+    report.state, report.error = "review", None
+
+
+def _already_there(questions: list[dict]) -> bool:
+    """The same value of the same day was saved before. That needs no question."""
+    return bool(questions) and all(
+        one["code"] == "duplicate" and one["same"] for one in questions)
+
+
+def open_questions(report: Report, entries: list[Entry]) -> int:
+    head = sum(1 for one in (report.printed or {}).get("questions", ())
+               if one["code"] != "date_missing" and not one.get("confirmed"))
+    return (head + (report.date is None)
+            + sum(1 for one in entries if one.questions and one.decision is None))
+
+
+def day_of(report: Report, content: dict) -> date | None:
+    return date.fromisoformat(content["date"]) if content["date"] else report.date
+
+
+def result_fields(knowledge: Knowledge, report: Report, entry: Entry) -> dict:
+    fields = records.result_fields(knowledge, entry.content | {
+        "date": day_of(report, entry.content), "date_source": report.date_source},
+        entry.printed.get("name") or None, strict=False)
+    return fields | {"page": entry.page or None}
+
+
+def finding_fields(report: Report, entry: Entry) -> dict:
+    content = entry.content
+    return {name: content[name] for name in ("title", "quote", "area", "follow_up", "note")} | {
+        "date": day_of(report, content), "page": entry.page or None,
+        "due": date.fromisoformat(content["due"]) if content["due"] else None}
+
+
+def import_report(db: Session, person: Person, report: Report, knowledge: Knowledge,
+                  by: str) -> int:
+    """Confirmed entries become results and findings. All or nothing."""
+    entries = list(db.scalars(select(Entry).where(Entry.report_id == report.id)
+                              .order_by(Entry.position)))
+    if report.state != "review":
+        raise Problem(409, "not_in_review")
+    if open_questions(report, entries):
+        raise Problem(409, "questions_open")
+    count = 0
+    for entry in entries:
+        kind = "result" if entry.kind == "value" else "finding"
+        saved = db.get(SAVED[entry.kind], entry.item_id) if entry.item_id else None
+        if entry.decision == "skip":
+            if saved is not None and kind == "result":
+                records.write(db, person, kind, saved.id, {"used": False}, by)
+            continue
+        if entry.kind == "value":
+            fields = result_fields(knowledge, report, entry) | {"corrected": entry.edited}
+        else:
+            fields = finding_fields(report, entry)
+        if saved is None:
+            saved = SAVED[entry.kind](person_id=person.id, report_id=report.id, **fields)
+            db.add(saved)
+            db.flush()
+            entry.item_id = saved.id
+            count += 1
+        elif entry.reading == report.reading and any(
+                one["code"] == "differs_from_saved" for one in entry.questions):
+            records.write(db, person, kind, saved.id, fields, by)
+            count += 1
+    report.state, report.imported_at, report.imported_by = "done", now(), by
+    db.flush()
+    return count
+
+
+def recheck(db: Session, person: Person, report: Report, entry: Entry,
+            knowledge: Knowledge) -> list[dict]:
+    """The questions about a value after somebody changed it."""
+    if entry.kind != "value":
+        return []
+    return extract.check_value(knowledge, entry.content, day_of(report, entry.content),
+                               known(db, person, report), entry.item_id)
+
+
+def profile(person: Person) -> Profile:
+    return Profile(person.birth_date, person.sex)

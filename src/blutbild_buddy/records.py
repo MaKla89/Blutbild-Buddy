@@ -56,6 +56,32 @@ def read_result(knowledge: Knowledge, marker_id: str | None, value: str, unit: s
     return fields
 
 
+def result_fields(knowledge: Knowledge, text: dict, printed_name: str | None = None,
+                  strict: bool = True) -> dict:
+    """What a person typed in or confirmed, checked. Tells them what is wrong.
+
+    Not strict: an odd unit or range is kept as text, and the result is not assessed.
+    """
+    marker_id = text["marker_id"]
+    marker = knowledge.markers.get(marker_id) if marker_id else None
+    if marker_id and marker is None:
+        raise Problem(422, "invalid", fields=["marker_id"])
+    if marker is None and not text["name"]:
+        raise Problem(422, "invalid", fields=["name"])
+    fields = read_result(knowledge, marker_id, text["value"], text["unit"], text["range"])
+    fields["name"] = text["name"] or marker.name.en
+    fields["printed"]["name"] = printed_name or fields["name"]
+    if fields["kind"] == "none":
+        raise Problem(422, "value_unreadable", fields=["value"])
+    if strict and text["range"] and all(fields[name] is None for name in (
+            "low", "high", "expected", "highest_titer")):
+        raise Problem(422, "range_unreadable", fields=["range"])
+    if strict and fields["kind"] == "number" and marker and marker.unit and not fields["unit"]:
+        raise Problem(422, "unit_missing", fields=["unit"])
+    return fields | {"date": text["date"], "date_source": text["date_source"],
+                     "note": text["note"]}
+
+
 def snapshot(kind: str, row) -> dict:
     values = {name: getattr(row, name) for name in FIELDS[kind]}
     return {name: value.isoformat() if isinstance(value, (date, datetime)) else value

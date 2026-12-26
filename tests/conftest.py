@@ -1,11 +1,14 @@
 """All names and data in the tests are invented."""
 
 import pytest
+from fake_model import FakeModel
 from fastapi.testclient import TestClient
 
 from blutbild_buddy import db, security
 from blutbild_buddy.app import create_app
 from blutbild_buddy.config import Folder
+from blutbild_buddy.settings import ModelSettings, save_model
+from blutbild_buddy.worker import TaskWorker
 
 PASSWORD = "invented-password-1"
 
@@ -33,7 +36,12 @@ class Home:
         self.folder = folder
         self.codes = []
         db.upgrade(folder)
-        self.app = create_app(folder, announce=self.codes.append)
+        self.app = create_app(folder, announce=self.codes.append, work=False)
+
+    def work(self):
+        """What the background process does."""
+        worker = TaskWorker(self.app.state.database)
+        worker.work()
 
     def browser(self, agent="Mozilla/5.0 (X11; Linux x86_64) Firefox/140.0") -> TestClient:
         return TestClient(self.app, headers={"x-blutbild-buddy": "1", "user-agent": agent})
@@ -93,3 +101,14 @@ def family(home, admin):
         ok(owner.post(f"/api/people/{person['id']}/shares", json={"name": name, "role": role}))
     return {"owner": owner, "editor": editor, "viewer": viewer, "stranger": stranger,
             "admin": admin, "nobody": home.browser(), "person": person["id"]}
+
+
+@pytest.fixture
+def model(home):
+    """A language model that is switched on and set up."""
+    model = FakeModel()
+    with home.app.state.database.write() as session:
+        save_model(session, ModelSettings(url=model.url, model="sample-model"))
+        session.commit()
+    yield model
+    model.close()

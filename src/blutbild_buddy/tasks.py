@@ -1,0 +1,165 @@
+"""The queue for long work, and the process that does it.
+
+The work runs in its own process with a low priority. The server starts it when
+there is something to do, and it ends by itself afterwards. So the memory for
+pictures and PDF files is only used while a report is read.
+"""
+
+import contextlib
+import subprocess
+import sys
+import threading
+from datetime import datetime, timedelta
+
+from sqlalchemy import delete, func, or_, select, update
+from sqlalchemy.orm import Session
+
+from blutbild_buddy.db import Database
+from blutbild_buddy.models import Report, Task, now
+
+ACTIVE = ("waiting", "running", "no_model")
+SOON, LATER = 1, 5
+CRASHES = 3
+KEEP_DAYS = 30
+
+
+def add(db: Session, kind: str, account_id: str, person_id: str | None = None,
+        report_id: str | None = None, payload: dict | None = None, priority: int = LATER,
+        total: int | None = None) -> Task:
+    """The caller commits and then wakes the worker."""
+    db.execute(delete(Task).where(Task.state.not_in(ACTIVE),
+                                  Task.finished_at < now() - timedelta(days=KEEP_DAYS)))
+    task = Task(kind=kind, account_id=account_id, person_id=person_id, report_id=report_id,
+                payload=payload or {}, priority=priority, total=total)
+    db.add(task)
+    db.flush()
+    return task
+
+
+def finish(db: Session, task: Task, state: str, error: str | None = None,
+           outcome: dict | None = None) -> None:
+    task.state, task.error, task.outcome = state, error, outcome
+    task.payload, task.finished_at, task.next_try_at = {}, now(), None
+    report = db.get(Report, task.report_id) if task.report_id else None
+    if report is not None and report.state in ("waiting", "reading"):
+        # A stopped or failed reading leaves everything as it was before.
+        report.state = "done" if report.imported_at else "review" if report.reading else "failed"
+        report.error = error or state
+
+
+def stop(db: Session, task: Task) -> None:
+    if task.state == "running":
+        task.stop = True  # the worker sees this and closes the request
+    elif task.state in ACTIVE:
+        finish(db, task, "stopped")
+
+
+def try_now(db: Session) -> None:
+    db.execute(update(Task).where(Task.state == "no_model")
+               .values(state="waiting", next_try_at=None))
+
+
+def out(task: Task, person_name: str | None = None) -> dict:
+    return {
+        "id": task.id, "kind": task.kind, "state": task.state, "done": task.done,
+        "total": task.total, "error": task.error, "outcome": task.outcome, "stop": task.stop,
+        "person_id": task.person_id, "person": person_name, "report_id": task.report_id,
+        "next_try_at": task.next_try_at, "created_at": task.created_at,
+        "started_at": task.started_at, "finished_at": task.finished_at,
+    }
+
+
+class Worker:
+    """Belongs to the server. Starts the process, and looks after it."""
+
+    def __init__(self, database: Database, enabled: bool = True):
+        self.database = database
+        self.enabled = enabled
+        self._lock = threading.Lock()
+        self._process: subprocess.Popen | None = None
+        self._timer: threading.Timer | None = None
+        self._closed = False
+
+    def start(self) -> None:
+        """At the start of the server: what was interrupted goes on."""
+        with self.database.write() as db:
+            db.execute(update(Task).where(Task.state == "running").values(state="waiting"))
+            db.commit()
+        self.wake()
+
+    def wake(self) -> None:
+        """Start the process if something is waiting, else at the next time to try again."""
+        if not self.enabled:
+            return
+        with self._lock:
+            if self._closed or self._process is not None:
+                return
+            if self._timer is not None:
+                self._timer.cancel()
+                self._timer = None
+            wait = self._seconds_to_wait()
+            if wait is None:
+                return
+            if wait > 0:
+                self._timer = threading.Timer(wait, self._again)
+                self._timer.daemon = True
+                self._timer.start()
+                return
+            self._process = subprocess.Popen(  # noqa: S603
+                [sys.executable, "-m", "blutbild_buddy.worker", str(self.database.folder.root)],
+                stdin=subprocess.DEVNULL)
+            threading.Thread(target=self._watch, args=(self._process,), daemon=True).start()
+
+    def _seconds_to_wait(self) -> float | None:
+        with self.database.read() as db:
+            if db.scalar(select(Task.id).where(Task.state == "waiting").limit(1)):
+                return 0
+            next_try: datetime | None = db.scalar(
+                select(func.min(Task.next_try_at)).where(Task.state == "no_model"))
+        return None if next_try is None else max(0.0, (next_try - now()).total_seconds())
+
+    def _again(self) -> None:
+        with self._lock:
+            self._timer = None
+        with self.database.write() as db:
+            db.execute(update(Task).where(Task.state == "no_model", Task.next_try_at <= now())
+                       .values(state="waiting"))
+            db.commit()
+        self.wake()
+
+    def _watch(self, process: subprocess.Popen) -> None:
+        process.wait()
+        with self._lock:
+            self._process = None
+            if self._closed:
+                return
+        self._clean_up()
+        self.wake()
+
+    def _clean_up(self) -> None:
+        """Only after a crash, for example without memory, is something still running."""
+        with self.database.write() as db:
+            for task in db.scalars(select(Task).where(or_(
+                    Task.state == "running", Task.stop.is_(True) & Task.state.in_(ACTIVE)))):
+                if task.stop:
+                    finish(db, task, "stopped")
+                    continue
+                task.attempts += 1
+                if task.attempts >= CRASHES:
+                    finish(db, task, "failed", "crashed")
+                else:
+                    task.state = "waiting"
+            db.commit()
+
+    def close(self) -> None:
+        with self._lock:
+            self._closed = True
+            if self._timer is not None:
+                self._timer.cancel()
+            process = self._process
+        if process is not None:
+            process.terminate()
+            with contextlib.suppress(subprocess.TimeoutExpired):
+                process.wait(4)
+            if process.poll() is None:
+                process.kill()

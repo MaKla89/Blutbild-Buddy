@@ -3,15 +3,15 @@
 from datetime import date
 from typing import Annotated, Literal
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Request
 from pydantic import BaseModel, Field, StringConstraints
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session, joinedload, selectinload
 
-from blutbild_buddy import activity
+from blutbild_buddy import activity, files
 from blutbild_buddy.access import CurrentMe, Db, Editor, Owner, Viewer, role_for
 from blutbild_buddy.api.session import PRINTABLE
-from blutbild_buddy.models import Account, Person, Share
+from blutbild_buddy.models import Account, Person, Report, Share
 from blutbild_buddy.problems import Problem, not_found
 from blutbild_buddy.security import name_key
 
@@ -93,13 +93,16 @@ class ConfirmIn(BaseModel):
 
 
 @router.post("/{person_id}/delete")
-def delete_person(body: ConfirmIn, access: Owner, db: Db):
+def delete_person(body: ConfirmIn, access: Owner, request: Request, db: Db):
     """Delete the person and everything about them. The name has to be typed in."""
     if name_key(body.name) != name_key(access.person.name):
         raise Problem(400, "name_differs")
+    reports = list(db.scalars(select(Report.id).where(Report.person_id == access.person.id)))
     db.delete(access.person)
     activity.record(db, "person_deleted", actor=access.me.account.name)
     db.commit()
+    for report_id in reports:
+        files.remove(request.app.state.database.folder, report_id)
     return {"ok": True}
 
 

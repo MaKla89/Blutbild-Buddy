@@ -1,0 +1,420 @@
+import dataclasses
+import io
+import threading
+import time
+
+import pytest
+from conftest import ok, refused
+from fake_model import copied
+from PIL import Image
+
+from blutbild_buddy import samples, tasks
+from blutbild_buddy.models import Task
+from blutbild_buddy.settings import load_model, save_model
+
+
+@pytest.fixture
+def owner(family):
+    ok(family["owner"].patch(f"/api/people/{family['person']}", json={
+        "sex": "female", "birth_date": "1980-03-15"}))
+    return family["owner"]
+
+
+@pytest.fixture
+def base(family):
+    return f"/api/people/{family['person']}"
+
+
+def send(client, base, content=None, name="blood.pdf"):
+    return client.post(f"{base}/reports?name={name}",
+                       content=content or samples.pdf(samples.BLOOD))
+
+
+def upload(client, base, *pages, name="blood.pdf"):
+    return ok(send(client, base, samples.pdf(*pages) if pages else None, name))["id"]
+
+
+def get(client, base, report):
+    return ok(client.get(f"{base}/reports/{report}"))
+
+
+def changed(sample, **rows):
+    """The same page with other cells: name=(values, range, unit)."""
+    names = {name.replace("_", " "): new for name, new in rows.items()}
+    return dataclasses.replace(sample, rows=[
+        (row[0], *names[row[0]]) if row[0] in names else row for row in sample.rows])
+
+
+def questions(report):
+    return {one["content"].get("name") or "finding": [q["code"] for q in one["questions"]]
+            for one in report["items"] if one["questions"]}
+
+
+def test_from_the_file_to_the_overview(owner, base, home, model):
+    report = upload(owner, base)
+    assert get(owner, base, report)["state"] == "waiting"
+    assert ok(owner.get(f"{base}/results"))["results"] == []
+    home.work()
+    found = get(owner, base, report)
+    assert (found["state"], found["date"], found["lab"]) == (
+        "review", "2024-05-02", "Labor Musterstadt")
+    assert (found["entries"], found["open"], found["pages"]) == (14, 0, 1)
+    assert ok(owner.get(f"{base}/results"))["results"] == []  # nothing without the review
+    assert ok(owner.post(f"{base}/reports/{report}/import"))["count"] == 14
+    results = {one["marker_id"]: one for one in ok(owner.get(f"{base}/results"))["results"]}
+    assert (results["crp"]["sign"], results["crp"]["status"]) == ("<", "within")
+    assert (results["creatinine"]["value"], results["creatinine"]["status"]) == (0.94, "above")
+    assert results["erythrocytes"]["unit"] == "10⁶/µl"
+    assert ok(owner.get(f"{base}/reports"))[0]["results"] == 14
+    refused(owner.post(f"{base}/reports/{report}/import"), 409, "not_in_review")
+    page = owner.get(f"{base}/reports/{report}/pages/1")
+    assert Image.open(io.BytesIO(page.content)).size[0] > 1500
+    file = owner.get(f"{base}/reports/{report}/file")
+    assert file.content == samples.pdf(samples.BLOOD)
+    assert "attachment" in file.headers["content-disposition"]
+
+
+def test_the_page_is_sent_inside_the_request(owner, base, home, model):
+    upload(owner, base)
+    home.work()
+    body = model.requests[0]
+    assert body["messages"][1]["content"][1]["image_url"]["url"].startswith(
+        "data:image/jpeg;base64,")
+    assert "Alex" not in str(body)  # the model is not told who it should be
+
+
+def test_only_real_files_once_and_not_too_large(owner, base, family, home):
+    refused(send(owner, base, b"<html>no report</html>"), 422, "file_unknown")
+    report = upload(owner, base)
+    assert refused(send(owner, base), 409, "report_exists")["report"] == report
+    refused(send(owner, base, b"%PDF-" + b"0" * (40 * 1024 * 1024)), 413, "file_too_large")
+    refused(send(family["viewer"], base), 403, "not_allowed")
+    refused(send(family["nobody"], base, b"x" * 100_000), 413, "too_large")
+    assert len(list(home.folder.reports.iterdir())) == 1
+
+
+@pytest.mark.parametrize(("content", "error"), [
+    (b"%PDF-1.4 damaged", "file_damaged"), (b"\x89PNG\r\n\x1a\nbroken", "file_damaged"),
+    (samples.pdf(*[samples.SHORT] * 61), "too_many_pages"),
+])
+def test_files_that_cannot_be_opened(owner, base, home, model, content, error):
+    report = ok(send(owner, base, content))["id"]
+    home.work()
+    found = get(owner, base, report)
+    assert (found["state"], found["error"]) == ("failed", error)
+
+
+def test_photo_without_the_place_where_it_was_taken(owner, base, home, model):
+    image = Image.new("RGB", (4000, 3000), "white")
+    exif = Image.Exif()
+    exif[0x0112], exif[0x010F] = 6, "Invented camera"
+    stream = io.BytesIO()
+    image.save(stream, "JPEG", exif=exif)
+    report = ok(send(owner, base, stream.getvalue(), "photo.jpg"))["id"]
+    home.work()
+    page = Image.open(io.BytesIO(owner.get(f"{base}/reports/{report}/pages/1").content))
+    assert page.size == (1800, 2400) and not page.getexif()
+
+
+def test_questions(owner, base, home, model):
+    page = changed(samples.BLOOD, Kreatinin=(["94"], "0,50 - 0,90", "mg/dl"),
+                   Kalium=(["4,3"], "3,5 - 5,1", "Bananen"), TSH=(["2,13"], "4,2 - 0,27", "mU/l"),
+                   Natrium=(["139"], "136 - 145", "mg/dl"), CRP=(["s. Kommentar"], "< 5,0", "mg/l"),
+                   Thrombozyten=(["Spur"], "150 - 370", "10³/µl"))
+    answer = copied(page)
+    answer["rows"][4]["name"] = "Erfundener Faktor"
+    answer["rows"][2]["unsure"] = True
+    answer["rows"][3]["values"][0]["text"] = "14,3"  # but the page says 41,3
+    model.otherwise = answer
+    report = upload(owner, base, page)
+    home.work()
+    found = get(owner, base, report)
+    assert questions(found) == {
+        "Kreatinin": ["decimal_point"], "Kalium": ["unit_unknown"], "TSH": ["range_odd"],
+        "Natrium": ["unit_unusual"], "CRP": ["hard_to_read"], "Thrombozyten": ["words"],
+        "Erfundener Faktor": ["marker_unknown"], "Hämoglobin": ["hard_to_read"],
+        "Hämatokrit": ["not_in_text"]}
+    creatinine = next(one for one in found["items"] if one["content"]["name"] == "Kreatinin")
+    assert creatinine["questions"][0]["suggest"] == {"value": "0,94"}
+    assert found["open"] == 9
+    refused(owner.post(f"{base}/reports/{report}/import"), 409, "questions_open")
+
+
+def answer_all(client, base, report, **decisions):
+    for one in get(client, base, report)["items"]:
+        if one["questions"] and one["decision"] is None:
+            body = decisions.get(one["content"].get("name", "finding"), {"decision": "use"})
+            ok(client.put(f"{base}/reports/{report}/entries/{one['id']}", json=body))
+
+
+def test_correct_confirm_and_leave_out(owner, base, home, model):
+    page = changed(samples.BLOOD, Kreatinin=(["94"], "0,50 - 0,90", "mg/dl"),
+                   CRP=(["s. Kommentar"], "< 5,0", "mg/l"))
+    model.otherwise = copied(page)
+    report = upload(owner, base, page)
+    home.work()
+    items = {one["content"]["name"]: one for one in get(owner, base, report)["items"]}
+    path = f"{base}/reports/{report}/entries"
+    refused(owner.put(f"{path}/{items['CRP']['id']}", json={"decision": "use"}), 422,
+            "value_unreadable")
+    ok(owner.put(f"{path}/{items['CRP']['id']}", json={"decision": "skip"}))
+    fixed = items["Kreatinin"]["content"] | {"value": "0,94"}
+    done = ok(owner.put(f"{path}/{items['Kreatinin']['id']}",
+                        json={"decision": "use", "value": fixed}))
+    assert done["edited"] and done["printed"]["value"] == "94"
+    ok(owner.post(f"{path}", json={"page": 1, "value": {
+        "marker_id": "ferritin", "value": "45", "unit": "µg/l"}}))
+    assert ok(owner.post(f"{base}/reports/{report}/import"))["count"] == 14
+    results = {one["marker_id"]: one for one in ok(owner.get(f"{base}/results"))["results"]}
+    assert "crp" not in results and results["ferritin"]["value"] == 45
+    assert results["creatinine"]["value"] == 0.94 and results["creatinine"]["corrected"]
+
+
+def test_several_dates_in_one_table(owner, base, home, model):
+    model.otherwise = copied(samples.COLUMNS, person="Alex Sample", birth_date="15.03.1980")
+    report = upload(owner, base, samples.COLUMNS)
+    home.work()
+    found = get(owner, base, report)
+    assert (found["date"], found["open"], found["entries"]) == ("2024-08-14", 0, 12)
+    ok(owner.post(f"{base}/reports/{report}/import"))
+    results = ok(owner.get(f"{base}/results"))["results"]
+    ldl = {one["date"]: one["value"] for one in results if one["marker_id"] == "ldl_cholesterol"}
+    assert ldl == {"2024-02-06": 156, "2024-08-14": 138}
+
+
+def test_columns_without_dates_are_a_question(owner, base, home, model):
+    answer = copied(samples.COLUMNS, person="", birth_date="", report_date="")
+    answer["columns"][1] |= {"header": "liegend", "date": ""}
+    answer["columns"][2] |= {"header": "stehend", "date": ""}
+    model.otherwise = answer
+    report = upload(owner, base, samples.COLUMNS)
+    home.work()
+    found = get(owner, base, report)
+    assert found["date"] is None and found["head"]["questions"] == [{"code": "date_missing"}]
+    assert all(one["questions"][0]["code"] == "columns" for one in found["items"])
+    refused(owner.put(f"{base}/reports/{report}/entries/{found['items'][0]['id']}",
+                      json={"decision": "use"}), 422, "date_missing_first")
+
+
+def test_report_of_somebody_else(owner, base, home, model):
+    answer = copied(samples.BLOOD, person="Robin Other", birth_date="01.02.1990")
+    model.otherwise = answer
+    report = upload(owner, base)
+    home.work()
+    found = get(owner, base, report)
+    assert [one["code"] for one in found["head"]["questions"]] == [
+        "name_differs", "birth_date_differs"]
+    refused(owner.post(f"{base}/reports/{report}/import"), 409, "questions_open")
+    ok(owner.put(f"{base}/reports/{report}", json={"date": "2024-05-02", "confirmed": True}))
+    ok(owner.post(f"{base}/reports/{report}/import"))
+    # The next time the same name is known.
+    model.otherwise = copied(samples.SHORT, person="Robin Other", birth_date="",
+                             sample_date="01.06.2024")
+    second = upload(owner, base, samples.SHORT)
+    home.work()
+    assert get(owner, base, second)["head"]["questions"] == []
+
+
+def test_urine_words_titers_and_sentences(owner, base, home, model):
+    model.otherwise = copied(samples.URINE)
+    report = upload(owner, base, samples.URINE)
+    home.work()
+    found = get(owner, base, report)
+    marker = {one["printed"]["name"]: one["content"]["marker_id"]
+              for one in found["items"] if one["kind"] == "value"}
+    assert marker["Leukozyten"] == "urine_leukocytes" and marker["Glukose"] == "urine_glucose"
+    assert questions(found) == {"Eiweiß": ["words"], "Leukozyten": ["words"], "ANA": ["titer"],
+                                "finding": ["finding"]}
+    answer_all(owner, base, report)
+    ok(owner.post(f"{base}/reports/{report}/import"))
+    everything = ok(owner.get(f"{base}/results"))
+    assert [one["follow_up"] for one in everything["findings"]].count("needed") == 1
+    status = {one["marker_id"]: one["status"] for one in everything["results"]}
+    assert status == {"urine_protein": "unexpected", "urine_glucose": "expected",
+                      "urine_nitrite": "expected", "urine_leukocytes": "unexpected",
+                      "ana": "unexpected"}
+
+
+def test_what_is_saved_already_is_not_saved_twice(owner, base, home, model):
+    for sample in (samples.BLOOD, dataclasses.replace(samples.BLOOD, laboratory="Copy")):
+        report = upload(owner, base, sample)
+        home.work()
+        found = get(owner, base, report)
+        assert found["open"] == 0
+        ok(owner.post(f"{base}/reports/{report}/import"))
+    assert {one["decision"] for one in found["items"]} == {"skip"}
+    assert len(ok(owner.get(f"{base}/results"))["results"]) == 14
+
+
+def test_jump_by_a_factor_of_ten_compared_with_earlier_values(owner, base, home, model):
+    ok(owner.post(f"{base}/results", json={
+        "marker_id": "ferritin", "date": "2023-01-01", "value": "45", "unit": "µg/l"}))
+    page = dataclasses.replace(samples.SHORT, rows=[("Ferritin", ["450"], "15 - 150", "µg/l")])
+    model.otherwise = copied(page)
+    report = upload(owner, base, page)
+    home.work()
+    question = get(owner, base, report)["items"][0]["questions"][0]
+    assert (question["code"], question["usual"], question["suggest"]) == (
+        "decimal_point", 45, {"value": "45"})
+
+
+def test_reading_twice(owner, base, home, model):
+    with home.app.state.database.write() as db:
+        save_model(db, dataclasses.replace(load_model(db), read_twice=True))
+        db.commit()
+    second = copied(changed(samples.BLOOD, Kalium=(["4,8"], "3,5 - 5,1", "mmol/l")))
+    second["rows"].append(second["rows"][0] | {"name": "Ferritin"})
+    model.answers = [copied(samples.BLOOD), second]
+    report = upload(owner, base)
+    home.work()
+    found = get(owner, base, report)
+    assert questions(found) == {"Kalium": ["readings_differ"], "Ferritin": ["readings_differ"]}
+    assert len(model.requests) == 2
+
+
+def test_incomplete_answers_are_asked_again_three_times(owner, base, home, model):
+    wrong = copied(samples.BLOOD)
+    wrong["rows"][0]["values"][0]["column"] = 3  # the column with the ranges
+    model.answers = [wrong, "no JSON at all"]
+    report = upload(owner, base)
+    home.work()
+    assert get(owner, base, report)["state"] == "review" and len(model.requests) == 3
+    model.answers = ["nothing"] * 3
+    other = upload(owner, base, samples.SHORT)
+    home.work()
+    found = get(owner, base, other)
+    assert (found["state"], found["error"]) == ("failed", "answer_invalid")
+
+
+def test_waiting_for_the_model_and_going_on(owner, base, home, model):
+    address, model_was = model.url, None
+    with home.app.state.database.write() as db:
+        model_was = load_model(db)
+        save_model(db, dataclasses.replace(model_was, url="http://127.0.0.1:9/v1"))
+        db.commit()
+    report = upload(owner, base)
+    home.work()
+    found = get(owner, base, report)
+    assert (found["task"]["state"], found["task"]["error"]) == ("no_model", "unreachable")
+    assert found["pages"] == 1 and found["task"]["next_try_at"]  # the page can be seen already
+    with home.app.state.database.write() as db:
+        save_model(db, dataclasses.replace(model_was, url=address))
+        tasks.try_now(db)
+        db.commit()
+    home.work()
+    assert get(owner, base, report)["state"] == "review"
+
+
+def test_by_hand_without_any_model(owner, base, home):
+    report = upload(owner, base)
+    home.work()
+    found = get(owner, base, report)
+    assert found["task"]["error"] == "not_configured" and found["pages"] == 1
+    ok(owner.post(f"{base}/reports/{report}/by_hand"))
+    refused(owner.post(f"{base}/reports/{report}/import"), 409, "questions_open")
+    ok(owner.put(f"{base}/reports/{report}", json={"date": "2024-05-02"}))
+    entry = ok(owner.post(f"{base}/reports/{report}/entries", json={"page": 1, "value": {
+        "marker_id": "potassium", "value": "4,3", "unit": "mmol/l", "range": "3,5 - 5,1"}}))["id"]
+    ok(owner.delete(f"{base}/reports/{report}/entries/{entry}"))
+    ok(owner.post(f"{base}/reports/{report}/entries", json={"page": 1, "value": {
+        "marker_id": "potassium", "value": "4,3", "unit": "mmol/l"}}))
+    assert ok(owner.post(f"{base}/reports/{report}/import"))["count"] == 1
+
+
+def test_stopping_leaves_nothing_half_done(owner, base, home, model):
+    model.delay = 1
+    report = upload(owner, base)
+    thread = threading.Thread(target=home.work)
+    thread.start()
+    while not model.requests:
+        time.sleep(0.05)
+    ok(owner.post(f"{base}/reports/{report}/stop"))
+    thread.join(15)
+    found = get(owner, base, report)
+    assert (found["state"], found["error"], found["entries"]) == ("failed", "stopped", 0)
+    assert model.broken.wait(5)
+
+
+def test_an_interrupted_reading_goes_on_with_the_next_page(owner, base, home, model):
+    model.answers = [copied(samples.BLOOD), (503, "Loading model")]
+    model.otherwise = copied(samples.URINE)
+    report = upload(owner, base, samples.BLOOD, samples.URINE)
+    home.work()
+    assert get(owner, base, report)["task"]["done"] == 1
+    with home.app.state.database.write() as db:
+        tasks.try_now(db)
+        db.commit()
+    home.work()
+    assert get(owner, base, report)["state"] == "review" and len(model.requests) == 3
+    with home.app.state.database.read() as db:
+        assert db.query(Task).one().payload == {}  # nothing about health stays in the queue
+
+
+def test_reading_again_asks_only_about_differences(owner, base, home, model):
+    report = upload(owner, base)
+    home.work()
+    ok(owner.post(f"{base}/reports/{report}/import"))
+    before = {one["marker_id"]: one["id"] for one in ok(owner.get(f"{base}/results"))["results"]}
+    answer = copied(changed(samples.BLOOD, Kalium=(["4,8"], "3,5 - 5,1", "mmol/l")))
+    del answer["rows"][-1]  # TSH is missing this time
+    answer["rows"].append(answer["rows"][0] | {
+        "name": "Ferritin", "values": [{"column": 1, "text": "87,7"}], "unit": "µg/l"})
+    model.otherwise = answer
+    ok(owner.post(f"{base}/reports/{report}/read"))
+    home.work()
+    found = get(owner, base, report)
+    assert questions(found) == {"Kalium": ["differs_from_saved", "not_in_text"],
+                                "TSH": ["not_read_again"], "Ferritin": ["new_in_report"]}
+    answer_all(owner, base, report)
+    ok(owner.post(f"{base}/reports/{report}/import"))
+    after = {one["marker_id"]: one for one in ok(owner.get(f"{base}/results"))["results"]}
+    assert after["potassium"]["value"] == 4.8 and after["potassium"]["id"] == before["potassium"]
+    assert after["tsh"]["id"] == before["tsh"] and len(after) == 15
+
+
+def test_corrections_survive_reading_again(owner, base, home, model):
+    report = upload(owner, base)
+    home.work()
+    ok(owner.post(f"{base}/reports/{report}/import"))
+    result = next(one for one in ok(owner.get(f"{base}/results"))["results"]
+                  if one["marker_id"] == "potassium")
+    ok(owner.put(f"{base}/results/{result['id']}", json={
+        "marker_id": "potassium", "date": "2024-05-02", "value": "4,4", "unit": "mmol/l"}))
+    ok(owner.post(f"{base}/reports/{report}/read"))
+    home.work()
+    assert get(owner, base, report)["open"] == 0
+    ok(owner.post(f"{base}/reports/{report}/import"))
+    assert ok(owner.get(f"{base}/results/{result['id']}"))["value"] == 4.4
+
+
+def test_deleting_takes_everything_along(owner, base, home, model):
+    report = upload(owner, base)
+    home.work()
+    ok(owner.post(f"{base}/reports/{report}/import"))
+    result = ok(owner.get(f"{base}/results"))["results"][0]["id"]
+    refused(owner.delete(f"{base}/results/{result}"), 409, "from_report")
+    ok(owner.delete(f"{base}/reports/{report}"))
+    assert ok(owner.get(f"{base}/results"))["results"] == []
+    assert list(home.folder.reports.iterdir()) == []
+    upload(owner, base)
+    name = ok(owner.get(base))["name"]
+    ok(owner.post(f"{base}/delete", json={"name": name}))
+    assert list(home.folder.reports.iterdir()) == []
+
+
+def test_the_real_process(folder, owner, base, home, model):
+    """The server starts it, and it ends by itself."""
+    worker = home.app.state.worker
+    worker.enabled = True
+    report = upload(owner, base)
+    for _ in range(200):
+        if get(owner, base, report)["state"] == "review":
+            break
+        time.sleep(0.05)
+    assert get(owner, base, report)["state"] == "review"
+    for _ in range(100):
+        if worker._process is None:
+            break
+        time.sleep(0.05)
+    assert worker._process is None
+    worker.close()

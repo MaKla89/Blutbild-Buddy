@@ -38,17 +38,22 @@
    "id": "10³/µl",
    "dimension": "/l",
    "scale": 1000000000.0,
-   "spellings": ["G/l", "Tsd/µl", "Tsd./µl", "/nl", "10^9/l", "K/µl", "Tausend/µl"]
+   "spellings": ["G/l", "Tsd/µl", "Tsd./µl", "/nl", "10^9/l", "K/µl", "Tausend/µl", "10^3/mm³", "Tsd./mm³", "Tausend/mm³", "1000/µl", "Gpt/l", "Giga/l"]
   },
-  {"id": "10⁶/µl", "dimension": "/l", "scale": 1000000000000.0, "spellings": ["Mio./µl", "Mio/µl", "T/l", "/pl", "10^12/l", "M/µl"]},
-  {"id": "%", "dimension": "fraction", "scale": 0.01, "spellings": ["Prozent"]},
+  {
+   "id": "10⁶/µl",
+   "dimension": "/l",
+   "scale": 1000000000000.0,
+   "spellings": ["Mio./µl", "Mio/µl", "T/l", "/pl", "10^12/l", "M/µl", "10³/nl", "10^6/mm³", "Mio./mm³", "Mill./µl", "Mill/µl", "Tpt/l", "Tera/l"]
+  },
+  {"id": "%", "dimension": "fraction", "scale": 0.01, "spellings": ["Prozent", "Vol%", "Vol.-%"]},
   {"id": "l/l", "dimension": "fraction"},
   {"id": "fl", "dimension": "fl"},
-  {"id": "pg", "dimension": "pg"},
-  {"id": "mm/h", "dimension": "mm/h", "spellings": ["mm/1h", "mm/1.h", "mm/Std.", "mm n.W.", "mm/r"]},
+  {"id": "pg", "dimension": "pg", "spellings": ["pg/Ery", "pg/Zelle"]},
+  {"id": "mm/h", "dimension": "mm/h", "spellings": ["mm/1h", "mm/1.h", "mm/Std.", "mm n.W.", "mm/r", "mm/Stunde"]},
   {"id": "ml/min", "dimension": "ml/min"},
   {"id": "ml/min/1.73m²", "dimension": "ml/min/1.73m²", "spellings": ["ml/min/1.73", "ml/min/1.73qm", "ml/min per 1.73m²"]},
-  {"id": "mmol/mol", "dimension": "mmol/mol"},
+  {"id": "mmol/mol", "dimension": "mmol/mol", "spellings": ["mmol/mol Hb"]},
   {"id": "mg/24h", "dimension": "g/24h", "scale": 0.001, "spellings": ["mg/d", "mg/Tag"]},
   {"id": "g/24h", "dimension": "g/24h", "spellings": ["g/d", "g/Tag"]},
   {"id": "mg/l FEU", "dimension": "g/l FEU", "scale": 0.001, "spellings": ["µg/ml FEU", "FEU"]},
@@ -620,7 +625,7 @@
   {
    "id": "neutrophils",
    "name": {"de": "Neutrophile", "en": "Neutrophils"},
-   "spellings": ["Neutrophile Granulozyten", "NEUT", "Seg", "segmentierte", "Stabsegende"],
+   "spellings": ["Neutrophile Granulozyten", "NEUT"],
    "unit": "%",
    "units": ["10³/µl", "/µl", "%"],
    "ranges": [
@@ -870,7 +875,7 @@
   {
    "id": "iron",
    "name": {"de": "Eisen", "en": "Iron"},
-   "spellings": ["Serum-Eisen", "Fe", "serum iron", "Eisenspiegel", "serum Fe", "BFE"],
+   "spellings": ["Serum-Eisen", "Fe", "serum iron", "Eisenspiegel", "serum Fe"],
    "unit": "µg/dl",
    "units": ["µg/dl", "nmol/l", "µmol/l"],
    "conversions": [
@@ -1695,7 +1700,7 @@
   {
    "id": "uric_acid",
    "name": {"de": "Harnsäure", "en": "Uric acid"},
-   "spellings": ["Harns.", "UA", "Harnsaure", "SA"],
+   "spellings": ["Harns.", "UA", "Harnsaure"],
    "unit": "mg/dl",
    "units": ["mg/dl", "µmol/l"],
    "conversions": [
@@ -2607,7 +2612,7 @@
   {
    "id": "antistreptolysin_o",
    "name": {"de": "Antistreptolysin O", "en": "Antistreptolysin O"},
-   "spellings": ["Anti-Streptolysin O (ASO)", "ASO", "ASL", "Antistreptolysin", "Streptozym"],
+   "spellings": ["Anti-Streptolysin O (ASO)", "ASO", "ASL", "Antistreptolysin"],
    "unit": "IU/ml",
    "units": ["IU/ml", "IU/l", "U/ml", "U/l"],
    "ranges": [
@@ -2623,7 +2628,7 @@
   {
    "id": "ana",
    "name": {"de": "Antinukleäre Antikörper (ANA)", "en": "Antinuclear antibodies (ANA)"},
-   "spellings": ["ANA (Antikörper)", "ANA", "Antinukleäre Antikörper", "Antinuclear Antibodies", "Autoantikörper"],
+   "spellings": ["ANA (Antikörper)", "ANA", "Antinukleäre Antikörper", "Antinuclear Antibodies"],
    "results": ["titer", "words", "number"],
    "unit": "Ratio",
    "units": ["Ratio", "U/ml", "IU/ml"],
@@ -2990,7 +2995,7 @@
   {
    "id": "troponin_t",
    "name": {"de": "Troponin T", "en": "Troponin T"},
-   "spellings": ["TnT", "cTnT", "cardiac Troponin T", "Troponin", "hs-TnT", "high-sens Troponin T"],
+   "spellings": ["TnT", "cTnT", "cardiac Troponin T", "hs-TnT", "high-sens Troponin T"],
    "unit": "ng/l",
    "units": ["ng/ml", "µg/l", "ng/l", "pg/ml"],
    "ranges": [
@@ -3155,7 +3160,7 @@
   {
    "id": "testosterone_total",
    "name": {"de": "Testosteron gesamt", "en": "Total testosterone"},
-   "spellings": ["Testosteron", "T"],
+   "spellings": ["Testosteron"],
    "unit": "µg/l",
    "units": ["ng/dl", "nmol/l", "µg/l"],
    "conversions": [
@@ -3227,7 +3232,7 @@
   {
    "id": "testosterone_free",
    "name": {"de": "Testosteron frei", "en": "Free testosterone"},
-   "spellings": ["Freies Testosteron", "fT"],
+   "spellings": ["Freies Testosteron"],
    "unit": "pg/ml",
    "units": ["pg/ml", "pmol/l", "ng/l"],
    "conversions": [
@@ -3468,7 +3473,7 @@
   {
    "id": "shbg",
    "name": {"de": "SHBG", "en": "SHBG"},
-   "spellings": ["Sexual Hormone Binding Globulin", "HBG", "Sexualhormon-bindendes Globulin"],
+   "spellings": ["Sexual Hormone Binding Globulin", "Sexualhormon-bindendes Globulin"],
    "unit": "nmol/l",
    "units": ["nmol/l", "IU/l"],
    "ranges": [
@@ -4478,7 +4483,7 @@
   {
    "id": "ionized_calcium",
    "name": {"de": "Calcium, ionisiert", "en": "Ionized calcium"},
-   "spellings": ["Ionisiertes Calcium", "freies Calcium", "Ca++"],
+   "spellings": ["Ionisiertes Calcium", "freies Calcium"],
    "unit": "mmol/l",
    "units": ["mmol/l", "mg/dl"],
    "conversions": [

@@ -1,0 +1,359 @@
+"""Reports: upload, reading, review and import."""
+
+import hashlib
+import re
+from datetime import date
+from typing import Annotated, Literal
+from urllib.parse import quote
+
+from fastapi import APIRouter, Query, Request
+from fastapi.responses import FileResponse, Response
+from pydantic import BaseModel, Field, StringConstraints
+from sqlalchemy import delete, func, select
+from sqlalchemy.orm import Session
+
+from blutbild_buddy import files, records, review, tasks
+from blutbild_buddy.access import Db, Editor, Viewer
+from blutbild_buddy.api.results import Day, FindingIn, Note, Short, finding_fields
+from blutbild_buddy.models import Entry, Finding, Person, Report, Result, Task
+from blutbild_buddy.problems import Problem, not_found
+
+router = APIRouter(prefix="/api/people/{person_id}/reports")
+READING = 3  # priority: after questions to the assistant, before batches
+
+
+def find(db: Session, person: Person, report_id: str) -> Report:
+    report = db.get(Report, report_id)
+    if report is None or report.person_id != person.id:
+        raise not_found()
+    return report
+
+
+def _entries(db: Session, report: Report) -> list[Entry]:
+    return list(db.scalars(select(Entry).where(Entry.report_id == report.id)
+                           .order_by(Entry.page, Entry.position, Entry.id)))
+
+
+def _task(db: Session, report: Report) -> Task | None:
+    return db.scalar(select(Task).where(Task.report_id == report.id)
+                     .order_by(Task.created_at.desc(), Task.id).limit(1))
+
+
+def report_out(report: Report, entries: list[Entry], task: Task | None, results: int) -> dict:
+    return {
+        "id": report.id, "file_name": report.file_name, "kind": report.kind, "size": report.size,
+        "pages": report.pages, "state": report.state, "error": report.error, "date": report.date,
+        "date_source": report.date_source, "lab": report.lab, "created_at": report.created_at,
+        "created_by": report.created_by, "imported_at": report.imported_at,
+        "imported_by": report.imported_by, "entries": len(entries),
+        "open": review.open_questions(report, entries) if report.state == "review" else 0,
+        "results": results,
+        "task": tasks.out(task) if task and task.state in tasks.ACTIVE else None,
+    }
+
+
+@router.get("")
+def list_reports(access: Viewer, db: Db):
+    reports = list(db.scalars(select(Report).where(Report.person_id == access.person.id)))
+    ids = [one.id for one in reports]
+    entries, active, counts = {}, {}, {}
+    for one in db.scalars(select(Entry).where(Entry.report_id.in_(ids))):
+        entries.setdefault(one.report_id, []).append(one)
+    for one in db.scalars(select(Task).where(Task.report_id.in_(ids),
+                                             Task.state.in_(tasks.ACTIVE))):
+        active[one.report_id] = one
+    for table in (Result, Finding):
+        for report_id, count in db.execute(select(table.report_id, func.count()).where(
+                table.report_id.in_(ids)).group_by(table.report_id)):
+            counts[report_id] = counts.get(report_id, 0) + count
+    reports.sort(key=lambda one: (one.date or one.created_at.date(), one.created_at), reverse=True)
+    return [report_out(one, entries.get(one.id, []), active.get(one.id), counts.get(one.id, 0))
+            for one in reports]
+
+
+@router.post("")
+def upload(access: Editor, request: Request, db: Db,
+           name: Annotated[str, Query(max_length=400)] = ""):
+    """The body is the file itself."""
+    stream = request.state.upload
+    stream.seek(0)
+    kind = files.kind_of(stream.read(1024))
+    if kind is None:
+        raise Problem(422, "file_unknown")
+    stream.seek(0)
+    checksum = hashlib.file_digest(stream, "sha256").hexdigest()
+    size = stream.seek(0, 2)
+    twin = db.scalar(select(Report).where(Report.person_id == access.person.id,
+                                          Report.sha256 == checksum))
+    if twin is not None:
+        raise Problem(409, "report_exists", report=twin.id)
+    clean = records.clean(re.split(r"[/\\]", name)[-1])[:200] or f"report.{kind}"
+    report = Report(person_id=access.person.id, file_name=clean, kind=kind, size=size,
+                    sha256=checksum, created_by=access.me.account.name)
+    db.add(report)
+    db.flush()
+    folder = request.app.state.database.folder
+    try:
+        files.save_original(folder, report, stream)
+        _read(db, access, report)
+        db.commit()
+    except OSError as error:
+        files.remove(folder, report.id)
+        raise Problem(507, "disk_full") from error
+    except BaseException:
+        files.remove(folder, report.id)
+        raise
+    request.app.state.worker.wake()
+    return {"id": report.id}
+
+
+def _read(db: Session, access, report: Report) -> None:
+    report.state, report.error = "waiting", None
+    tasks.add(db, "report", access.me.account.id, access.person.id, report.id, priority=READING)
+
+
+@router.get("/{report_id}")
+def get_report(report_id: str, access: Viewer, request: Request, db: Db):
+    report = find(db, access.person, report_id)
+    entries = _entries(db, report)
+    results = sum(db.scalar(select(func.count()).select_from(table).where(
+        table.report_id == report.id)) for table in (Result, Finding))
+    empty = _empty_pages(report, entries)
+    return report_out(report, entries, _task(db, report), results) | {
+        "head": report.printed, "empty_pages": empty,
+        "items": [_entry(one) for one in entries]}
+
+
+def _empty_pages(report: Report, entries: list[Entry]) -> list[int]:
+    if not report.reading or not report.pages:
+        return []
+    used = {one.page for one in entries}
+    return [page for page in range(1, report.pages + 1) if page not in used]
+
+
+def _entry(one: Entry) -> dict:
+    return {"id": one.id, "page": one.page, "kind": one.kind, "printed": one.printed,
+            "content": one.content, "questions": one.questions, "decision": one.decision,
+            "edited": one.edited, "item_id": one.item_id, "by_hand": not one.reading}
+
+
+@router.get("/{report_id}/file")
+def get_file(report_id: str, access: Viewer, request: Request, db: Db):
+    report = find(db, access.person, report_id)
+    file = files.original(request.app.state.database.folder, report)
+    if not file.is_file():
+        raise Problem(404, "file_missing")
+    # A download and never a page of this app: a file from outside could contain anything.
+    return FileResponse(file, media_type="application/octet-stream", headers={
+        "Content-Disposition": f"attachment; filename*=UTF-8''{quote(report.file_name)}"})
+
+
+@router.get("/{report_id}/pages/{page}")
+def get_page(report_id: str, page: int, access: Viewer, request: Request, db: Db):
+    report = find(db, access.person, report_id)
+    file = files.page_file(request.app.state.database.folder, report.id, page)
+    if not file.is_file():
+        raise not_found()
+    return Response(file.read_bytes(), media_type="image/jpeg")
+
+
+def in_review(report: Report) -> None:
+    if report.state != "review":
+        raise Problem(409, "not_in_review")
+
+
+class HeadIn(BaseModel):
+    date: Day
+    date_source: Literal["sample", "report"] = "sample"
+    lab: Annotated[Short, StringConstraints(max_length=120)] = ""
+    # "This report belongs to this person", although name or date of birth differ.
+    confirmed: bool = False
+
+
+@router.put("/{report_id}")
+def change_head(report_id: str, body: HeadIn, access: Editor, request: Request, db: Db):
+    report = find(db, access.person, report_id)
+    in_review(report)
+    moved = report.date != body.date
+    report.date, report.date_source, report.lab = body.date, body.date_source, body.lab
+    head = dict(report.printed or {})
+    head["questions"] = [one | ({"confirmed": True} if body.confirmed else {})
+                         for one in head.get("questions", ())]
+    report.printed = head
+    if moved:
+        # Another day: what is a duplicate, and which range fits, may change.
+        knowledge = request.app.state.knowledge.knowledge(db)
+        for entry in _entries(db, report):
+            if entry.kind == "value" and entry.decision is None and not entry.content["date"]:
+                kept = [one for one in entry.questions if one["code"] in KEPT]
+                entry.questions = kept + [
+                    one for one in review.recheck(db, access.person, report, entry, knowledge)
+                    if one["code"] not in KEPT]
+    db.commit()
+    return {"ok": True}
+
+
+# Questions about the page itself. Another date does not answer them.
+KEPT = ("readings_differ", "not_in_text", "columns", "marker_unknown", "marker_unclear",
+        "differs_from_saved", "new_in_report", "not_read_again", "hard_to_read")
+
+
+def _iso(value: date | None) -> str | None:
+    return value.isoformat() if value else None
+
+
+# Another day than the whole report. The fields are named "date" as well.
+OwnDay = Day
+
+
+class ValueContent(BaseModel):
+    marker_id: Annotated[str, Field(max_length=60)] | None = None
+    name: Annotated[Short, StringConstraints(max_length=100)] = ""
+    value: Annotated[Short, StringConstraints(min_length=1)]
+    unit: Annotated[Short, StringConstraints(max_length=40)] = ""
+    range: Short = ""
+    note: Note = ""
+    date: OwnDay | None = None
+
+
+class FindingContent(FindingIn):
+    date: OwnDay | None = None
+
+
+class EntryIn(BaseModel):
+    decision: Literal["use", "skip"] | None = None
+    value: ValueContent | None = None
+    finding: FindingContent | None = None
+
+
+def _content(knowledge, report: Report, kind: str, body: EntryIn) -> dict | None:
+    """Checked like something typed in by hand."""
+    part = body.value if kind == "value" else body.finding
+    if part is None:
+        return None
+    day = part.date or report.date
+    if day is None or day > date.today():
+        raise Problem(422, "date_missing_first")
+    if kind == "value":
+        records.result_fields(knowledge, part.model_dump() | {
+            "date": day, "date_source": report.date_source}, strict=False)
+        return part.model_dump() | {"date": _iso(part.date)}
+    fields = finding_fields(knowledge, FindingIn(**part.model_dump() | {"date": day}))
+    return fields | {"date": _iso(part.date), "due": _iso(fields["due"])}
+
+
+@router.put("/{report_id}/entries/{entry_id}")
+def decide(report_id: str, entry_id: str, body: EntryIn, access: Editor, request: Request, db: Db):
+    """Confirm as read, correct, leave out, or take the decision back."""
+    report = find(db, access.person, report_id)
+    in_review(report)
+    entry = db.get(Entry, entry_id)
+    if entry is None or entry.report_id != report.id:
+        raise not_found()
+    knowledge = request.app.state.knowledge.knowledge(db)
+    content = _content(knowledge, report, entry.kind, body)
+    if content is not None and content != entry.content:
+        entry.content = content
+        # A chosen marker or area is an answer, not a correction of the text.
+        entry.edited = entry.kind == "value" and any(
+            content[one] != entry.printed.get(one, "") for one in ("value", "unit", "range"))
+    if body.decision == "use":
+        if review.day_of(report, entry.content) is None:
+            raise Problem(422, "date_missing_first")
+        if entry.kind == "value":
+            review.result_fields(knowledge, report, entry)  # refuses what cannot be read
+    entry.decision = body.decision
+    db.commit()
+    return _entry(entry)
+
+
+class EntryNew(EntryIn):
+    page: Annotated[int, Field(ge=0, le=60)] = 0
+
+
+@router.post("/{report_id}/entries")
+def add_entry(report_id: str, body: EntryNew, access: Editor, request: Request, db: Db):
+    """Something that the model overlooked, or a report that nobody could read."""
+    report = find(db, access.person, report_id)
+    in_review(report)
+    knowledge = request.app.state.knowledge.knowledge(db)
+    kind = "value" if body.value else "finding"
+    content = _content(knowledge, report, kind, body)
+    if content is None:
+        raise Problem(422, "invalid", fields=["value"])
+    last = db.scalar(select(func.max(Entry.position)).where(Entry.report_id == report.id)) or 0
+    entry = Entry(report_id=report.id, reading=0, page=body.page, position=last + 1, kind=kind,
+                  printed={}, content=content, questions=[], decision="use")
+    db.add(entry)
+    db.commit()
+    return {"id": entry.id}
+
+
+@router.delete("/{report_id}/entries/{entry_id}")
+def remove_entry(report_id: str, entry_id: str, access: Editor, db: Db):
+    """Only for what was added by hand. Everything else can be left out."""
+    report = find(db, access.person, report_id)
+    in_review(report)
+    entry = db.get(Entry, entry_id)
+    if entry is None or entry.report_id != report.id or entry.reading or entry.item_id:
+        raise not_found()
+    db.delete(entry)
+    db.commit()
+    return {"ok": True}
+
+
+@router.post("/{report_id}/import")
+def take_over(report_id: str, access: Editor, request: Request, db: Db):
+    report = find(db, access.person, report_id)
+    count = review.import_report(db, access.person, report,
+                                 request.app.state.knowledge.knowledge(db),
+                                 access.me.account.name)
+    db.commit()
+    return {"count": count}
+
+
+@router.post("/{report_id}/read")
+def read_again(report_id: str, access: Editor, request: Request, db: Db):
+    report = find(db, access.person, report_id)
+    if report.state in ("waiting", "reading"):
+        raise Problem(409, "already_running")
+    _read(db, access, report)
+    db.commit()
+    request.app.state.worker.wake()
+    return {"ok": True}
+
+
+@router.post("/{report_id}/by_hand")
+def by_hand(report_id: str, access: Editor, db: Db):
+    """Without a language model: type the values in beside the page."""
+    report = find(db, access.person, report_id)
+    if report.state == "reading":
+        raise Problem(409, "already_running")
+    for task in db.scalars(select(Task).where(Task.report_id == report.id,
+                                              Task.state.in_(tasks.ACTIVE))):
+        tasks.stop(db, task)
+    report.state, report.error = "review", None
+    report.printed = report.printed or {"person": "", "birth_date": None, "questions": []}
+    db.commit()
+    return {"ok": True}
+
+
+@router.post("/{report_id}/stop")
+def stop_reading(report_id: str, access: Editor, db: Db):
+    report = find(db, access.person, report_id)
+    for task in db.scalars(select(Task).where(Task.report_id == report.id,
+                                              Task.state.in_(tasks.ACTIVE))):
+        tasks.stop(db, task)
+    db.commit()
+    return {"ok": True}
+
+
+@router.delete("/{report_id}")
+def delete_report(report_id: str, access: Editor, request: Request, db: Db):
+    """With its results and findings. The interface says how many."""
+    report = find(db, access.person, report_id)
+    db.execute(delete(Report).where(Report.id == report.id))
+    db.commit()
+    files.remove(request.app.state.database.folder, report.id)
+    return {"ok": True}
+

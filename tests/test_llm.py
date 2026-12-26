@@ -1,0 +1,133 @@
+"""The differences between the programs that provide a language model."""
+
+import threading
+import time
+
+import pytest
+from fake_model import FakeModel
+
+from blutbild_buddy import llm, settings
+
+
+@pytest.fixture
+def server():
+    model = FakeModel()
+    yield model
+    model.close()
+
+
+def client(server, **more):
+    return llm.Client(server.url, model="sample-model", **more)
+
+
+def failing(call) -> str:
+    with pytest.raises(llm.ModelError) as found:
+        call()
+    return found.value.code
+
+
+def test_models_and_a_short_answer(server):
+    server.answers = ["Yes."]
+    one = client(server)
+    assert one.models() == ["sample-model", "second-model"]
+    assert one.chat("system", "question") == "Yes."
+    assert server.keys == [None, None]
+
+
+def test_access_key(server):
+    server.key = "invented-key"
+    assert failing(client(server).models) == "key_wrong"
+    assert client(server, key="invented-key").models()
+
+
+def test_what_the_server_does_not_know_is_left_out(server):
+    server.refuse = ("chat_template_kwargs", "json_schema")
+    server.answers = ['{"a": 1}'] * 4
+    one = client(server)
+    assert llm.find_json(one.chat("s", "q", {"type": "object"}, thinking=False)) == {"a": 1}
+    assert one.answers == "json"
+    count = len(server.requests)
+    one.chat("s", "q", {"type": "object"}, thinking=False)
+    assert len(server.requests) == count + 1  # remembered
+    server.refuse = ("response_format", "chat_template_kwargs")
+    one.chat("s", "q", {"type": "object"}, thinking=False)
+    assert one.answers == "text"
+
+
+@pytest.mark.parametrize("text", [
+    '<think>First {"a": 5}</think>{"a": 1}', 'thoughts</think>\n{"a": 1}',
+    'Here you are:\n```json\n{"a": 1}\n```\nDone.', '{"a": 1} And more.',
+])
+def test_json_is_found(text):
+    assert llm.find_json(text) == {"a": 1}
+
+
+def test_thoughts_are_never_shown(server):
+    server.answers = ["<think>secret</think>Answer", "<think>only thoughts"]
+    assert client(server).chat("s", "q") == "Answer"
+    assert failing(lambda: client(server).chat("s", "q")) == "answer_empty"
+
+
+@pytest.mark.parametrize(("status", "text", "code"), [
+    (404, '{"error": "model \\"x\\" not found"}', "model_unknown"),
+    (404, "page not found", "address_wrong"),
+    (400, "this model does not support image input", "no_images"),
+    (500, "image input is not supported - hint: provide the mmproj", "no_images"),
+    (400, "the request exceeds the available context size", "too_long"),
+    (503, "Loading model", "busy"), (401, "", "key_wrong"),
+    (418, "", "refused"),
+])
+def test_refusals_are_explained(server, status, text, code):
+    server.answers = [(status, text)] * 5
+    assert failing(lambda: client(server).chat("s", "q")) == code
+
+
+def test_computer_is_off():
+    assert failing(llm.Client("http://127.0.0.1:9/v1").models) == "unreachable"
+
+
+def test_silence_is_noticed_but_slowness_is_not(server):
+    server.first_delay = 0.6
+    assert failing(lambda: client(server, silence=0.2).chat("s", "q")) == "silent"
+    server.first_delay, server.delay, server.answers = 0, 0.1, ["x" * 2400]
+    assert len(client(server, silence=0.4).chat("s", "q")) == 2400
+
+
+def test_stopping_closes_the_request(server):
+    server.delay, server.answers = 0.05, ["x" * 400 * 100]
+    one = client(server)
+    threading.Timer(0.3, one.stop).start()
+    start = time.monotonic()
+    with pytest.raises(llm.Stopped):
+        one.chat("s", "q")
+    assert time.monotonic() - start < 2
+    assert server.broken.wait(5)  # the graphics card is free again
+
+
+@pytest.mark.parametrize(("url", "cloud"), [
+    ("http://192.168.1.20:8080/v1", False), ("http://10.0.0.5/v1", False),
+    ("http://localhost:11434/v1", False), ("http://gaming-pc:8080/v1", False),
+    ("http://pc.local/v1", False), ("http://pc.fritz.box/v1", False),
+    ("http://[fd00::1]:8080/v1", False), ("https://api.example.com/v1", True),
+    ("http://8.8.8.8/v1", True), ("", False),
+])
+def test_cloud_or_home(url, cloud):
+    assert settings.is_cloud(url) is cloud
+
+
+@pytest.mark.parametrize("typed", [
+    "192.168.1.20:8080", "http://192.168.1.20:8080/", "http://192.168.1.20:8080/v1/",
+    "http://192.168.1.20:8080/v1/chat/completions", " http://192.168.1.20:8080/v1/models",
+])
+def test_address_with_and_without_ending(typed):
+    found = settings.with_url(settings.ModelSettings(), typed)
+    assert found.url == "http://192.168.1.20:8080/v1"
+    assert not found.ready  # no model yet
+
+
+def test_key_is_encrypted_with_a_file_outside_the_database(folder):
+    hidden = settings.encrypt(folder, "invented-key")
+    assert "invented" not in hidden and settings.decrypt(folder, hidden) == "invented-key"
+    assert folder.key.stat().st_mode & 0o077 == 0
+    folder.key.unlink()
+    assert settings.decrypt(folder, hidden) == ""

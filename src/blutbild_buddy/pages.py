@@ -1,0 +1,93 @@
+"""Turns an uploaded file into one picture and the text of each page.
+
+Only the background worker imports this, because the libraries need memory.
+"""
+
+import io
+import warnings
+from collections.abc import Iterator
+from pathlib import Path
+
+import pypdfium2 as pdfium
+from PIL import Image, ImageOps, UnidentifiedImageError
+from pypdfium2 import raw
+
+DPI = 200
+LONGEST = 2400  # pixels; more costs time and context of the model, but shows no more
+QUALITY = 85
+MOST_PAGES = 60
+Image.MAX_IMAGE_PIXELS = 60_000_000
+
+
+class FileProblem(Exception):
+    """`code` is translated by the interface."""
+
+    def __init__(self, code: str):
+        super().__init__(code)
+        self.code = code
+
+
+def _jpeg(image: Image.Image) -> bytes:
+    if max(image.size) > LONGEST:
+        image.thumbnail((LONGEST, LONGEST), Image.Resampling.LANCZOS)
+    stream = io.BytesIO()
+    # Without the metadata, where a phone notes the place and time of a photo.
+    image.convert("RGB").save(stream, "JPEG", quality=QUALITY)
+    return stream.getvalue()
+
+
+def _scale(page) -> float:
+    """Normally 200 DPI. Some scanners write tiny pages around large pictures."""
+    longest = max(page.get_size()) or 1
+    scale = DPI / 72
+    if longest * scale < 1500:
+        for picture in page.get_objects(filter=[raw.FPDF_PAGEOBJ_IMAGE], max_depth=4):
+            left, bottom, right, top = picture.get_bounds()
+            width, height = picture.get_px_size()
+            if right > left and top > bottom:
+                scale = max(scale, min(width / (right - left), height / (top - bottom)))
+    return min(scale, LONGEST / longest)
+
+
+def read(file: Path, kind: str) -> Iterator[tuple[int, int, bytes, str]]:
+    """(page, number of pages, picture, text), one page after the other."""
+    if kind == "pdf":
+        yield from _pdf(file)
+        return
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", Image.DecompressionBombWarning)
+            with Image.open(file) as image:
+                yield 1, 1, _jpeg(ImageOps.exif_transpose(image)), ""
+    except (UnidentifiedImageError, OSError, ValueError, SyntaxError,
+            Image.DecompressionBombError, Image.DecompressionBombWarning) as error:
+        raise FileProblem("file_damaged") from error
+
+
+def _pdf(file: Path) -> Iterator[tuple[int, int, bytes, str]]:
+    try:
+        document = pdfium.PdfDocument(file)
+    except pdfium.PdfiumError as error:
+        locked = getattr(error, "err_code", None) == raw.FPDF_ERR_PASSWORD
+        raise FileProblem("file_password" if locked else "file_damaged") from error
+    try:
+        count = len(document)
+        if not count:
+            raise FileProblem("file_damaged")
+        if count > MOST_PAGES:
+            raise FileProblem("too_many_pages")
+        for number in range(count):
+            page = document[number]
+            try:
+                bitmap = page.render(scale=_scale(page))
+                picture = _jpeg(bitmap.to_pil())
+                bitmap.close()
+                text = page.get_textpage()
+                yield number + 1, count, picture, text.get_text_bounded()
+                text.close()
+            except pdfium.PdfiumError as error:
+                raise FileProblem("file_damaged") from error
+            finally:
+                page.close()
+    finally:
+        document.close()

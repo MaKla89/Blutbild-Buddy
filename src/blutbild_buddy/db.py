@@ -109,6 +109,6 @@ def upgrade(folder: Folder) -> None:
             "Install that version again, or restore an older backup."
         )
     if current is not None:
-        backup.create(folder, label="before-upgrade")
+        backup.create(folder, label="before-upgrade", reports=False)
     command.upgrade(_alembic(folder.database), "head")
     folder.database.chmod(0o600)

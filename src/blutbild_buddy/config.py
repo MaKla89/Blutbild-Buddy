@@ -40,6 +40,16 @@ class Folder:
         return self.root / "backups"
 
     @property
+    def reports(self) -> Path:
+        """One folder per report: the original file, and a picture and the text of each page."""
+        return self.root / "reports"
+
+    @property
+    def key(self) -> Path:
+        """Encrypts the access key of the language model. Not part of a backup."""
+        return self.root / "secret.key"
+
+    @property
     def lock(self) -> Path:
         return self.root / "blutbild.lock"
 

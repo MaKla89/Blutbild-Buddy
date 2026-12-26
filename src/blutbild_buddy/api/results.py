@@ -105,29 +105,14 @@ class ResultIn(BaseModel):
     note: Note = ""
 
 
-def _fields(knowledge, body: ResultIn, printed_name: str | None = None) -> dict:
-    marker = knowledge.markers.get(body.marker_id) if body.marker_id else None
-    if body.marker_id and marker is None:
-        raise Problem(422, "invalid", fields=["marker_id"])
-    if marker is None and not body.name:
-        raise Problem(422, "invalid", fields=["name"])
-    fields = records.read_result(knowledge, body.marker_id, body.value, body.unit, body.range)
-    fields["name"] = body.name or marker.name.en
-    fields["printed"]["name"] = printed_name or fields["name"]
-    if fields["kind"] == "none":
-        raise Problem(422, "value_unreadable", fields=["value"])
-    if body.range and all(fields[name] is None for name in (
-            "low", "high", "expected", "highest_titer")):
-        raise Problem(422, "range_unreadable", fields=["range"])
-    if fields["kind"] == "number" and marker and marker.unit and not fields["unit"]:
-        raise Problem(422, "unit_missing", fields=["unit"])
-    return fields | {"date": body.date, "date_source": body.date_source, "note": body.note}
+def result_fields(knowledge, body: ResultIn, printed_name: str | None = None) -> dict:
+    return records.result_fields(knowledge, body.model_dump(), printed_name)
 
 
 @router.post("/results")
 def add_result(body: ResultIn, access: Editor, request: Request, db: Db):
     knowledge = request.app.state.knowledge.knowledge(db)
-    row = records.write(db, access.person, "result", None, _fields(knowledge, body),
+    row = records.write(db, access.person, "result", None, result_fields(knowledge, body),
                         access.me.account.name)
     db.commit()
     return {"id": row.id}
@@ -164,7 +149,7 @@ def correct_result(result_id: str, body: ResultChange, access: Editor, request: 
     if body.seen is not None and body.seen != one.printed:
         raise Problem(409, "changed_meanwhile")
     knowledge = request.app.state.knowledge.knowledge(db)
-    fields = _fields(knowledge, body, one.printed.get("name"))
+    fields = result_fields(knowledge, body, one.printed.get("name"))
     records.write(db, access.person, "result", one.id, fields | {"corrected": True},
                   access.me.account.name)
     db.commit()

@@ -7,20 +7,21 @@ from contextlib import asynccontextmanager
 import anyio.to_thread
 from fastapi import FastAPI
 from fastapi.exceptions import RequestValidationError
-from sqlalchemy import update
+from sqlalchemy import select, update
 from starlette.exceptions import HTTPException
 from starlette.requests import cookie_parser as http_cookies
 from starlette.responses import JSONResponse
 
-from blutbild_buddy import web_files
+from blutbild_buddy import files, web_files
 from blutbild_buddy.access import COOKIE, Public, is_signed_in
-from blutbild_buddy.api import about, accounts, knowledge, people, results, session
+from blutbild_buddy.api import about, accounts, knowledge, people, reports, results, session
 from blutbild_buddy.config import Folder
 from blutbild_buddy.db import Database
 from blutbild_buddy.knowledge.store import Store
-from blutbild_buddy.models import SignIn, now
+from blutbild_buddy.models import Report, SignIn, now
 from blutbild_buddy.problems import Problem, not_found
 from blutbild_buddy.security import Busy, PasswordCheck, TooManyAttempts, new_setup_code
+from blutbild_buddy.tasks import Worker
 
 # Requests that change something must carry this header. Another website cannot
 # add it without asking this server first, and the server never agrees.
@@ -31,6 +32,7 @@ SAFE = ("GET", "HEAD", "OPTIONS")
 # from someone who is signed in. The address finds it in `request.state.upload`.
 UPLOADS = (
     (re.compile(r"/api/admin/knowledge/file(/preview)?"), 4 * 1024 * 1024),
+    (re.compile(r"/api/people/\w+/reports"), 40 * 1024 * 1024),
 )
 
 HEADERS = {
@@ -130,14 +132,19 @@ class Gate:
             await anyio.to_thread.run_sync(_touch, self.database, state["touch"])
 
 
-def create_app(folder: Folder, announce=print) -> FastAPI:
-    """`announce` gets the setup code when there is no account yet."""
+def create_app(folder: Folder, announce=print, work: bool = True) -> FastAPI:
+    """`announce` gets the setup code when there is no account yet.
+
+    Without `work` the tests do the background work themselves.
+    """
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         # Few threads: a household needs no more, and each one takes memory.
         anyio.to_thread.current_default_thread_limiter().total_tokens = 8
+        app.state.worker.start()
         yield
+        app.state.worker.close()
         app.state.database.close()
 
     app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None,
@@ -145,8 +152,10 @@ def create_app(folder: Folder, announce=print) -> FastAPI:
     app.state.database = Database(folder)
     app.state.passwords = PasswordCheck()
     app.state.knowledge = Store()
+    app.state.worker = Worker(app.state.database, work)
     app.state.setup_code = None
     with app.state.database.read() as db:
+        files.tidy(folder, set(db.scalars(select(Report.id))))
         if not session.has_accounts(db):
             app.state.setup_code = new_setup_code()
             announce(app.state.setup_code)
@@ -177,7 +186,7 @@ def create_app(folder: Folder, announce=print) -> FastAPI:
         return _answer(Problem(404 if code == "not_found" else error.status_code, code))
 
     for router in (session.router, people.router, accounts.router, about.router,
-                   knowledge.router, results.router):
+                   knowledge.router, results.router, reports.router):
         app.include_router(router)
 
     @app.get("/{path:path}", dependencies=[Public])

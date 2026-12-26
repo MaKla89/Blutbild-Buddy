@@ -8,7 +8,19 @@ from alembic.autogenerate import compare_metadata
 from alembic.migration import MigrationContext
 from conftest import PASSWORD, Home, ok
 
-from blutbild_buddy import backup, cli, config, db, doctor, licences, lock, security, web_files
+from blutbild_buddy import (
+    backup,
+    cli,
+    config,
+    db,
+    doctor,
+    licences,
+    lock,
+    samples,
+    security,
+    settings,
+    web_files,
+)
 from blutbild_buddy.app import MAX_BODY
 from blutbild_buddy.models import Base
 
@@ -104,6 +116,30 @@ def test_backup_moves_to_another_computer(folder, tmp_path):
     assert backup.restore(other, saved) is None
     db.upgrade(other)
     Home(other).sign_in("Admin", PASSWORD)
+
+
+def test_backup_contains_the_reports(folder, tmp_path):
+    home = Home(folder)
+    admin = home.set_up()
+    person = ok(admin.post("/api/people", json={"name": "Alex Sample"}))["id"]
+    reports = f"/api/people/{person}/reports"
+    report = ok(admin.post(reports, content=samples.pdf(samples.SHORT)))["id"]
+    home.work()
+    settings.encrypt(folder, "invented-key")
+    saved = backup.create(folder, tmp_path / "copy.zip")
+    with zipfile.ZipFile(saved) as archive:
+        assert "secret.key" not in archive.namelist()
+        assert f"reports/{report}/original.pdf" in archive.namelist()
+    ok(admin.delete(f"{reports}/{report}"))
+    home.app.state.database.close()
+    backup.restore(folder, saved)
+    home = Home(folder)
+    admin = home.sign_in("Admin")
+    found = ok(admin.get(reports))[0]
+    assert (found["state"], found["error"], found["pages"]) == ("failed", "stopped", 1)
+    assert admin.get(f"{reports}/{report}/file").content == samples.pdf(samples.SHORT)
+    assert admin.get(f"{reports}/{report}/pages/1").status_code == 200
+    home.app.state.database.close()
 
 
 @pytest.mark.parametrize("damage", ["no zip", "wrong checksum", "other content"])
