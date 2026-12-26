@@ -199,6 +199,7 @@ RULES = (
     "trend_reports",  # so many reports in a row make a trend
     "repeat_reports",  # outside the range so many times in a row: discuss it
     "follow_up_months",  # a follow-up due within this time: act soon
+    "pattern_days",  # results of a pattern may be this far apart
 )
 
 

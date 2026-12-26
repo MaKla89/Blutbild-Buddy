@@ -1,0 +1,164 @@
+import io
+
+import pytest
+from conftest import ok, refused
+from openpyxl import load_workbook
+
+
+@pytest.fixture
+def base(family):
+    return f"/api/people/{family['person']}"
+
+
+@pytest.fixture
+def owner(family):
+    ok(family["owner"].patch(f"/api/people/{family['person']}", json={"sex": "female"}))
+    return family["owner"]
+
+
+def add(client, base, marker, value, unit="", range_="", day="2026-11-02", **more):
+    return ok(client.post(f"{base}/results", json={
+        "marker_id": marker, "value": value, "unit": unit, "range": range_, "date": day,
+        **more}))["id"]
+
+
+def one(client, base, result_id):
+    return ok(client.get(f"{base}/results/{result_id}"))
+
+
+@pytest.mark.parametrize(("marker", "value", "unit", "range_", "kind", "stored", "status"), [
+    ("ldl_cholesterol", "168 mg/dl", "", "<130", "number", {"value": 168, "unit": "mg/dl"},
+     "above"),
+    ("crp", "<0,5", "mg/l", "<5", "number", {"value": 0.5, "sign": "<"}, "within"),
+    ("egfr_ckd_epi", ">90", "ml/min/1.73m²", ">60", "number", {"sign": ">"}, "within"),
+    ("urine_protein", "negativ", "", "negativ", "words", {"word": "negative"}, "expected"),
+    ("urine_protein", "Spur", "", "negativ", "words", {"word": "trace"}, "unexpected"),
+    ("urine_protein", "(+)", "", "negativ", "words", {"word": "trace"}, "unexpected"),
+    ("urine_protein", "++", "", "negativ", "words", {"word": "plus_2"}, "unexpected"),
+    ("ana", "1:320", "", "<1:80", "titer", {"titer": 320}, "unexpected"),
+])
+def test_every_type_of_result(owner, base, marker, value, unit, range_, kind, stored, status):
+    found = one(owner, base, add(owner, base, marker, value, unit, range_))
+    assert found["kind"] == kind and found["status"] == status
+    assert {name: found[name] for name in stored} == stored
+    assert found["printed"]["value"] == value
+
+
+def test_what_cannot_be_read_is_refused(owner, base):
+    def send(**fields):
+        return owner.post(f"{base}/results", json={
+            "marker_id": "potassium", "date": "2026-01-02", "value": "4", "unit": "mmol/l",
+            **fields})
+
+    refused(send(value="s. Kommentar"), 422, "value_unreadable")
+    refused(send(range="6-4"), 422, "range_unreadable")
+    refused(send(unit=""), 422, "unit_missing")
+    refused(send(marker_id="nothing"), 422, "invalid")
+    refused(send(marker_id=None), 422, "invalid")
+    refused(send(date="2999-01-01"), 422, "invalid")
+
+
+def test_unknown_marker_and_unit_are_kept(owner, base):
+    result = ok(owner.post(f"{base}/results", json={
+        "name": "Invented factor", "value": "7", "unit": "Bananen", "range": "5-6",
+        "date": "2026-01-02"}))["id"]
+    found = one(owner, base, result)
+    assert (found["name"], found["unit"]) == ("Invented factor", "Bananen")
+    assert found["status"] == "above"
+
+
+def test_correct_look_at_it_and_undo(owner, base):
+    result = add(owner, base, "potassium", "49", "mmol/l", "3,5-5,1")
+    path = f"{base}/results/{result}"
+    before = one(owner, base, result)
+    body = {"marker_id": "potassium", "date": "2026-11-02", "value": "4,9", "unit": "mmol/l",
+            "range": "3,5-5,1", "seen": before["printed"]}
+    ok(owner.put(path, json=body))
+    after = one(owner, base, result)
+    assert (after["value"], after["status"], after["corrected"]) == (4.9, "within", True)
+    assert after["first"]["value"] == "49"
+    refused(owner.put(path, json=body), 409, "changed_meanwhile")
+    change = ok(owner.get(f"{base}/changes"))[0]
+    assert (change["by"], change["before"]["value"], change["after"]["value"]) == ("Olga", 49, 4.9)
+    ok(owner.post(f"{base}/changes/{change['id']}/undo"))
+    assert one(owner, base, result)["value"] == 49 and not one(owner, base, result)["corrected"]
+    refused(owner.post(f"{base}/changes/{change['id']}/undo"), 409, "undo_too_late")
+    # The undone change and its undoing are gone, adding the value is still there.
+    assert [entry["before"] for entry in ok(owner.get(f"{base}/changes"))] == [None]
+
+
+def test_only_the_newest_change_can_be_undone(owner, base):
+    result = add(owner, base, "potassium", "4", "mmol/l")
+    ok(owner.put(f"{base}/results/{result}/used", json={"used": False}))
+    first = ok(owner.get(f"{base}/changes"))[0]["id"]
+    ok(owner.put(f"{base}/results/{result}/used", json={"used": True}))
+    refused(owner.post(f"{base}/changes/{first}/undo"), 409, "undo_too_late")
+
+
+def test_delete_and_bring_back(owner, base):
+    result = add(owner, base, "potassium", "4", "mmol/l")
+    ok(owner.delete(f"{base}/results/{result}"))
+    assert ok(owner.get(f"{base}/results"))["results"] == []
+    ok(owner.post(f"{base}/changes/{ok(owner.get(f'{base}/changes'))[0]['id']}/undo"))
+    assert one(owner, base, result)["value"] == 4
+
+
+def test_personal_range(owner, base):
+    result = add(owner, base, "tsh", "3", "mU/l", "0,27-4,2")
+    assert one(owner, base, result)["status"] == "within"
+    ok(owner.put(f"{base}/ranges/tsh", json={"range": "0,5-2,5", "unit": "mU/l",
+                                            "note": "Invented reason"}))
+    found = one(owner, base, result)
+    assert (found["status"], found["range"]["source"]) == ("above", "personal")
+    assert found["personal"]["printed"] == "0,5-2,5"
+    refused(owner.put(f"{base}/ranges/tsh", json={"range": "2-1"}), 422, "range_unreadable")
+    refused(owner.put(f"{base}/ranges/tsh", json={"range": "1-2"}), 422, "unit_missing")
+    ok(owner.delete(f"{base}/ranges/tsh"))
+    assert one(owner, base, result)["range"]["source"] == "printed"
+
+
+def test_units_are_only_joined_with_a_checked_conversion(owner, base):
+    add(owner, base, "glucose_fasting", "5", "mmol/l", day="2026-01-02")
+    add(owner, base, "glucose_fasting", "95", "mg/dl")
+    add(owner, base, "ck_mb", "3", "µg/l", day="2026-01-02")
+    add(owner, base, "ck_mb", "20", "U/l")
+    results = {entry["marker_id"] + entry["unit"]: entry
+               for entry in ok(owner.get(f"{base}/results"))["results"]}
+    assert results["glucose_fastingmmol/l"]["same"]["value"] == pytest.approx(90, abs=0.2)
+    assert "same" not in results["ck_mbµg/l"]
+
+
+def test_findings(owner, base):
+    body = {"date": "2026-10-01", "title": "Invented spot", "quote": "“Spot, 9 mm.”",
+            "area": "liver", "follow_up": "needed", "due": "2027-02-01"}
+    finding = ok(owner.post(f"{base}/findings", json=body))["id"]
+    ok(owner.put(f"{base}/findings/{finding}", json=body | {"follow_up": "none"}))
+    found = ok(owner.get(f"{base}/results"))["findings"][0]
+    assert (found["follow_up"], found["due"]) == ("none", None)
+    refused(owner.post(f"{base}/findings", json=body | {"area": "x"}), 422, "invalid")
+    refused(owner.post(f"{base}/findings", json=body | {"due": "2020-01-01"}), 422, "invalid")
+    ok(owner.delete(f"{base}/findings/{finding}"))
+    assert ok(owner.get(f"{base}/results"))["findings"] == []
+
+
+def test_excel(owner, base):
+    add(owner, base, "ldl_cholesterol", "168", "mg/dl", "<130")
+    add(owner, base, "crp", "<0,5", "mg/l", note="=1+1")
+    ok(owner.post(f"{base}/findings", json={
+        "date": "2026-10-01", "title": "Invented spot", "area": "liver"}))
+    answer = owner.get(f"{base}/results.xlsx?language=de")
+    book = load_workbook(io.BytesIO(answer.content))
+    rows = list(book["Ergebnisse"].iter_rows(values_only=True))
+    assert len(rows) == 3 and book["Befunde"]["B2"].value == "Invented spot"
+    ldl = next(row for row in rows if row[4] == 168)
+    assert (ldl[1], ldl[6], ldl[8]) == ("LDL-Cholesterin", "≤ 130", "über dem Bereich")
+    crp = next(row for row in rows if row[4] == "< 0.5")
+    assert crp[11] == "'=1+1"
+
+
+def test_other_people_cannot_be_reached_through_an_id(family, owner, base):
+    result = add(owner, base, "potassium", "4", "mmol/l")
+    other = ok(owner.post("/api/people", json={"name": "Robin Sample"}))["id"]
+    for method, path in (("GET", f"results/{result}"), ("DELETE", f"results/{result}"),
+                         ("POST", f"changes/{ok(owner.get(f'{base}/changes'))[0]['id']}/undo")):
+        refused(owner.request(method, f"/api/people/{other}/{path}"), 404, "not_found")

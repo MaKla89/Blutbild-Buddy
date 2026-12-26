@@ -4,6 +4,8 @@ A new address fails here until it has a rule from access.py. If the rule is new 
 an address with a person, EXAMPLES needs a valid request for it.
 """
 
+import re
+
 import pytest
 from conftest import ok, refused
 from fastapi.routing import APIRoute
@@ -16,6 +18,8 @@ PUBLIC = {
     ("GET", "/{path:path}"),
 }
 
+FINDING = {"date": "2026-01-02", "title": "Invented finding", "area": "liver"}
+
 # Valid bodies, so that a refusal is never just a wrong input.
 EXAMPLES = {
     ("PATCH", "/api/people/{person_id}"): {"context": "changed"},
@@ -26,6 +30,14 @@ EXAMPLES = {
     ("POST", "/api/admin/invitations"): {"name": "New"},
     ("PUT", "/api/admin/accounts/{account_id}/role"): {"role": "admin"},
     ("PUT", "/api/admin/accounts/{account_id}/blocked"): {"blocked": True},
+    ("POST", "/api/people/{person_id}/results"): {
+        "marker_id": "potassium", "date": "2026-01-02", "value": "4", "unit": "mmol/l"},
+    ("PUT", "/api/people/{person_id}/results/{result_id}"): {
+        "marker_id": "potassium", "date": "2026-01-02", "value": "5", "unit": "mmol/l"},
+    ("PUT", "/api/people/{person_id}/results/{result_id}/used"): {"used": False},
+    ("PUT", "/api/people/{person_id}/ranges/{marker_id}"): {"range": "3-4", "unit": "mmol/l"},
+    ("POST", "/api/people/{person_id}/findings"): FINDING,
+    ("PUT", "/api/people/{person_id}/findings/{finding_id}"): FINDING,
 }
 
 
@@ -71,26 +83,44 @@ def test_every_address_has_exactly_one_rule(routes):
         assert path.startswith("/api/admin") == (strictest[0] is access.admin), (method, path)
 
 
-def ask(client, method, path, person, account="0" * 16):
-    address = (path.replace("{person_id}", person).replace("{account_id}", account)
-               .replace("{link_id}", "0" * 16).replace("{device_id}", "0" * 16))
+# What the owner has. Without it, "not found" could mean anything.
+IDS = {"link_id": "0" * 16, "device_id": "0" * 16, "kind": "markers", "entry_id": "potassium",
+       "marker_id": "potassium"}
+
+
+def ask(client, method, path, person, account="0" * 16, ids=None):
+    known = IDS | {"person_id": person, "account_id": account} | (ids or {})
+    address = re.sub(r"{(\w+)(:path)?}", lambda one: str(known[one[1]]), path)
     return client.request(method, address, json=EXAMPLES.get((method, path)))
 
 
-def test_without_signing_in_nothing_is_open(family, routes):
+@pytest.fixture
+def things(family):
+    """One of everything that belongs to the person."""
+    owner, base = family["owner"], f"/api/people/{family['person']}"
+    example = EXAMPLES[("POST", "/api/people/{person_id}/results")]
+    result = ok(owner.post(f"{base}/results", json=example))
+    finding = ok(owner.post(f"{base}/findings", json=FINDING))
+    ok(owner.put(f"{base}/ranges/potassium", json={"range": "3-4", "unit": "mmol/l"}))
+    change = ok(owner.get(f"{base}/changes"))[0]["id"]
+    return {"result_id": result["id"], "finding_id": finding["id"], "change_id": change}
+
+
+def test_without_signing_in_nothing_is_open(family, routes, things):
     for method, path, _rules in routes:
         if (method, path) not in PUBLIC:
-            refused(ask(family["nobody"], method, path, family["person"]), 401, "signed_out")
+            answer = ask(family["nobody"], method, path, family["person"], ids=things)
+            refused(answer, 401, "signed_out")
 
 
 @pytest.mark.parametrize("who", ["stranger", "admin"])
-def test_no_access_looks_like_not_existing(family, routes, who):
+def test_no_access_looks_like_not_existing(family, routes, things, who):
     checked = 0
     for method, path, _rules in routes:
         if "{person_id}" not in path:
             continue
-        real = ask(family[who], method, path, family["person"])
-        invented = ask(family[who], method, path, "f" * 16)
+        real = ask(family[who], method, path, family["person"], ids=things)
+        invented = ask(family[who], method, path, "f" * 16, ids=things)
         assert (real.status_code, real.content) == (invented.status_code, invented.content)
         refused(real, 404, "not_found")
         checked += 1
@@ -100,16 +130,17 @@ def test_no_access_looks_like_not_existing(family, routes, who):
     assert person["context"] == "" and len(person["shares"]) == 2
 
 
-def test_viewer_and_editor_can_only_do_what_their_role_allows(family, routes):
+def test_viewer_and_editor_can_only_do_what_their_role_allows(family, routes, things):
     allowed = {"viewer": {access.can_view}, "editor": {access.can_view, access.can_edit}}
     for who, rules_allowed in allowed.items():
         for method, path, rules in routes:
             rule = next((one for one in rules if one is not access.signed_in), None)
             if "{person_id}" not in path or path.endswith("/leave"):
                 continue
-            answer = ask(family[who], method, path, family["person"])
+            answer = ask(family[who], method, path, family["person"], ids=things)
             if rule in rules_allowed:
-                ok(answer)
+                # Asking for the same thing twice may find it gone, but is allowed.
+                assert answer.status_code in (200, 404, 409), (method, path, answer.text)
             else:
                 refused(answer, 403, "not_allowed")
 
@@ -118,7 +149,7 @@ def test_admin_addresses_look_like_unknown_ones_to_everybody_else(family, routes
     unknown = family["owner"].get("/api/no-such-address")
     for method, path, _rules in routes:
         if path.startswith("/api/admin"):
-            answer = ask(family["owner"], method, path, "", account="0" * 16)
+            answer = ask(family["owner"], method, path, "")
             assert (answer.status_code, answer.content) == (404, unknown.content), path
 
 

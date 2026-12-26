@@ -112,7 +112,8 @@
   {"id": "near_limit_percent", "value": 10.0},
   {"id": "trend_reports", "value": 3.0},
   {"id": "repeat_reports", "value": 2.0},
-  {"id": "follow_up_months", "value": 3.0}
+  {"id": "follow_up_months", "value": 3.0},
+  {"id": "pattern_days", "value": 92.0}
  ],
  "markers": [
   {

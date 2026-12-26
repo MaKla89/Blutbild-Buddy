@@ -1,0 +1,150 @@
+"""Results, findings and personal ranges, with a history of every change by hand."""
+
+import re
+from datetime import date, datetime
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from blutbild_buddy import reading
+from blutbild_buddy.assess import Assessment, Profile, assess, in_unit, judge
+from blutbild_buddy.knowledge.lookup import Knowledge
+from blutbild_buddy.models import Change, Finding, Person, PersonalRange, Result
+from blutbild_buddy.problems import Problem, not_found
+
+__all__ = ("judge", "reading")  # used through this module by the addresses
+FIELDS = {
+    "result": ("report_id", "page", "marker_id", "name", "date", "date_source", "kind", "sign",
+               "value", "word", "titer", "unit", "low", "high", "expected", "highest_titer",
+               "printed", "note", "used", "corrected"),
+    "finding": ("report_id", "page", "date", "title", "quote", "area", "follow_up", "due", "note"),
+    "range": ("low", "high", "unit", "expected", "highest_titer", "printed", "note"),
+}
+TABLES = {"result": Result, "finding": Finding, "range": PersonalRange}
+_DATES = ("date", "due")
+
+
+def read_result(knowledge: Knowledge, marker_id: str | None, value: str, unit: str,
+                range_text: str) -> dict:
+    """The fields of a result from what is printed. The unit may be unknown."""
+    marker = knowledge.markers.get(marker_id) if marker_id else None
+    found = reading.value(value, knowledge, unit or None)
+    unit_text = unit.strip() or found.rest
+    unit_id = reading.unit_of(unit_text, knowledge, marker)
+    if found.kind != "number":
+        unit_id = None
+    elif unit_id is None and unit_text and not unit.strip():
+        unit_text = ""  # a flag such as "H", not a unit
+    expected = reading.expected(range_text, knowledge, unit_text or None)
+    fields = {
+        "marker_id": marker_id, "kind": found.kind, "sign": found.sign, "value": found.value,
+        "word": found.word, "titer": found.titer,
+        "unit": unit_id or (unit_text[:40] or None if found.kind == "number" else None),
+        "low": None, "high": None, "expected": None, "highest_titer": None,
+        "printed": {"value": value.strip()[:200], "unit": unit.strip()[:40],
+                    "range": range_text.strip()[:200]},
+    }
+    if expected is not None:
+        low, high = expected.low, expected.high
+        # "3.5 - 5.1 mmol/l" beside a value in mEq/l
+        other = reading.unit_of(expected.rest, knowledge, marker)
+        if other and other != fields["unit"] and fields["kind"] == "number":
+            low, high = (None if one is None else in_unit(
+                knowledge, marker, one, other, fields["unit"]) for one in (low, high))
+        fields |= {"low": low, "high": high, "expected": list(expected.words) or None,
+                   "highest_titer": expected.titer}
+    return fields
+
+
+def snapshot(kind: str, row) -> dict:
+    values = {name: getattr(row, name) for name in FIELDS[kind]}
+    return {name: value.isoformat() if isinstance(value, (date, datetime)) else value
+            for name, value in values.items()}
+
+
+def _restore(values: dict) -> dict:
+    return {name: date.fromisoformat(value) if name in _DATES and value else value
+            for name, value in values.items()}
+
+
+def _find(db: Session, person: Person, kind: str, item_id: str):
+    if kind == "range":
+        return db.get(PersonalRange, (person.id, item_id))
+    row = db.get(TABLES[kind], item_id)
+    return row if row is not None and row.person_id == person.id else None
+
+
+def get(db: Session, person: Person, kind: str, item_id: str):
+    row = _find(db, person, kind, item_id)
+    if row is None:
+        raise not_found()
+    return row
+
+
+def write(db: Session, person: Person, kind: str, item_id: str | None, values: dict | None,
+          by: str):
+    """Add, change or delete (`values` is None) one record and remember what it was."""
+    row = _find(db, person, kind, item_id) if item_id else None
+    before = snapshot(kind, row) if row is not None else None
+    if values is None:
+        if row is None:
+            raise not_found()
+        db.delete(row)
+    elif row is None:
+        row = TABLES[kind](person_id=person.id, **values)
+        if item_id:
+            setattr(row, "marker_id" if kind == "range" else "id", item_id)
+        db.add(row)
+    else:
+        for name, value in values.items():
+            setattr(row, name, value)
+    db.flush()
+    after = snapshot(kind, row) if values is not None else None
+    if before != after:
+        key = row.marker_id if kind == "range" else row.id
+        db.add(Change(person_id=person.id, kind=kind, item_id=key, before=before, after=after,
+                      by=by))
+        db.flush()
+    return row
+
+
+def undo(db: Session, person: Person, change_id: int, by: str) -> None:
+    change = db.get(Change, change_id)
+    if change is None or change.person_id != person.id:
+        raise not_found()
+    row = _find(db, person, change.kind, change.item_id)
+    now = snapshot(change.kind, row) if row is not None else None
+    if change.undone or now != change.after:
+        # Something newer was changed since. That has to be undone first.
+        raise Problem(409, "undo_too_late")
+    write(db, person, change.kind, change.item_id,
+          None if change.before is None else _restore(change.before), by)
+    last = db.scalar(select(Change).where(Change.person_id == person.id)
+                     .order_by(Change.id.desc()).limit(1))
+    # An undone change and the one that undid it both leave the list.
+    change.undone = last.undone = True
+
+
+def profile(person: Person) -> Profile:
+    return Profile(person.birth_date, person.sex)
+
+
+def load(db: Session, person: Person) -> tuple[list[Result], list[Finding], dict]:
+    results = list(db.scalars(select(Result).where(Result.person_id == person.id)
+                              .order_by(Result.date, Result.created_at, Result.id)))
+    findings = list(db.scalars(select(Finding).where(Finding.person_id == person.id)
+                               .order_by(Finding.date.desc(), Finding.id)))
+    ranges = {one.marker_id: one for one in db.scalars(
+        select(PersonalRange).where(PersonalRange.person_id == person.id))}
+    return results, findings, ranges
+
+
+def assessment(db: Session, person: Person, knowledge: Knowledge,
+               today: date) -> tuple[Assessment, list[Result], list[Finding], dict]:
+    results, findings, ranges = load(db, person)
+    return (assess(knowledge, profile(person), results, findings, ranges, today),
+            results, findings, ranges)
+
+
+def clean(text: str) -> str:
+    return re.sub(r"[\x00-\x08\x0b-\x1f\x7f]", "", text).strip()

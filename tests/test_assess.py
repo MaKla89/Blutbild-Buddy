@@ -1,0 +1,293 @@
+"""Every rule: when it applies, when it does not, and when there is not enough data."""
+
+from datetime import date, timedelta
+from types import SimpleNamespace
+
+import pytest
+
+from blutbild_buddy import records
+from blutbild_buddy.assess import Profile, assess, judge, months_before
+from blutbild_buddy.knowledge import store
+from blutbild_buddy.knowledge.lookup import Knowledge
+from blutbild_buddy.knowledge.model import Review
+
+TODAY = date(2026, 12, 1)
+WOMAN = Profile(date(1974, 5, 6), "female")
+KNOWLEDGE = Knowledge(store.shipped())
+
+
+def result(marker, value, unit="", range_="", days=0, **more):
+    fields = records.read_result(KNOWLEDGE, marker, value, unit, range_)
+    one = SimpleNamespace(id=f"{marker}-{days}-{value}", date=TODAY - timedelta(days=days),
+                          used=True, name=marker, **fields)
+    one.__dict__.update(more)
+    return one
+
+
+def status(*args, profile=WOMAN, personal=None, **more):
+    one = judge(KNOWLEDGE, result(*args, **more), profile, personal)
+    return one.status + (f" ({one.reason})" if one.reason else "")
+
+
+def finding(follow_up="none", due=None, area="liver", id="f1"):
+    return SimpleNamespace(id=id, area=area, follow_up=follow_up, due=due, date=TODAY)
+
+
+def look(results=(), findings=(), knowledge=KNOWLEDGE, personal=None, profile=WOMAN):
+    return assess(knowledge, profile, results, findings, personal or {}, TODAY)
+
+
+def area(area_id, *args, **more):
+    found = next(one for one in look(*args, **more).areas if one.id == area_id)
+    return found.status, found.reason
+
+
+def risks(*args, **more):
+    return {one.key: one for one in look(*args, **more).risks}
+
+
+# One result
+
+@pytest.mark.parametrize(("args", "expected"), [
+    (("potassium", "4", "mmol/l", "3,5-5,1"), "within"),
+    (("potassium", "5,2", "mmol/l", "3,5-5,1"), "above"),
+    (("potassium", "3,4", "mmol/l", "3,5-5,1"), "below"),
+    # "<0.5" is never treated as 0.5.
+    (("crp", "<0,5", "mg/l", "<5"), "within"),
+    (("crp", "<0,5", "mg/l", "0,3-5"), "unknown (sign)"),
+    (("crp", "<0,5", "mg/l", "1-5"), "below"),
+    (("egfr_ckd_epi", ">90", "ml/min/1.73m²", ">60"), "within"),
+    (("crp", ">200", "mg/l", "<5"), "above"),
+    (("urine_protein", "negativ", "", "negativ"), "expected"),
+    (("urine_protein", "nicht nachweisbar", "", "negativ"), "expected"),
+    (("urine_protein", "Spur", "", "negativ"), "unexpected"),
+    (("urine_protein", "Spur", "", "negativ / Spur"), "expected"),
+    (("urine_protein", "nicht bestimmbar", "", "negativ"), "unknown (undetermined)"),
+    # "Positive" is never bad by itself.
+    (("hbs_antibodies", "positiv", "", "positiv"), "unknown (not_judged)"),
+    (("ana", "1:320", "", "<1:80"), "unexpected"),
+    (("ana", "1:40", "", "<1:80"), "expected"),
+    (("ana", "1:80", "", "<1:80"), "unexpected"),
+    (("ana", "1:80", "", "bis 1:80"), "expected"),
+    (("ana", "1:320", "", ""), "unknown (no_range)"),
+    (("crp", "s. Kommentar", "mg/l", "<5"), "unknown (not_readable)"),
+    (("psa", "9", "µg/l", "<4"), "unknown (not_judged)"),
+    (("lipoprotein_a", "30", "mg/dl", ""), "above"),
+])
+def test_status_of_a_result(args, expected):
+    assert status(*args) == expected
+
+
+def test_which_range_counts():
+    def source(personal=None, **more):
+        one = judge(KNOWLEDGE, result("hemoglobin", "12,5", "g/dl", **more), WOMAN, personal)
+        return one.used.source, one.status
+
+    personal = SimpleNamespace(low=130, high=160, unit="g/l", expected=None, highest_titer=None)
+    assert source(personal, range_="12-16") == ("personal", "below")
+    assert source(range_="13-16") == ("printed", "below")
+    assert source() == ("default", "within")
+    own = Knowledge(store.shipped(), frozenset({"hemoglobin"}))
+    one = judge(own, result("hemoglobin", "12,5", "g/dl"), WOMAN)
+    assert one.used.source == "local"
+
+
+def test_no_default_range_without_age_and_sex():
+    assert status("hemoglobin", "12,5", "g/dl", profile=Profile()) == "unknown (profile)"
+    assert status("hemoglobin", "12,5", "g/dl", profile=Profile(date(1974, 5, 6))) == (
+        "unknown (profile)")
+    child = Profile(date(2020, 1, 1), "female")
+    assert status("hemoglobin", "12,5", "g/dl", profile=child) == "unknown (no_range)"
+    assert status("hemoglobin", "12,5", "Bananen") == "unknown (unit)"
+
+
+def test_checked_limits():
+    def of(*args, profile=WOMAN, knowledge=KNOWLEDGE):
+        one = judge(knowledge, result(*args), profile)
+        return one.notable, one.act_soon, one.urgency_known
+
+    assert of("potassium", "5,3", "mmol/l", "3,5-5,1") == (False, False, True)
+    assert of("potassium", "5,6", "mmol/l", "3,5-5,1") == (True, False, True)
+    assert of("potassium", "6,1", "mmol/l", "3,5-5,1") == (True, True, True)
+    assert of("potassium", "6,1", "mEq/l", "") == (True, True, True)
+    # Even if the report says that it is fine, and if no range fits.
+    assert of("potassium", "6,1", "mmol/l", "3,5-7") == (True, True, True)
+    assert of("potassium", "6,1", "mmol/l", "", profile=Profile()) == (True, True, True)
+    # The limits were made for adults.
+    child = Profile(date(2020, 1, 1), "female")
+    assert of("potassium", "6,1", "mmol/l", "3,5-5,1", profile=child) == (False, False, False)
+    # ESR has no limit: 30% beyond the range counts, and urgency is unknown.
+    assert of("esr", "22", "mm/h", "<20") == (False, False, False)
+    assert of("esr", "27", "mm/h", "<20") == (True, False, False)
+
+
+def test_unchecked_ranges_and_limits_never_alarm():
+    marker = KNOWLEDGE.markers["potassium"]
+    plain = marker.model_copy(update={
+        "ranges": [one.model_copy(update={"review": Review()}) for one in marker.ranges],
+        "limits": [one.model_copy(update={"review": Review()}) for one in marker.limits]})
+    package = store.with_entry(store.shipped(), "markers", plain)
+    one = judge(Knowledge(package), result("potassium", "9", "mmol/l"), WOMAN)
+    assert (one.status, one.notable, one.act_soon) == ("above", False, False)
+    assert not one.used.checked
+
+
+# Areas
+
+LIVER = [result("alt", "20", "U/l"), result("ggt", "20", "U/l")]
+
+
+def test_area_unremarkable():
+    assert area("liver", LIVER) == ("fine", "fine")
+    assert area("liver", LIVER[:1]) == ("no_data", "core_missing")
+    assert area("liver") == ("no_data", "nothing")
+    # Green never because something is unclear or not used.
+    unclear = [LIVER[0], result("ggt", "s. Kommentar", "U/l")]
+    assert area("liver", unclear) == ("no_data", "core_unclear")
+    unused = [LIVER[0], result("ggt", "20", "U/l", used=False)]
+    assert area("liver", unused) == ("no_data", "core_missing")
+
+
+def test_area_without_core_markers_is_never_green():
+    assert area("heart", [result("ck", "100", "U/l")]) == ("no_data", "no_core")
+
+
+def test_area_notable():
+    high = [LIVER[0], result("ggt", "200", "U/l")]
+    assert area("liver", high) == ("notable", "notable")
+    assert area("liver", high, [finding("needed")])[0] == "notable"
+    found = next(one for one in look(high, [finding("needed")]).areas if one.id == "liver")
+    assert found.findings == ["f1"] and found.markers == ["ggt"]
+
+
+def test_area_open_finding():
+    assert area("liver", LIVER, [finding("needed")]) == ("finding", "finding")
+    assert area("liver", LIVER, [finding("planned")]) == ("fine", "fine")
+    assert area("liver", [], [finding("needed")]) == ("finding", "finding")
+
+
+def test_area_worth_watching():
+    assert area("liver", [LIVER[0], result("ggt", "40", "U/l")]) == ("watch", "outside")
+    assert area("urine", [result("urine_nitrite", "positiv")]) == ("watch", "outside")
+    rising = [LIVER[0]] + [result("ggt", value, "U/l", days=days)
+                           for value, days in (("30", 200), ("33", 100), ("36", 0))]
+    assert area("liver", rising) == ("watch", "trend")
+
+
+def test_area_outdated():
+    assert area("liver", [LIVER[0], result("ggt", "20", "U/l", days=400)]) == (
+        "outdated", "outdated")
+    assert area("liver", [result("ggt", "200", "U/l", days=400)]) == ("outdated", "outdated")
+    assert area("heart", [result("ck", "100", "U/l", days=400)]) == ("outdated", "outdated")
+
+
+def test_area_nothing_open():
+    assert area("liver", [], [finding("none")]) == ("nothing_open", "nothing_open")
+
+
+def test_a_later_normal_result_ends_the_alarm():
+    line = [LIVER[0], result("ggt", "200", "U/l", days=100), result("ggt", "20", "U/l")]
+    assert area("liver", line) == ("fine", "fine")
+    # On the same day the worse one counts.
+    line = [LIVER[0], result("ggt", "200", "U/l"), result("ggt", "20", "U/l")]
+    assert area("liver", line) == ("notable", "notable")
+
+
+def test_low_does_not_matter_where_only_high_means_something():
+    assert area("liver", [LIVER[0], result("ggt", "3", "U/l", "10-40")])[0] != "watch"
+    assert risks([result("ggt", "3", "U/l", "10-40")]) == {}
+
+
+# Risks
+
+def test_risk_outside_range():
+    one = risks([result("ggt", "40", "U/l")])["outside:ggt"]
+    assert (one.urgency, one.reason, one.urgency_known) == ("watch", "once", False)
+    two = [result("ggt", "41", "U/l", days=100), result("ggt", "40", "U/l")]
+    assert risks(two)["outside:ggt"].urgency == "discuss"
+    assert risks([result("ggt", "80", "U/l")])["outside:ggt"].reason == "notable"
+    assert risks([result("potassium", "6,5", "mmol/l")])["outside:potassium"].urgency == "act"
+    assert risks([result("potassium", "4", "mmol/l")]) == {}
+    assert risks([result("potassium", "s. Kommentar", "mmol/l")]) == {}
+
+
+def trend(*values, marker="ggt", unit="U/l"):
+    return [result(marker, value, unit, days=100 * (len(values) - number))
+            for number, value in enumerate(values)]
+
+
+def test_risk_trend():
+    assert risks(trend("30", "33", "36"))["trend:ggt"].reason == "above"
+    assert risks(trend("36", "33", "36")) == {}  # not in a row
+    assert risks(trend("10", "15", "20")) == {}  # far away from the limit
+    assert risks(trend("33", "36")) == {}  # not enough data
+    assert risks(trend("30", "<33", "36")) == {}  # "<" is no value for a trend
+    # In a narrow range such as sodium, a normal value is not "near the limit".
+    assert risks(trend("139", "140", "141", marker="sodium", unit="mmol/l")) == {}
+    assert risks(trend("142", "143", "144", marker="sodium", unit="mmol/l"))
+
+
+def test_risk_clear_change():
+    def of(*values):
+        return risks(trend(*values, marker="creatinine", unit="mg/dl"))
+
+    assert of("0,6", "0,8")["change:creatinine"].reason == "rise"
+    assert of("0,7", "0,8") == {}
+    assert of("0,8") == {}
+    assert "change:creatinine" not in of("1,5", "0,8")  # normal again
+    # There is no checked number for GGT.
+    assert "change:ggt" not in risks(trend("5", "30"))
+
+
+def test_risk_pattern():
+    pair = [result("ferritin", "5", "µg/l"), result("hemoglobin", "11,5", "g/dl")]
+    found = risks(pair)
+    # The single results are part of the pattern and not listed again.
+    assert set(found) == {"pattern:ferritin_and_hemoglobin_low"}
+    assert found["pattern:ferritin_and_hemoglobin_low"].urgency == "discuss"
+    assert set(risks(pair[:1])) == {"outside:ferritin"}
+    normal = [pair[0], result("hemoglobin", "13", "g/dl")]
+    assert set(risks(normal)) == {"outside:ferritin"}
+    apart = [pair[0], result("hemoglobin", "11,5", "g/dl", days=200)]
+    assert "pattern:ferritin_and_hemoglobin_low" not in risks(apart)
+
+
+def test_unchecked_patterns_are_not_used():
+    pair = [result("crp", "9", "mg/l"), result("esr", "50", "mm/h")]
+    assert set(risks(pair)) == {"outside:crp", "outside:esr"}
+
+
+def test_risk_missing_check():
+    old = [result("ggt", "20", "U/l", days=400), result("alt", "20", "U/l", days=500)]
+    found = risks(old)
+    assert set(found) == {"missing:liver"}  # one entry for the area, not one per marker
+    assert found["missing:liver"].markers == ["alt", "ggt"]
+    assert risks(LIVER) == {} and risks() == {}
+
+
+@pytest.mark.parametrize(("follow_up", "due", "expected"), [
+    ("needed", None, ("discuss", "needed")),
+    ("needed", TODAY + timedelta(days=200), ("discuss", "needed")),
+    ("needed", TODAY + timedelta(days=60), ("act", "due")),
+    ("needed", TODAY - timedelta(days=1), ("act", "overdue")),
+    ("planned", TODAY - timedelta(days=1), ("act", "overdue")),
+    ("planned", TODAY + timedelta(days=60), None),
+    ("none", None, None),
+])
+def test_risk_written_finding(follow_up, due, expected):
+    found = risks([], [finding(follow_up, due)])
+    assert (found and (found["finding:f1"].urgency, found["finding:f1"].reason) or None) == expected
+
+
+def test_risks_are_sorted_by_urgency():
+    found = look([result("potassium", "6,5", "mmol/l"), result("ggt", "40", "U/l"),
+                  result("crp", "9", "mg/l")], [finding("needed")]).risks
+    assert [one.urgency for one in found] == sorted(
+        (one.urgency for one in found), key=["act", "discuss", "watch"].index)
+    assert len(found) == 4
+
+
+def test_months():
+    assert months_before(date(2026, 3, 31), 1) == date(2026, 2, 28)
+    assert months_before(date(2026, 1, 15), 12) == date(2025, 1, 15)
+    assert months_before(date(2026, 12, 31), 3) == date(2026, 9, 30)

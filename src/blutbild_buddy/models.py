@@ -9,6 +9,7 @@ from sqlalchemy import (
     ForeignKey,
     Index,
     String,
+    Text,
     TypeDecorator,
     UniqueConstraint,
     types,
@@ -39,7 +40,8 @@ class UtcDateTime(TypeDecorator):
 
 
 class Base(DeclarativeBase):
-    type_annotation_map = {datetime: UtcDateTime, dict: JSON(none_as_null=True)}
+    type_annotation_map = {datetime: UtcDateTime, dict: JSON(none_as_null=True),
+                           list: JSON(none_as_null=True)}
 
 
 class Account(Base):
@@ -179,3 +181,251 @@ class KnowledgeChange(Base):
     base: Mapped[dict | None]
     changed_at: Mapped[datetime] = mapped_column(default=now)
     changed_by: Mapped[str] = mapped_column(String(60))
+
+
+def _person_id(**options):
+    return mapped_column(ForeignKey("people.id", ondelete="CASCADE"), **options)
+
+
+class Report(Base):
+    """An uploaded file. Its values count only after the review."""
+
+    __tablename__ = "reports"
+    __table_args__ = (UniqueConstraint("person_id", "sha256", name="uq_reports_file"),)
+
+    id: Mapped[str] = mapped_column(String(16), primary_key=True, default=new_id)
+    person_id: Mapped[str] = _person_id()
+    file_name: Mapped[str] = mapped_column(String(200))
+    kind: Mapped[str] = mapped_column(String(4))  # pdf, jpg, png, webp
+    size: Mapped[int]
+    sha256: Mapped[str] = mapped_column(String(64))
+    pages: Mapped[int | None]
+    state: Mapped[str] = mapped_column(String(10), default="waiting")
+    # waiting, reading, review, done, failed
+    error: Mapped[str | None] = mapped_column(String(40))
+    date: Mapped[date | None]  # of the sample, or else of the report
+    date_source: Mapped[str] = mapped_column(String(6), default="sample")  # sample, report
+    lab: Mapped[str] = mapped_column(String(120), default="")
+    # What the model read about the report as a whole, and questions about it.
+    printed: Mapped[dict | None]
+    reading: Mapped[int] = mapped_column(default=0)  # counts how often it was read
+    created_at: Mapped[datetime] = mapped_column(default=now)
+    created_by: Mapped[str] = mapped_column(String(60))
+    imported_at: Mapped[datetime | None]
+    imported_by: Mapped[str | None] = mapped_column(String(60))
+
+
+class Entry(Base):
+    """One line of a report, as read, with questions and the decision."""
+
+    __tablename__ = "entries"
+    __table_args__ = (Index("ix_entries_report_id", "report_id"),)
+
+    id: Mapped[str] = mapped_column(String(16), primary_key=True, default=new_id)
+    report_id: Mapped[str] = mapped_column(ForeignKey("reports.id", ondelete="CASCADE"))
+    reading: Mapped[int]
+    page: Mapped[int]
+    position: Mapped[int]
+    kind: Mapped[str] = mapped_column(String(7))  # value, finding
+    printed: Mapped[dict]  # exactly as on the page, never changed
+    content: Mapped[dict]  # what it will be saved as
+    questions: Mapped[list]
+    decision: Mapped[str | None] = mapped_column(String(4))  # use, skip
+    edited: Mapped[bool] = mapped_column(default=False)
+    # The result or finding that was made of it.
+    item_id: Mapped[str | None] = mapped_column(String(16))
+
+
+class Result(Base):
+    """One value of one marker on one day."""
+
+    __tablename__ = "results"
+    __table_args__ = (Index("ix_results_person_id", "person_id", "marker_id", "date"),
+                      Index("ix_results_report_id", "report_id"))
+
+    id: Mapped[str] = mapped_column(String(16), primary_key=True, default=new_id)
+    person_id: Mapped[str] = _person_id()
+    report_id: Mapped[str | None] = mapped_column(ForeignKey("reports.id", ondelete="CASCADE"))
+    page: Mapped[int | None]
+    # None: the knowledge package has no such marker.
+    marker_id: Mapped[str | None] = mapped_column(String(60))
+    name: Mapped[str] = mapped_column(String(100))
+    date: Mapped[date]
+    date_source: Mapped[str] = mapped_column(String(6), default="sample")
+    kind: Mapped[str] = mapped_column(String(6))  # number, words, titer, none
+    sign: Mapped[str | None] = mapped_column(String(1))
+    value: Mapped[float | None]
+    word: Mapped[str | None] = mapped_column(String(60))
+    titer: Mapped[int | None]
+    unit: Mapped[str | None] = mapped_column(String(40))
+    # The range that was printed beside it, in the same unit.
+    low: Mapped[float | None]
+    high: Mapped[float | None]
+    expected: Mapped[list | None]
+    highest_titer: Mapped[int | None]
+    printed: Mapped[dict]  # value, unit, range and name as they were read or typed in
+    note: Mapped[str] = mapped_column(String(500), default="")
+    used: Mapped[bool] = mapped_column(default=True)
+    corrected: Mapped[bool] = mapped_column(default=False)
+    created_at: Mapped[datetime] = mapped_column(default=now)
+
+
+class Finding(Base):
+    """Something that a doctor wrote."""
+
+    __tablename__ = "findings"
+    __table_args__ = (
+        Index("ix_findings_person_id", "person_id"),
+        CheckConstraint("follow_up IN ('needed', 'planned', 'none')", name="ck_findings_follow_up"),
+    )
+
+    id: Mapped[str] = mapped_column(String(16), primary_key=True, default=new_id)
+    person_id: Mapped[str] = _person_id()
+    report_id: Mapped[str | None] = mapped_column(ForeignKey("reports.id", ondelete="CASCADE"))
+    page: Mapped[int | None]
+    date: Mapped[date]
+    title: Mapped[str] = mapped_column(String(200))
+    quote: Mapped[str] = mapped_column(String(2000), default="")
+    area: Mapped[str] = mapped_column(String(60))
+    follow_up: Mapped[str] = mapped_column(String(7), default="none")
+    due: Mapped[date | None]
+    note: Mapped[str] = mapped_column(String(500), default="")
+    created_at: Mapped[datetime] = mapped_column(default=now)
+
+
+class Change(Base):
+    """What was changed by hand, so that it can be undone."""
+
+    __tablename__ = "changes"
+    __table_args__ = (Index("ix_changes_person_id", "person_id", "id"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    person_id: Mapped[str] = _person_id()
+    kind: Mapped[str] = mapped_column(String(7))  # result, finding, range
+    item_id: Mapped[str] = mapped_column(String(60))
+    before: Mapped[dict | None]  # None: it was added
+    after: Mapped[dict | None]  # None: it was deleted
+    at: Mapped[datetime] = mapped_column(default=now)
+    by: Mapped[str] = mapped_column(String(60))
+    undone: Mapped[bool] = mapped_column(default=False)
+
+
+class PersonalRange(Base):
+    """A range that a doctor set for this one person."""
+
+    __tablename__ = "personal_ranges"
+
+    person_id: Mapped[str] = _person_id(primary_key=True)
+    marker_id: Mapped[str] = mapped_column(String(60), primary_key=True)
+    low: Mapped[float | None]
+    high: Mapped[float | None]
+    unit: Mapped[str | None] = mapped_column(String(40))
+    expected: Mapped[list | None]
+    highest_titer: Mapped[int | None]
+    printed: Mapped[str] = mapped_column(String(100))
+    note: Mapped[str] = mapped_column(String(500), default="")
+
+
+class RiskMark(Base):
+    """A risk that was discussed with a doctor."""
+
+    __tablename__ = "risk_marks"
+
+    person_id: Mapped[str] = _person_id(primary_key=True)
+    key: Mapped[str] = mapped_column(String(80), primary_key=True)
+    date: Mapped[date]
+    note: Mapped[str] = mapped_column(String(500), default="")
+    by: Mapped[str] = mapped_column(String(60))
+
+
+class Dismissal(Base):
+    """A suggestion of the data check that somebody declined."""
+
+    __tablename__ = "dismissals"
+
+    person_id: Mapped[str] = _person_id(primary_key=True)
+    key: Mapped[str] = mapped_column(String(120), primary_key=True)
+    at: Mapped[datetime] = mapped_column(default=now)
+
+
+class Task(Base):
+    """Long work for the background worker."""
+
+    __tablename__ = "tasks"
+    __table_args__ = (Index("ix_tasks_state", "state"),)
+
+    id: Mapped[str] = mapped_column(String(16), primary_key=True, default=new_id)
+    kind: Mapped[str] = mapped_column(String(12))
+    account_id: Mapped[str] = mapped_column(ForeignKey("accounts.id", ondelete="CASCADE"))
+    person_id: Mapped[str | None] = _person_id()
+    report_id: Mapped[str | None] = mapped_column(ForeignKey("reports.id", ondelete="CASCADE"))
+    payload: Mapped[dict]
+    state: Mapped[str] = mapped_column(String(8), default="waiting")
+    # waiting, running, no_model, done, failed, stopped
+    priority: Mapped[int] = mapped_column(default=5)  # smaller comes first
+    done: Mapped[int] = mapped_column(default=0)
+    total: Mapped[int | None]
+    attempts: Mapped[int] = mapped_column(default=0)
+    error: Mapped[str | None] = mapped_column(String(40))
+    outcome: Mapped[dict | None]
+    stop: Mapped[bool] = mapped_column(default=False)
+    next_try_at: Mapped[datetime | None]
+    created_at: Mapped[datetime] = mapped_column(default=now)
+    started_at: Mapped[datetime | None]
+    finished_at: Mapped[datetime | None]
+
+
+class Setting(Base):
+    """Settings of the whole server, such as the language model."""
+
+    __tablename__ = "settings"
+
+    key: Mapped[str] = mapped_column(String(40), primary_key=True)
+    value: Mapped[dict]
+
+
+class WrittenText(Base):
+    """A text by the language model. Without a person it is shared by everyone."""
+
+    __tablename__ = "texts"
+    __table_args__ = (Index("ix_texts_lookup", "person_id", "kind", "key", "language"),)
+
+    id: Mapped[str] = mapped_column(String(16), primary_key=True, default=new_id)
+    person_id: Mapped[str | None] = _person_id()
+    kind: Mapped[str] = mapped_column(String(12))
+    # explanation, interpretation, area, overall, risk
+    key: Mapped[str] = mapped_column(String(80))
+    language: Mapped[str] = mapped_column(String(2))
+    content: Mapped[dict]
+    # A checksum of everything the model was given. Another one now: outdated.
+    basis: Mapped[str] = mapped_column(String(64))
+    model: Mapped[str] = mapped_column(String(120))
+    created_at: Mapped[datetime] = mapped_column(default=now)
+
+
+class Conversation(Base):
+    """Belongs to the account that wrote it. Nobody else can read it."""
+
+    __tablename__ = "conversations"
+    __table_args__ = (Index("ix_conversations_account_id", "account_id", "person_id"),)
+
+    id: Mapped[str] = mapped_column(String(16), primary_key=True, default=new_id)
+    account_id: Mapped[str] = mapped_column(ForeignKey("accounts.id", ondelete="CASCADE"))
+    person_id: Mapped[str] = _person_id()
+    title: Mapped[str] = mapped_column(String(120))
+    areas: Mapped[list]  # empty: all results
+    created_at: Mapped[datetime] = mapped_column(default=now)
+    updated_at: Mapped[datetime] = mapped_column(default=now)
+
+
+class Message(Base):
+    __tablename__ = "messages"
+    __table_args__ = (Index("ix_messages_conversation_id", "conversation_id"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    conversation_id: Mapped[str] = mapped_column(ForeignKey("conversations.id", ondelete="CASCADE"))
+    role: Mapped[str] = mapped_column(String(9))  # user, assistant
+    text: Mapped[str] = mapped_column(Text, default="")
+    sources: Mapped[list | None]  # results behind the answer
+    task_id: Mapped[str | None] = mapped_column(String(16))
+    created_at: Mapped[datetime] = mapped_column(default=now)

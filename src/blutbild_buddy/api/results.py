@@ -1,0 +1,301 @@
+"""Results, findings and personal ranges of one person."""
+
+from datetime import date
+from typing import Annotated, Literal
+
+from fastapi import APIRouter, Request, Response
+from pydantic import AfterValidator, BaseModel, Field, StringConstraints
+from sqlalchemy import select
+
+from blutbild_buddy import records
+from blutbild_buddy.access import Db, Editor, Viewer
+from blutbild_buddy.assess import Judged
+from blutbild_buddy.models import Change, Report, Result
+from blutbild_buddy.problems import Problem
+
+router = APIRouter(prefix="/api/people/{person_id}")
+
+Short = Annotated[str, StringConstraints(strip_whitespace=True, max_length=200),
+                  AfterValidator(records.clean)]
+Note = Annotated[str, StringConstraints(strip_whitespace=True, max_length=500),
+                 AfterValidator(records.clean)]
+CHANGES_SHOWN = 100
+
+
+def past(value: date) -> date:
+    if not date(1900, 1, 1) <= value <= date.today():
+        raise ValueError("not a possible day for a result")
+    return value
+
+
+Day = Annotated[date, AfterValidator(past)]
+
+
+def judged_out(one: Judged) -> dict:
+    used = one.used
+    return {
+        "status": one.status, "reason": one.reason, "notable": one.notable,
+        "act_soon": one.act_soon,
+        "range": {"source": used.source, "low": used.low, "high": used.high, "unit": used.unit,
+                  "words": used.words, "titer": used.titer, "checked": used.checked}
+        if used else None,
+    }
+
+
+def result_out(one: Result, judged: Judged) -> dict:
+    return {
+        "id": one.id, "marker_id": one.marker_id, "name": one.name, "date": one.date,
+        "date_source": one.date_source, "kind": one.kind, "sign": one.sign, "value": one.value,
+        "word": one.word, "titer": one.titer, "unit": one.unit, "text": one.printed["value"],
+        "used": one.used, "corrected": one.corrected, "report_id": one.report_id,
+    } | judged_out(judged)
+
+
+def finding_out(one) -> dict:
+    return {"id": one.id, "date": one.date, "title": one.title, "quote": one.quote,
+            "area": one.area, "follow_up": one.follow_up, "due": one.due, "note": one.note,
+            "report_id": one.report_id, "page": one.page}
+
+
+def range_out(one) -> dict:
+    return {"marker_id": one.marker_id, "printed": one.printed, "unit": one.unit,
+            "note": one.note}
+
+
+@router.get("/results")
+def list_results(access: Viewer, request: Request, db: Db):
+    knowledge = request.app.state.knowledge.knowledge(db)
+    found, results, findings, ranges = records.assessment(
+        db, access.person, knowledge, date.today())
+    series = _in_one_unit(knowledge, results)
+    return {
+        "results": [result_out(one, found.seen[one.id]) | series.get(one.id, {})
+                    for one in results],
+        "findings": [finding_out(one) for one in findings],
+        "ranges": [range_out(one) for one in ranges.values()],
+    }
+
+
+def _in_one_unit(knowledge, results) -> dict[str, dict]:
+    """Every number also in the unit of the newest one, for the chart."""
+    newest = {}
+    for one in results:
+        if one.used and one.kind == "number" and one.marker_id:
+            newest[one.marker_id] = one.unit
+    converted = {}
+    for one in results:
+        unit = newest.get(one.marker_id)
+        if one.kind != "number" or one.marker_id not in knowledge.markers or unit == one.unit:
+            continue
+        value = records.in_unit(knowledge, knowledge.markers[one.marker_id], one.value, one.unit,
+                                unit)
+        if value is not None:
+            converted[one.id] = {"same": {"value": value, "unit": unit}}
+    return converted
+
+
+class ResultIn(BaseModel):
+    marker_id: Annotated[str, Field(max_length=60)] | None = None
+    name: Annotated[Short, StringConstraints(max_length=100)] = ""
+    date: Day
+    date_source: Literal["sample", "report"] = "sample"
+    value: Annotated[Short, StringConstraints(min_length=1)]
+    unit: Annotated[Short, StringConstraints(max_length=40)] = ""
+    range: Short = ""
+    note: Note = ""
+
+
+def _fields(knowledge, body: ResultIn, printed_name: str | None = None) -> dict:
+    marker = knowledge.markers.get(body.marker_id) if body.marker_id else None
+    if body.marker_id and marker is None:
+        raise Problem(422, "invalid", fields=["marker_id"])
+    if marker is None and not body.name:
+        raise Problem(422, "invalid", fields=["name"])
+    fields = records.read_result(knowledge, body.marker_id, body.value, body.unit, body.range)
+    fields["name"] = body.name or marker.name.en
+    fields["printed"]["name"] = printed_name or fields["name"]
+    if fields["kind"] == "none":
+        raise Problem(422, "value_unreadable", fields=["value"])
+    if body.range and all(fields[name] is None for name in (
+            "low", "high", "expected", "highest_titer")):
+        raise Problem(422, "range_unreadable", fields=["range"])
+    if fields["kind"] == "number" and marker and marker.unit and not fields["unit"]:
+        raise Problem(422, "unit_missing", fields=["unit"])
+    return fields | {"date": body.date, "date_source": body.date_source, "note": body.note}
+
+
+@router.post("/results")
+def add_result(body: ResultIn, access: Editor, request: Request, db: Db):
+    knowledge = request.app.state.knowledge.knowledge(db)
+    row = records.write(db, access.person, "result", None, _fields(knowledge, body),
+                        access.me.account.name)
+    db.commit()
+    return {"id": row.id}
+
+
+@router.get("/results/{result_id}")
+def get_result(result_id: str, access: Viewer, request: Request, db: Db):
+    """With everything that the page for corrections needs."""
+    one = records.get(db, access.person, "result", result_id)
+    knowledge = request.app.state.knowledge.knowledge(db)
+    personal = records.load(db, access.person)[2].get(one.marker_id)
+    judged = records.judge(knowledge, one, records.profile(access.person), personal)
+    report = db.get(Report, one.report_id) if one.report_id else None
+    changes = db.scalars(select(Change).where(
+        Change.person_id == access.person.id, Change.kind == "result", Change.item_id == one.id,
+        Change.undone.is_(False)).order_by(Change.id.desc()))
+    return result_out(one, judged) | {
+        "printed": one.printed, "note": one.note, "page": one.page,
+        "first": next((change.before["printed"] for change in reversed(list(changes))
+                       if change.before), None),
+        "report": {"id": report.id, "file_name": report.file_name} if report else None,
+        "personal": range_out(personal) if personal else None,
+    }
+
+
+class ResultChange(ResultIn):
+    # What the page showed, so that a change by somebody else is not lost.
+    seen: dict | None = None
+
+
+@router.put("/results/{result_id}")
+def correct_result(result_id: str, body: ResultChange, access: Editor, request: Request, db: Db):
+    one = records.get(db, access.person, "result", result_id)
+    if body.seen is not None and body.seen != one.printed:
+        raise Problem(409, "changed_meanwhile")
+    knowledge = request.app.state.knowledge.knowledge(db)
+    fields = _fields(knowledge, body, one.printed.get("name"))
+    records.write(db, access.person, "result", one.id, fields | {"corrected": True},
+                  access.me.account.name)
+    db.commit()
+    return {"ok": True}
+
+
+class UsedIn(BaseModel):
+    used: bool
+
+
+@router.put("/results/{result_id}/used")
+def use_result(result_id: str, body: UsedIn, access: Editor, db: Db):
+    records.get(db, access.person, "result", result_id)
+    records.write(db, access.person, "result", result_id, {"used": body.used},
+                  access.me.account.name)
+    db.commit()
+    return {"ok": True}
+
+
+@router.delete("/results/{result_id}")
+def delete_result(result_id: str, access: Editor, db: Db):
+    """Only for what was typed in. A value from a report can only be left unused."""
+    if records.get(db, access.person, "result", result_id).report_id:
+        raise Problem(409, "from_report")
+    records.write(db, access.person, "result", result_id, None, access.me.account.name)
+    db.commit()
+    return {"ok": True}
+
+
+class RangeIn(BaseModel):
+    range: Annotated[Short, StringConstraints(min_length=1, max_length=100)]
+    unit: Annotated[Short, StringConstraints(max_length=40)] = ""
+    note: Note = ""
+
+
+@router.put("/ranges/{marker_id}")
+def set_range(marker_id: str, body: RangeIn, access: Editor, request: Request, db: Db):
+    knowledge = request.app.state.knowledge.knowledge(db)
+    marker = knowledge.markers.get(marker_id)
+    if marker is None:
+        raise Problem(422, "invalid", fields=["marker_id"])
+    found = records.reading.expected(body.range, knowledge, body.unit or None)
+    if found is None:
+        raise Problem(422, "range_unreadable", fields=["range"])
+    number = found.low is not None or found.high is not None
+    unit = records.reading.unit_of(body.unit or found.rest, knowledge, marker) if number else None
+    if number and marker.unit and unit is None:
+        raise Problem(422, "unit_missing", fields=["unit"])
+    records.write(db, access.person, "range", marker_id, {
+        "low": found.low, "high": found.high, "unit": unit, "expected": list(found.words) or None,
+        "highest_titer": found.titer, "printed": body.range, "note": body.note},
+        access.me.account.name)
+    db.commit()
+    return {"ok": True}
+
+
+@router.delete("/ranges/{marker_id}")
+def remove_range(marker_id: str, access: Editor, db: Db):
+    records.write(db, access.person, "range", marker_id, None, access.me.account.name)
+    db.commit()
+    return {"ok": True}
+
+
+class FindingIn(BaseModel):
+    date: Day
+    title: Annotated[Short, StringConstraints(min_length=1)]
+    quote: Annotated[str, StringConstraints(strip_whitespace=True, max_length=2000),
+                     AfterValidator(records.clean)] = ""
+    area: Annotated[str, Field(max_length=60)]
+    follow_up: Literal["needed", "planned", "none"] = "none"
+    due: date | None = None
+    note: Note = ""
+
+
+def finding_fields(knowledge, body: FindingIn) -> dict:
+    if body.area not in knowledge.areas:
+        raise Problem(422, "invalid", fields=["area"])
+    if body.due and not body.date <= body.due <= date(body.date.year + 30, 12, 31):
+        raise Problem(422, "invalid", fields=["due"])
+    return body.model_dump() | {"due": body.due if body.follow_up != "none" else None}
+
+
+@router.post("/findings")
+def add_finding(body: FindingIn, access: Editor, request: Request, db: Db):
+    fields = finding_fields(request.app.state.knowledge.knowledge(db), body)
+    row = records.write(db, access.person, "finding", None, fields, access.me.account.name)
+    db.commit()
+    return {"id": row.id}
+
+
+@router.put("/findings/{finding_id}")
+def change_finding(finding_id: str, body: FindingIn, access: Editor, request: Request, db: Db):
+    records.get(db, access.person, "finding", finding_id)
+    fields = finding_fields(request.app.state.knowledge.knowledge(db), body)
+    records.write(db, access.person, "finding", finding_id, fields, access.me.account.name)
+    db.commit()
+    return {"ok": True}
+
+
+@router.delete("/findings/{finding_id}")
+def delete_finding(finding_id: str, access: Editor, db: Db):
+    records.write(db, access.person, "finding", finding_id, None, access.me.account.name)
+    db.commit()
+    return {"ok": True}
+
+
+@router.get("/changes")
+def list_changes(access: Viewer, db: Db):
+    rows = db.scalars(select(Change).where(
+        Change.person_id == access.person.id, Change.undone.is_(False))
+        .order_by(Change.id.desc()).limit(CHANGES_SHOWN))
+    return [{"id": one.id, "kind": one.kind, "item_id": one.item_id, "at": one.at, "by": one.by,
+             "before": one.before, "after": one.after} for one in rows]
+
+
+@router.post("/changes/{change_id}/undo")
+def undo_change(change_id: int, access: Editor, db: Db):
+    records.undo(db, access.person, change_id, access.me.account.name)
+    db.commit()
+    return {"ok": True}
+
+
+@router.get("/results.xlsx")
+def export(access: Viewer, request: Request, db: Db, language: Literal["de", "en"] = "en"):
+    from blutbild_buddy import excel
+
+    knowledge = request.app.state.knowledge.knowledge(db)
+    found, results, findings, _ranges = records.assessment(
+        db, access.person, knowledge, date.today())
+    content = excel.workbook(knowledge, results, findings, found, language)
+    return Response(
+        content, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition":
+                 f'attachment; filename="blutbild-{date.today().isoformat()}.xlsx"'})

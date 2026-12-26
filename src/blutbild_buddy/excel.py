@@ -1,0 +1,100 @@
+"""All results of one person as an Excel file."""
+
+import io
+
+from openpyxl import Workbook
+from openpyxl.cell import WriteOnlyCell
+from openpyxl.styles import Font
+
+HEAD = {
+    "en": (("Results", ("Date", "Marker", "Printed as", "Area", "Result", "Unit", "Range",
+                        "Range from", "Status", "Used", "Corrected", "Note")),
+           ("Findings", ("Date", "Finding", "Quote", "Area", "Follow-up", "Due", "Note"))),
+    "de": (("Ergebnisse", ("Datum", "Marker", "Gedruckt als", "Bereich", "Ergebnis", "Einheit",
+                           "Referenzbereich", "Bereich aus", "Status", "Verwendet", "Korrigiert",
+                           "Notiz")),
+           ("Befunde", ("Datum", "Befund", "Zitat", "Bereich", "Kontrolle", "Fällig", "Notiz"))),
+}
+WORDS = {
+    "en": {"within": "within range", "above": "above range", "below": "below range",
+           "expected": "as expected", "unexpected": "not as expected", "unknown": "not assessed",
+           "personal": "set for this person", "printed": "report", "local": "this server",
+           "default": "knowledge package", "needed": "needed", "planned": "planned", "none": "none",
+           True: "yes", False: "no"},
+    "de": {"within": "im Bereich", "above": "über dem Bereich", "below": "unter dem Bereich",
+           "expected": "wie erwartet", "unexpected": "nicht wie erwartet",
+           "unknown": "nicht beurteilt", "personal": "persönlich festgelegt", "printed": "Bericht",
+           "local": "dieser Server", "default": "Wissenspaket", "needed": "nötig",
+           "planned": "geplant", "none": "keine", True: "ja", False: "nein"},
+}
+
+
+def _text(value) -> object:
+    """A text that starts like a formula must not become one."""
+    return "'" + value if isinstance(value, str) and value[:1] in "=+-@\t" else value
+
+
+def range_text(used, knowledge, language: str) -> str:
+    if used is None:
+        return ""
+    if used.words:
+        return " / ".join(getattr(knowledge.words[one].name, language) if one in knowledge.words
+                          else one for one in used.words)
+    if used.titer:
+        return f"≤ 1:{used.titer}"
+    low, high = (None if one is None else f"{one:.4g}" for one in (used.low, used.high))
+    if low is None:
+        return f"≤ {high}"
+    return f"≥ {low}" if high is None else f"{low} – {high}"
+
+
+def result_value(one, knowledge, language: str):
+    if one.kind == "number":
+        return f"{one.sign} {one.value:g}" if one.sign else one.value
+    if one.kind == "titer":
+        return f"{one.sign or ''}1:{one.titer}"
+    if one.word in knowledge.words:
+        return getattr(knowledge.words[one.word].name, language)
+    return one.printed["value"]
+
+
+def workbook(knowledge, results, findings, assessment, language: str) -> bytes:
+    words = WORDS[language]
+    book = Workbook(write_only=True)
+
+    def sheet(index: int, widths: tuple[int, ...]):
+        title, columns = HEAD[language][index]
+        page = book.create_sheet(title)
+        page.freeze_panes = "A2"
+        for number, width in enumerate(widths):
+            page.column_dimensions["ABCDEFGHIJKL"[number]].width = width
+        cells = []
+        for column in columns:
+            cell = WriteOnlyCell(page, column)
+            cell.font = Font(bold=True)
+            cells.append(cell)
+        page.append(cells)
+        return page
+
+    def area(area_id: str) -> str:
+        found = knowledge.areas.get(area_id)
+        return getattr(found.name, language) if found else ""
+
+    page = sheet(0, (12, 30, 26, 24, 14, 16, 18, 20, 20, 11, 11, 30))
+    for one in results:
+        judged, marker = assessment.seen[one.id], knowledge.markers.get(one.marker_id)
+        page.append([_text(cell) if not isinstance(cell, (int, float)) else cell for cell in (
+            one.date, getattr(marker.name, language) if marker else one.name,
+            one.printed.get("name", ""), area(marker.area if marker else "other"),
+            result_value(one, knowledge, language), one.unit or "",
+            range_text(judged.used, knowledge, language),
+            words[judged.used.source] if judged.used else "", words[judged.status],
+            words[one.used], words[one.corrected], one.note)])
+    page = sheet(1, (12, 40, 60, 24, 12, 12, 30))
+    for one in findings:
+        page.append([_text(cell) for cell in (
+            one.date, one.title, one.quote, area(one.area), words[one.follow_up], one.due,
+            one.note)])
+    stream = io.BytesIO()
+    book.save(stream)
+    return stream.getvalue()

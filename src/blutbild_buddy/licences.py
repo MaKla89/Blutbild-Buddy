@@ -16,6 +16,8 @@ _LONG_NAMES = {
     "BSD License": "BSD",
     "ISC License (ISCL)": "ISC",
     "Python Software Foundation License": "PSF-2.0",
+    # pypdfium2. The parts inside were read by hand: BSD, MIT, Apache, zlib and the like.
+    "BSD-3-Clause, Apache-2.0, dependency licenses": "BSD-3-Clause AND Apache-2.0",
 }
 
 
@@ -36,7 +38,8 @@ def _licence_of(info) -> str:
              if entry.startswith("License :: OSI Approved ::")]
     if named:
         return " AND ".join(sorted({_LONG_NAMES.get(name, name) for name in named}))
-    return (info.get("License") or "unknown").splitlines()[0]
+    line = (info.get("License") or "unknown").splitlines()[0]
+    return _LONG_NAMES.get(line, line)
 
 
 def _needed(name: str, seen: dict) -> None:
