@@ -1,0 +1,58 @@
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[project]
+name = "blutbild-buddy"
+description = "Private, self-hosted overview of lab results and doctor's reports for a household"
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+requires-python = ">=3.12"
+dynamic = ["version"]
+dependencies = [
+    "alembic>=1.16",
+    "argon2-cffi>=25.1",
+    "fastapi>=0.120",
+    "pydantic>=2.11",
+    "sqlalchemy>=2.0.40",
+    "uvicorn>=0.34",
+]
+
+[project.scripts]
+blutbild-buddy = "blutbild_buddy.cli:main"
+
+[dependency-groups]
+dev = ["httpx>=0.28", "pytest>=8.3", "ruff>=0.11"]
+
+[tool.hatch.version]
+path = "src/blutbild_buddy/__init__.py"
+
+[tool.hatch.build]
+# The finished interface is built by `npm run build` and not kept in Git.
+artifacts = ["src/blutbild_buddy/web/**"]
+
+[tool.hatch.build.targets.wheel.hooks.custom]
+path = "hatch_build.py"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/blutbild_buddy"]
+
+[tool.hatch.build.targets.sdist]
+include = ["src", "web", "hatch_build.py", "README.md", "LICENSE"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+filterwarnings = ["error::sqlalchemy.exc.SAWarning"]
+
+[tool.ruff]
+line-length = 100
+extend-exclude = ["legacy"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "S", "SIM"]
+ignore = ["B008"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["S"]
+"hatch_build.py" = ["S"]

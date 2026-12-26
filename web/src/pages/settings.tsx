@@ -1,0 +1,95 @@
+import type { ReactNode } from 'react'
+import { Link, Navigate, NavLink, Route, Routes, useLocation } from 'react-router'
+import { useWords } from '../i18n'
+import { useSignedIn } from '../session'
+import { Notice, PageTitle } from '../ui'
+import { AboutPage } from './about'
+import { AccountPage } from './account'
+import { ActivityPage, UsersPage } from './admin'
+import { PeoplePage } from './people'
+
+/** Browsers also count this computer itself as safe, without HTTPS. */
+const encrypted = window.isSecureContext
+
+export function SettingsPages() {
+  const { t } = useWords()
+  const { me } = useSignedIn()
+  const { pathname } = useLocation()
+  const open = pathname.replace(/\/$/, '') !== '/settings'
+  return (
+    <div className="flex flex-wrap items-start gap-x-14 gap-y-7">
+      <nav aria-label={t.nav.settings} className={`min-w-0 flex-[1_1_220px] ${open ? 'max-lg:hidden' : ''}`}>
+        <p className="mb-4 px-3 text-xl font-semibold tracking-tight max-lg:sr-only">
+          {t.settings.title}
+        </p>
+        <Group title={t.settings.yours}>
+          <Item to="account">{t.settings.account}</Item>
+          <Item to="people">{t.settings.people}</Item>
+          <Item to="about">{t.settings.about}</Item>
+        </Group>
+        {me.is_admin && (
+          <Group title={t.settings.administration} note={t.settings.adminOnly}>
+            <Item to="users">{t.settings.users}</Item>
+            <Item to="activity">{t.settings.activity}</Item>
+          </Group>
+        )}
+      </nav>
+      <div className={`min-w-0 max-w-[860px] flex-[999_1_min(560px,100%)] ${open ? '' : 'max-lg:order-first'}`}>
+        {open && (
+          <Link to="/settings" className="mb-2 inline-flex min-h-11 items-center font-medium text-accent lg:hidden">
+            {t.common.back}
+          </Link>
+        )}
+        {me.is_admin && !encrypted && <Notice className="mb-5">{t.settings.noHttps}</Notice>}
+        <Routes>
+          <Route path="account" element={<AccountPage />} />
+          <Route path="people/:personId?" element={<PeoplePage />} />
+          <Route path="about" element={<AboutPage />} />
+          {me.is_admin && <Route path="users" element={<UsersPage />} />}
+          {me.is_admin && <Route path="activity" element={<ActivityPage />} />}
+          <Route index element={<Start />} />
+          <Route path="*" element={<Navigate replace to="/settings" />} />
+        </Routes>
+      </div>
+    </div>
+  )
+}
+
+/** On a phone the list of parts is a page of its own. A large screen opens the first part. */
+function Start() {
+  const { t } = useWords()
+  if (matchMedia('(min-width: 64rem)').matches) return <Navigate replace to="/settings/account" />
+  return <PageTitle>{t.settings.title}</PageTitle>
+}
+
+function Group(props: { title: string; note?: string; children: ReactNode }) {
+  return (
+    <div className="mb-5">
+      <h2 className="mb-1.5 px-3 text-[13px] font-medium text-quiet">{props.title}</h2>
+      {props.children}
+      {props.note && <p className="mt-2 px-3 text-[13px] text-quiet">{props.note}</p>}
+    </div>
+  )
+}
+
+function Item(props: { to: string; children: ReactNode }) {
+  return (
+    <NavLink
+      to={`/settings/${props.to}`}
+      className={({ isActive }) =>
+        `flex min-h-11 items-center rounded-md px-3 hover:bg-surface ${isActive ? 'bg-surface font-semibold' : ''}`
+      }
+    >
+      {props.children}
+    </NavLink>
+  )
+}
+
+export function SettingsTitle(props: { title: string; intro: string }) {
+  return (
+    <>
+      <PageTitle small>{props.title}</PageTitle>
+      <p className="mt-1.5 mb-5 max-w-[64ch] text-quiet">{props.intro}</p>
+    </>
+  )
+}

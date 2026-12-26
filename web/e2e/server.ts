@@ -1,0 +1,93 @@
+import { spawn } from 'node:child_process'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { createServer } from 'node:net'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { AxeBuilder } from '@axe-core/playwright'
+import { type Browser, type BrowserContextOptions, expect, type Page, test as base } from '@playwright/test'
+
+export const PASSWORD = 'invented password one'
+
+const freePort = () =>
+  new Promise<number>((done) => {
+    const probe = createServer().listen(0, '127.0.0.1', () => {
+      const { port } = probe.address() as { port: number }
+      probe.close(() => done(port))
+    })
+  })
+
+type Server = { url: string; code: string }
+
+export const test = base.extend<{ server: Server; open: (options?: BrowserContextOptions) => Promise<Page> }>({
+  server: async ({}, use) => {
+    const data = mkdtempSync(join(tmpdir(), 'blutbild-e2e-'))
+    const port = await freePort()
+    const process = spawn('../.venv/bin/blutbild-buddy', ['--data', data, 'serve', '--port', `${port}`])
+    let output = ''
+    process.stdout.on('data', (part) => (output += part))
+    process.stderr.on('data', (part) => (output += part))
+    const url = `http://127.0.0.1:${port}`
+    await expect
+      .poll(() => fetch(`${url}/api/health`).then((one) => one.ok, () => false), { timeout: 20_000 })
+      .toBe(true)
+    const code = output.match(/\b\w{4}-\w{4}-\w{4}\b/)?.[0] ?? ''
+    await use({ url, code })
+    process.kill()
+    rmSync(data, { recursive: true, force: true })
+  },
+  // Another browser of another person. Fails if the page reports an error.
+  open: async ({ browser, server }, use) => {
+    const problems: string[] = []
+    const pages: Page[] = []
+    await use(async (options = {}) => {
+      const page = await newPage(browser, server.url, options, problems)
+      pages.push(page)
+      return page
+    })
+    for (const page of pages) await page.context().close()
+    expect(problems).toEqual([])
+  },
+})
+
+async function newPage(
+  browser: Browser, url: string, options: BrowserContextOptions, problems: string[],
+) {
+  const context = await browser.newContext({ baseURL: url, ...options })
+  const page = await context.newPage()
+  page.on('pageerror', (error) => problems.push(String(error)))
+  page.on('console', (message) => {
+    // The browser also reports refused requests. The tests check those themselves.
+    if (message.type() === 'error' && !message.text().startsWith('Failed to load resource'))
+      problems.push(message.text())
+  })
+  return page
+}
+
+export async function setUp(page: Page, code: string, name = 'Admin') {
+  await page.goto('/')
+  await page.getByLabel(/^(Setup code|Einrichtungscode)/).fill(code)
+  await page.getByLabel('Name').fill(name)
+  await page.getByLabel(/^(New password|Neues Passwort)/).fill(PASSWORD)
+  await page.getByLabel(/^(Repeat password|Passwort wiederholen)/).fill(PASSWORD)
+  await page.getByRole('button', { name: /Create account|Konto anlegen/ }).click()
+  await expect(page.getByRole('heading', { level: 1, name: /Whose results|Wessen/ })).toBeVisible()
+}
+
+export async function addPerson(page: Page, name: string) {
+  await page.goto('/welcome')
+  await page.getByLabel('Name').fill(name)
+  await page.getByLabel(/Date of birth|Geburtsdatum/).fill('1974-05-06')
+  await page.getByRole('button', { name: /^(Add person|Person hinzufügen)$/ }).click()
+  await expect(page.getByRole('heading', { level: 1 })).toContainText(name)
+}
+
+/** Accessibility rules, and nothing that is wider than the screen. */
+export async function checkPage(page: Page) {
+  const result = await new AxeBuilder({ page })
+    .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
+    .analyze()
+  expect(result.violations.map((one) => [one.id, one.nodes.map((node) => node.html)])).toEqual([])
+  // Not innerWidth: a phone zooms out if the page is too wide, and innerWidth grows with it.
+  const width = await page.evaluate(() => document.documentElement.scrollWidth)
+  expect(width).toBeLessThanOrEqual(page.viewportSize()!.width)
+}

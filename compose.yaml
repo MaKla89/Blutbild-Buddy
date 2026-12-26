@@ -1,0 +1,40 @@
+# Start: docker compose up -d
+# Then: docker compose logs     shows the setup code for the first account
+#
+# Settings can be written into a file named .env beside this one:
+#
+#   BLUTBILD_BIND=0.0.0.0        open the app to the home network, not only to this computer
+#   BLUTBILD_PORT=8421           port on this computer
+#   BLUTBILD_DATA=./data         folder for all data instead of a Docker volume
+#   PUID=1000                    user and group that own this folder
+#   PGID=1000
+
+services:
+  blutbild-buddy:
+    build: .
+    image: blutbild-buddy:v2
+    container_name: blutbild-buddy
+    restart: unless-stopped
+    user: "${PUID:-1000}:${PGID:-1000}"
+    ports:
+      - "${BLUTBILD_BIND:-127.0.0.1}:${BLUTBILD_PORT:-8421}:8421"
+    volumes:
+      - "${BLUTBILD_DATA:-blutbild-data}:/data"
+    environment:
+      TZ: "${TZ:-Europe/Berlin}"
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 512m
+    logging:
+      driver: json-file
+      options:
+        max-size: "1m"
+        max-file: "3"
+
+volumes:
+  blutbild-data:

@@ -1,6 +1,6 @@
 # Blutbild-Buddy 2.0 specification
 
-Status: draft, 26 December 2026. Nothing described here is built yet.
+Status: draft, 26 December 2026. Step 1 of the build order is built, but not yet tested on a DS720+. Everything else is still a plan.
 
 ## Purpose and scope
 

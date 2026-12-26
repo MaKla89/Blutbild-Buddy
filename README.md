@@ -1,0 +1,104 @@
+# Blutbild-Buddy 2
+
+A private, self-hosted web app that turns lab and doctor’s reports into an understandable, long-term overview for a household. It works with a language model on your own computer.
+
+> **Early preview.** This is the development branch of version 2. You can create accounts, add people and share them. You cannot read or enter any results yet. For daily use, take [version 1.0.0](https://github.com/MaKla89/Blutbild-Buddy/releases/tag/v1.0.0). Before version 2.0.0 is released, a new preview may require you to start again with an empty data folder.
+
+> **Medical note.** The app helps you keep an overview of your own results. It does not make diagnoses and does not replace a doctor.
+
+What is planned, and in which order, is in the [specification](docs/v2-specification.md).
+
+## Start with Docker
+
+```bash
+git clone --branch v2 https://github.com/MaKla89/Blutbild-Buddy.git
+cd Blutbild-Buddy
+docker compose up -d
+```
+
+Open <http://localhost:8421>. The app asks for a setup code, so that nobody else can create the first account. You find it with:
+
+```bash
+docker compose logs
+```
+
+By default only this computer can open the app. Settings go into a file named `.env` beside `compose.yaml`:
+
+| Setting | Default | Meaning |
+| --- | --- | --- |
+| `BLUTBILD_BIND` | `127.0.0.1` | `0.0.0.0` opens the app to your home network |
+| `BLUTBILD_PORT` | `8421` | Port on this computer |
+| `BLUTBILD_DATA` | a Docker volume | Folder for all data, for example `./data` |
+| `PUID`, `PGID` | `1000` | User and group that own this folder |
+
+For a Synology NAS there is a [separate guide](docs/nas.md).
+
+## Start without Docker
+
+You need [uv](https://docs.astral.sh/uv/) and, until there is a finished package, Node.js 22.22 or newer.
+
+```bash
+uv tool install git+https://github.com/MaKla89/Blutbild-Buddy@v2
+```
+
+```bash
+blutbild-buddy serve
+```
+
+The setup code appears in the terminal. `BLUTBILD_DATA`, `BLUTBILD_HOST` and `BLUTBILD_PORT` change the data folder, address and port. Everything else is set in the app.
+
+## Commands
+
+| Command | What it does |
+| --- | --- |
+| `blutbild-buddy serve` | Starts the app |
+| `blutbild-buddy backup [file]` | Saves a backup and checks it, also while the app is running |
+| `blutbild-buddy restore <file>` | Replaces all data by a backup. Stop the app first. The state before is saved |
+| `blutbild-buddy reset-password <name>` | Creates a link for a new password and unblocks the account |
+| `blutbild-buddy doctor` | Checks the setup |
+
+With Docker, put `docker compose exec blutbild-buddy` in front. Restoring needs a stopped app:
+
+```bash
+docker compose stop
+```
+
+```bash
+docker compose run --rm blutbild-buddy blutbild-buddy restore /data/backups/<file>
+```
+
+```bash
+docker compose start
+```
+
+## Good to know
+
+- **Who sees what.** Only the owner of a person and the accounts it was shared with. Admins manage accounts, but the app shows them nobody’s results.
+- **Home network or VPN only.** Do not open the app to the internet. A second sign-in step does not exist yet.
+- **HTTPS.** Without it, others in the same network could read passwords and results. Put a proxy such as Caddy, or the one of your NAS, in front of the app. The proxy must send the header `X-Forwarded-Proto`; most do so by themselves.
+- **Backups.** A backup in the data folder does not protect against a broken disk. Copy it to another device. Backups are not encrypted.
+- **The database is not encrypted.** Use disk encryption if others can reach the disk.
+- **Data folder.** It must be on a local disk, not on a network share.
+- The app sends nothing to the internet.
+
+## Development
+
+```bash
+uv sync
+```
+
+```bash
+cd web && npm ci && npm run build
+```
+
+```bash
+uv run blutbild-buddy --data data serve
+```
+
+`npm run dev` in `web/` starts the interface with live updates beside a running server. The rules for changes are in [AGENTS.md](AGENTS.md). Version 1 is in `legacy/` until its useful parts have been carried over.
+
+## Licence and credits
+
+Blutbild-Buddy is available under the [MIT License](LICENSE). All parts with their licences are listed in the app under Settings, About.
+
+The look of this app is inspired by the web interface of [Basalt](https://github.com/jesdga95/basalt) by Jesús Gulfo, available under the MIT License. Blutbild-Buddy is a separate project and is not connected with Basalt.

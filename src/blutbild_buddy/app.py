@@ -1,0 +1,163 @@
+"""Puts the server together."""
+
+from contextlib import asynccontextmanager
+
+import anyio.to_thread
+from fastapi import FastAPI
+from fastapi.exceptions import RequestValidationError
+from sqlalchemy import update
+from starlette.exceptions import HTTPException
+from starlette.responses import JSONResponse
+
+from blutbild_buddy import web_files
+from blutbild_buddy.access import Public
+from blutbild_buddy.api import about, accounts, people, session
+from blutbild_buddy.config import Folder
+from blutbild_buddy.db import Database
+from blutbild_buddy.models import SignIn, now
+from blutbild_buddy.problems import Problem, not_found
+from blutbild_buddy.security import Busy, PasswordCheck, TooManyAttempts, new_setup_code
+
+# Requests that change something must carry this header. Another website cannot
+# add it without asking this server first, and the server never agrees.
+GUARD = "x-blutbild-buddy"
+MAX_BODY = 64 * 1024
+SAFE = ("GET", "HEAD", "OPTIONS")
+
+HEADERS = {
+    "Content-Security-Policy": (
+        "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; "
+        "font-src 'self'; connect-src 'self'; manifest-src 'self'; base-uri 'none'; "
+        "form-action 'self'; frame-ancestors 'none'"
+    ),
+    "Cross-Origin-Resource-Policy": "same-origin",
+    "Permissions-Policy": "camera=(), geolocation=(), microphone=()",
+    "Referrer-Policy": "no-referrer",
+    "X-Content-Type-Options": "nosniff",
+    "X-Frame-Options": "DENY",
+}
+
+
+def _answer(problem: Problem) -> JSONResponse:
+    return JSONResponse({"error": problem.code, **problem.details}, problem.status)
+
+
+class Gate:
+    """Runs before everything else: size, origin and headers."""
+
+    def __init__(self, app, database: Database):
+        self.app = app
+        self.database = database
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            return await self.app(scope, receive, send)
+        api = scope["path"].startswith("/api/")
+
+        async def send_with_headers(message):
+            if message["type"] == "http.response.start":
+                extra = dict(HEADERS)
+                if api:
+                    extra["Cache-Control"] = "no-store"
+                message["headers"] = [
+                    *message.get("headers", []),
+                    *((name.lower().encode(), value.encode()) for name, value in extra.items()),
+                ]
+            await send(message)
+
+        headers = {name.decode("latin-1"): value.decode("latin-1")
+                   for name, value in scope["headers"]}
+        if scope["method"] not in SAFE and (
+            headers.get(GUARD) != "1"
+            or headers.get("sec-fetch-site", "same-origin") not in ("same-origin", "none")
+        ):
+            refused = _answer(Problem(403, "wrong_origin"))
+            return await refused(scope, receive, send_with_headers)
+
+        # Read the body here, so that no address can be sent endless data.
+        body, more = b"", scope["method"] not in SAFE
+        while more:
+            message = await receive()
+            if message["type"] == "http.disconnect":
+                return None
+            body += message.get("body", b"")
+            more = message.get("more_body", False)
+            if len(body) > MAX_BODY:
+                refused = _answer(Problem(413, "too_large"))
+                return await refused(scope, receive, send_with_headers)
+        delivered = False
+
+        async def receive_body():
+            nonlocal delivered
+            if delivered or scope["method"] in SAFE:
+                return await receive()
+            delivered = True
+            return {"type": "http.request", "body": body, "more_body": False}
+
+        state = scope.setdefault("state", {})
+        await self.app(scope, receive_body, send_with_headers)
+        if "touch" in state:
+            await anyio.to_thread.run_sync(_touch, self.database, state["touch"])
+
+
+def create_app(folder: Folder, announce=print) -> FastAPI:
+    """`announce` gets the setup code when there is no account yet."""
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI):
+        # Few threads: a household needs no more, and each one takes memory.
+        anyio.to_thread.current_default_thread_limiter().total_tokens = 8
+        yield
+        app.state.database.close()
+
+    app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None,
+                  redirect_slashes=False)
+    app.state.database = Database(folder)
+    app.state.passwords = PasswordCheck()
+    app.state.setup_code = None
+    with app.state.database.read() as db:
+        if not session.has_accounts(db):
+            app.state.setup_code = new_setup_code()
+            announce(app.state.setup_code)
+
+    app.add_middleware(Gate, database=app.state.database)
+
+    @app.exception_handler(Problem)
+    def problem(_request, error: Problem):
+        return _answer(error)
+
+    @app.exception_handler(TooManyAttempts)
+    def slow_down(_request, error: TooManyAttempts):
+        return _answer(Problem(429, "too_many_attempts", seconds=error.seconds))
+
+    @app.exception_handler(Busy)
+    def busy(_request, _error):
+        return _answer(Problem(503, "busy"))
+
+    @app.exception_handler(RequestValidationError)
+    def invalid(_request, error: RequestValidationError):
+        # Names of the fields only: the values may be passwords or health data.
+        fields = sorted({str(one["loc"][1]) for one in error.errors() if len(one["loc"]) > 1})
+        return _answer(Problem(422, "invalid", fields=fields))
+
+    @app.exception_handler(HTTPException)
+    def other(_request, error: HTTPException):
+        code = {404: "not_found", 405: "not_found"}.get(error.status_code, "failed")
+        return _answer(Problem(404 if code == "not_found" else error.status_code, code))
+
+    for router in (session.router, people.router, accounts.router, about.router):
+        app.include_router(router)
+
+    @app.get("/{path:path}", dependencies=[Public])
+    def interface(path: str):
+        if path == "api" or path.startswith("api/"):
+            raise not_found()
+        return web_files.serve(path)
+
+    return app
+
+
+def _touch(database: Database, sign_in_id: str) -> None:
+    with database.write() as db:
+        db.execute(update(SignIn).where(SignIn.id == sign_in_id).values(last_used_at=now()))
+        db.commit()

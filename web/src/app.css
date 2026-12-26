@@ -1,0 +1,85 @@
+@import '@fontsource-variable/geist/wght.css';
+@import 'tailwindcss';
+
+:root {
+  color-scheme: dark;
+  --bg: #0a0c0e;
+  --sf: #13171b;
+  --ln: #262d34;
+  --fg: #eceff1;
+  --f2: #a9b2ba;
+  --ac: #ff7a3d;
+  --body: #171c21;
+  --edge: #6a7682;
+  --ok: #43b5a0;
+  --watch: #ebc54a;
+  --bad: #ff5c86;
+  --none: #7c8893;
+}
+[data-theme='light'] {
+  color-scheme: light;
+  --bg: #ffffff;
+  --sf: #f2f3f4;
+  --ln: #d9dde0;
+  --fg: #14181b;
+  --f2: #56616a;
+  --ac: #b23c12;
+  --body: #f0f2f3;
+  --edge: #7d8890;
+  --ok: #12806f;
+  --watch: #a87400;
+  --bad: #c4184c;
+  --none: #727d86;
+}
+
+@theme {
+  --font-sans: 'Geist Variable', 'Helvetica Neue', Arial, sans-serif;
+  --color-bg: var(--bg);
+  --color-surface: var(--sf);
+  --color-line: var(--ln);
+  --color-text: var(--fg);
+  --color-quiet: var(--f2);
+  --color-accent: var(--ac);
+  --color-edge: var(--edge);
+  --color-ok: var(--ok);
+  --color-bad: var(--bad);
+}
+
+@layer base {
+  body {
+    background: var(--bg);
+    color: var(--fg);
+    font-size: 15px;
+    line-height: 1.45;
+  }
+  :is(a, button, input, select, textarea, summary):focus-visible {
+    outline: 2px solid var(--ac);
+    outline-offset: 2px;
+  }
+  /* The heading gets the focus when the page changes, for screen readers. */
+  h1:focus {
+    outline: none;
+  }
+  button:not(:disabled) {
+    cursor: pointer;
+  }
+}
+
+@utility field {
+  width: 100%;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 1px solid var(--edge);
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--fg);
+  /* Smaller text makes iPhones zoom in when a field is selected. */
+  font-size: 16px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    transition: none !important;
+    animation: none !important;
+  }
+}

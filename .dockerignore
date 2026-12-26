@@ -1,0 +1,12 @@
+*
+!LICENSE
+!README.md
+!hatch_build.py
+!pyproject.toml
+!uv.lock
+!src
+!web
+src/blutbild_buddy/web
+web/node_modules
+web/e2e
+**/__pycache__

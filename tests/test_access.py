@@ -1,0 +1,165 @@
+"""Goes through every address of the server with every kind of account.
+
+A new address fails here until it has a rule from access.py. If the rule is new to
+an address with a person, EXAMPLES needs a valid request for it.
+"""
+
+import pytest
+from conftest import ok, refused
+from fastapi.routing import APIRoute
+
+from blutbild_buddy import access
+
+PUBLIC = {
+    ("GET", "/api/health"), ("GET", "/api/start"), ("POST", "/api/setup"),
+    ("POST", "/api/sign-in"), ("POST", "/api/links/check"), ("POST", "/api/links/use"),
+    ("GET", "/{path:path}"),
+}
+
+# Valid bodies, so that a refusal is never just a wrong input.
+EXAMPLES = {
+    ("PATCH", "/api/people/{person_id}"): {"context": "changed"},
+    ("POST", "/api/people/{person_id}/delete"): {"name": "Alex Sample"},
+    ("POST", "/api/people/{person_id}/shares"): {"name": "Stan", "role": "view"},
+    ("PATCH", "/api/people/{person_id}/shares/{account_id}"): {"role": "view"},
+    ("POST", "/api/people/{person_id}/transfer"): {"name": "Stan", "keep": None},
+    ("POST", "/api/admin/invitations"): {"name": "New"},
+    ("PUT", "/api/admin/accounts/{account_id}/role"): {"role": "admin"},
+    ("PUT", "/api/admin/accounts/{account_id}/blocked"): {"blocked": True},
+}
+
+
+def all_routes(app):
+    """(method, path, rules) of every address, also of included routers."""
+    def walk(routes, prefix=""):
+        for route in routes:
+            if isinstance(route, APIRoute):
+                for method in route.methods:
+                    yield method, prefix + route.path, rules_of(route.dependant)
+            elif hasattr(route, "original_router"):
+                yield from walk(route.original_router.routes, prefix)
+            else:
+                raise AssertionError(f"an address without rules: {route}")
+
+    return list(walk(app.routes))
+
+
+def rules_of(dependant):
+    found = []
+    for one in dependant.dependencies:
+        if one.call in access.RULES:
+            found.append(one.call)
+        else:
+            found += rules_of(one)
+    return found
+
+
+@pytest.fixture
+def routes(home):
+    return all_routes(home.app)
+
+
+def test_every_address_has_exactly_one_rule(routes):
+    assert len(routes) > 25
+    for method, path, rules in routes:
+        # A stricter rule includes "signed in"; only the outer one is listed then.
+        strictest = [rule for rule in rules if rule is not access.signed_in] or rules[:1]
+        assert len(strictest) == 1, (method, path, rules)
+        assert ((method, path) in PUBLIC) == (strictest[0] is access.public), (method, path)
+        assert ("{person_id}" in path) == (
+            strictest[0] in (access.can_view, access.can_edit, access.owner)), (method, path)
+        assert path.startswith("/api/admin") == (strictest[0] is access.admin), (method, path)
+
+
+def ask(client, method, path, person, account="0" * 16):
+    address = (path.replace("{person_id}", person).replace("{account_id}", account)
+               .replace("{link_id}", "0" * 16).replace("{device_id}", "0" * 16))
+    return client.request(method, address, json=EXAMPLES.get((method, path)))
+
+
+def test_without_signing_in_nothing_is_open(family, routes):
+    for method, path, _rules in routes:
+        if (method, path) not in PUBLIC:
+            refused(ask(family["nobody"], method, path, family["person"]), 401, "signed_out")
+
+
+@pytest.mark.parametrize("who", ["stranger", "admin"])
+def test_no_access_looks_like_not_existing(family, routes, who):
+    checked = 0
+    for method, path, _rules in routes:
+        if "{person_id}" not in path:
+            continue
+        real = ask(family[who], method, path, family["person"])
+        invented = ask(family[who], method, path, "f" * 16)
+        assert (real.status_code, real.content) == (invented.status_code, invented.content)
+        refused(real, 404, "not_found")
+        checked += 1
+    assert checked >= 8
+    # And nothing changed.
+    person = ok(family["owner"].get(f"/api/people/{family['person']}"))
+    assert person["context"] == "" and len(person["shares"]) == 2
+
+
+def test_viewer_and_editor_can_only_do_what_their_role_allows(family, routes):
+    allowed = {"viewer": {access.can_view}, "editor": {access.can_view, access.can_edit}}
+    for who, rules_allowed in allowed.items():
+        for method, path, rules in routes:
+            rule = next((one for one in rules if one is not access.signed_in), None)
+            if "{person_id}" not in path or path.endswith("/leave"):
+                continue
+            answer = ask(family[who], method, path, family["person"])
+            if rule in rules_allowed:
+                ok(answer)
+            else:
+                refused(answer, 403, "not_allowed")
+
+
+def test_admin_addresses_look_like_unknown_ones_to_everybody_else(family, routes):
+    unknown = family["owner"].get("/api/no-such-address")
+    for method, path, _rules in routes:
+        if path.startswith("/api/admin"):
+            answer = ask(family["owner"], method, path, "", account="0" * 16)
+            assert (answer.status_code, answer.content) == (404, unknown.content), path
+
+
+def test_lists_hold_only_what_the_account_may_see(family):
+    assert [one["role"] for one in ok(family["owner"].get("/api/people"))] == ["owner"]
+    assert [one["role"] for one in ok(family["editor"].get("/api/people"))] == ["edit"]
+    seen = ok(family["viewer"].get("/api/people"))
+    assert [(one["role"], one["owner"]) for one in seen] == [("view", "Olga")]
+    assert "shares" not in seen[0]
+    assert ok(family["stranger"].get("/api/people")) == []
+    assert ok(family["admin"].get("/api/people")) == []
+
+
+def test_admins_never_get_names_of_people(family):
+    everything = "".join(family["admin"].get(path).text for path in (
+        "/api/admin/accounts", "/api/admin/activity", "/api/people"))
+    assert "Alex Sample" not in everything and family["person"] not in everything
+    assert "Olga" in everything
+
+
+def test_access_ends_at_once(family):
+    path = f"/api/people/{family['person']}"
+    viewer = next(one for one in ok(family["owner"].get(path))["shares"] if one["name"] == "Vera")
+    ok(family["viewer"].get(path))
+    ok(family["owner"].delete(f"{path}/shares/{viewer['account_id']}"))
+    refused(family["viewer"].get(path), 404, "not_found")
+
+
+def test_blocked_account_is_out_at_once(family):
+    accounts = ok(family["admin"].get("/api/admin/accounts"))["accounts"]
+    olga = next(one["id"] for one in accounts if one["name"] == "Olga")
+    ok(family["admin"].put(f"/api/admin/accounts/{olga}/blocked", json={"blocked": True}))
+    refused(family["owner"].get("/api/people"), 401, "signed_out")
+    # The others keep the access that Olga gave them.
+    ok(family["editor"].get(f"/api/people/{family['person']}"))
+
+
+@pytest.mark.parametrize("headers", [
+    {"x-blutbild-buddy": ""}, {"sec-fetch-site": "cross-site"}, {"sec-fetch-site": "same-site"}])
+def test_other_websites_cannot_trigger_changes(family, headers):
+    answer = family["owner"].post(
+        f"/api/people/{family['person']}/delete", json={"name": "Alex Sample"}, headers=headers)
+    refused(answer, 403, "wrong_origin")
+    ok(family["owner"].get(f"/api/people/{family['person']}"))

@@ -1,0 +1,216 @@
+import { Menu } from '@base-ui/react/menu'
+import { type ReactNode, useEffect } from 'react'
+import { Link, NavLink, useLocation, useNavigate } from 'react-router'
+import { patch, type Person, post } from './api'
+import { useWords } from './i18n'
+import { lastPerson, useSignedIn } from './session'
+import { applyTheme, currentTheme } from './theme'
+import { Button, Notice } from './ui'
+
+const SCREENS = ['overview', 'risks', 'results', 'reports', 'assistant'] as const
+export type Screen = (typeof SCREENS)[number]
+export const isScreen = (name?: string): name is Screen => SCREENS.includes(name as Screen)
+
+const ICONS: Record<Screen, string> = {
+  overview: 'M3 9.500 10 3.500l7 6M5 8.500V16.500h10V8.500',
+  risks: 'M10 3 18 16.500H2ZM10 8v4M10 14.300v.1',
+  results: 'M3 16.500h14M5.500 13V9M10 13V4M14.500 13V7',
+  reports: 'M5 2.500h7l3.500 3.500v11.500H5ZM8 9.500h5M8 13h5',
+  assistant: 'M3 4h14v10H9l-4 3v-3H3Z',
+}
+
+export function age(birthDate: string | null, today = new Date()): number | null {
+  if (!birthDate) return null
+  const [year = 0, month = 0, day = 0] = birthDate.split('-').map(Number)
+  const before =
+    today.getMonth() + 1 < month || (today.getMonth() + 1 === month && today.getDate() < day)
+  return today.getFullYear() - year - (before ? 1 : 0)
+}
+
+export function withAge(person: Person) {
+  const years = age(person.birth_date)
+  return years === null ? person.name : `${person.name}, ${years}`
+}
+
+/** The person in the address, or else the one that was open last. */
+function useCurrentPerson(): Person | undefined {
+  const { me, people } = useSignedIn()
+  const { pathname } = useLocation()
+  const inAddress = pathname.match(/^\/p\/([^/]+)/)?.[1]
+  const wanted = inAddress ?? lastPerson.get(me.id)
+  const found = people.find((one) => one.id === wanted)
+  const person = found ?? (inAddress ? undefined : people[0])
+  useEffect(() => {
+    if (inAddress && found) lastPerson.set(me.id, found.id)
+  }, [inAddress, found, me.id])
+  return person
+}
+
+export function Shell(props: { children: ReactNode }) {
+  const { t, dateTime } = useWords()
+  const { me, reload } = useSignedIn()
+  const person = useCurrentPerson()
+  const to = (screen: Screen) => (person ? `/p/${person.id}/${screen}` : '/welcome')
+
+  async function flipTheme() {
+    const theme = currentTheme() === 'dark' ? 'light' : 'dark'
+    applyTheme(theme)
+    await patch('/me', { theme }).then(reload, () => {})
+  }
+
+  return (
+    <>
+      <a
+        href="#content"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-10 focus:rounded-md focus:bg-text focus:px-4 focus:py-3 focus:text-bg"
+      >
+        {t.nav.skip}
+      </a>
+      <header className="flex flex-wrap items-center gap-x-6 gap-y-1 border-b border-line px-[clamp(16px,2.4vw,32px)] py-2">
+        <Link to="/" className="text-lg font-semibold tracking-tight max-lg:hidden">
+          Blutbild-Buddy
+        </Link>
+        {person && (
+          <nav aria-label={t.nav.main} className="flex flex-wrap gap-x-5 text-quiet max-md:hidden">
+            {SCREENS.map((screen) => (
+              <TopLink key={screen} to={to(screen)} name={t.nav[screen]} />
+            ))}
+          </nav>
+        )}
+        <div className="ml-auto flex min-w-0 items-center gap-1.5">
+          <NavLink
+            to="/settings"
+            aria-label={t.nav.settings}
+            title={t.nav.settings}
+            className={({ isActive }) =>
+              `grid size-11 shrink-0 place-items-center ${isActive ? 'text-accent' : 'text-quiet'}`
+            }
+          >
+            <svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round">
+              <path d="M2 6h9M15.500 6H18M2 14h2.500M9 14h9" />
+              <circle cx="13.200" cy="6" r="2.200" />
+              <circle cx="6.800" cy="14" r="2.200" />
+            </svg>
+          </NavLink>
+          <button
+            type="button"
+            onClick={flipTheme}
+            aria-label={t.nav.theme}
+            title={t.nav.theme}
+            className="grid size-11 shrink-0 place-items-center text-quiet"
+          >
+            <svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true">
+              <circle cx="10" cy="10" r="7.500" fill="none" stroke="currentColor" strokeWidth="1.8" />
+              <path d="M10 2.500a7.500 7.500 0 0 1 0 15Z" fill="currentColor" />
+            </svg>
+          </button>
+          {person && <PersonPicker person={person} />}
+        </div>
+      </header>
+
+      <main
+        id="content"
+        tabIndex={-1}
+        className="mx-auto max-w-[1296px] px-[clamp(16px,2.4vw,32px)] pt-7 pb-8 outline-none max-md:pb-28"
+      >
+        {me.reset_notice_at && (
+          <Notice className="mb-6 flex flex-wrap items-center gap-x-6">
+            <p className="flex-[1_1_320px]">{t.notice.reset(dateTime(me.reset_notice_at))}</p>
+            <Button look="link" onClick={() => post('/me/notice-seen').then(reload, () => {})}>
+              {t.notice.seen}
+            </Button>
+          </Notice>
+        )}
+        {props.children}
+      </main>
+
+      {person && (
+        <nav
+          aria-label={t.nav.main}
+          className="fixed inset-x-0 bottom-0 grid grid-cols-5 border-t border-line bg-bg pb-[env(safe-area-inset-bottom)] md:hidden"
+        >
+          {SCREENS.map((screen) => (
+            <NavLink
+              key={screen}
+              to={to(screen)}
+              className={({ isActive }) =>
+                `flex min-h-14 min-w-0 flex-col items-center justify-center gap-0.5 text-[11px] ${isActive ? 'font-semibold text-accent' : 'text-quiet'}`
+              }
+            >
+              <svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+                <path d={ICONS[screen]} />
+              </svg>
+              {t.nav[screen]}
+            </NavLink>
+          ))}
+        </nav>
+      )}
+    </>
+  )
+}
+
+function TopLink(props: { to: string; name: string }) {
+  return (
+    <NavLink
+      to={props.to}
+      className={({ isActive }) =>
+        `flex min-h-11 items-center ${isActive ? 'font-semibold text-text shadow-[inset_0_-2px_var(--ac)]' : 'hover:text-text'}`
+      }
+    >
+      {props.name}
+    </NavLink>
+  )
+}
+
+function PersonPicker(props: { person: Person }) {
+  const { t } = useWords()
+  const { people } = useSignedIn()
+  const navigate = useNavigate()
+  const { pathname } = useLocation()
+  const screen = pathname.match(/^\/p\/[^/]+\/(\w+)/)?.[1] ?? 'overview'
+  const item =
+    'flex min-h-12 cursor-pointer items-center gap-3 rounded-md px-3 py-1.5 outline-none data-highlighted:bg-surface'
+  return (
+    <Menu.Root>
+      <Menu.Trigger
+        aria-label={t.nav.person(withAge(props.person))}
+        className="flex min-h-11 min-w-0 items-center gap-2 rounded-md border border-line px-3.5"
+      >
+        <span className="truncate">{withAge(props.person)}</span>
+        <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true" className="shrink-0">
+          <path d="M1.500 3 5 6.500 8.500 3" fill="none" stroke="currentColor" strokeWidth="1.600" strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
+      </Menu.Trigger>
+      <Menu.Portal>
+        <Menu.Positioner align="end" sideOffset={6} className="z-10">
+          <Menu.Popup className="max-h-[70dvh] w-[min(320px,calc(100vw-32px))] overflow-y-auto rounded-lg border border-line bg-bg p-1.5 shadow-xl outline-none">
+            <Menu.RadioGroup
+              value={props.person.id}
+              onValueChange={(id: string) => navigate(`/p/${id}/${screen}`)}
+            >
+              {people.map((one) => (
+                <Menu.RadioItem key={one.id} value={one.id} closeOnClick className={item}>
+                  <span className="min-w-0 flex-1 break-words">
+                    {withAge(one)}
+                    <span className="block text-[13px] text-quiet">
+                      {one.role === 'owner' ? t.nav.mine : t.nav.sharedBy(one.owner)}
+                    </span>
+                  </span>
+                  <Menu.RadioItemIndicator className="text-accent">
+                    <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+                      <path d="M3 8.500 6.500 12 13 4.500" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+                    </svg>
+                  </Menu.RadioItemIndicator>
+                </Menu.RadioItem>
+              ))}
+            </Menu.RadioGroup>
+            <Menu.Separator className="my-1.5 h-px bg-line" />
+            <Menu.Item className={`${item} text-accent`} onClick={() => navigate('/welcome')}>
+              {t.nav.addPerson}
+            </Menu.Item>
+          </Menu.Popup>
+        </Menu.Positioner>
+      </Menu.Portal>
+    </Menu.Root>
+  )
+}
