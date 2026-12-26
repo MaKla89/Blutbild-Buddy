@@ -1,0 +1,292 @@
+import dataclasses
+
+import pytest
+from conftest import ok, refused
+from test_results import add
+
+from blutbild_buddy import numbers, tasks
+from blutbild_buddy.settings import load_model
+
+
+@pytest.fixture
+def base(family):
+    return f"/api/people/{family['person']}"
+
+
+@pytest.fixture
+def owner(family, base):
+    ok(family["owner"].patch(base, json={"sex": "female", "birth_date": "1980-03-15"}))
+    for value, day in (("152", "2026-02-02"), ("168", "2026-11-02")):
+        add(family["owner"], base, "ldl_cholesterol", value, "mg/dl", "<116", day=day)
+    return family["owner"]
+
+
+GIVEN = "02.11.2026: 168 mg/dl, range up to 116, 5,13 mmol/l, 1.250 /µl, Age: 46 years"
+
+
+@pytest.mark.parametrize(("text", "wrong"), [
+    ("LDL liegt bei 168 mg/dl und damit über 116.", []),
+    ("LDL was 168 mg/dl on 2 November 2026.", []), ("Im November 2026 waren es 168.", []),
+    ("Zwei von 3 Werten sind auffällig.", []), ("Am 02.11.2026 waren es 5.13 mmol/l.", []),
+    ("Es sind 1250 Zellen.", []), ("Vitamin B12, T3 und HbA1c sind andere Marker.", []),
+    ("CA 19-9 wurde nicht gemessen.", []),
+    ("LDL liegt bei 186 mg/dl.", ["186"]), ("Mehr als 30 % darüber.", ["30"]),
+    ("Nimm 5 mg am Tag.", ["5"]), ("Am 03.11.2026 gemessen.", ["03.11.2026"]),
+    ("Seit 2019 erhöht.", ["2019"]), ("Der Wert ist 16,8.", ["16,8"]),
+])
+def test_numbers_must_be_in_the_facts(text, wrong):
+    assert numbers.strange(text, GIVEN, ["CA 19-9", "T3", "Vitamin B12", "HbA1c"]) == wrong
+
+
+def write(client, base, *kinds, **more):
+    return client.post(f"{base}/texts", json={"language": "de", "kinds": list(kinds), **more})
+
+
+def texts(client, base, language="de"):
+    return {(one["kind"], one["key"]): one for one in
+            ok(client.get(f"{base}/texts?language={language}"))["texts"]}
+
+
+def test_interpretation_and_when_it_is_outdated(owner, base, home, model):
+    model.otherwise = "Dein LDL ist mit **168 mg/dl** höher als 116."
+    ok(write(owner, base, "interpretation", key="ldl_cholesterol"))
+    home.work()
+    found = texts(owner, base)["interpretation", "ldl_cholesterol"]
+    assert found["content"] == {"text": "Dein LDL ist mit 168 mg/dl höher als 116."}
+    assert (found["model"], found["outdated"]) == ("sample-model", False)
+    question = model.requests[0]["messages"][1]["content"]
+    assert "02.11.2026: 168 mg/dl, range up to 116, above its range, clearly" in question
+    assert "Age: 46 years" in question and "Alex" not in str(model.requests)
+    refused(write(owner, base, "interpretation"), 409, "nothing_to_write")
+    add(owner, base, "ldl_cholesterol", "140", "mg/dl", "<116", day="2026-11-20")
+    assert texts(owner, base)["interpretation", "ldl_cholesterol"]["outdated"]
+    assert ok(write(owner, base, "interpretation"))["count"] == 1
+    assert texts(owner, base, "en") == {}
+
+
+def test_a_text_with_an_invented_number_is_never_shown(owner, base, home, model):
+    model.answers = ["Dein LDL ist 999.", "Dein LDL ist zu hoch."]
+    ok(write(owner, base, "overall"))
+    home.work()
+    assert texts(owner, base)["overall", ""]["content"]["text"] == "Dein LDL ist zu hoch."
+    assert "999" in model.requests[1]["messages"][-1]["content"]
+    model.otherwise = "Dein LDL ist 999."
+    ok(write(owner, base, "area"))
+    home.work()
+    assert ("area", "lipids") not in texts(owner, base)
+    task = ok(owner.get("/api/tasks"))["tasks"]
+    assert ("failed", "numbers_wrong") in {(one["state"], one["error"]) for one in task}
+
+
+def test_risk_text(owner, base, home, model):
+    risk = ok(owner.get(f"{base}/results"))["risks"][0]["key"]
+    model.answers = ["no JSON", {"meaning": "A", "consequences": "B", "next_step": "C"}]
+    ok(write(owner, base, "risk", key=risk))
+    home.work()
+    assert texts(owner, base)["risk", risk]["content"]["next_step"] == "C"
+
+
+def test_all_at_once_keeps_what_is_finished(owner, base, home, model):
+    model.answers = ["Erster Text.", (503, "Loading model")]
+    model.otherwise = lambda body: (
+        {"meaning": "A", "consequences": "B", "next_step": "C"} if "response_format" in body
+        else "Weiterer Text.")
+    started = ok(write(owner, base, "interpretation", "area", "risk", "overall"))
+    assert started["count"] == 4  # LDL, its area, the risk, overall
+    home.work()
+    assert len(texts(owner, base)) == 1
+    refused(write(owner, base, "overall"), 409, "nothing_to_write")  # it is in the queue
+    ok(owner.post("/api/tasks/try"))
+    home.work()
+    assert len(texts(owner, base)) == 4
+    assert ok(owner.get("/api/tasks"))["tasks"][0]["outcome"] == {"written": 4, "failed": []}
+
+
+def test_a_question_comes_before_the_rest_of_a_batch(owner, base, home, model):
+    asked = []
+
+    def answer(body):
+        asked.append(body)
+        if len(asked) == 1:
+            ok(owner.post(f"{base}/conversations", json={"language": "de", "text": "Frage?"}))
+        return "Ein Text."
+
+    model.otherwise = answer
+    ok(write(owner, base, "interpretation", "area"))
+    home.work()
+    assert "Frage?" in str(asked[1]) and len(asked) == 3
+
+
+def test_who_may_write(owner, base, family, home, model):
+    refused(write(family["viewer"], base, "overall"), 403, "not_allowed")
+    model.otherwise = "LDL transportiert Cholesterin."
+    body = {"language": "de", "markers": ["ldl_cholesterol"]}
+    ok(family["viewer"].post("/api/explanations", json=body))
+    home.work()
+    found = ok(family["stranger"].get("/api/explanations?language=de"))
+    assert found[0]["content"]["text"] == "LDL transportiert Cholesterin."
+    assert "mg/dl" not in str(model.requests) and "168" not in str(model.requests)
+    again = body | {"only_needed": False}
+    refused(owner.post("/api/explanations", json=again), 409, "nothing_to_write")
+    ok(family["admin"].post("/api/explanations", json=again))
+
+
+def test_explanations_have_no_numbers(owner, base, home, model):
+    model.otherwise = "LDL sollte unter 116 mg/dl liegen."
+    ok(owner.post("/api/explanations", json={"language": "de", "markers": ["ldl_cholesterol"]}))
+    home.work()
+    assert ok(owner.get("/api/explanations?language=de")) == []
+
+
+def test_assistant(owner, base, family, home, model):
+    model.answers = ["Dein LDL ist mit 168 mg/dl erhöht [R2], vorher waren es 152 [R1, R2].",
+                     "Ja [R9].", "Ja [R2]."]
+    chat = ok(owner.post(f"{base}/conversations", json={
+        "language": "de", "text": "Wie ist mein LDL?", "areas": ["lipids"]}))["id"]
+    path = f"{base}/conversations/{chat}"
+    assert ok(owner.get(path))["messages"][1]["state"] == "waiting"
+    refused(owner.post(path, json={"language": "de", "text": "Und?"}), 409, "still_writing")
+    home.work()
+    answer = ok(owner.get(path))["messages"][1]
+    assert answer["text"] == ("Dein LDL ist mit 168 mg/dl erhöht [1], "
+                              "vorher waren es 152 [2, 1].")
+    values = {one["id"]: one["value"] for one in ok(owner.get(f"{base}/results"))["results"]}
+    assert [values[one] for one in answer["sources"]] == [168, 152]
+    ok(owner.post(path, json={"language": "de", "text": "Sicher?"}))
+    home.work()
+    assert ok(owner.get(path))["messages"][3]["text"] == "Ja [1]."  # [R9] does not exist
+    # Nobody else can read it.
+    for who in ("viewer", "editor"):
+        assert ok(family[who].get(f"{base}/conversations")) == []
+        refused(family[who].get(path), 404, "not_found")
+    ok(owner.delete(path))
+    assert ok(owner.get(f"{base}/conversations")) == []
+
+
+def test_assistant_tries_again(owner, base, home, model):
+    model.otherwise = "Dein LDL ist 999."
+    chat = ok(owner.post(f"{base}/conversations", json={"language": "de", "text": "LDL?"}))["id"]
+    home.work()
+    path = f"{base}/conversations/{chat}"
+    failed = ok(owner.get(path))["messages"][1]
+    assert (failed["state"], failed["error"], failed["text"]) == ("failed", "numbers_wrong", "")
+    model.otherwise = "Dein LDL ist zu hoch."
+    ok(owner.post(f"{path}/again", json={"language": "de"}))
+    home.work()
+    assert [one["text"] for one in ok(owner.get(path))["messages"]] == [
+        "LDL?", "Dein LDL ist zu hoch."]
+
+
+def test_nothing_starts_without_a_model(owner, base):
+    refused(write(owner, base, "overall"), 409, "not_configured")
+    refused(owner.post(f"{base}/conversations", json={"language": "de", "text": "Hallo"}),
+            409, "not_configured")
+
+
+# Settings
+
+
+def settings_of(admin, **more):
+    return admin.put("/api/admin/model", json={"url": "", "model": "sample-model", **more})
+
+
+def test_settings_and_key(family, home, model):
+    admin = family["admin"]
+    model.key = "invented-key"
+    refused(admin.get("/api/admin/model/list"), 502, "model_list")
+    ok(settings_of(admin, url=model.url.removesuffix("/v1"), key="invented-key"))
+    assert ok(admin.get("/api/admin/model/list")) == ["sample-model", "second-model"]
+    found = ok(admin.get("/api/admin/model"))
+    assert found["has_key"] and "invented-key" not in str(found) and not found["cloud"]
+    ok(settings_of(admin, url=model.url, read_twice=True))
+    with home.app.state.database.read() as db:
+        assert load_model(db).key  # kept for the same address
+    ok(settings_of(admin, url="http://192.168.1.99:8080"))
+    assert not ok(admin.get("/api/admin/model"))["has_key"]
+
+
+def test_cloud_needs_a_confirmation(family):
+    address = "https://api.example.com/v1"
+    refused(settings_of(family["admin"], url=address), 409, "cloud_unconfirmed")
+    ok(settings_of(family["admin"], url=address, cloud_confirmed=True))
+    assert ok(family["admin"].get("/api/admin/model"))["cloud"]
+
+
+def test_connection_test(family, home, model):
+    from fake_model import copied
+
+    from blutbild_buddy import samples
+
+    admin = family["admin"]
+    model.refuse = ("json_schema", "chat_template_kwargs")
+    model.answers = [(400, "x"), "Heart."]
+    pages = {"4,3": copied(samples.SHORT)}
+    replies = iter(["Heart.", "4,3 mmol/l", pages["4,3"], copied(samples.BLOOD)])
+    model.answers, model.otherwise = [], lambda _body: next(replies)
+    ok(admin.post("/api/admin/model/test"))
+    home.work()
+    found = ok(admin.get("/api/admin/model"))
+    assert [(one["step"], one["state"]) for one in found["test"]["outcome"]["steps"]] == [
+        (step, "ok") for step in ("reach", "sign_in", "model", "answer", "image", "structure",
+                                  "page")]
+    assert (found["tested"], found["answers"]) == (True, "json")
+    model.otherwise = lambda body: ("Heart." if isinstance(body["messages"][1]["content"], str)
+                                    else (400, "image input is not supported"))
+    ok(admin.post("/api/admin/model/test"))
+    home.work()
+    steps = ok(admin.get("/api/admin/model"))["test"]["outcome"]["steps"]
+    assert (steps[-1]["step"], steps[-1]["error"]) == ("image", "no_images")
+    model.close()
+    ok(admin.post("/api/admin/model/test"))
+    home.work()
+    steps = ok(admin.get("/api/admin/model"))["test"]["outcome"]["steps"]
+    assert (steps[-1]["step"], steps[-1]["error"]) == ("reach", "unreachable")
+
+
+def test_comparison(family, home, model):
+    from fake_model import copied
+
+    from blutbild_buddy import samples
+
+    admin = family["admin"]
+    good = [copied(one) for one in samples.ALL]
+    worse = [copied(one) for one in samples.ALL]
+    worse[0]["rows"][0]["values"][0]["text"] = "64,2"
+    model.answers = good + worse
+    ok(admin.post("/api/admin/model/compare", json={"models": ["sample-model", "second-model"]}))
+    home.work()
+    found = ok(admin.get("/api/admin/model"))["comparison"]["outcome"]["models"]
+    assert [one["values"] for one in found] == [found[0]["total"], found[0]["total"] - 1]
+    assert found[0]["ranges"] == found[0]["units"] == found[0]["total"] == 31
+
+
+def test_admins_see_tasks_but_not_for_whom(owner, base, family, home, model):
+    ok(write(owner, base, "overall"))
+    task = ok(family["admin"].get("/api/admin/tasks"))[0]
+    assert (task["account"], task["kind"], task["person_id"], task["person"]) == (
+        "Olga", "texts", None, None)
+    refused(family["stranger"].post(f"/api/tasks/{task['id']}/stop"), 404, "not_found")
+    ok(family["admin"].post(f"/api/tasks/{task['id']}/stop"))
+    assert ok(owner.get("/api/tasks"))["tasks"][0]["state"] == "stopped"
+
+
+def test_a_crash_is_tried_again_but_not_forever(owner, base, home, model):
+    ok(write(owner, base, "overall"))
+    worker = home.app.state.worker
+    for attempt in range(tasks.CRASHES):
+        with home.app.state.database.write() as db:
+            task = db.query(tasks.Task).one()
+            assert task.state == "waiting" and task.attempts == attempt
+            task.state = "running"
+            db.commit()
+        worker._clean_up()
+    found = ok(owner.get("/api/tasks"))["tasks"][0]
+    assert (found["state"], found["error"]) == ("failed", "crashed")
+
+
+def test_settings_from_the_environment(home, monkeypatch):
+    monkeypatch.setenv("LLM_BASE_URL", "http://gaming-pc:8080/")
+    monkeypatch.setenv("LLM_MODEL", "sample")
+    with home.app.state.database.read() as db:
+        found = load_model(db)
+    assert found.ready and dataclasses.asdict(found)["url"] == "http://gaming-pc:8080/v1"

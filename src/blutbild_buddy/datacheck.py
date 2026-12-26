@@ -1,0 +1,108 @@
+"""Looks for mistakes in saved results. Suggests changes and never makes them itself."""
+
+from collections import defaultdict
+from dataclasses import dataclass, field
+
+from blutbild_buddy import extract
+from blutbild_buddy.assess import Assessment, in_unit
+from blutbild_buddy.knowledge.lookup import Knowledge
+
+
+@dataclass
+class Suggestion:
+    key: str
+    kind: str  # duplicate, jump, units, unit_unknown, marker_known, range_missing, profile
+    results: list[str]
+    marker: str | None = None
+    # What accepting it changes in the first result. Empty: only a hint.
+    change: dict = field(default_factory=dict)
+    usual: float | None = None
+
+
+def look(knowledge: Knowledge, results: list, assessment: Assessment) -> list[Suggestion]:
+    found: list[Suggestion] = []
+    used = [one for one in results if one.used]
+    by_marker = defaultdict(list)
+    for one in used:
+        if one.marker_id in knowledge.markers:
+            by_marker[one.marker_id].append(one)
+        else:
+            marker, doubt = extract.find_marker(knowledge, one.printed.get("name") or one.name,
+                                                "unknown")
+            if marker and not doubt:
+                found.append(Suggestion(f"marker:{one.id}", "marker_known", [one.id], marker,
+                                        {"marker_id": marker}))
+    for marker_id, line in by_marker.items():
+        found += _duplicates(knowledge, marker_id, line)
+        found += _jumps(knowledge, marker_id, line)
+        found += _units(knowledge, marker_id, line)
+
+    without_profile = [seen.result.id for seen in assessment.current.values()
+                       if seen.judged.reason == "profile"]
+    if without_profile:
+        found.append(Suggestion("profile", "profile", without_profile))
+    for marker_id, seen in assessment.current.items():
+        if seen.judged.reason == "no_range":
+            found.append(Suggestion(f"range:{marker_id}", "range_missing", [seen.result.id],
+                                    marker_id))
+    return found
+
+
+def _duplicates(knowledge, marker_id: str, line: list) -> list[Suggestion]:
+    days = defaultdict(list)
+    for one in line:
+        days[one.date].append(one)
+    found = []
+    marker = knowledge.markers[marker_id]
+    for same_day in days.values():
+        for later in same_day[1:]:
+            first = same_day[0]
+            if (first.unit, later.unit) != (first.unit, first.unit) and _value(
+                    knowledge, marker, later, first.unit) is None:
+                continue  # "%" and absolute numbers of the same cells
+            same = extract.same_value(knowledge, marker, first, later)
+            found.append(Suggestion(
+                f"duplicate:{first.id}:{later.id}", "duplicate", [later.id, first.id], marker_id,
+                {"used": False} if same else {}))
+    return found
+
+
+def _value(knowledge, marker, one, unit) -> float | None:
+    return in_unit(knowledge, marker, one.value, one.unit, unit) if one.kind == "number" else None
+
+
+def _jumps(knowledge, marker_id: str, line: list) -> list[Suggestion]:
+    found, marker = [], knowledge.markers[marker_id]
+    for one in line:
+        others = [value for other in line if other.date != one.date
+                  and (value := _value(knowledge, marker, other, one.unit))]
+        far = [other for other in others if one.value and not 1 / 8 < one.value / other < 8]
+        if len(others) < 2 or len(far) * 2 <= len(others):
+            continue  # with two values nobody knows which one is wrong
+        fields = {"kind": one.kind, "value": one.value, "sign": one.sign, "unit": one.unit,
+                  "low": one.low, "high": one.high, "printed": one.printed}
+        doubt = extract.decimal_point(knowledge, marker, fields, line)
+        if doubt and "suggest" in doubt:
+            found.append(Suggestion(f"jump:{one.id}:{one.value:g}", "jump", [one.id], marker_id,
+                                    doubt["suggest"], doubt.get("usual")))
+    return found
+
+
+def _units(knowledge, marker_id: str, line: list) -> list[Suggestion]:
+    marker = knowledge.markers[marker_id]
+    numbers = [one for one in line if one.kind == "number"]
+    unknown = [one for one in numbers if one.unit not in knowledge.units and
+               not (one.unit is None and marker.unit is None)]
+    found = [Suggestion(f"unit:{one.id}", "unit_unknown", [one.id], marker_id) for one in unknown]
+    known = [one for one in numbers if one.unit in knowledge.units]
+    if known:
+        newest = known[-1].unit
+        # Two ways of counting side by side in each report are normal.
+        twice = {one.date for one in known if one.unit != newest} & {
+            one.date for one in known if one.unit == newest}
+        apart = [one for one in known if one.date not in twice and in_unit(
+            knowledge, marker, one.value, one.unit, newest) is None]
+        if apart:
+            found.append(Suggestion(f"units:{marker_id}:{newest}", "units",
+                                    [one.id for one in apart], marker_id))
+    return found

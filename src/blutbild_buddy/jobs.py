@@ -1,7 +1,11 @@
 """What the background worker can do."""
 
-from blutbild_buddy import extract, files, llm, review
-from blutbild_buddy.models import Person, Report
+from dataclasses import replace
+
+from sqlalchemy import select
+
+from blutbild_buddy import assistant, extract, files, llm, modeltest, review, settings, texts
+from blutbild_buddy.models import Conversation, Message, Person, Report, Task
 from blutbild_buddy.worker import Failed, Run
 
 
@@ -68,4 +72,121 @@ def _make_pages(run: Run, original, kind: str) -> int:
     return ready
 
 
-JOBS = {"report": read_report}
+def write_texts(run: Run) -> dict:
+    """One text or many. Finished ones are kept, also if the task is stopped."""
+    left = [tuple(one) for one in run.payload["items"]]
+    language, done = run.payload["language"], run.payload.get("written", 0)
+    failed = list(run.payload.get("failed", ()))
+    total = done + len(failed) + len(left)
+    while left:
+        run.check()
+        kind, key = left[0]
+        try:
+            _write_text(run, kind, key, language)
+            done += 1
+        except llm.Unreachable:
+            raise
+        except llm.ModelError as error:
+            if error.code in ("key_wrong", "model_unknown", "address_wrong", "bad_certificate"):
+                raise  # the next text would fail as well
+            failed.append([kind, key, error.code])
+        left.pop(0)
+        run.progress(done + len(failed), total, items=left, written=done, failed=failed)
+    if failed and total == 1:
+        raise Failed(failed[0][2])
+    return {"written": done, "failed": failed}
+
+
+def _write_text(run: Run, kind: str, key: str, language: str) -> None:
+    with run.database.read() as db:
+        knowledge = run.store.knowledge(db)
+        if kind == "explanation":
+            if key not in knowledge.markers:
+                return
+            facts = texts.marker_facts(knowledge, key, language)
+            name, person_id = getattr(knowledge.markers[key].name, language), None
+        else:
+            person = db.get(Person, run.person_id)
+            if person is None:
+                raise llm.Stopped
+            person_id = person.id
+            facts = texts.facts_of(db, person, knowledge, language).about(kind, key)
+            if facts is None:
+                return  # the result or the risk is gone in the meantime
+            names = {"interpretation": knowledge.markers, "area": knowledge.areas}.get(kind, {})
+            name = getattr(names[key].name, language) if key in names else ""
+    client = run.client(writing=True)
+    content = texts.write(client, kind, name, language, facts, texts.marker_names(knowledge))
+    with run.database.write() as db:
+        if person_id is None or db.get(Person, person_id) is not None:
+            texts.save(db, person_id, kind, key, language, content, facts, client.model)
+            db.commit()
+
+
+def answer_question(run: Run) -> dict:
+    with run.database.read() as db:
+        message = db.get(Message, run.payload["message"])
+        person = db.get(Person, run.person_id)
+        if message is None or person is None:
+            raise llm.Stopped
+        conversation = db.get(Conversation, message.conversation_id)
+        earlier = list(db.scalars(select(Message).where(
+            Message.conversation_id == conversation.id, Message.id < message.id, Message.text != "")
+            .order_by(Message.id)))
+        about = texts.facts_of(db, person, run.store.knowledge(db), run.payload["language"])
+        areas = conversation.areas
+    question = earlier.pop()
+    client = run.client(writing=True)
+    text, sources = assistant.answer(
+        client, about, areas, [(one.role, one.text) for one in earlier], question.text)
+    with run.database.write() as db:
+        message = db.get(Message, run.payload["message"])
+        if message is not None:
+            message.text, message.sources = text, sources
+            db.commit()
+    return {}
+
+
+def test_model(run: Run) -> dict:
+    with run.database.read() as db:
+        model = settings.load_model(db)
+        areas = list(run.store.knowledge(db).areas)
+    if not model.ready:
+        raise Failed("not_configured")
+    client = run.use(llm.Client(model.url, settings.decrypt(run.folder, model.key), model.model,
+                                silence=model.silence_minutes * 60))
+
+    def report(steps: list[dict]) -> None:
+        with run.database.write() as db:
+            db.get(Task, run.task_id).outcome = {"steps": steps}
+            db.commit()
+
+    outcome = modeltest.test(client, areas, report)
+    with run.database.write() as db:
+        now = settings.load_model(db)
+        if (now.url, now.model) == (model.url, model.model):
+            settings.save_model(db, replace(now, tested=outcome["ok"], answers=outcome["answers"]))
+            db.commit()
+    return outcome
+
+
+def compare_models(run: Run) -> dict:
+    with run.database.read() as db:
+        model = settings.load_model(db)
+        areas = list(run.store.knowledge(db).areas)
+    if not model.ready:
+        raise Failed("not_configured")
+    left, found = list(run.payload["models"]), list(run.payload.get("found", ()))
+    total = len(left) + len(found)
+    while left:
+        run.check()
+        client = run.use(llm.Client(model.url, settings.decrypt(run.folder, model.key), left[0],
+                                    silence=model.silence_minutes * 60))
+        found.append({"model": left[0]} | modeltest.compare(client, areas, run.check))
+        left.pop(0)
+        run.progress(len(found), total, models=left, found=found)
+    return {"models": found}
+
+
+JOBS = {"report": read_report, "texts": write_texts, "question": answer_question,
+        "test": test_model, "compare": compare_models}

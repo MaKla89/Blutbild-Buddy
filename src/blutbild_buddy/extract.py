@@ -251,7 +251,7 @@ def _style(value: float, like: str) -> str:
     return text.replace(".", ",") if "," in like or "." not in like else text
 
 
-def _decimal_point(knowledge, marker, fields, saved) -> dict | None:
+def decimal_point(knowledge, marker, fields, saved) -> dict | None:
     """Ten or a hundred times more than it can be. Usually the decimal sign was lost."""
     value, unit = fields["value"], fields["unit"]
     if fields["kind"] != "number" or not value or fields["sign"]:
@@ -334,26 +334,32 @@ def check_value(knowledge: Knowledge, content: dict, day: date | None, known: Kn
     saved = [one for one in known.results if marker and one.marker_id == marker.id
              and one.used and one.id != item_id]
     if number:
-        doubt = _decimal_point(knowledge, marker, fields, [one for one in saved
+        doubt = decimal_point(knowledge, marker, fields, [one for one in saved
                                                            if one.date != day])
         if doubt:
             questions.append(doubt)
     for one in saved:
         if one.date == day:
-            same = _as_saved(knowledge, marker, one) == _as_saved(knowledge, marker, fields)
+            same = same_value(knowledge, marker, one, fields)
             questions.append(_question("duplicate", same=same, text=one.printed["value"],
                                        unit=one.unit))
             break
     return questions
 
 
-def _as_saved(knowledge, marker, one) -> tuple:
-    get = one.get if isinstance(one, dict) else lambda name: getattr(one, name)
-    value = get("value")
-    if value is not None and marker and marker.unit:
-        converted = in_unit(knowledge, marker, value, get("unit"), marker.unit)
-        value = float(f"{converted if converted is not None else value:.3g}")
-    return get("kind"), get("sign"), value, get("word"), get("titer")
+def same_value(knowledge: Knowledge, marker, left, right) -> bool:
+    """Also in another unit. Conversion and rounding make tiny differences."""
+    def get(one, name):
+        return one[name] if isinstance(one, dict) else getattr(one, name)
+
+    if any(get(left, name) != get(right, name) for name in ("kind", "sign", "word", "titer")):
+        return False
+    if get(left, "kind") != "number":
+        return True
+    value = in_unit(knowledge, marker, get(right, "value"), get(right, "unit"), get(left, "unit"))
+    first = get(left, "value")
+    return value is not None and abs(value - first) <= abs(first) * (
+        1e-6 if get(left, "unit") == get(right, "unit") else 0.02)
 
 
 def _cells(page: Page) -> dict[tuple, str]:

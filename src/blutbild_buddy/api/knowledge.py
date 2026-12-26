@@ -8,11 +8,11 @@ from pydantic import BaseModel, ValidationError
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
-from blutbild_buddy import activity
+from blutbild_buddy import activity, records
 from blutbild_buddy.access import Admin, CurrentMe, Db
 from blutbild_buddy.knowledge import checks, store
 from blutbild_buddy.knowledge.model import KINDS, Package, dump, number
-from blutbild_buddy.models import KnowledgeChange, KnowledgePackage, now
+from blutbild_buddy.models import KnowledgeChange, KnowledgePackage, Person, now
 from blutbild_buddy.problems import Problem, not_found
 
 router = APIRouter(prefix="/api")
@@ -238,7 +238,23 @@ def preview_file(request: Request, me: Admin, db: Db):
         "conflicts": [one.entry_id for one in changes if _is_conflict(new, one)
                       and not _is_conflict(current.package, one)],
         "unusable": sorted(entry_id for _kind, entry_id in after.unusable),
+        "status_changes": _status_changes(db, current.knowledge, after.knowledge),
     }
+
+
+def _status_changes(db: Session, old, new) -> int:
+    """How many saved results would get another status. Only the number, not whose."""
+    count = 0
+    for person in db.scalars(select(Person)):
+        results, _findings, ranges = records.load(db, person)
+        profile = records.profile(person)
+        for one in results:
+            own = ranges.get(one.marker_id)
+            before, after = (records.judge(package, one, profile, own) for package in (old, new))
+            count += (before.status, before.notable, before.act_soon) != (
+                after.status, after.notable, after.act_soon)
+        db.expunge_all()
+    return count
 
 
 @router.post("/admin/knowledge/file")

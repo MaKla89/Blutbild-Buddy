@@ -1,5 +1,6 @@
 """Results, findings and personal ranges of one person."""
 
+from dataclasses import asdict
 from datetime import date
 from typing import Annotated, Literal
 
@@ -10,7 +11,7 @@ from sqlalchemy import select
 from blutbild_buddy import records
 from blutbild_buddy.access import Db, Editor, Viewer
 from blutbild_buddy.assess import Judged
-from blutbild_buddy.models import Change, Report, Result
+from blutbild_buddy.models import Change, Report, Result, RiskMark
 from blutbild_buddy.problems import Problem
 
 router = APIRouter(prefix="/api/people/{person_id}")
@@ -64,15 +65,20 @@ def range_out(one) -> dict:
 
 @router.get("/results")
 def list_results(access: Viewer, request: Request, db: Db):
+    """Everything for the overview, the risks and the results at once."""
     knowledge = request.app.state.knowledge.knowledge(db)
     found, results, findings, ranges = records.assessment(
         db, access.person, knowledge, date.today())
     series = _in_one_unit(knowledge, results)
+    marks = {one.key: {"date": one.date, "note": one.note, "by": one.by} for one in db.scalars(
+        select(RiskMark).where(RiskMark.person_id == access.person.id))}
     return {
         "results": [result_out(one, found.seen[one.id]) | series.get(one.id, {})
                     for one in results],
         "findings": [finding_out(one) for one in findings],
         "ranges": [range_out(one) for one in ranges.values()],
+        "areas": [asdict(one) for one in found.areas],
+        "risks": [asdict(one) | {"discussed": marks.get(one.key)} for one in found.risks],
     }
 
 

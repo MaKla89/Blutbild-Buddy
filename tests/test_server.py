@@ -222,4 +222,5 @@ def test_start_loads_no_heavy_libraries():
     code = "import sys, blutbild_buddy.app, blutbild_buddy.cli; print(*sys.modules)"
     result = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True,
                             check=True)
-    assert not {"pandas", "numpy", "openai", "alembic"} & set(result.stdout.split())
+    assert not {"pandas", "numpy", "openai", "alembic", "PIL", "openpyxl", "pypdfium2_raw",
+                "cryptography"} & set(result.stdout.split())

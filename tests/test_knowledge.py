@@ -225,7 +225,7 @@ def test_a_new_package_is_loaded_without_a_new_app_version(admin):
     preview = ok(admin.post(FILE + "/preview", content=file_of(new)))
     assert preview["changes"] == [{"kind": "markers", "id": "sodium", "change": "changed",
                                    "fields": ["current_months"]}]
-    assert preview["conflicts"] == []
+    assert preview["conflicts"] == [] and preview["status_changes"] == 0
     assert ok(admin.get("/api/admin/knowledge"))["version"] != "2099.1.1"
     ok(admin.post(FILE, content=file_of(new)))
     now = ok(admin.get("/api/admin/knowledge"))
@@ -280,3 +280,13 @@ def test_download_can_be_loaded_again(admin):
     assert not faults and package.version.endswith("-local")
     assert "attachment" in answer.headers["content-disposition"]
     ok(admin.post(FILE, content=answer.content))
+
+
+def test_preview_counts_results_that_would_change(family):
+    owner, admin = family["owner"], family["admin"]
+    ok(owner.post(f"/api/people/{family['person']}/results", json={
+        "marker_id": "potassium", "value": "5,8", "unit": "mmol/l", "range": "3,5-5,1",
+        "date": "2026-01-02"}))
+    new = changed("markers", "potassium", limits=[])  # 5.8 is no longer notable
+    new["version"] = "2099.1.1"
+    assert ok(admin.post(FILE + "/preview", content=file_of(new)))["status_changes"] == 1

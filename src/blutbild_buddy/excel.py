@@ -6,6 +6,8 @@ from openpyxl import Workbook
 from openpyxl.cell import WriteOnlyCell
 from openpyxl.styles import Font
 
+from blutbild_buddy.records import result_value
+
 HEAD = {
     "en": (("Results", ("Date", "Marker", "Printed as", "Area", "Result", "Unit", "Range",
                         "Range from", "Status", "Used", "Corrected", "Note")),
@@ -46,16 +48,6 @@ def range_text(used, knowledge, language: str) -> str:
     if low is None:
         return f"≤ {high}"
     return f"≥ {low}" if high is None else f"{low} – {high}"
-
-
-def result_value(one, knowledge, language: str):
-    if one.kind == "number":
-        return f"{one.sign} {one.value:g}" if one.sign else one.value
-    if one.kind == "titer":
-        return f"{one.sign or ''}1:{one.titer}"
-    if one.word in knowledge.words:
-        return getattr(knowledge.words[one.word].name, language)
-    return one.printed["value"]
 
 
 def workbook(knowledge, results, findings, assessment, language: str) -> bytes:

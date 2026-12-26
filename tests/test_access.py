@@ -39,6 +39,16 @@ EXAMPLES = {
     ("PUT", "/api/people/{person_id}/results/{result_id}/used"): {"used": False},
     ("PUT", "/api/people/{person_id}/ranges/{marker_id}"): {"range": "3-4", "unit": "mmol/l"},
     ("POST", "/api/people/{person_id}/findings"): FINDING,
+    ("PUT", "/api/people/{person_id}/risks/{key}/discussed"): {"date": "2026-01-02"},
+    ("POST", "/api/people/{person_id}/check/accept"): {"key": "profile"},
+    ("POST", "/api/people/{person_id}/check/dismiss"): {"key": "profile"},
+    ("POST", "/api/people/{person_id}/check/show_again"): {"key": "profile"},
+    ("POST", "/api/people/{person_id}/texts"): {"language": "de", "kinds": ["overall"]},
+    ("POST", "/api/people/{person_id}/conversations"): {"language": "de", "text": "Question"},
+    ("POST", "/api/people/{person_id}/conversations/{conversation_id}"): {
+        "language": "de", "text": "Question"},
+    ("POST", "/api/people/{person_id}/conversations/{conversation_id}/again"): {
+        "language": "de"},
     ("PUT", "/api/people/{person_id}/reports/{report_id}"): {"date": "2026-01-02"},
     ("POST", "/api/people/{person_id}/reports/{report_id}/entries"): {"value": CONTENT},
     ("PUT", "/api/people/{person_id}/reports/{report_id}/entries/{entry_id}"): {
@@ -91,7 +101,8 @@ def test_every_address_has_exactly_one_rule(routes):
 
 # What the owner has. Without it, "not found" could mean anything.
 IDS = {"link_id": "0" * 16, "device_id": "0" * 16, "kind": "markers", "entry_id": "potassium",
-       "marker_id": "potassium", "page": 1}
+       "marker_id": "potassium", "page": 1, "key": "outside:potassium",
+       "conversation_id": "0" * 16, "task_id": "0" * 16}
 
 
 def ask(client, method, path, person, account="0" * 16, ids=None):

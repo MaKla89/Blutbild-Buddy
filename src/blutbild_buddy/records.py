@@ -172,5 +172,15 @@ def assessment(db: Session, person: Person, knowledge: Knowledge,
             results, findings, ranges)
 
 
+def result_value(one, knowledge, language: str):
+    if one.kind == "number":
+        return f"{one.sign} {one.value:g}" if one.sign else one.value
+    if one.kind == "titer":
+        return f"{one.sign or ''}1:{one.titer}"
+    if one.word in knowledge.words:
+        return getattr(knowledge.words[one.word].name, language)
+    return one.printed["value"]
+
+
 def clean(text: str) -> str:
     return re.sub(r"[\x00-\x08\x0b-\x1f\x7f]", "", text).strip()

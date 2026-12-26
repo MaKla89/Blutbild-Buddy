@@ -14,7 +14,18 @@ from starlette.responses import JSONResponse
 
 from blutbild_buddy import files, web_files
 from blutbild_buddy.access import COOKIE, Public, is_signed_in
-from blutbild_buddy.api import about, accounts, knowledge, people, reports, results, session
+from blutbild_buddy.api import (
+    about,
+    accounts,
+    knowledge,
+    model,
+    people,
+    reports,
+    results,
+    risks,
+    session,
+    texts,
+)
 from blutbild_buddy.config import Folder
 from blutbild_buddy.db import Database
 from blutbild_buddy.knowledge.store import Store
@@ -186,7 +197,8 @@ def create_app(folder: Folder, announce=print, work: bool = True) -> FastAPI:
         return _answer(Problem(404 if code == "not_found" else error.status_code, code))
 
     for router in (session.router, people.router, accounts.router, about.router,
-                   knowledge.router, results.router, reports.router):
+                   knowledge.router, results.router, reports.router, risks.router,
+                   texts.router, model.router):
         app.include_router(router)
 
     @app.get("/{path:path}", dependencies=[Public])
