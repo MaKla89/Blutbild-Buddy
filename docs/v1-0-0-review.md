@@ -122,6 +122,7 @@ Format: ID | severity | category | status | evidence / impact | validation neede
 - [x] Review analyzer/LLM client and background jobs/tests/release configuration.
 - [x] Consolidate duplicates (especially qualitative abnormality/risk and series identity) and assign final severity.
 - 2026-12-24: Additional source/probe findings N01–N03: reprocess matching includes `original_name`, `result_date`, and `column_label` even when page/position is stable, so changed metadata loses corrections/review verdicts (`llm_jobs.py:532-590`, `1270-1345`); `CRITICAL_DIRECTIONS` configures only `cohb`, so eGFR resolves to `both` despite the low-only comment (`config.py:791-818`); LLM Jobs renders only the newest 20 jobs (`ui/tabs/llm_jobs.py:106-145`).
+- 2026-12-26: N01 design review: the current matcher already requires exact agreement on page/position plus `original_name`, `result_date`, and `column_label`; it does not prefer position over marker/series metadata. The proposed preference for page/position/`entry_uid` was rejected because those coordinates are derived from LLM output and can shift when rows are inserted, deleted, or reordered. The remediation policy is fail closed: apply a correction or review verdict only with a proven stable identity or unique agreement of marker/series/location; otherwise leave the new reading unchanged and report the verdict as lost loudly.
 - 2026-12-24: A07 was narrowed after a synthetic probe. A simple undated row sorts before dated rows, but an undated row in a separate unit series is still considered current (`analyzer.py:1024-1045`) and can emit a stale critical flag beside a newer dated normal value. A12 is normally masked by app-startup stale-job marking (`app.py:51-60`, `database.py:4329-4360`), so it is a robustness issue for direct worker/multi-process use rather than a normal startup data-loss claim.
 - 2026-12-24: Negative check N04 rejected: `_update_progress()` stores a rounded percentage in both fields (`llm_jobs.py:330-345`), and every UI display divides `progress_current` by 100 (`app.py:172`, `ui/helpers.py:219`, `ui/tabs/chat.py:562`, `ui/tabs/llm_jobs.py:185`). The fields are redundant but the progress bar is correct; do not report a 100%-while-running defect.
 - 2026-12-24: Final triage groups the qualitative state loss (P06–P08), qualitative analysis/export omissions (U01/U04/A03), series identity loss (P09/A04/A08), and reprocess matching (N01) into coherent findings for the user-facing report. No application code was modified.
@@ -131,9 +132,23 @@ Format: ID | severity | category | status | evidence / impact | validation neede
 
 ## Implementation plan — 2026-12-26
 
-**Status:** proposed implementation plan only. This document update does not authorize or perform application, schema, deployment, or release-metadata changes. The pre-existing deleted documentation files remain untouched, and no real patient data may be used in tests or examples.
+**Status:** implementation plan and progress record. Work packages are implemented incrementally as authorized; deployment and release-metadata changes remain subject to their own package. The pre-existing deleted documentation files remain untouched, and no real patient data may be used in tests or examples.
 
 **Ordering:** complete Phase 0 and the safety/validation parts of Phase 1 first. Identity and qualitative-data changes in Phase 2 must precede the durable reprocess and downstream-analysis work that depend on them. Each package should land with its regression tests; do not wait until the end of the whole plan to fix reproduced data-loss or medical-correctness issues.
+
+### Work package status
+
+| Package | Status | Commit / notes |
+|---|---|---|
+| `BASE` | Complete | `4d67b25` — synthetic remediation fixtures and negative-check regressions. |
+| `VAL` | Complete | `988c5ac` — patient-name, signed range, and reference-bound validation; 732 tests OK (3 skipped) in both orders. |
+| `IDENT` | Pending | Rename, extraction-entry, and series identity. |
+| `QUAL` | Pending | Qualitative measurement consistency and correction. |
+| `LIFE` | Pending | Report lifecycle, durable reprocess recovery, and abort guards. |
+| `REVIEW` | Pending | Entry-linked findings and atomic accepted fixes. |
+| `ANALYZE` | Pending | Analysis selection, series/unit/date handling, and LLM payloads. |
+| `UI` | Pending | Tabs, chat, patient selection, job feedback, and translations. |
+| `REL` | Pending | Deployment safety and v1.0.0 release metadata. |
 
 ### Work packages
 
@@ -181,12 +196,12 @@ Format: ID | severity | category | status | evidence / impact | validation neede
 1. **Renames and extraction-entry identity (`C01`, `C04`, `P04`, `P05`, `J04`)**
    - Replace the custom-biomarker joined `Query.update()` path with a patient-scoped transactional row update that works with the current SQLAlchemy mapping.
    - Make registry rename update extraction-entry identities as well as registry aliases and affected patient rows. A later review confirmation or reprocess must not resurrect the old canonical name.
-   - Use stable entry/report/source-location identity for matching; keep metadata fallback only when it is unambiguous. Add rename-then-confirm, rename-then-reprocess, and custom-marker rename tests.
+   - Use stable entry/report/source-location identity for in-report repair. For reprocess matching, do not treat page/position or `entry_uid` as stable across extraction runs; require a genuinely stable identity or unique marker/series/location agreement, otherwise fail closed and report the item as lost. Add rename-then-confirm, rename-then-reprocess, and custom-marker rename tests.
 
 2. **Result-series identity (`C06`, `P09`, and the series portions of `A04`/`A08`/`N01`)**
    - Validate duplicate or missing result-column assignments deterministically instead of allowing two entries to collapse into one series.
    - Define a stable series key that retains report, result column/date/label, and extraction-entry identity where available. Repair must update entry column indices, DataPoint series fields, and related findings atomically.
-   - Test duplicate declared columns, missing column indices, staged Confirm/Correct/Reject, and subsequent reprocess matching. Do not use list position alone when an explicit entry identity exists.
+   - Test duplicate declared columns, missing column indices, staged Confirm/Correct/Reject, and subsequent reprocess matching. Do not use list position or the extraction-local `entry_uid` alone for cross-reprocess matching; require unique marker/series/location agreement or a genuinely stable identity.
 
 3. **Qualitative measurement model (`P06`, `P07`, `P08`, `P11`)**
    - Make the value kind explicit (for example numeric, qualitative, empty, or parse failure), preserve `value_raw`, and keep value/unit/range/kind fields mutually consistent.
@@ -199,7 +214,7 @@ Format: ID | severity | category | status | evidence / impact | validation neede
 
 - Replace the memory-only reprocess restore payload with a durable snapshot/journal or an equivalent transactional recovery mechanism. A crash, abort, per-PDF failure, or concurrent deletion must not lose the only recoverable copy.
 - Restore every report-scoped child and identity field, including corrections, review entries/decisions, findings, artifacts, and `artifact_id` on restored artifact risk flags (`J02`). Add crash/failure injection around delete, extract, restore, and commit boundaries.
-- For `N01`, prefer stable page/position/entry identity when it is unique. Treat `original_name`, `result_date`, and `column_label` as fallback/matching evidence rather than reasons to discard valid corrections and review verdicts when page identity is stable.
+- For `N01`, do not prefer page/position/`entry_uid` over marker/series metadata: those coordinates are derived from LLM output and can shift when rows are inserted, deleted, or reordered. Apply a correction or review verdict only when a genuinely stable identity is available or unique agreement across marker/series/location proves the same row. If identity is ambiguous, leave the replacement reading unchanged and report the correction/verdict as lost with a loud warning. Any content-aware alignment that preserves corrections across such shifts must be designed separately and regression-tested rather than inferred from position.
 - Define the concurrency policy explicitly: either implement database-backed job/report leases for multiple workers, or document and enforce a single-worker deployment. The current in-process kind locks are not a multi-worker safety mechanism.
 - Reproduce the previously untested merge/delete and real-browser cancel paths; add integration tests for delete-during-reprocess, restart during restore, and abort during write.
 
@@ -269,12 +284,13 @@ Format: ID | severity | category | status | evidence / impact | validation neede
 | A14 | `ANALYZE` | Single-image extraction response validation. |
 | J02 | `LIFE` | Artifact identity in reprocess snapshot/restore. |
 | J07, J08 | `REL` | Safe deployment and accurate release metadata. |
-| N01 | `IDENT` + `LIFE` | Stable reprocess matching without losing verdicts. |
+| N01 | `IDENT` + `LIFE` | Fail-closed reprocess matching; preserve verdicts only when row identity is proven. |
 | N04 | None | Rejected hypothesis; no implementation work. |
 
 ### Final verification and no-action notes
 
 - Run focused package tests, the complete suite in both documented orders, AppTest UI regressions, and synthetic temporary-DB concurrency/recovery probes. Add a visible-browser check for duplicate patient labels and cancel/reprocess behavior where AppTest cannot prove the interaction.
 - Verify patient ownership on every changed read/write, pending/quarantined exclusion, date/series behavior, reprocess preservation, fail-closed LLM extraction/audit, and atomic finding application.
+- For `N01`, test inserted, deleted, and reordered extraction rows, including a synthetic correction such as `99.0` for marker A. Assert that an ambiguous shifted row is never chosen and that the correction/verdict is reported as lost instead of being applied to a plausible but wrong measurement.
 - Keep the negative checks as regression coverage; they are not new defects. N04 remains explicitly rejected, and the stale-selectbox crash hypotheses that did not reproduce should not be reopened without new evidence.
 - Do not copy real patient names, values, PDFs, logs, or other private data into tests, documentation, or release artifacts.
