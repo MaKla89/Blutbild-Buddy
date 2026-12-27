@@ -21,9 +21,22 @@ demo('from the review to the overview', async ({ open }) => {
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Ready to import')
 
   // An answer can be taken back, and something missing can be added.
+  // An answered question has no form, so that nobody takes it for an open one.
+  await expect(page.getByText('Question 2 of 2, answered')).toBeVisible()
+  await expect(page.getByText('Answered: will not be imported')).toBeVisible()
   await page.getByRole('button', { name: /^Potassium/ }).click()
-  await page.getByRole('button', { name: 'Undo decision' }).click()
+  await expect(page.getByText('Question 1 of 2, answered')).toBeVisible()
+  await expect(page.getByText('Answered: will be imported')).toBeVisible()
+  await expect(page.getByLabel('Value', { exact: true })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Next open question' })).toHaveCount(0)
+  await page.getByRole('button', { name: 'Change answer' }).click()
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('1 question is left')
+  await expect(page.getByText('Question 1 of 2', { exact: true })).toBeVisible()
+  // From an answered question to the open one. The numbers stay after loading the page again.
+  await page.reload()
+  await page.getByRole('button', { name: 'Next', exact: true }).click()
+  await expect(page.getByText('Question 2 of 2, answered')).toBeVisible()
+  await page.getByRole('button', { name: 'Next open question' }).click()
   await page.getByRole('button', { name: 'Use the suggestion' }).click()
   await page.getByRole('button', { name: 'Add a missing value' }).click()
   await page.getByLabel('Marker', { exact: true }).selectOption({ label: 'Sodium' })
@@ -109,6 +122,8 @@ demo('the overview says what is included', async ({ open }) => {
   await page.getByRole('link', { name: 'Risks', exact: true }).click()
   await page.getByRole('link', { name: 'Overview', exact: true }).click()
   await expect(page.getByText('you may see older values')).toBeVisible()
+  // Not while it is still trying, or it recovers without the button.
+  await expect(page.getByRole('button', { name: 'Try again' })).toBeEnabled()
   await page.unroute('**/results')
   await page.getByRole('button', { name: 'Try again' }).click()
   await expect(page.getByText('you may see older values')).toBeHidden()
@@ -728,6 +743,30 @@ demo('a corrected range is checked again at once', async ({ open }) => {
   await tab.click()
   await expect(page.getByRole('heading', { name: 'Recent changes' })).toBeVisible()
   await expect(question).toBeHidden()
+})
+
+demo('a marker that was added by hand can be chosen again', async ({ open }) => {
+  const page = await open()
+  const base = await signIn(page)
+  await page.request.post(`/api/people/${base.split('/')[2]}/results`, {
+    headers: { 'x-blutbild-buddy': '1' },
+    data: { marker_id: null, name: 'Invented factor', value: '12', unit: 'U/l', range: '', date: '2026-01-05' },
+  })
+  await page.goto(`${base}/reports`)
+  await page.getByRole('link', { name: 'Review now' }).click()
+  // It takes its unit along, but not if there is one on the page.
+  const marker = page.getByLabel('Marker', { exact: true })
+  await marker.selectOption({ label: 'Invented factor' })
+  await expect(page.getByLabel('Name of the marker')).toHaveValue('Invented factor')
+  await expect(page.getByLabel('Unit', { exact: true })).toHaveValue('mmol/l')
+  await marker.selectOption({ label: 'Another marker' })
+  await expect(page.getByLabel('Name of the marker')).toHaveValue('')
+  await page.getByRole('button', { name: 'Add a missing value' }).click()
+  await marker.selectOption({ label: 'Invented factor' })
+  await expect(page.getByLabel('Unit', { exact: true })).toHaveValue('U/l')
+  await page.getByLabel('Value', { exact: true }).fill('14')
+  await page.getByRole('button', { name: 'Add', exact: true }).click()
+  await expect(page.getByRole('button', { name: /^Invented factor/ })).toBeVisible()
 })
 
 demo('a range may be below zero', async ({ open }) => {

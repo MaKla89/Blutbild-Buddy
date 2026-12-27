@@ -468,9 +468,13 @@ def _chosen(known: Known) -> dict[str, str]:
 
 
 def _kept_unknown(known: Known) -> dict[str, str]:
-    """Names that were saved without a marker before, and what they were called then."""
-    return {name_key(printed): one.name for one in known.results if not one.marker_id
-            and (printed := one.printed.get("name") or "") and not names.is_generic(printed)}
+    """Names that were saved without a marker before, and what they were called then.
+    Also the ones that a person typed in, without a report or instead of the printed name."""
+    without = [one for one in known.results if not one.marker_id]
+    pairs = [(one.name, one.name) for one in without] + [
+        (one.printed.get("name") or "", one.name) for one in without]
+    return {name_key(printed): name for printed, name in pairs
+            if printed and not names.is_generic(printed)}
 
 
 def _marker(knowledge: Knowledge, row: Row, text: str,

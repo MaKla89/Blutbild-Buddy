@@ -20,13 +20,35 @@ export type ResultText = {
   note: string
 }
 
-/** All known markers by area, and one entry for everything else. */
+/** Like `name_key` of the server: such differences do not make another name. */
+const nameKey = (text: string) => text.normalize('NFKC').toLowerCase().replace(/[\s\-‐‑–—._]/g, '')
+type Own = { key: string; name: string; unit: string }
+
+/** Names that were entered or kept in earlier results and that the medical knowledge does not have. */
+function useOwnMarkers(): Own[] {
+  const { knowledge, everything } = usePerson()
+  const { language } = useWords()
+  return useMemo(() => {
+    const found = new Map<string, Own & { date: string }>()
+    for (const one of everything.results) {
+      const key = nameKey(one.name)
+      if (!key || (one.marker_id && knowledge.markers.has(one.marker_id))) continue
+      const before = found.get(key)
+      if (!before || one.date > before.date) found.set(key, { key, name: one.name, unit: one.unit ?? '', date: one.date })
+    }
+    return [...found.values()].sort((a, b) => a.name.localeCompare(b.name, language))
+  }, [everything, knowledge, language])
+}
+
+/** All known markers by area, own names if there are any, and one entry for everything else. */
 export function MarkerField(props: {
   value: string | null
   onPick: (id: string | null) => void
   help?: string
   none?: string
+  own?: { all: Own[]; now?: Own; onPick: (one: Own) => void }
 }) {
+  const { own } = props
   const { t, language } = useWords()
   const { knowledge } = usePerson()
   const groups = useMemo(
@@ -46,10 +68,19 @@ export function MarkerField(props: {
         <select
           {...link}
           className="field"
-          value={props.value ?? ''}
-          onChange={(event) => props.onPick(event.target.value || null)}
+          value={props.value ?? (own?.now ? `:${own.now.key}` : '')}
+          onChange={(event) => {
+            const mine = own?.all.find((one) => `:${one.key}` === event.target.value)
+            if (mine) own?.onPick(mine)
+            else props.onPick(event.target.value || null)
+          }}
         >
           <option value="">{props.none ?? t.results.otherMarker}</option>
+          {own && own.all.length > 0 && (
+            <optgroup label={t.results.ownMarkers}>
+              {own.all.map((one) => <option key={one.key} value={`:${one.key}`}>{one.name}</option>)}
+            </optgroup>
+          )}
           {groups.map(
             (group) =>
               group.items.length > 0 && (
@@ -79,17 +110,20 @@ export function ResultFields(props: {
   // The unit that came with the marker and not from a person. It goes with the marker again.
   const filled = useRef('')
   const units = text.marker_id ? (knowledge.markers.get(text.marker_id)?.units ?? []) : []
+  const own = useOwnMarkers()
+  const ownNow = text.marker_id ? undefined : own.find((one) => one.key === nameKey(text.name))
+  const pick = (marker_id: string | null, name: string, usual: string) => {
+    const keep = text.unit !== '' && text.unit !== filled.current
+    filled.current = keep ? '' : usual
+    set({ marker_id, name, unit: keep ? text.unit : usual })
+  }
   return (
     <>
       <MarkerField
         value={text.marker_id}
         help={props.markerHelp}
-        onPick={(id) => {
-          const usual = (id ? knowledge.markers.get(id)?.unit : null) ?? ''
-          const keep = text.unit !== '' && text.unit !== filled.current
-          filled.current = keep ? '' : usual
-          set({ marker_id: id, name: id ? knowledge.marker(id) : text.name, unit: keep ? text.unit : usual })
-        }}
+        onPick={(id) => pick(id, id ? knowledge.marker(id) : ownNow ? '' : text.name, (id ? knowledge.markers.get(id)?.unit : null) ?? '')}
+        own={{ all: own, now: ownNow, onPick: (one) => pick(null, one.name, one.unit) }}
       />
       {!text.marker_id && (
         <TextField

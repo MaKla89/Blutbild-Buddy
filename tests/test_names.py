@@ -198,6 +198,20 @@ def test_a_name_is_only_asked_about_once(owner, base, home, model):  # noqa: F81
     assert found["items"][0]["content"]["name"] == "Phantasin total"
 
 
+def test_a_name_that_was_typed_in_is_known_too(owner, base, home, model):  # noqa: F811
+    ok(owner.post(f"{base}/results", json={
+        "marker_id": None, "name": "Phantasin", "value": "20", "unit": "U/l", "range": "",
+        "date": "2026-01-02"}))
+    sample = samples.Sample("Invented", "Alex Sample", "14.05.1974", "02.02.2026", "02.02.2026",
+                            "Labor", [("PHANTASIN", ["22"], "10 - 35", "U/l")])
+    model.otherwise = copied(sample)
+    report = upload(owner, base, sample)
+    home.work()
+    found = get(owner, base, report)
+    assert found["items"][0]["questions"] == []
+    assert found["items"][0]["content"]["name"] == "Phantasin"
+
+
 def test_ranges_that_are_far_apart():
     assert not unknown.is_far(10, 35, 8, 40)
     assert unknown.is_far(100, 350, 10, 35)  # not one value in common

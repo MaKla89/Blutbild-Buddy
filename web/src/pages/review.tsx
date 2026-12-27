@@ -61,6 +61,9 @@ type Detail = Report & {
 }
 
 const isOpen = (one: Entry) => one.questions.length > 0 && one.decision === null
+/** A person was asked. What is saved already is left out without asking. */
+const wasAsked = (one: Entry) =>
+  one.questions.length > 0 && !(one.decision === 'skip' && one.questions.every((q) => q.code === 'duplicate' && q.same))
 const openHead = (one: Detail) =>
   !one.date || (one.head?.questions ?? []).some((q) => q.code !== 'date_missing' && !q.confirmed)
 
@@ -249,15 +252,17 @@ function Entries(props: { report: Detail; selected: string | null; onPick?: (id:
       <ul>
         {report.items.map((one) => {
           const open = isOpen(one)
+          const answered = Boolean(onPick) && one.decision !== null
           const state = open ? t.review.state.open : one.decision === 'skip' ? t.review.state.skip : one.decision === 'use' || report.state === 'done' ? t.review.state.use : t.review.state.fine
           const content = (
             <>
-              <span aria-hidden="true" className={`w-4 text-center font-semibold ${open ? 'text-accent' : 'text-quiet'}`}>
+              <span aria-hidden="true" className={`w-4 text-center font-semibold ${open ? 'text-accent' : answered && one.decision === 'use' ? 'text-ok' : 'text-quiet'}`}>
                 {open ? '?' : one.decision === 'skip' ? '–' : '✓'}
               </span>
-              <span className={`min-w-0 flex-1 break-words ${one.decision === 'skip' ? 'text-quiet line-through' : ''}`}>
-                {nameOf(one)}
-                <span className="sr-only">, {state}</span>
+              <span className="min-w-0 flex-1 break-words">
+                <span className={one.decision === 'skip' ? 'text-quiet line-through' : ''}>{nameOf(one)}</span>
+                <span className="sr-only">, </span>
+                <span className={open || answered ? 'block text-[13px] font-normal text-quiet' : 'sr-only'}>{state}</span>
               </span>
               {one.content.time && <span className="text-[13px] text-quiet tabular-nums">{one.content.time}</span>}
               {'value' in one.content && (
@@ -308,7 +313,10 @@ function Review(props: { report: Detail; reload: () => Promise<void> }) {
     [report],
   )
   // The questions from the start keep their numbers while they are answered.
-  const [asked, setAsked] = useState(queue)
+  const [asked, setAsked] = useState(() => [
+    ...(openHead(report) || report.head?.questions.length ? [HEAD] : []),
+    ...report.items.filter(wasAsked).map((one) => one.id),
+  ])
   useEffect(() => {
     setAsked((before) => [...before, ...queue.filter((one) => !before.includes(one))])
   }, [queue])
@@ -327,9 +335,7 @@ function Review(props: { report: Detail; reload: () => Promise<void> }) {
   /** After an answer: to the next open question, else stay. */
   async function answered() {
     await again()
-    const rest = queue.filter((one) => one !== selected)
-    const after = order.slice(order.indexOf(selected) + 1).find((one) => rest.includes(one)) ?? rest[0]
-    if (after) select(after)
+    if (goOn) goOn()
     else if (selected.startsWith('new')) select(HEAD)
   }
   const step = (by: number) => {
@@ -338,6 +344,11 @@ function Review(props: { report: Detail; reload: () => Promise<void> }) {
     select(list[(now + by + list.length) % list.length] ?? HEAD)
   }
   const place = asked.indexOf(selected)
+  const answeredNow = place >= 0 && !queue.includes(selected)
+  const rest = queue.filter((one) => one !== selected)
+  const goOn = rest.length > 0
+    ? () => select(order.slice(order.indexOf(selected) + 1).find((one) => rest.includes(one)) ?? rest[0]!)
+    : undefined
   const used = report.items.filter((one) => one.decision !== 'skip' && !isOpen(one)).length
   return (
     <>
@@ -378,6 +389,7 @@ function Review(props: { report: Detail; reload: () => Promise<void> }) {
           <div className="flex items-center justify-between gap-3">
             <span className="text-quiet" role="status">
               {place >= 0 ? t.review.question(place + 1, asked.length) : selected.startsWith('new') ? t.review.adding : t.review.noQuestion}
+              {answeredNow && <span className="font-semibold text-ok">, {t.review.answered}</span>}
             </span>
             {asked.length > 1 && (
               <span className="flex gap-x-5">
@@ -386,8 +398,8 @@ function Review(props: { report: Detail; reload: () => Promise<void> }) {
               </span>
             )}
           </div>
-          {selected === HEAD ? <Head key={HEAD} report={report} path={path} onDone={answered} />
-            : entry ? <EntryPanel key={`${entry.id}${entry.decision}`} entry={entry} report={report} path={path} onDone={answered} onKept={again} />
+          {selected === HEAD ? <Head key={`${HEAD}${answeredNow}`} report={report} path={path} answered={answeredNow} onNext={goOn} onDone={answered} />
+            : entry ? <EntryPanel key={`${entry.id}${entry.decision}`} entry={entry} report={report} path={path} answered={answeredNow} onNext={goOn} onDone={answered} onKept={again} />
             : <NewEntry key={selected} kind={selected === NEW.finding ? 'finding' : 'value'} page={page} path={path} onDone={again} />}
           <div className="mt-5 flex flex-wrap gap-x-6">
             <Button look="link" onClick={() => setSelected(NEW.value)}>{t.review.addValue}</Button>
@@ -446,15 +458,34 @@ function Meanings(props: { report: Detail; path: string; onPick: (id: string) =>
   )
 }
 
+/** In place of the form, so that nobody takes an answered question for an open one. */
+function Answered(props: { title: string; good?: boolean; text?: string; busy?: boolean; onChange: () => void; onNext?: () => void }) {
+  const { t } = useWords()
+  return (
+    <div className={`mt-4 rounded-lg border-2 px-4 py-3 ${props.good ? 'border-ok' : 'border-edge'}`}>
+      <p className="flex gap-2 font-semibold">
+        <span aria-hidden="true" className={props.good ? 'text-ok' : 'text-quiet'}>{props.good ? '✓' : '–'}</span>
+        {props.title}
+      </p>
+      {props.text && <p className="mt-0.5 pl-5.5 break-words tabular-nums">{props.text}</p>}
+      <div className="mt-2.5 flex flex-wrap gap-2.5">
+        {props.onNext && <Button look="primary" onClick={props.onNext}>{t.review.nextOpen}</Button>}
+        <Button disabled={props.busy} onClick={props.onChange}>{t.review.changeAnswer}</Button>
+      </div>
+    </div>
+  )
+}
+
 const TITLE = 'mt-1 text-2xl leading-tight font-semibold tracking-tight break-words'
 
-function Head(props: { report: Detail; path: string; onDone: () => Promise<void> }) {
+function Head(props: { report: Detail; path: string; answered: boolean; onNext?: () => void; onDone: () => Promise<void> }) {
   const { t, date } = useWords()
   const { person } = usePerson()
   const { report } = props
   const [day, setDay] = useState(report.date ?? '')
   const [source, setSource] = useState(report.date_source)
   const [lab, setLab] = useState(report.lab)
+  const [changing, setChanging] = useState(false)
   const { busy, error, run } = useAction()
   const doubts = (report.head?.questions ?? []).filter((one) => one.code !== 'date_missing' && !one.confirmed)
   const of = (code: string) => doubts.flatMap((one) => (one.code === code ? (one.samples ?? []) : []))
@@ -464,6 +495,13 @@ function Head(props: { report: Detail; path: string; onDone: () => Promise<void>
   const [times, setTimes] = useState<Record<string, string>>({})
   const wrongPerson = doubts.some((one) => !['date_order', 'text_differs', 'same_day', 'column_role', 'blood_kind'].includes(one.code))
   const compare = !wrongPerson && doubts.some((one) => one.code === 'text_differs')
+  if (props.answered && !changing)
+    return (
+      <>
+        <h2 className={TITLE}>{t.review.dateAndLab}</h2>
+        <Answered good title={t.review.answeredHead} text={[report.date && date(report.date), report.lab].filter(Boolean).join(', ')} onChange={() => setChanging(true)} onNext={props.onNext} />
+      </>
+    )
   return (
     <>
       <h2 className={TITLE}>{wrongPerson ? t.review.whose(person.name) : compare ? t.review.compare : gases.length ? t.review.blood.title : doubtful.length ? t.review.columnRole : samples.length ? t.review.sameDay(samples.length) : t.review.dateAndLab}</h2>
@@ -477,7 +515,10 @@ function Head(props: { report: Detail; path: string; onDone: () => Promise<void>
       <form
         className={FORM}
         onSubmit={onSubmit(async () => {
-          if (await run(() => put(props.path, { date: day, date_source: source, lab, confirmed: true, times: Object.fromEntries(Object.entries(times).filter(([, time]) => time)), no_results: references, blood: Object.fromEntries(Object.entries(blood).filter(([, kind]) => kind === 'arterial' || kind === 'venous')) }))) await props.onDone()
+          if (await run(() => put(props.path, { date: day, date_source: source, lab, confirmed: true, times: Object.fromEntries(Object.entries(times).filter(([, time]) => time)), no_results: references, blood: Object.fromEntries(Object.entries(blood).filter(([, kind]) => kind === 'arterial' || kind === 'venous')) }))) {
+            setChanging(false)
+            await props.onDone()
+          }
         })}
       >
         {gases.some((one) => one.values === 'venous') && <p className="col-span-full max-w-[60ch]">{t.review.blood.low}</p>}
@@ -560,13 +601,14 @@ function useQuestionText() {
   }
 }
 
-function EntryPanel(props: { entry: Entry; report: Detail; path: string; onDone: () => Promise<void>; onKept: () => Promise<void> }) {
+function EntryPanel(props: { entry: Entry; report: Detail; path: string; answered: boolean; onNext?: () => void; onDone: () => Promise<void>; onKept: () => Promise<void> }) {
   const { t } = useWords()
   const { knowledge } = usePerson()
   const { entry, report } = props
   const nameOf = useEntryName()
   const explain = useQuestionText()
   const [content, setContent] = useState(entry.content)
+  const [changing, setChanging] = useState(false)
   const { busy, error, run } = useAction()
   const path = `${props.path}/entries/${entry.id}`
   const suggestion = entry.questions.find((one) => one.suggest)?.suggest
@@ -574,22 +616,26 @@ function EntryPanel(props: { entry: Entry; report: Detail; path: string; onDone:
   const changed = JSON.stringify(content) !== JSON.stringify(entry.content)
   const decide = async (decision: Entry['decision'], now = content) => {
     const body = { decision, [entry.kind]: decision === 'use' ? now : null }
-    if (await run(() => put(path, body))) await (decision ? props.onDone() : props.onKept())
+    if (!(await run(() => put(path, body)))) return
+    setChanging(false)
+    await (decision ? props.onDone() : props.onKept())
   }
   const isValue = entry.kind === 'value'
+  const closed = entry.decision !== null && (props.answered || entry.questions.length > 0) && !changing
+  const saved = entry.content
   const showDate = Boolean(content.date) || entry.questions.some((one) => one.code === 'columns')
   return (
     <>
       <h2 className={TITLE}>{nameOf(entry)}</h2>
-      {entry.decision && (
+      {entry.decision && !closed && (
         <p className="mt-1.5 font-medium">{entry.decision === 'use' ? t.review.willBeSaved : t.review.leftOut}</p>
       )}
       {entry.questions.length ? (
-        <ul className="mt-1.5 grid max-w-[60ch] gap-1.5">
+        <ul className={`mt-1.5 grid max-w-[60ch] gap-1.5 ${closed ? 'text-quiet' : ''}`}>
           {entry.questions.map((one) => <li key={one.code}>{explain(one, entry)}</li>)}
         </ul>
       ) : (
-        !entry.by_hand && <p className="mt-1.5 text-quiet">{t.review.noDoubt}</p>
+        !entry.by_hand && !closed && <p className="mt-1.5 text-quiet">{t.review.noDoubt}</p>
       )}
       {!entry.by_hand && (
         <div className="mt-3.5">
@@ -605,7 +651,21 @@ function EntryPanel(props: { entry: Entry; report: Detail; path: string; onDone:
           <Button look="link" onClick={() => setContent({ ...content, value: suggestion.value })}>{t.review.editFirst}</Button>
         </Notice>
       )}
-      {similar.length > 0 && 'marker_id' in content && !content.marker_id && (
+      {closed && (
+        <>
+          <Answered
+            good={entry.decision === 'use'}
+            title={!wasAsked(entry) && !props.answered ? t.review.leftOut : entry.decision === 'use' ? t.review.answeredSaved : t.review.answeredOut}
+            text={entry.decision === 'use' && 'value' in saved ? [saved.value, saved.unit].filter(Boolean).join(' ') + (saved.range ? ` (${saved.range})` : '') : undefined}
+            busy={busy}
+            // As a question it comes back whole, with its suggestion.
+            onChange={() => (entry.questions.length > 0 ? void decide(null) : setChanging(true))}
+            onNext={props.onNext}
+          />
+          <Message text={error} />
+        </>
+      )}
+      {!closed && similar.length > 0 && 'marker_id' in content && !content.marker_id && (
         <div className="mt-3.5 flex flex-wrap items-center gap-2">
           <span className="text-[13px] text-quiet">{t.review.similar}</span>
           {similar.map((id) => (
@@ -613,7 +673,7 @@ function EntryPanel(props: { entry: Entry; report: Detail; path: string; onDone:
           ))}
         </div>
       )}
-      <form className={FORM} onSubmit={onSubmit(() => decide('use'))}>
+      {!closed && <form className={FORM} onSubmit={onSubmit(() => decide('use'))}>
         {'value' in content
           ? <ResultFields text={content} onChange={(one) => setContent({ ...content, ...one })} />
           : <FindingFields text={content as FindingText} onChange={(one) => setContent({ ...content, ...one })} withQuote />}
@@ -637,16 +697,13 @@ function EntryPanel(props: { entry: Entry; report: Detail; path: string; onDone:
               </Button>
             )}
             {entry.decision !== 'skip' && <Button disabled={busy} onClick={() => decide('skip')}>{t.review.dont}</Button>}
-            {entry.decision && entry.questions.length > 0 && (
-              <Button look="link" disabled={busy} onClick={() => decide(null)}>{t.review.takeBack}</Button>
-            )}
             {entry.by_hand && !entry.item_id && (
               <Button look="danger" disabled={busy} onClick={async () => { if (await run(() => remove(path))) await props.onDone() }}>{t.common.remove}</Button>
             )}
           </div>
           {!report.date && <p className="text-[13px] text-quiet">{t.review.dateFirst}</p>}
         </div>
-      </form>
+      </form>}
     </>
   )
 }

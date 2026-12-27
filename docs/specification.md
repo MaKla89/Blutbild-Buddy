@@ -275,7 +275,7 @@ Nothing from a report counts until the report was reviewed. The review can wait,
 3. **Unknown names.** The medical knowledge has German and English names. If a report uses others, the language model picks the marker from the list, and says what results in words mean. Codes that can mean several things, such as “HS” or “NL-K”, are handled the same way, with the other names of the report as a hint. For this the model is only sent names, units, headings and these words. Fixed rules refuse picks that do not fit the unit or the material.
 4. **Automatic checks.** Fixed rules compare every reading with the page, the unit, the range and earlier results.
 5. **Notice.** “Ready to review”, with *Review now* and *Review later*. Later only hides the notice: nothing is imported, and answers given so far stay saved. Several finished reports share one notice.
-6. **Review.** The report page and the questions are side by side. Entries without a question can be opened too.
+6. **Review.** The report page and the questions are side by side. Entries without a question can be opened too. A question that was answered shows its answer instead of the form, with *Change answer* and *Next open question*. It keeps its number, and the list below says which ones are answered.
 7. **Import.** Confirmed entries become results and findings. Status and risks are calculated again.
 
 **When the app asks a question**
@@ -305,6 +305,7 @@ Nothing from a report counts until the report was reviewed. The review can wait,
 - The same value of the same day is saved only once. This is checked again at the moment of the import, because another report may have been imported in the meantime. If the values differ, a person decides.
 - An antibody against something, such as “Borrelia IgG”, is never saved as the total amount of IgG. If the report only says “IgG”, the heading above it, the unit and the kind of result decide, otherwise the app asks.
 - Results can also be entered by hand, without a report.
+- Names that a person entered or kept, and that the app does not know, can be chosen again under “Your own markers”. If a later report prints such a name, it is not asked about.
 
 **Results or reference ranges.** The model says what each column holds. Fixed rules in `columns.py` then look down every column, because its content often proves the role:
 
