@@ -40,7 +40,9 @@ Blutbild-Buddy is a private, self-hosted web app that turns lab and doctor’s r
 - Joining two people to one.
 - Own ranges for children and during a pregnancy. For children, the ranges printed in the report count. The app does not know about a pregnancy, so its own ranges may not fit then.
 
-**Not tested yet:** a real DS720+, many different real reports, exports of blood pressure devices other than Omron, and every program for language models.
+**In use:** on a DS720+, with real reports, a real Omron export and Mistral 5 Nano as the local model.
+
+**Not tested yet:** reports from many different laboratories, exports of blood pressure devices other than Omron, and every program for language models.
 
 **Not checked by a doctor:** the medical content was compared with published sources by an AI. The app says so at every entry.
 
@@ -112,7 +114,7 @@ The DS720+ has an [Intel Celeron J4125 with four cores and 2 GB of memory](https
 | Unpacked Docker image | 300 MB |
 | Opening a screen, with 20,000 stored results | Below 1 second |
 
-They still have to be confirmed on a real NAS.
+The app runs on a DS720+, but these numbers have not been measured there yet.
 
 **How the app stays small**
 

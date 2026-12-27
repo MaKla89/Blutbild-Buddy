@@ -14,6 +14,7 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 ### Changed
 
 - The button below the summary on the overview now says what its number means: “Write 12 missing or outdated texts”.
+- The README and the guides now say what version 2 is in use with: a Synology DS720+, real reports and Mistral 5 Nano as a local language model. The guide for the NAS also explains how to find the setup code if Container Manager shows no log.
 
 ### Fixed
 

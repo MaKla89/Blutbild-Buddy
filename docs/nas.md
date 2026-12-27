@@ -1,6 +1,6 @@
 # Blutbild-Buddy on a Synology NAS
 
-This guide is written for a DS720+ with DSM 7.2 and Container Manager. **It has not been tested on a real device yet.** Older versions of DSM contain a Docker that may be too old for the image.
+This guide is written for a DS720+ with DSM 7.2 and Container Manager. The app is in use on a DS720+, but not every step of this guide has been checked there. Older versions of DSM contain a Docker that may be too old for the image.
 
 There is no ready-made image yet. Build it on a normal PC, so that the NAS does not have to.
 
@@ -52,7 +52,11 @@ services:
     mem_limit: 512m
 ```
 
-The setup code for the first account is in the log of the container.
+The setup code for the first account is in the log of the container. If Container Manager shows no log, connect with SSH and run:
+
+```bash
+sudo docker logs blutbild-buddy
+```
 
 If the log says that the data folder cannot be written to, the numbers in `user` do not match the owner of the folder.
 
