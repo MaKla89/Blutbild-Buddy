@@ -248,7 +248,7 @@ export const en = {
     update: 'Update',
     write: 'Write text',
     summary: 'Summary',
-    writeOverview: (count: number) => `Write the summary and all area texts (${count})`,
+    writeOverview: (count: number) => `Write ${count} missing or outdated texts`,
     writeRisks: (count: number) => `Write all risk texts (${count})`,
     writeEverything: (count: number) => `Write all texts for values, areas, risks and the summary (${count})`,
     batch: (done: number, total: number) => `Writing texts, ${done} of ${total} done. You can leave this page.`,

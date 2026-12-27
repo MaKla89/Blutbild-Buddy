@@ -11,6 +11,10 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 
 - **Check reports with two samples that you have already imported.** If both samples have the same values everywhere, open the report under *Reports* and choose *Read again*. The app asks about every value that is different now, and changes it after you confirm. It keeps the old value in the history.
 
+### Changed
+
+- The button below the summary on the overview now says what its number means: “Write 12 missing or outdated texts”.
+
 ### Fixed
 
 - If a report had two samples side by side, the language model could write the values of one sample down for both. The app did not notice. Now it tells the model about it and has the page read once more. If the samples are still the same, the review shows both side by side. There you can correct single values or leave out a sample that does not exist. Nothing is imported before that.

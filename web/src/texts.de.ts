@@ -251,7 +251,7 @@ export const de: Texts = {
     update: 'Aktualisieren',
     write: 'Text schreiben',
     summary: 'Zusammenfassung',
-    writeOverview: (count) => `Zusammenfassung und alle Bereichstexte schreiben (${count})`,
+    writeOverview: (count) => `${count} fehlende oder veraltete Texte schreiben`,
     writeRisks: (count) => `Alle Risikotexte schreiben (${count})`,
     writeEverything: (count) => `Alle Texte zu Werten, Bereichen, Risiken und die Zusammenfassung schreiben (${count})`,
     batch: (done, total) => `Texte werden geschrieben, ${done} von ${total} fertig. Du kannst die Seite verlassen.`,

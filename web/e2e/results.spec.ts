@@ -87,7 +87,7 @@ demo('a report in another language, and many texts at once', async ({ open }) =>
   await expect(page.getByRole('button', { name: /^Update: / })).toBeVisible()
   await expect(page.getByRole('button', { name: /^Write all risk texts/ })).toBeHidden()
   await page.goto(`${base}/overview`)
-  await page.getByRole('button', { name: /^Write the summary and all area texts \(\d+\)/ }).click()
+  await page.getByRole('button', { name: /^Write \d+ missing or outdated texts$/ }).click()
   await expect(page.getByRole('button', { name: 'Update: Summary' })).toBeVisible()
   await expect(page.getByRole('button', { name: /^Write the summary/ })).toBeHidden()
 })
