@@ -283,7 +283,7 @@ function AreaDetail(props: { area: Area }) {
                   type="button"
                   aria-pressed={id === marker}
                   onClick={() => setPicked(id)}
-                  className={`grid min-h-12 w-full grid-cols-[minmax(0,1fr)_auto_72px] items-center gap-3 border-b border-line px-2.5 py-1.5 text-left hover:bg-surface ${id === marker ? 'bg-surface' : ''}`}
+                  className={`grid min-h-12 w-full grid-cols-[minmax(0,1fr)_fit-content(45%)_72px] items-center gap-3 border-b border-line px-2.5 py-1.5 text-left hover:bg-surface ${id === marker ? 'bg-surface' : ''}`}
                 >
                   <span className="min-w-0">
                     <span className={`block break-words ${id === marker ? 'font-semibold' : ''}`}>

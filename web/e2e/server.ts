@@ -123,6 +123,16 @@ export async function checkPage(page: Page) {
   // Not innerWidth: a phone zooms out if the page is too wide, and innerWidth grows with it.
   const width = await page.evaluate(() => document.documentElement.scrollWidth)
   expect(width).toBeLessThanOrEqual(page.viewportSize()!.width)
+  // No text may be squeezed until its letters stand below each other.
+  const squeezed = await page.evaluate(() => [...document.querySelectorAll<HTMLElement>('main *')]
+    .filter((one) => {
+      const text = [...one.childNodes].filter((part) => part.nodeType === 3).map((part) => part.textContent).join('').trim()
+      const style = getComputedStyle(one)
+      return text.length > 6 && one.offsetWidth < 3 * parseFloat(style.fontSize)
+        && one.offsetHeight > 5 * parseFloat(style.fontSize)
+    })
+    .map((one) => one.textContent))
+  expect(squeezed).toEqual([])
   // Nothing of the page may cover the navigation at the bottom of a phone, wherever it is scrolled to.
   // An open menu or dialog may.
   const covering = await page.evaluate(() => {

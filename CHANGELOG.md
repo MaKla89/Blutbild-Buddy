@@ -98,7 +98,7 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Tests
 
-- 670 server tests and 35 tests in a real browser, 0 failures.
+- 670 server tests and 36 tests in a real browser, 0 failures.
 
 ## Older versions
 

@@ -821,6 +821,23 @@ demo('no risks is only said if there was something to look at', async ({ open })
   await expect(page.getByText('No open risks')).toHaveCount(0)
 })
 
+demo('a long status does not squeeze the name of a marker', async ({ open }) => {
+  const page = await open({ locale: 'de-DE' })
+  const base = await signIn(page)
+  const added = await page.request.post(`/api/people/${base.split('/')[2]}/results`, {
+    headers: { 'x-blutbild-buddy': '1' },
+    data: { marker_id: 'esr', name: 'BSG', value: '1', unit: 'mm/h', range: '3 - 20', date: '2026-12-05' },
+  })
+  expect(added.ok()).toBe(true)
+  for (const width of [1360, 768, 390, 320]) {
+    await page.setViewportSize({ width, height: 900 })
+    await page.goto(`${base}/results/trends`)
+    await expect(page.getByText('es zählen aber nur hohe Werte').first()).toBeVisible()
+    await checkPage(page)
+    if (SHOTS) await page.getByRole('main').getByRole('link', { name: /BSG/ }).screenshot({ path: `${SHOTS}/status-${width}.png` })
+  }
+})
+
 demo('a range may be below zero', async ({ open }) => {
   const page = await open()
   await signIn(page)

@@ -93,8 +93,11 @@ export function Trends(props: { marker?: string }) {
                     aria-current={one.id === marker ? 'true' : undefined}
                     className={`flex min-h-11 items-center gap-2.5 border-b border-line px-3 py-1 hover:bg-surface ${one.id === marker ? 'bg-surface font-semibold' : ''}`}
                   >
-                    <span className="min-w-0 flex-1 break-words">{one.name}</span>
-                    <span className="text-right text-[13px] font-normal text-quiet">{one.last.status === 'unknown' ? t.values.status.unknown : values.status(one.last)}</span>
+                    {/* A long status goes below the name instead of squeezing it. */}
+                    <span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2.5">
+                      <span className="min-w-0 flex-[1_1_104px] break-words">{one.name}</span>
+                      <span className="text-[13px] font-normal text-quiet">{one.last.status === 'unknown' ? t.values.status.unknown : values.status(one.last)}</span>
+                    </span>
                     <Dot one={one.last} />
                   </Link>
                 ))}
