@@ -7,7 +7,7 @@ A private, self-hosted web app that turns lab and doctor’s reports into an und
 
 ![The overview: a body map, the status of every health area, and the newest results of one area](docs/images/overview.webp)
 
-> **New in version 2.** The app was written from scratch. Data of [version 1](https://github.com/MaKla89/Blutbild-Buddy/releases/tag/v1.0.0) cannot be taken over. It has not been tested yet with many different reports, on a real NAS or with every language model program, so keep your original reports.
+> **New in version 2.** The app was written from scratch. Data of [version 1](https://github.com/MaKla89/Blutbild-Buddy/releases/tag/v1.0.0) cannot be taken over. The [changelog](CHANGELOG.md) lists what is new and what to do before updating. Version 2 has not been tested yet with many different reports, on a real NAS or with every language model program, so keep your original reports.
 
 > **Medical note.** The app helps you keep an overview of your own results. It does not make diagnoses and does not replace a doctor. Its medical knowledge was compared with published sources by an AI. No doctor has checked it.
 

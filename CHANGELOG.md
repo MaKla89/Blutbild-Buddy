@@ -1,0 +1,107 @@
+# Changelog
+
+All notable changes to Blutbild-Buddy are documented here.
+This project adheres to [Semantic Versioning](https://semver.org/).
+
+## [v2.0.0] — unreleased
+
+*Written from scratch: a new app for a whole household, with sign-in, a body map and rules that decide instead of the language model.*
+
+### Please read before updating
+
+- **Data of version 1 cannot be taken over.** Version 2 has a new database and no import. Keep your original reports and upload them again.
+- **Install version 2 in a folder with another name**, for example `blutbild-buddy-2`. In the old folder, Docker would give version 2 the data volume of version 1, and the app would probably not start because that volume belongs to another user.
+- **Stop version 1 first**, because both use the same container name. Run `docker compose down` in its folder, without `-v`: that option would delete the old data.
+- **The address is new:** <http://localhost:8421> instead of port 8501. The app is still open only to the computer it runs on, until you set `BLUTBILD_BIND`.
+- **The first start asks for a setup code**, which is in the log of the container. With it you create the first administrator.
+- **The language model is set up in the app**, under Settings, Language model. With Docker, `LLM_BASE_URL`, `LLM_MODEL` and `LLM_API_KEY` in the file `.env` no longer have an effect. Without Docker they are only starting values for the first launch. `LLM_TIMEOUT` is gone.
+
+### Added
+
+**Accounts and sharing**
+
+- Every household member has an own account, by invitation. Version 1 had no sign-in at all.
+- Each person’s results belong to one account, which decides who may see or edit them. Administrators manage accounts, but the app does not show them other people’s results.
+
+**Overview**
+
+- A body map and 14 health areas, each with a status and the reason for it. Missing data is never shown as “fine”.
+- The interface works on phones, with a keyboard and with a screen reader, in a light and a dark theme.
+
+**Reports and review**
+
+- Photos can be uploaded, not only PDFs, and reports can be in any language.
+- Nothing from a report counts before a person has reviewed it. The page and the questions are side by side, and the review can wait.
+- The app asks about likely reading errors, such as a lost decimal point, a number that is not in the text of the PDF, swapped day and month, or a column that may hold ranges instead of results.
+- Several samples in one report are kept apart, also two on the same day. If arterial and venous blood do not fit together, the review asks.
+- “Read every page twice” turns differences between two readings into questions.
+- Results can be entered by hand, without a report.
+
+**Blood pressure and pulse**
+
+- Import of Omron exports and other tables (CSV, Excel, PDF), with a preview before anything is saved.
+- Averages from the last days up to several years. They count for the heart area, the risks and the assistant.
+
+**Risks and doctor’s visits**
+
+- Each risk shows its rule, its urgency and the results behind it, and can be marked as discussed.
+- Findings in words can have a follow-up with a due date.
+- A short report for your doctor, in German or English, to print or save as PDF.
+
+**Names and medical knowledge**
+
+- The data check finds names that mean the same test and ranges that look wrong. You decide about every suggestion.
+- Medical knowledge is now data with sources: 229 markers and 21 patterns. Administrators can correct it without a new version of the app.
+- A person can have a personal range for a marker.
+
+**Language model**
+
+- A connection test says step by step what works and what to do if something does not.
+- Guides for Basalt, llama.cpp, Ollama, LM Studio and vLLM, and a comparison of models with invented reports.
+- One model can read reports and another one can write texts.
+
+**Backup**
+
+- Administrators can save, download and restore backups in the settings, also while others are using the app. There are commands for it too.
+
+### Changed
+
+- **Fixed rules decide every status and urgency.** In version 1 the language model ranked the risks. It now only reads reports, suggests what names mean, and writes texts.
+- A text is only shown if the numbers in it were given to the model. New doses of medicine are refused. This check lowers the risk of invented numbers, but cannot rule it out.
+- If the computer with the language model is off, tasks wait and continue later. They stop only if no answer arrives for ten minutes, not because they take long.
+- Every correction keeps what was printed, and can be undone.
+- Units that cannot be converted, such as % and cells per µl, get their own chart and trend within the same marker.
+- Conversations with the assistant can be read only by the account that wrote them.
+- Built for a small NAS: Streamlit, pandas and Plotly are gone, and the memory limit in Docker is 512 MB instead of 4 GB.
+
+### Security
+
+- Passwords are stored as Argon2id hashes, and the server checks access on every request.
+- The access key of the language model is stored encrypted. Version 1 kept it as plain text.
+- The app itself contacts only the language model you set up. A cloud service must be confirmed first, because reports then leave your home.
+- The container runs without administrator rights and with a read-only file system.
+
+### Removed
+
+- Merging two people.
+- Favourite markers on the overview.
+- The sliders that limited the overview, trends and chat to a time span. In the assistant you choose health areas instead.
+
+### Known limitations
+
+- Not tested yet: a real NAS, many different real reports, blood pressure devices other than Omron, and every language model program.
+- The medical knowledge was compared with published sources by an AI. No doctor has checked it.
+- The app’s own ranges are made for adults. For children the printed ranges count, and the app does not know about a pregnancy.
+- For the home network or a VPN only. There is no second step when signing in.
+- The database and the backups are not encrypted, and there are no automatic backups at night.
+- There is no ready-made Docker image. The image is built on your own computer.
+
+### Tests
+
+- 665 server tests and 32 tests in a real browser, 0 failures.
+
+## Older versions
+
+The changes up to v1.0.0 are in the [changelog of version 1](https://github.com/MaKla89/Blutbild-Buddy/blob/v1.0.0/CHANGELOG.md).
+
+[v2.0.0]: https://github.com/MaKla89/Blutbild-Buddy/compare/v1.0.0...v2.0.0
