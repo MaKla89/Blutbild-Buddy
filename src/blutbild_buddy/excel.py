@@ -11,23 +11,28 @@ from blutbild_buddy.records import result_value
 HEAD = {
     "en": (("Results", ("Date", "Marker", "Printed as", "Area", "Result", "Unit", "Range",
                         "Range from", "Status", "Used", "Corrected", "Note")),
-           ("Findings", ("Date", "Finding", "Quote", "Area", "Follow-up", "Due", "Note"))),
+           ("Findings", ("Date", "Finding", "Quote", "Area", "Follow-up", "Due", "Note")),
+           ("Blood pressure", ("Date", "Time", "Upper (mmHg)", "Lower (mmHg)", "Pulse (/min)",
+                               "Irregular heartbeat"))),
     "de": (("Ergebnisse", ("Datum", "Marker", "Gedruckt als", "Bereich", "Ergebnis", "Einheit",
                            "Referenzbereich", "Bereich aus", "Status", "Verwendet", "Korrigiert",
                            "Notiz")),
-           ("Befunde", ("Datum", "Befund", "Zitat", "Bereich", "Kontrolle", "Fällig", "Notiz"))),
+           ("Befunde", ("Datum", "Befund", "Zitat", "Bereich", "Kontrolle", "Fällig", "Notiz")),
+           ("Blutdruck", ("Datum", "Uhrzeit", "Oberer (mmHg)", "Unterer (mmHg)", "Puls (/min)",
+                          "Unregelmäßiger Herzschlag"))),
 }
 WORDS = {
     "en": {"within": "within range", "above": "above range", "below": "below range",
            "expected": "as expected", "unexpected": "not as expected", "unknown": "not assessed",
            "personal": "set for this person", "printed": "report", "local": "this server",
            "default": "knowledge package", "needed": "needed", "planned": "planned", "none": "none",
-           True: "yes", False: "no"},
+           True: "yes", False: "no", "morning": "morning", "evening": "evening", "": ""},
     "de": {"within": "im Bereich", "above": "über dem Bereich", "below": "unter dem Bereich",
            "expected": "wie erwartet", "unexpected": "nicht wie erwartet",
            "unknown": "nicht beurteilt", "personal": "persönlich festgelegt", "printed": "Bericht",
            "local": "dieser Server", "default": "Wissenspaket", "needed": "nötig",
-           "planned": "geplant", "none": "keine", True: "ja", False: "nein"},
+           "planned": "geplant", "none": "keine", True: "ja", False: "nein",
+           "morning": "morgens", "evening": "abends", "": ""},
 }
 
 
@@ -50,7 +55,7 @@ def range_text(used, knowledge, language: str) -> str:
     return f"≥ {low}" if high is None else f"{low} – {high}"
 
 
-def workbook(knowledge, results, findings, assessment, language: str) -> bytes:
+def workbook(knowledge, results, findings, assessment, language: str, readings=()) -> bytes:
     words = WORDS[language]
     book = Workbook(write_only=True)
 
@@ -87,6 +92,11 @@ def workbook(knowledge, results, findings, assessment, language: str) -> bytes:
         page.append([_text(cell) for cell in (
             one.date, one.title, one.quote, area(one.area), words[one.follow_up], one.due,
             one.note)])
+    if readings:
+        page = sheet(2, (12, 12, 14, 14, 12, 26))
+        for one in readings:
+            page.append([one.day, one.time or words[one.part], one.systolic, one.diastolic,
+                         one.pulse, words[one.irregular]])
     stream = io.BytesIO()
     book.save(stream)
     return stream.getvalue()

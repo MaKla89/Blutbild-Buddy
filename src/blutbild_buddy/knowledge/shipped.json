@@ -1,6 +1,6 @@
 {
  "format": 1,
- "version": "2026.12.3",
+ "version": "2026.12.4",
  "date": "2026-12-27",
  "notes": {
   "de": "Bereiche, Grenzen und Umrechnungen mit veröffentlichten Quellen verglichen, aber nicht ärztlich geprüft.",
@@ -71,7 +71,8 @@
   {"id": "mmol/kg", "dimension": "mmol/kg", "spellings": ["mOsm/kg", "mosmol/kg", "mOsmol/kg"]},
   {"id": "µg/g", "dimension": "g/g stool", "scale": 1e-06, "spellings": ["mg/kg", "µg/g Stuhl", "mg/kg Stuhl"]},
   {"id": "mg/g", "dimension": "g/g creatinine", "scale": 0.001, "spellings": ["mg/g Krea", "mg/g Kreatinin", "mg/g Crea", "µg/mg"]},
-  {"id": "mg/mmol", "dimension": "mg/mmol creatinine", "spellings": ["mg/mmol Krea", "mg/mmol Kreatinin"]}
+  {"id": "mg/mmol", "dimension": "mg/mmol creatinine", "spellings": ["mg/mmol Krea", "mg/mmol Kreatinin"]},
+  {"id": "/min", "dimension": "/min", "spellings": ["bpm", "1/min", "Schläge/min", "beats/min"]}
  ],
  "words": [
   {
@@ -137,7 +138,7 @@
   {"id": "blood", "name": {"de": "Blutbild und Eisen", "en": "Blood count and iron"}, "core": ["hemoglobin", "leukocytes", "platelets"]},
   {"id": "immunity", "name": {"de": "Entzündung und Abwehr", "en": "Inflammation and immunity"}, "core": ["crp"]},
   {"id": "urine", "name": {"de": "Urin", "en": "Urine"}, "core": ["urine_protein", "urine_blood", "urine_leukocytes"]},
-  {"id": "heart", "name": {"de": "Herz und Muskeln", "en": "Heart and muscles"}},
+  {"id": "heart", "name": {"de": "Herz und Muskeln", "en": "Heart and muscles"}, "core": ["systolic", "diastolic"]},
   {"id": "vitamins", "name": {"de": "Vitamine und Knochen", "en": "Vitamins and bones"}, "core": ["vitamin_d", "vitamin_b12"]},
   {"id": "hormones", "name": {"de": "Hormone", "en": "Hormones"}},
   {"id": "clotting", "name": {"de": "Blutgerinnung", "en": "Blood clotting"}, "core": ["inr"]},
@@ -6793,6 +6794,104 @@
    "units": ["%", "Ratio"],
    "area": "other",
    "judged": false
+  },
+  {
+   "id": "systolic",
+   "name": {"de": "Oberer Blutdruck (systolisch)", "en": "Upper blood pressure (systolic)"},
+   "spellings": ["Systolic blood pressure", "SYS"],
+   "material": "body",
+   "unit": "mmHg",
+   "units": ["mmHg"],
+   "ranges": [
+    {
+     "low": 90.0,
+     "high": 134.0,
+     "unit": "mmHg",
+     "age_from": 18.0,
+     "review": {
+      "state": "checked",
+      "source": "2021 European Society of Hypertension practice guidelines for home blood pressure (PMC9904446); lower bound: NHLBI, Low Blood Pressure",
+      "reviewer": "source-check",
+      "date": "2026-12-27"
+     }
+    }
+   ],
+   "limits": [
+    {
+     "level": "act_soon",
+     "side": "above",
+     "value": 180.0,
+     "unit": "mmHg",
+     "review": {
+      "state": "checked",
+      "source": "gesundheit.gv.at, Hypertonie: Was ist das? (25.05.2023); MSD Manual, Hypertensive Emergencies",
+      "reviewer": "source-check",
+      "date": "2026-12-27"
+     }
+    }
+   ],
+   "direction": "high",
+   "area": "heart",
+   "related": ["diastolic", "pulse", "ldl_cholesterol", "hba1c", "egfr_ckd_epi"]
+  },
+  {
+   "id": "diastolic",
+   "name": {"de": "Unterer Blutdruck (diastolisch)", "en": "Lower blood pressure (diastolic)"},
+   "spellings": ["Diastolic blood pressure", "DIA"],
+   "material": "body",
+   "unit": "mmHg",
+   "units": ["mmHg"],
+   "ranges": [
+    {
+     "low": 60.0,
+     "high": 84.0,
+     "unit": "mmHg",
+     "age_from": 18.0,
+     "review": {
+      "state": "checked",
+      "source": "2021 European Society of Hypertension practice guidelines for home blood pressure (PMC9904446); lower bound: NHLBI, Low Blood Pressure",
+      "reviewer": "source-check",
+      "date": "2026-12-27"
+     }
+    }
+   ],
+   "limits": [
+    {
+     "level": "act_soon",
+     "side": "above",
+     "value": 120.0,
+     "unit": "mmHg",
+     "review": {
+      "state": "checked",
+      "source": "gesundheit.gv.at, Hypertonie: Was ist das? (25.05.2023); MSD Manual, Hypertensive Emergencies",
+      "reviewer": "source-check",
+      "date": "2026-12-27"
+     }
+    }
+   ],
+   "direction": "high",
+   "area": "heart",
+   "related": ["systolic", "pulse", "ldl_cholesterol", "hba1c", "egfr_ckd_epi"]
+  },
+  {
+   "id": "pulse",
+   "name": {"de": "Ruhepuls", "en": "Resting pulse"},
+   "spellings": ["Heart rate", "Herzfrequenz"],
+   "material": "body",
+   "unit": "/min",
+   "units": ["/min"],
+   "ranges": [
+    {
+     "low": 60.0,
+     "high": 100.0,
+     "unit": "/min",
+     "age_from": 18.0,
+     "review": {"state": "checked", "source": "MSD Manual, Overview of Arrhythmias", "reviewer": "source-check", "date": "2026-12-27"}
+    }
+   ],
+   "direction": "high",
+   "area": "heart",
+   "related": ["systolic", "diastolic"]
   }
  ],
  "patterns": [
@@ -6937,6 +7036,24 @@
    "id": "tsh_high_t3_low",
    "name": {"de": "TSH hoch und freies T3 niedrig", "en": "High TSH and low free T3"},
    "results": [{"marker": "tsh", "state": "above"}, {"marker": "free_t3", "state": "below"}]
+  },
+  {
+   "id": "pressure_and_ldl_high",
+   "name": {"de": "Blutdruck und LDL-Cholesterin hoch", "en": "High blood pressure and high LDL cholesterol"},
+   "results": [{"marker": "systolic", "state": "above"}, {"marker": "ldl_cholesterol", "state": "above"}],
+   "review": {"state": "checked", "source": "CDC, Heart Disease Risk Factors", "reviewer": "source-check", "date": "2026-12-27"}
+  },
+  {
+   "id": "pressure_and_hba1c_high",
+   "name": {"de": "Blutdruck und HbA1c hoch", "en": "High blood pressure and high HbA1c"},
+   "results": [{"marker": "systolic", "state": "above"}, {"marker": "hba1c", "state": "above"}],
+   "review": {"state": "checked", "source": "CDC, Heart Disease Risk Factors", "reviewer": "source-check", "date": "2026-12-27"}
+  },
+  {
+   "id": "pressure_high_egfr_low",
+   "name": {"de": "Blutdruck hoch und Nierenfunktion niedrig", "en": "High blood pressure and low kidney function"},
+   "results": [{"marker": "systolic", "state": "above"}, {"marker": "egfr_ckd_epi", "state": "below"}],
+   "review": {"state": "checked", "source": "NIDDK, High Blood Pressure and Kidney Disease", "reviewer": "source-check", "date": "2026-12-27"}
   }
  ]
 }

@@ -30,7 +30,7 @@ export function Assistant() {
   useEffect(() => {
     void again()
   }, [ended, again])
-  const empty = !everything.results.length && !everything.findings.length
+  const empty = !everything.results.length && !everything.findings.length && !everything.readings
   return (
     <div className="flex flex-wrap items-start gap-x-12 gap-y-7">
       <nav aria-label={t.assistant.earlier} className={`min-w-0 flex-[1_1_240px] lg:max-w-[300px] ${id ? 'max-lg:hidden' : 'max-lg:order-last'}`}>
@@ -180,7 +180,7 @@ function Talk(props: { opened: Opened | null; locked: boolean; onChange: () => P
 
 /** The answer. [1] leads to the first result under it. */
 function Answer(props: { turn: Turn }) {
-  const { t, date } = useWords()
+  const { t } = useWords()
   const { everything, to } = usePerson()
   const values = useValues()
   const { turn } = props
@@ -206,11 +206,11 @@ function Answer(props: { turn: Turn }) {
                   <>
                     <span className="min-w-0 flex-1 break-words">
                       {values.name(one)}
-                      <span className="flex items-center gap-1.5 text-[13px] text-quiet"><Dot one={one} />{values.status(one)}, {date(one.date)}</span>
+                      <span className="flex items-center gap-1.5 text-[13px] text-quiet"><Dot one={one} />{values.status(one)}, {values.when(one)}</span>
                     </span>
-                    <Link to={to(`results?value=${one.id}`)} className="inline-flex min-h-11 items-center font-medium text-accent">{values.withUnit(one)}</Link>
+                    <Link to={to(one.average ? 'results/pressure' : `results?value=${one.id}`)} className="inline-flex min-h-11 items-center font-medium text-accent">{values.withUnit(one)}</Link>
                   </>
-                ) : <span className="text-quiet">{t.assistant.gone}</span>}
+                ) : <span className="text-quiet">{turn.sources[index]!.startsWith('average:') ? t.pressure.newer : t.assistant.gone}</span>}
               </li>
             ))}
           </ol>

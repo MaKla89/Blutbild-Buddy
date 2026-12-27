@@ -16,6 +16,8 @@ from blutbild_buddy.knowledge.model import Limit, Marker
 # A result like "nothing found" is the same as "normal".
 _SAME = {"normal": "negative"}
 ADULT = 18
+# So much must averages of a series move together before it counts as a trend.
+SERIES_TREND_PERCENT = 5
 
 
 @dataclass(frozen=True)
@@ -262,7 +264,7 @@ class Seen:
 @dataclass
 class Risk:
     key: str
-    kind: str  # outside, trend, change, pattern, missing, finding
+    kind: str  # outside, trend, change, pattern, missing, finding, readings
     urgency: str  # act, discuss, watch
     area: str
     reason: str
@@ -272,6 +274,7 @@ class Risk:
     pattern: str | None = None
     urgency_known: bool = True
     newest: date | None = None
+    detail: dict | None = None  # numbers of single blood pressure readings
 
 
 @dataclass
@@ -298,8 +301,11 @@ _WORST = {"above": 0, "below": 0, "unexpected": 0, "unknown": 1, "within": 2, "e
 
 
 def assess(knowledge: Knowledge, profile: Profile, results: Iterable, findings: Iterable,
-           personal: dict, today: date) -> Assessment:
-    """`personal` maps the ID of a marker to the personal range."""
+           personal: dict, today: date, extra: Iterable[Risk] = ()) -> Assessment:
+    """`personal` maps the ID of a marker to the personal range.
+
+    `extra` are risks that other rules found.
+    """
     judged, series = {}, defaultdict(list)
     for one in results:
         verdict = judge(knowledge, one, profile, personal.get(one.marker_id))
@@ -317,9 +323,9 @@ def assess(knowledge: Knowledge, profile: Profile, results: Iterable, findings: 
         limit = months_before(today, newest.marker.current_months)
         (current if newest.result.date >= limit else outdated)[marker_id] = newest
 
-    risks = _risks(knowledge, series, current, outdated, findings, today)
+    risks = _in_order([*_risks(knowledge, series, current, outdated, findings, today), *extra])
     areas = [_area(area, series, current, outdated, findings,
-                   {one.markers[0] for one in risks if one.kind == "trend"})
+                   [one for one in risks if one.area == area.id])
              for area in knowledge.package.areas]
     return Assessment(judged, current, areas, risks)
 
@@ -362,6 +368,9 @@ def _trend(knowledge: Knowledge, line: list[Seen]) -> str | None:
         if bound is None or newest.marker.direction not in ("both", {
                 "above": "high", "below": "low"}[side]):
             continue
+        if newest.marker.material == "body" and abs(values[-1] - values[0]) < (
+                bound * SERIES_TREND_PERCENT / 100):
+            continue  # averages always move a little
         margin = abs(bound) * near
         if None not in (used.low, used.high):
             # In a narrow range such as sodium, 10% would be more than the whole range.
@@ -407,6 +416,8 @@ def _risks(knowledge, series, current, outdated, findings, today) -> list[Risk]:
             [seen.result.id for seen in parts], pattern=pattern.id,
             urgency_known=all(seen.judged.urgency_known for seen in parts), newest=max(days)))
 
+    if covered & {"systolic", "diastolic"}:
+        covered |= {"systolic", "diastolic"}  # one blood pressure
     for marker_id, seen in current.items():
         line = series[marker_id]
         if matters(seen):
@@ -459,9 +470,27 @@ def _risks(knowledge, series, current, outdated, findings, today) -> list[Risk]:
             found.append(Risk(f"finding:{one.id}", "finding",
                               "discuss" if reason == "needed" else "act", one.area, reason,
                               finding=one.id, newest=one.date))
-    # Newest first within the same urgency.
-    found.sort(key=lambda one: -(one.newest or date.min).toordinal())
-    return sorted(found, key=lambda one: URGENCY[one.urgency])
+    return _together(found)
+
+
+def _in_order(risks: list[Risk]) -> list[Risk]:
+    """Most urgent first, and newest first within the same urgency."""
+    risks.sort(key=lambda one: -(one.newest or date.min).toordinal())
+    return sorted(risks, key=lambda one: URGENCY[one.urgency])
+
+
+def _together(risks: list[Risk]) -> list[Risk]:
+    """Both numbers of the blood pressure are one point, not two."""
+    found = {one.key: one for one in risks}
+    for kind in ("outside", "trend"):
+        upper, lower = found.get(f"{kind}:systolic"), found.get(f"{kind}:diastolic")
+        if upper and lower:
+            worse = min(upper, lower, key=lambda one: URGENCY[one.urgency])
+            upper.urgency, upper.reason = worse.urgency, worse.reason
+            upper.markers += lower.markers
+            upper.results += lower.results
+            del found[lower.key]
+    return list(found.values())
 
 
 def _fits(state: str, seen: Seen) -> bool:
@@ -484,7 +513,7 @@ def follow_up(knowledge: Knowledge, finding, today: date) -> str | None:
     return "needed" if finding.follow_up == "needed" else None
 
 
-def _area(area, series, current, outdated, findings, trends) -> AreaStatus:
+def _area(area, series, current, outdated, findings, risks) -> AreaStatus:
     mine = {marker_id: line for marker_id, line in series.items() if line[-1].area == area.id}
     own = [one for one in findings if one.area == area.id]
     count = sum(len(line) for line in mine.values())
@@ -500,12 +529,18 @@ def _area(area, series, current, outdated, findings, trends) -> AreaStatus:
     notable.sort(key=lambda name: not now[name].judged.act_soon)
     if notable:
         return is_("notable", "notable", notable, open_)
+    readings = {one.reason: one for one in risks if one.kind == "readings"}
+    if "very_high" in readings:
+        return is_("notable", "very_high", readings["very_high"].markers, open_)
     if open_:
         return is_("finding", "finding", [], open_)
     outside = [name for name, seen in now.items() if matters(seen)]
     if outside:
         return is_("watch", "outside", outside)
-    moving = [name for name in now if name in trends]
+    if readings:
+        reason, one = next(iter(readings.items()))
+        return is_("watch", reason, one.markers)
+    moving = [name for one in risks if one.kind == "trend" for name in one.markers if name in now]
     if moving:
         return is_("watch", "trend", moving)
     if not mine:

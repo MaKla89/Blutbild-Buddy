@@ -293,6 +293,39 @@ class Finding(Base):
     created_at: Mapped[datetime] = mapped_column(default=now)
 
 
+class ReadingFile(Base):
+    """An imported table with blood pressure readings. The file itself is not kept."""
+
+    __tablename__ = "reading_files"
+    __table_args__ = (Index("ix_reading_files_person_id", "person_id"),)
+
+    id: Mapped[str] = mapped_column(String(16), primary_key=True, default=new_id)
+    person_id: Mapped[str] = _person_id()
+    name: Mapped[str] = mapped_column(String(200))
+    created_at: Mapped[datetime] = mapped_column(default=now)
+    created_by: Mapped[str] = mapped_column(String(60))
+
+
+class BloodPressure(Base):
+    """One reading at home: blood pressure in mmHg, pulse in beats per minute."""
+
+    __tablename__ = "readings"
+    __table_args__ = (Index("ix_readings_person_id", "person_id", "day"),
+                      Index("ix_readings_file_id", "file_id"))
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    person_id: Mapped[str] = _person_id()
+    file_id: Mapped[str] = mapped_column(ForeignKey("reading_files.id", ondelete="CASCADE"))
+    day: Mapped[date]
+    time: Mapped[str | None] = mapped_column(String(5))  # 07:30, as the device showed it
+    part: Mapped[str] = mapped_column(String(7), default="")  # morning, evening, without a time
+    systolic: Mapped[int]
+    diastolic: Mapped[int]
+    pulse: Mapped[int | None]
+    irregular: Mapped[bool] = mapped_column(default=False)
+    note: Mapped[str] = mapped_column(String(200), default="")
+
+
 class Change(Base):
     """What was changed by hand, so that it can be undone."""
 

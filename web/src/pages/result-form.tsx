@@ -32,7 +32,7 @@ export function MarkerField(props: {
       knowledge.catalog.areas.map((area) => ({
         id: area.id,
         items: knowledge.catalog.markers
-          .filter((one) => one.area === area.id)
+          .filter((one) => one.area === area.id && one.material !== 'body')
           .map((one) => ({ id: one.id, name: knowledge.marker(one.id) }))
           .sort((a, b) => a.name.localeCompare(b.name, language)),
       })),
@@ -291,7 +291,7 @@ export function CorrectResult(props: { result: Result; onClose: () => void }) {
       )}
       {result.marker_id && (
         <>
-          <PersonalRangeForm key={data.personal?.printed ?? ''} result={result} personal={data.personal} onSaved={() => Promise.all([reload(), again(), reloadChanges()])} />
+          <PersonalRangeForm key={data.personal?.printed ?? ''} marker={result.marker_id} unit={result.unit} personal={data.personal} onSaved={() => Promise.all([reload(), again(), reloadChanges()])} />
           <LinkButton to={to(`results/trends/${encodeURIComponent(result.marker_id)}`)}>{t.overview.openTrend}</LinkButton>
         </>
       )}
@@ -318,24 +318,26 @@ export function Printed(props: { text: { name?: string; value: string; unit: str
   )
 }
 
-function PersonalRangeForm(props: {
-  result: Result
+export function PersonalRangeForm(props: {
+  marker: string
+  unit: string | null
+  title?: string
   personal: PersonalRange | null
   onSaved: () => Promise<unknown>
 }) {
   const { t } = useWords()
   const { base, canEdit } = usePerson()
-  const { personal, result } = props
+  const { personal, marker } = props
   const [range, setRange] = useState(personal?.printed ?? '')
-  const [unit, setUnit] = useState(personal?.unit ?? result.unit ?? '')
+  const [unit, setUnit] = useState(personal?.unit ?? props.unit ?? '')
   const [note, setNote] = useState(personal?.note ?? '')
   const { busy, error, run } = useAction()
-  const path = `${base}/ranges/${encodeURIComponent(result.marker_id ?? '')}`
+  const path = `${base}/ranges/${encodeURIComponent(marker)}`
   if (!canEdit)
     return personal && <p className="mt-3">{t.results.personalIs(personal.printed, personal.unit ?? '')} {personal.note}</p>
   return (
     <details className="mt-3" open={Boolean(personal)}>
-      <summary className="min-h-11 cursor-pointer content-center font-medium text-accent">{t.results.personal}</summary>
+      <summary className="min-h-11 cursor-pointer content-center font-medium text-accent">{props.title ?? t.results.personal}</summary>
       <p className="text-[13px] text-quiet">{t.results.personalText}</p>
       <form
         className={FORM}

@@ -53,6 +53,7 @@ def facts(about: Facts, areas: list[str]) -> tuple[str, dict[str, str]]:
             name = f"R{len(refs) + 1}"
             refs[name] = one.id
             lines.append(f"- [{name}] {about.line(one)}")
+    lines += about.pressure([*markers, *(name for one in risks for name in one.markers)])
     findings = [one for one in about.findings if one.area in ids]
     if findings:
         lines += ["", "Written findings:", *(about.finding(one) for one in findings)]

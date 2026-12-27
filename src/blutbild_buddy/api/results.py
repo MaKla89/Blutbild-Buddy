@@ -8,7 +8,7 @@ from fastapi import APIRouter, Request, Response
 from pydantic import AfterValidator, BaseModel, Field, StringConstraints
 from sqlalchemy import select
 
-from blutbild_buddy import records
+from blutbild_buddy import pressure, records
 from blutbild_buddy.access import Db, Editor, Viewer
 from blutbild_buddy.assess import Judged
 from blutbild_buddy.models import Change, Report, Result, RiskMark
@@ -49,6 +49,8 @@ def result_out(one: Result, judged: Judged) -> dict:
         "date_source": one.date_source, "kind": one.kind, "sign": one.sign, "value": one.value,
         "word": one.word, "titer": one.titer, "unit": one.unit, "text": one.printed["value"],
         "used": one.used, "corrected": one.corrected, "report_id": one.report_id,
+        "average": {"first": one.first, "days": one.days, "readings": one.readings}
+        if isinstance(one, pressure.Average) else None,
     } | judged_out(judged)
 
 
@@ -67,16 +69,17 @@ def range_out(one) -> dict:
 def list_results(access: Viewer, request: Request, db: Db):
     """Everything for the overview, the risks and the results at once."""
     knowledge = request.app.state.knowledge.knowledge(db)
-    found, results, findings, ranges = records.assessment(
-        db, access.person, knowledge, date.today())
+    everything = records.assessment(db, access.person, knowledge, date.today())
+    found, results = everything.assessment, everything.results
     series = _in_one_unit(knowledge, results)
     marks = {one.key: {"date": one.date, "note": one.note, "by": one.by} for one in db.scalars(
         select(RiskMark).where(RiskMark.person_id == access.person.id))}
     return {
         "results": [result_out(one, found.seen[one.id]) | series.get(one.id, {})
                     for one in results],
-        "findings": [finding_out(one) for one in findings],
-        "ranges": [range_out(one) for one in ranges.values()],
+        "readings": len(everything.readings),
+        "findings": [finding_out(one) for one in everything.findings],
+        "ranges": [range_out(one) for one in everything.ranges.values()],
         "areas": [asdict(one) for one in found.areas],
         "risks": [asdict(one) | {"discussed": marks.get(one.key)} for one in found.risks],
     }
@@ -283,9 +286,9 @@ def export(access: Viewer, request: Request, db: Db, language: Literal["de", "en
     from blutbild_buddy import excel
 
     knowledge = request.app.state.knowledge.knowledge(db)
-    found, results, findings, _ranges = records.assessment(
-        db, access.person, knowledge, date.today())
-    content = excel.workbook(knowledge, results, findings, found, language)
+    found = records.assessment(db, access.person, knowledge, date.today())
+    content = excel.workbook(knowledge, found.printed, found.findings, found.assessment, language,
+                             found.readings)
     return Response(
         content, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         headers={"Content-Disposition":

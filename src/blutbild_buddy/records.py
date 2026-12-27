@@ -1,15 +1,16 @@
 """Results, findings and personal ranges, with a history of every change by hand."""
 
 import re
+from dataclasses import dataclass
 from datetime import date, datetime
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from blutbild_buddy import reading
+from blutbild_buddy import pressure, reading
 from blutbild_buddy.assess import Assessment, Profile, assess, in_unit, judge
 from blutbild_buddy.knowledge.lookup import Knowledge
-from blutbild_buddy.models import Change, Finding, Person, PersonalRange, Result
+from blutbild_buddy.models import BloodPressure, Change, Finding, Person, PersonalRange, Result
 from blutbild_buddy.problems import Problem, not_found
 
 __all__ = ("judge", "reading")  # used through this module by the addresses
@@ -64,7 +65,7 @@ def result_fields(knowledge: Knowledge, text: dict, printed_name: str | None = N
     """
     marker_id = text["marker_id"]
     marker = knowledge.markers.get(marker_id) if marker_id else None
-    if marker_id and marker is None:
+    if marker_id and (marker is None or marker.material == "body"):
         raise Problem(422, "invalid", fields=["marker_id"])
     if marker is None and not text["name"]:
         raise Problem(422, "invalid", fields=["name"])
@@ -165,11 +166,43 @@ def load(db: Session, person: Person) -> tuple[list[Result], list[Finding], dict
     return results, findings, ranges
 
 
-def assessment(db: Session, person: Person, knowledge: Knowledge,
-               today: date) -> tuple[Assessment, list[Result], list[Finding], dict]:
+def readings(db: Session, person: Person) -> list[pressure.Reading]:
+    """All readings of blood pressure, oldest first."""
+    one = BloodPressure
+    return [pressure.Reading(*row) for row in db.execute(
+        select(one.day, one.time, one.systolic, one.diastolic, one.pulse, one.part, one.irregular)
+        .where(one.person_id == person.id)
+        .order_by(one.day, one.time.is_(None), one.time, one.part.desc(), one.id))]
+
+
+@dataclass
+class Everything:
+    """What is known about one person, with the status that the rules give it.
+
+    `results` ends with the averages of the blood pressure, so the same rules apply.
+    """
+
+    assessment: Assessment
+    results: list
+    findings: list[Finding]
+    ranges: dict
+    readings: list[pressure.Reading]
+    limits: dict  # of blood pressure and pulse for this person
+
+    @property
+    def printed(self) -> list[Result]:
+        """Only what comes from reports or was typed in."""
+        return [one for one in self.results if not isinstance(one, pressure.Average)]
+
+
+def assessment(db: Session, person: Person, knowledge: Knowledge, today: date) -> Everything:
     results, findings, ranges = load(db, person)
-    return (assess(knowledge, profile(person), results, findings, ranges, today),
-            results, findings, ranges)
+    rows, about = readings(db, person), profile(person)
+    results = [*results, *pressure.averages(rows, pressure.units(knowledge))]
+    limits = pressure.limits(knowledge, about, ranges, today)
+    extra = pressure.risks(knowledge, about, rows, limits, today)
+    return Everything(assess(knowledge, about, results, findings, ranges, today, extra),
+                      results, findings, ranges, rows, limits)
 
 
 def result_value(one, knowledge, language: str):

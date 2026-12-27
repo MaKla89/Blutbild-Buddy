@@ -257,7 +257,7 @@ def similar(knowledge: Knowledge, name: str) -> list[str]:
     """Up to three markers with a name like this one."""
     known = {}
     for marker in knowledge.package.markers:
-        if marker.id not in CLASS_TOTALS:
+        if marker.id not in CLASS_TOTALS and marker.material != "body":
             for one in (marker.name.de, marker.name.en, *marker.spellings):
                 known.setdefault(name_key(one), marker.id)
     found = difflib.get_close_matches(name_key(name), known, n=6, cutoff=0.75)

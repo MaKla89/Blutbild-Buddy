@@ -7,7 +7,7 @@ demo('from the review to the overview', async ({ open }) => {
   const page = await open()
   const base = await signIn(page)
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(
-    '2 areas are notable, 2 worth watching')
+    '2 areas are notable, 3 worth watching')
 
   await page.goto(`${base}/reports`)
   await page.getByRole('link', { name: 'Review now' }).click()
@@ -187,7 +187,7 @@ demo('findings, risks and a personal target', async ({ open }) => {
   const page = await open()
   const base = await signIn(page)
   await page.goto(`${base}/risks`)
-  await page.getByRole('link', { name: /^LDL cholesterol above the range/ }).click()
+  await page.getByRole('link', { name: /^High blood pressure and high LDL cholesterol/ }).click()
   await page.getByRole('button', { name: 'Mark as discussed' }).click()
   await page.getByLabel('Note').fill('New target agreed')
   await page.getByRole('button', { name: 'Save' }).click()
@@ -261,6 +261,50 @@ demo('admins change the medical knowledge', async ({ open }) => {
   await expect(page.getByRole('heading', { level: 1 })).toContainText('2 areas are notable')
 })
 
+demo('blood pressure: import, unknown headings, averages, removal', async ({ open }) => {
+  const page = await open()
+  const base = await signIn(page)
+  const file = (name: string, text: string) => ({ name, mimeType: 'text/csv', buffer: Buffer.from(text) })
+  await page.goto(`${base}/results/pressure`)
+  await expect(page.getByRole('row', { name: /^Last 12 months/ })).toBeVisible()
+  await expect(page.getByRole('row', { name: /^Everything/ })).toBeVisible()
+
+  // Known headings: nothing to ask.
+  await page.getByTestId('readings').setInputFiles(file('omron.csv',
+    'Date,Time,Systolic (mmHg),Diastolic (mmHg),Pulse (bpm)\n02 Feb 2024,07:10,128,82,64\n02 Feb 2024,20:10,900,82,64\n'))
+  await expect(page.getByText(/^1 reading, 2 February 2024 to 2 February 2024/)).toBeVisible()
+  await page.getByText('1 row is left out').click()
+  await expect(page.getByText('Row 3: The numbers cannot be read.').or(page.getByText('Row 3: These values are not possible.'))).toBeVisible()
+  await page.getByRole('button', { name: 'Save 1 reading' }).click()
+  await expect(page.getByText('1 reading saved.')).toBeVisible()
+  await expect(page.getByText('All single readings (456)')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Choose a file' })).toBeEnabled()
+
+  // Unknown headings: the language model says what they mean, and a person can change it.
+  await page.getByTestId('readings').setInputFiles(file('outro.csv',
+    'Quando;Batida;Alta;Baixa\n05.03.2024;61;131;84\n06.03.2024;62;129;81\n'))
+  await expect(page.getByText('The language model worked out the columns.')).toBeVisible({ timeout: 20_000 })
+  await expect(page.getByLabel('Content of “Alta”')).toHaveValue('systolic')
+  await expect(page.getByText(/Average: 130\/83, Pulse 62/)).toBeVisible()
+  await checkPage(page)
+  await expect(page.getByLabel('Content of “Batida”')).toBeEnabled()
+  await page.getByLabel('Content of “Batida”').selectOption('Not used')
+  await expect(page.getByText(/Average: 130\/83$/)).toBeVisible()
+  await page.getByRole('button', { name: 'Save 2 readings' }).click()
+  await expect(page.getByText('2 readings saved.')).toBeVisible()
+
+  await page.getByRole('button', { name: 'Remove: outro.csv' }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Remove' }).click()
+  await expect(page.getByText('All single readings (456)')).toBeVisible()
+  await page.getByText('All single readings (456)').click()
+  await expect(page.getByRole('button', { name: /^Delete: / }).first()).toBeVisible()
+
+  // The averages belong to the heart.
+  await page.goto(`${base}/overview?area=heart`)
+  await page.getByRole('link', { name: 'Open blood pressure and pulse' }).click()
+  await expect(page).toHaveURL(/results\/pressure$/)
+})
+
 test('without a language model: enter the values of a report by hand', async ({ server, open }) => {
   const page = await open()
   await setUp(page, server.code)
@@ -315,7 +359,8 @@ for (const [name, options] of [
     const risk = await page.getByRole('main').getByRole('link', { name: /LDL/ }).first().getAttribute('href')
     for (const place of [
       'overview', 'overview?area=lipids', 'overview?area=kidneys', 'risks', risk!, 'results',
-      'results?add=1', 'results/trends', 'results/trends/ldl_cholesterol', 'results/findings',
+      'results?add=1', 'results/trends', 'results/trends/ldl_cholesterol', 'results/pressure',
+      'results/trends/systolic', 'overview?area=heart', 'results/findings',
       'results/findings/new', 'results/check', 'reports', `reports/${review}`, `reports/${done}`,
       `${robin}/reports/${foreign}`,
       'assistant', '/settings/model', '/settings/knowledge', '/settings/knowledge/markers/potassium',

@@ -20,6 +20,7 @@ from blutbild_buddy.api import (
     knowledge,
     model,
     people,
+    readings,
     reports,
     results,
     risks,
@@ -44,6 +45,7 @@ SAFE = ("GET", "HEAD", "OPTIONS")
 UPLOADS = (
     (re.compile(r"/api/admin/knowledge/file(/preview)?"), 4 * 1024 * 1024),
     (re.compile(r"/api/people/\w+/reports"), 40 * 1024 * 1024),
+    (re.compile(r"/api/people/\w+/readings(/preview|/columns)?"), 10 * 1024 * 1024),
 )
 
 HEADERS = {
@@ -197,7 +199,8 @@ def create_app(folder: Folder, announce=print, work: bool = True) -> FastAPI:
         return _answer(Problem(404 if code == "not_found" else error.status_code, code))
 
     for router in (session.router, people.router, accounts.router, about.router,
-                   knowledge.router, results.router, reports.router, risks.router,
+                   knowledge.router, results.router, reports.router, readings.router,
+                   risks.router,
                    texts.router, model.router):
         app.include_router(router)
 

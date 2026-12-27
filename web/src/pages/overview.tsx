@@ -23,8 +23,8 @@ export function Overview() {
   const { t } = useWords()
   const { person, everything, reports, canEdit, refresh, to } = usePerson()
   useEffect(refresh, [refresh])
-  const { results, findings } = everything
-  if (results.length || findings.length) return <Filled />
+  const { results, findings, readings } = everything
+  if (results.length || findings.length || readings) return <Filled />
   const waiting = reports.length > 0
   return (
     <div className="flex flex-wrap items-start gap-x-14 gap-y-8">
@@ -37,6 +37,9 @@ export function Overview() {
           <LinkButton to={to('reports')}>{waiting ? t.overview.toReports : t.overview.firstReport}</LinkButton>
           {canEdit && (
             <LinkButton to={to('results?add=1')}>{t.results.add}</LinkButton>
+          )}
+          {canEdit && (
+            <LinkButton to={to('results/pressure')}>{t.pressure.import}</LinkButton>
           )}
         </div>
       </div>
@@ -70,6 +73,7 @@ function Filled() {
   }
 
   const count = (...states: AreaState[]) => listed.filter((one) => states.includes(one.status)).length
+  const printed = everything.results.filter((one) => !one.average)
   const newest = everything.results.reduce((day, one) => (one.date > day ? one.date : day), '')
   const act = everything.risks.filter((one) => one.urgency === 'act').length
   const review = reports.filter((one) => one.state === 'review' && one.open > 0).length
@@ -94,7 +98,7 @@ function Filled() {
           </p>
           <p role="status" className="mt-1 text-[13px] text-quiet">
             {updating ? t.overview.updating
-              : `${t.overview.included(everything.results.filter((one) => one.used).length, everything.results.length)} ${last?.imported_at ? t.overview.lastImport(dateTime(last.imported_at), last.results) : ''}`}
+              : `${[printed.length ? t.overview.included(printed.filter((one) => one.used).length, printed.length) : '', everything.readings ? t.pressure.included(everything.readings) : ''].filter(Boolean).join(' ')} ${last?.imported_at ? t.overview.lastImport(dateTime(last.imported_at), last.results) : ''}`}
           </p>
           <div className="flex flex-wrap gap-x-6">
             {finished.length > 0 && (
@@ -203,9 +207,10 @@ function Filled() {
 
 function AreaDetail(props: { area: Area }) {
   const { t, date, list } = useWords()
-  const { everything, knowledge, text, to } = usePerson()
+  const { everything, knowledge, text, to, canEdit } = usePerson()
   const values = useValues()
   const { area } = props
+  const home = area.markers.some((id) => knowledge.markers.get(id)?.material === 'body')
   const name = t.areas[area.id as AreaId] ?? t.areaOther
   const lines = useMemo(() => {
     const order = area.reason === 'core_missing' ? [] : area.markers
@@ -244,6 +249,12 @@ function AreaDetail(props: { area: Area }) {
         <p className="mt-0.5 text-[13px] text-quiet">
           {t.overview.basis(fine, lines.length, findings.length, date(area.newest))}
         </p>
+      )}
+
+      {area.id === 'heart' && (everything.readings > 0 || (home && canEdit)) && (
+        <LinkButton to={to('results/pressure')}>
+          {everything.readings ? t.pressure.open : t.pressure.import}
+        </LinkButton>
       )}
 
       {now && (
@@ -313,7 +324,7 @@ function AreaDetail(props: { area: Area }) {
 
 /** The newest value in large letters. */
 export function Current(props: { line: Result[] }) {
-  const { date } = useWords()
+  const { t } = useWords()
   const values = useValues()
   const now = props.line.at(-1)!
   return (
@@ -337,7 +348,8 @@ export function Current(props: { line: Result[] }) {
         <br />
         {values.range(now.range)}
         <br />
-        {date(now.date)}
+        {now.average && <>{t.pressure.averageOf(now.average.days)}<br /></>}
+        {values.when(now)}
       </div>
     </div>
   )

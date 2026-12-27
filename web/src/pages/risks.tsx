@@ -21,15 +21,26 @@ function useRiskWords() {
     if (one.kind === 'finding')
       return everything.findings.find((finding) => finding.id === one.finding)?.title ?? ''
     if (one.kind === 'missing') return t.risks.missingTitle(areaName(one.area))
+    if (one.kind === 'readings') return t.pressure.titles[one.reason as 'recent']
+    const both = one.markers.length > 1 ? t.pressure.name : marker
     if (one.kind === 'outside') {
       const last = everything.results.find((result) => result.id === one.results.at(-1))
-      return t.risks.outside[last?.status === 'above' || last?.status === 'below' ? last.status : 'unexpected'](marker)
+      return t.risks.outside[last?.status === 'above' || last?.status === 'below' ? last.status : 'unexpected'](both)
     }
-    return t.risks.moves[one.reason as 'above' | 'below' | 'rise' | 'fall'](marker)
+    return t.risks.moves[one.reason as 'above' | 'below' | 'rise' | 'fall'](both)
   }
   function rule(one: Risk): string {
     const { rules } = knowledge.catalog
     const due = everything.findings.find((finding) => finding.id === one.finding)?.due
+    if (one.detail && one.kind === 'readings') {
+      const { count, day, systolic, diastolic } = one.detail
+      return t.pressure.rules[one.reason as 'recent'](count, `${systolic}/${diastolic} mmHg`, date(day))
+    }
+    // The values are averages of 30 days then.
+    if (everything.results.find((result) => result.id === one.results.at(-1))?.average) {
+      if (one.reason === 'again') return t.pressure.rules.again(rules.repeat_reports ?? 2)
+      if (one.reason === 'once') return t.pressure.rules.once
+    }
     switch (one.reason) {
       case 'again': return t.risks.rules.again(rules.repeat_reports ?? 2)
       case 'above':
@@ -37,6 +48,9 @@ function useRiskWords() {
       case 'missing': return t.risks.rules.missing(list(one.markers.map((id) => knowledge.marker(id))))
       case 'overdue':
       case 'due': return t.risks.rules[one.reason](due ? date(due) : '')
+      case 'very_high':
+      case 'very_high_once':
+      case 'recent': return ''
       default: return t.risks.rules[one.reason]
     }
   }
@@ -162,7 +176,7 @@ function Detail(props: { risk: Risk }) {
                 {values.name(one)} <strong className="font-semibold">{values.withUnit(one)}</strong>
                 <span className="flex items-center gap-1.5 text-[13px] text-quiet">
                   <Dot one={one} />
-                  {values.status(one)}, {values.range(one.range)}, {date(one.date)}
+                  {values.status(one)}, {values.range(one.range)}, {values.when(one)}
                 </span>
               </span>
               {one.marker_id && (
@@ -177,6 +191,9 @@ function Detail(props: { risk: Risk }) {
           )
         })}
       </ul>
+      {risk.kind === 'readings' && (
+        <LinkButton to={to('results/pressure')}>{t.pressure.open}</LinkButton>
+      )}
       {risk.kind === 'finding' && (
         <LinkButton to={to(`results/findings/${risk.finding}`)}>{t.risks.toFinding}</LinkButton>
       )}

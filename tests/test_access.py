@@ -20,6 +20,7 @@ PUBLIC = {
 
 FINDING = {"date": "2026-01-02", "title": "Invented finding", "area": "liver"}
 
+TABLE = b"Date,Time,Systolic,Diastolic\n2026-01-02,07:00,120,80\n"
 CONTENT = {"marker_id": "potassium", "value": "4", "unit": "mmol/l"}
 
 # Valid bodies, so that a refusal is never just a wrong input.
@@ -111,6 +112,8 @@ def ask(client, method, path, person, account="0" * 16, ids=None):
     address = re.sub(r"{(\w+)(:path)?}", lambda one: str(known[one[1]]), path)
     if (method, path) == ("POST", "/api/people/{person_id}/reports"):
         return client.post(address, content=samples.pdf(samples.URINE))
+    if method == "POST" and "/readings" in path:
+        return client.post(address, content=TABLE.replace(b"120", b"121"))
     return client.request(method, address, json=EXAMPLES.get((method, path)))
 
 
@@ -126,8 +129,10 @@ def things(family):
     report = ok(owner.post(f"{base}/reports", content=samples.pdf(samples.SHORT)))["id"]
     ok(owner.post(f"{base}/reports/{report}/by_hand"))
     ok(owner.put(f"{base}/reports/{report}", json={"date": "2026-01-02"}))
+    readings = ok(owner.post(f"{base}/readings", content=TABLE))["id"]
+    reading = ok(owner.get(f"{base}/readings/list"))["readings"][0]["id"]
     return {"result_id": result["id"], "finding_id": finding["id"], "change_id": change,
-            "report_id": report}
+            "report_id": report, "file_id": readings, "reading_id": str(reading)}
 
 
 def test_without_signing_in_nothing_is_open(family, routes, things):

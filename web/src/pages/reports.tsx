@@ -141,6 +141,7 @@ function Uploading() {
           </p>
           {one.state === 'failed' && (
             <span className="flex gap-x-5">
+              {one.error?.code === 'file_unknown' && <LinkButton to={to('results/pressure')}>{t.pressure.import}</LinkButton>}
               {one.error?.details.report && <LinkButton to={to(`reports/${one.error.details.report}`)}>{t.reports.openIt}</LinkButton>}
               <Button look="link" onClick={() => forget(one.id)}>{t.common.close}</Button>
             </span>

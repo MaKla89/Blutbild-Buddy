@@ -85,8 +85,9 @@ def open_words(knowledge: Knowledge, row) -> list[str]:
 def fits(knowledge: Knowledge, marker_id: str, row) -> bool:
     """Whether the answer of the model can be true."""
     marker = knowledge.markers.get(marker_id)
-    if marker is None or row.material in ("blood", "urine", "stool") and (
-            row.material != marker.material):
+    if marker is None or marker.material == "body":
+        return False
+    if row.material in ("blood", "urine", "stool") and row.material != marker.material:
         return False
     printed, meant = names.classes(row.name), names.classes(marker.name.en)
     if printed and meant and printed != meant:
@@ -113,7 +114,7 @@ def _schema() -> dict:
 def _question(knowledge: Knowledge, rows: list, words: list[str], around: list[str]) -> str:
     lines = ["MARKERS (id: name; material; unit)"]
     lines += [f"{one.id}: {one.name.en}; {one.material}; {one.unit or '-'}"
-              for one in knowledge.package.markers] if rows else ["none"]
+              for one in knowledge.package.markers if one.material != "body"] if rows else ["none"]
     lines += ["", "MEANINGS (id: meaning)"]
     lines += [f"{one.id}: {one.name.en}" for one in knowledge.package.words] if words else ["none"]
     lines += ["", "ALL NAMES IN THIS REPORT, IN PRINTED ORDER"]

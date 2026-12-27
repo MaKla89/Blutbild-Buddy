@@ -127,7 +127,8 @@ class Marker(Part):
     spellings: Spellings = []
     # Codes that can mean something else as well, such as HS. Only suggested, never taken.
     short_names: Spellings = []
-    material: Literal["blood", "urine", "stool"] = "blood"
+    material: Literal["blood", "urine", "stool", "body"] = "blood"
+    # body: measured at home in a series. No report can contain it.
     results: Annotated[
         list[Literal["number", "words", "titer"]], Field(min_length=1, max_length=3)
     ] = ["number"]

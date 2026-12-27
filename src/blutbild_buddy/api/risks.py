@@ -26,7 +26,7 @@ class MarkIn(BaseModel):
 def discussed(key: str, body: MarkIn, access: Editor, request: Request, db: Db):
     """The risk stays in the list as long as its rule applies."""
     knowledge = request.app.state.knowledge.knowledge(db)
-    risks = records.assessment(db, access.person, knowledge, date.today())[0].risks
+    risks = records.assessment(db, access.person, knowledge, date.today()).assessment.risks
     if key not in {one.key for one in risks}:
         raise not_found()
     row = db.get(RiskMark, (access.person.id, key))
@@ -50,8 +50,8 @@ def not_discussed(key: str, access: Editor, db: Db):
 
 def _suggestions(access, request: Request, db) -> list[datacheck.Suggestion]:
     knowledge = request.app.state.knowledge.knowledge(db)
-    found, results, *_rest = records.assessment(db, access.person, knowledge, date.today())
-    return datacheck.look(knowledge, results, found)
+    found = records.assessment(db, access.person, knowledge, date.today())
+    return datacheck.look(knowledge, found.printed, found.assessment)
 
 
 @router.get("/check")

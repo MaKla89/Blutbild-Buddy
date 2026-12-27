@@ -8,10 +8,11 @@ import { Button, LinkButton, Notice, PageTitle } from '../ui'
 import { isOff, rowKey, series, statusSign, useValues } from '../values'
 import { DataCheck, useCheck } from './check'
 import { Findings } from './findings'
+import { PressurePage } from './pressure'
 import { AddResult, CorrectResult } from './result-form'
 import { Trends } from './trends'
 
-const VIEWS = ['', 'trends', 'findings', 'check'] as const
+const VIEWS = ['', 'pressure', 'trends', 'findings', 'check'] as const
 
 export function Results() {
   const { t } = useWords()
@@ -53,6 +54,7 @@ export function Results() {
         )}
       </div>
       {view === 'trends' ? <Trends marker={id ? decodeURIComponent(id) : undefined} />
+        : view === 'pressure' ? <PressurePage />
         : view === 'findings' ? <Findings id={id} />
         : view === 'check' ? <DataCheck check={check} />
         : <AllValues asked={new Set(check.open.flatMap((one) => one.results.slice(0, 1)))} />}
@@ -71,7 +73,8 @@ function AllValues(props: { asked: Set<string> }) {
   const [area, setArea] = useState('')
   const [filter, setFilter] = useState<Filter>('all')
   const scroll = useRef<HTMLDivElement>(null)
-  const { results } = everything
+  // Averages are no printed values. They have their own view.
+  const results = useMemo(() => everything.results.filter((one) => !one.average), [everything])
 
   const dates = useMemo(() => [...new Set(results.map((one) => one.date))].sort(), [results])
   useEffect(() => {

@@ -146,7 +146,7 @@ function Batch(props: {
 }
 
 function MarkerDetail(props: { marker: string; line: Result[]; explanation?: SavedText }) {
-  const { t, date } = useWords()
+  const { t } = useWords()
   const { me } = useSignedIn()
   const { knowledge, person, text, to } = usePerson()
   const values = useValues()
@@ -181,7 +181,7 @@ function MarkerDetail(props: { marker: string; line: Result[]; explanation?: Sav
           <tbody>
             {[...shown].reverse().map((one) => (
               <tr key={one.id} className="border-b border-line align-top">
-                <td className="py-2 pr-3">{date(one.date)}</td>
+                <td className="py-2 pr-3">{values.when(one)}</td>
                 <td className="py-2 pr-3 tabular-nums">{values.withUnit(one)}</td>
                 <td className="py-2 pr-3">{values.range(one.range)}</td>
                 <td className="py-2"><span className="inline-flex items-center gap-1.5"><Dot one={one} />{values.status(one)}</span></td>
@@ -190,7 +190,14 @@ function MarkerDetail(props: { marker: string; line: Result[]; explanation?: Sav
           </tbody>
         </table>
       </details>
-      <LinkButton to={to(`results?value=${line.at(-1)!.id}`)}>{t.trends.correct}</LinkButton>
+      {line.at(-1)!.average ? (
+        <>
+          <p className="mt-2 text-[13px] text-quiet">{t.pressure.blocks}</p>
+          <LinkButton to={to('results/pressure')}>{t.pressure.open}</LinkButton>
+        </>
+      ) : (
+        <LinkButton to={to(`results?value=${line.at(-1)!.id}`)}>{t.trends.correct}</LinkButton>
+      )}
       {known && (
         <>
           <section className="mt-3 rounded-lg bg-surface px-5 py-4.5">

@@ -66,6 +66,7 @@ Version 2 is built in the same repository, on the long-lived branch `v2`, which 
 | Reading a report again | Nothing is deleted. Differences, new and missing entries become questions |
 | Printed names | A name that a person has assigned to a marker is remembered for that person |
 | No language model | Reports can be uploaded and typed in by hand beside the page |
+| Blood pressure and pulse | Added after the first tests, see “Blood pressure and pulse” |
 | Backups | Contain the report files, but not the key that protects the access key of the model. Copies before an upgrade contain only the database |
 
 ## Architecture and local deployment
@@ -409,6 +410,44 @@ Fixed rules decide every status and every urgency. All numbers in this section a
 
 The medical review should start with markers where small deviations can matter quickly, such as potassium, sodium, calcium, hemoglobin and troponin.
 
+## Blood pressure and pulse
+
+Series with several readings a day are no lab results. They have their own table, their own import and their own page, and only their averages take part in status, risks, texts and the assistant.
+
+**Import**
+
+- CSV, Excel (.xlsx) and PDF with text. Omron files and other tables with clear headings are read by fixed rules alone.
+- If headings are unknown, the language model gets the headings and a few sample rows and says what each column holds. It never reads the numbers for the user. A person sees the result and can change every column.
+- Nothing is saved before a person has seen the preview. Readings that are saved already are left out. A whole import can be removed again.
+- If day and month cannot be told apart in the whole file, the app asks.
+
+**Averages**
+
+| Rule | Value | Where it comes from |
+| --- | --- | --- |
+| Main average | 30 days, counted back from the newest reading. Every day counts the same | Own rule |
+| Enough data | At least 3 days with readings | European Society of Hypertension, 2021 |
+| Last days | The last 7 days with readings. The first day of a new series is left out | European Society of Hypertension, 2021 |
+| Long view | 3 months, 12 months, everything, each compared with the same time before. Up to 36 averages of 30 days | Own rule |
+| High at home | From 135 or 85 on | European Society of Hypertension, 2021 |
+| Low | Below 90 or 60. Shown, but no risk by itself | NHLBI |
+| Resting pulse | 60 to 100 | MSD Manual |
+| Trend | Only if the average has moved by at least 5% of the limit | Own rule against noise, not a medical limit |
+
+**Risks**
+
+| Case | Urgency |
+| --- | --- |
+| Beyond 180/120 in the last 30 days, several times or in the newest reading | Act soon |
+| Beyond 180/120 once, later readings lower | Discuss at your next appointment |
+| Average of 30 days above the limit, two times in a row | Discuss at your next appointment |
+| Average of 30 days above the limit, or only the last days above it | Keep an eye on |
+| High together with a high LDL cholesterol, a high HbA1c or a low kidney function | Discuss at your next appointment |
+
+- Upper and lower value are one risk, not two.
+- Both belong to “Heart and muscles” and are its core markers. Without them the area is at most “Fine so far”.
+- The ranges are for adults. Without a date of birth nothing is judged. A personal target from a doctor counts first.
+
 ## Language model
 
 The language model reads reports and writes explanations. It never decides a status, an urgency or a correction.
@@ -510,6 +549,7 @@ The mock is the reference for layout and wording. This table lists what each scr
 | Overview | Summary and links to risks and waiting reviews, then a dividing line, area list, body map and area detail |
 | Risks | List by urgency, detail with rule, meaning, consequences, next step and links to the results |
 | Results: All values | Table by marker and date, search, filters, correction beside the table (closed with a button, Escape or the same value again), Excel export |
+| Results: Blood pressure | Average of 30 days, table from the last 7 days to everything, chart, import with preview, personal target, files and single readings with removal |
 | Results: Trends | Choose a marker, chart with range, explanation, interpretation, both batch updates |
 | Results: Findings | Quotes, area, follow-up, due date, add by hand |
 | Results: Data check | Suggestions with preview, recent changes with undo |

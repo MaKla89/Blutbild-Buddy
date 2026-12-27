@@ -131,6 +131,8 @@ export type Result = {
   notable: boolean
   act_soon: boolean
   range: Range | null
+  /** An average of blood pressure readings, not a printed value. */
+  average: { first: string; days: number; readings: number } | null
   /** The value in the unit of the newest one, if that is another unit. */
   same?: { value: number; unit: string | null }
 }
@@ -152,6 +154,7 @@ export type AreaState =
 export type AreaReason =
   | 'notable' | 'finding' | 'outside' | 'trend' | 'nothing_open' | 'nothing' | 'outdated'
   | 'was_outside' | 'no_core' | 'core_missing' | 'core_unclear' | 'fine'
+  | 'very_high' | 'very_high_once' | 'recent'
 export type Area = {
   id: string
   status: AreaState
@@ -164,10 +167,10 @@ export type Area = {
 export type Urgency = 'act' | 'discuss' | 'watch'
 export type RiskReason =
   | 'act_limit' | 'notable' | 'again' | 'once' | 'above' | 'below' | 'rise' | 'fall' | 'pattern'
-  | 'missing' | 'overdue' | 'due' | 'needed'
+  | 'missing' | 'overdue' | 'due' | 'needed' | 'very_high' | 'very_high_once' | 'recent'
 export type Risk = {
   key: string
-  kind: 'outside' | 'trend' | 'change' | 'pattern' | 'missing' | 'finding'
+  kind: 'outside' | 'trend' | 'change' | 'pattern' | 'missing' | 'finding' | 'readings'
   urgency: Urgency
   area: string
   reason: RiskReason
@@ -177,11 +180,16 @@ export type Risk = {
   pattern: string | null
   urgency_known: boolean
   newest: string | null
+  /** The numbers behind a risk from single readings. */
+  detail: { systolic: number; diastolic: number; day: string; count: number } | null
   discussed: { date: string; note: string; by: string } | null
 }
 export type PersonalRange = { marker_id: string; printed: string; unit: string | null; note: string }
 export type Everything = {
+  /** Ends with the averages of the blood pressure. */
   results: Result[]
+  /** How many blood pressure readings there are. */
+  readings: number
   findings: Finding[]
   ranges: PersonalRange[]
   areas: Area[]
@@ -191,7 +199,7 @@ export type Everything = {
 export type TaskState = 'waiting' | 'running' | 'no_model' | 'done' | 'failed' | 'stopped'
 export type Task = {
   id: string
-  kind: 'report' | 'texts' | 'question' | 'test' | 'compare'
+  kind: 'report' | 'texts' | 'question' | 'test' | 'compare' | 'columns'
   state: TaskState
   done: number
   total: number | null
@@ -239,3 +247,66 @@ export type SavedText = {
   outdated: boolean
 }
 export type TextSet = { texts: SavedText[]; missing: { kind: SavedText['kind']; key: string }[] }
+
+// Blood pressure and pulse from home
+
+export type Pressure = { systolic: number; diastolic: number; pulse: number | null }
+export type PeriodName = 'week' | 'month' | 'quarter' | 'year' | 'all'
+export type Period = {
+  name: PeriodName
+  first: string
+  last: string
+  days: number
+  readings: number
+  average: Pressure
+  morning: Pressure | null
+  evening: Pressure | null
+  /** Percent of the readings above the limit. */
+  high: number
+  before: Pressure | null
+  enough: boolean
+}
+export type ChartPoint = Pressure & { day: string; readings: number; most: number; least: number }
+export type PressureChart = { step: 'day' | 'week' | 'month'; points: ChartPoint[] }
+export type PressureSummary = {
+  count: number
+  irregular: number
+  limits: Partial<Record<keyof Pressure, { low: number | null; high: number | null; source: Range['source'] }>>
+  periods: Period[]
+  blocks: { high: number; all: number }
+  charts: Partial<Record<'quarter' | 'year' | 'all', PressureChart>>
+  files: {
+    id: string; name: string; at: string; by: string; readings: number
+    first: string | null; last: string | null
+  }[]
+}
+export type Reading = Pressure & {
+  id: number
+  day: string
+  time: string | null
+  part: '' | 'morning' | 'evening'
+  irregular: boolean
+  note: string
+}
+export type ColumnRole =
+  | '' | 'date' | 'time' | 'systolic' | 'diastolic' | 'both' | 'pulse' | 'irregular' | 'note'
+export type ReadingsPreview = {
+  kind: 'csv' | 'xlsx' | 'pdf'
+  columns: ColumnRole[]
+  /** The headings were known and the rows fit. */
+  certain: boolean
+  usable: boolean
+  /** Whether the day or the month comes first. `either`: the file does not say. */
+  order: 'day' | 'month' | 'either' | null
+  headings: string[]
+  rows: string[][]
+  readings: number
+  new: number
+  first: string | null
+  last: string | null
+  examples: Omit<Reading, 'id'>[]
+  average: Pressure | null
+  problems: { row: number; code: 'numbers' | 'date' | 'future' | 'odd'; text: string; sheet: string }[]
+  problem_count: number
+  skipped: string[]
+}

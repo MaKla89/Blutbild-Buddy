@@ -11,7 +11,7 @@ from datetime import date
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from blutbild_buddy import llm, numbers, records
+from blutbild_buddy import llm, numbers, pressure, records
 from blutbild_buddy.assess import Assessment, in_unit
 from blutbild_buddy.knowledge.lookup import Knowledge
 from blutbild_buddy.models import Person, WrittenText
@@ -19,6 +19,8 @@ from blutbild_buddy.models import Person, WrittenText
 VERSION = 1  # a new one makes all texts count as outdated
 KINDS = ("interpretation", "area", "risk", "overall")
 MOST_VALUES = 12  # per marker, the newest ones
+PERIOD = {"week": "Last {days} days with readings", "month": "Last 30 days",
+          "quarter": "Last 3 months", "year": "Last 12 months", "all": "All readings"}
 
 LANGUAGE = {"de": "German. Address the reader with \"du\"", "en": "English"}
 
@@ -94,6 +96,12 @@ REASON = {
     "needed": "A written finding needs a follow-up.",
     "due": "The follow-up of a written finding is due soon.",
     "overdue": "The follow-up of a written finding is overdue.",
+    "very_high": "Several readings at home, or the newest one, were very high. If it is still that "
+                 "high after a few minutes of rest, a doctor has to know at once. With chest pain, "
+                 "shortness of breath, numbness, weakness, or trouble seeing or speaking, it is an "
+                 "emergency.",
+    "very_high_once": "A single reading at home was very high, and later ones were lower.",
+    "recent": "The average of the last days is above the limit, the average of 30 days is not.",
 }
 
 
@@ -109,6 +117,8 @@ class Facts:
     ranges: dict
     language: str
     today: date
+    readings: list = field(default_factory=list)  # of blood pressure
+    limits: dict = field(default_factory=dict)
     by_marker: dict = field(default_factory=dict)
 
     def __post_init__(self):
@@ -157,11 +167,16 @@ class Facts:
             status += ", beyond the limit for acting soon"
         elif judged.notable:
             status += ", clearly"
-        return f"{self.day(one.date)}: {self.value(one)}, {self.range(one)}, {status}"
+        day = self.day(one.date)
+        if isinstance(one, pressure.Average):
+            day = f"average from {self.day(one.first)} to {day}"
+        return f"{day}: {self.value(one)}, {self.range(one)}, {status}"
 
     def marker(self, marker_id: str, most: int = MOST_VALUES) -> list[str]:
         line = self.by_marker.get(marker_id, [])
-        head = f"{self.marker_name(marker_id)} ({len(line)} results, newest last):"
+        what = ("averages of 30 days each" if line and isinstance(line[0], pressure.Average)
+                else "results")
+        head = f"{self.marker_name(marker_id)} ({len(line)} {what}, newest last):"
         lines = [f"- {self.line(one)}" for one in line[-most:]]
         if len(line) >= 2:
             before, after = line[-2], line[-1]
@@ -175,6 +190,42 @@ class Facts:
                                  "before." if round(percent) else
                                  "- The newest result is the same as the one before.")
         return [head, *lines]
+
+    def pressure(self, markers=None) -> list[str]:
+        """Blood pressure at home, from the last days to the long view."""
+        if not self.readings or markers is not None and not {*markers} & {*pressure.MARKERS}:
+            return []
+        lines = ["", "Blood pressure in mmHg (upper/lower) and pulse per minute, measured at home. "
+                 "Averages count, not single readings:"]
+        for one in pressure.periods(self.readings, self.limits):
+            text = (f"- {PERIOD[one.name].replace('{days}', str(one.days))} "
+                    f"({self.day(one.first)} to {self.day(one.last)}, {one.readings} readings on "
+                    f"{one.days} days): {self._average(one.average)}")
+            parts = [f"{name} {self._average(value, False)}" for name, value in (
+                ("mornings", one.morning), ("evenings", one.evening)) if value]
+            text += "".join(f", {part}" for part in parts)
+            text += f", {one.high}% of the readings above the limit"
+            if one.before:
+                text += f"; the same time before: {self._average(one.before)}"
+            lines.append(text if one.enough else f"{text}. Too few days for a statement.")
+        uppers = [self.limits[name].high for name in ("systolic", "diastolic")
+                  if name in self.limits and self.limits[name].high is not None]
+        if len(uppers) == 2:
+            lines.append(f"- For averages, up to {uppers[0]:g}/{uppers[1]:g} is within the range.")
+        high, blocks = pressure.above(
+            [one for one in self.results if isinstance(one, pressure.Average)], self.limits)
+        if blocks > 1:
+            lines.append(f"- {high} of {blocks} averages of 30 days were above the limit.")
+        irregular = sum(one.irregular for one in self.readings)
+        if irregular:
+            lines.append(f"- The device noted an irregular heartbeat in {irregular} of "
+                         f"{len(self.readings)} readings.")
+        return lines
+
+    @staticmethod
+    def _average(one: dict, pulse: bool = True) -> str:
+        return f"{one['systolic']}/{one['diastolic']}" + (
+            f", pulse {one['pulse']}" if pulse and one["pulse"] else "")
 
     def finding(self, one) -> str:
         text = f"- {self.day(one.date)}: {one.title}"
@@ -208,7 +259,7 @@ class Facts:
     def interpretation(self, marker_id: str) -> str | None:
         if marker_id not in self.by_marker:
             return None
-        lines = [*self.profile(), *self.marker(marker_id)]
+        lines = [*self.profile(), *self.marker(marker_id), *self.pressure([marker_id])]
         related = [one for one in self.knowledge.markers[marker_id].related
                    if one in self.assessment.current]
         if related:
@@ -241,6 +292,7 @@ class Facts:
         lines = [*self.profile(), "Status:", *self._area(status)]
         for one in markers:
             lines += ["", *self.marker(one, 4)]
+        lines += self.pressure(markers)
         if findings:
             lines += ["", "Written findings:", *(self.finding(one) for one in findings)]
         return "\n".join(lines)
@@ -253,7 +305,12 @@ class Facts:
             names = f"{self.name(pattern)} ({names})"
         if risk.finding:
             names = next(one.title for one in self.findings if one.id == risk.finding)
-        return f"{names}. {REASON[risk.reason]} Urgency: {URGENCY[risk.urgency]}." + (
+        about = ""
+        if risk.detail:
+            one = risk.detail
+            about = (f" {self.day(date.fromisoformat(one['day']))}: {one['systolic']}/"
+                     f"{one['diastolic']} mmHg.")
+        return f"{names}. {REASON[risk.reason]}{about} Urgency: {URGENCY[risk.urgency]}." + (
             "" if risk.urgency_known else
             " There is no checked limit, so the urgency cannot be judged for certain.")
 
@@ -264,11 +321,12 @@ class Facts:
         lines = [*self.profile(), "The point:", self._risk(risk)]
         for one in risk.markers:
             lines += ["", *self.marker(one, 4)]
+        lines += self.pressure(risk.markers)
         lines += [self.finding(one) for one in self.findings if one.id == risk.finding]
         return "\n".join(lines)
 
     def overall(self, _key: str = "") -> str | None:
-        if not self.by_marker and not self.findings:
+        if not self.by_marker and not self.findings and not self.readings:
             return None
         lines = [*self.profile(), "Areas:"]
         for one in self.assessment.areas:
@@ -284,6 +342,7 @@ class Facts:
         if current:
             lines += ["", "Newest results behind these points:"]
             lines += [f"- {self.marker_name(one.marker_id)}, {self.line(one)}" for one in current]
+        lines += self.pressure()
         return "\n".join(lines)
 
     def about(self, kind: str, key: str) -> str | None:
@@ -296,7 +355,7 @@ class Facts:
             "area": lambda: [one.id for one in self.assessment.areas
                              if one.results or any(f.area == one.id for f in self.findings)],
             "risk": lambda: [one.key for one in self.assessment.risks],
-            "overall": lambda: [""] if self.by_marker or self.findings else [],
+            "overall": lambda: [""] if self.by_marker or self.findings or self.readings else [],
         }
         return [(kind, key) for kind in KINDS if kind in kinds for key in keys[kind]()]
 
@@ -309,15 +368,16 @@ def marker_names(knowledge: Knowledge) -> list[str]:
 def facts_of(db: Session, person: Person, knowledge: Knowledge, language: str,
              today: date | None = None) -> Facts:
     today = today or date.today()
-    found, results, findings, ranges = records.assessment(db, person, knowledge, today)
-    return Facts(knowledge, person, found, results, findings, ranges, language, today)
+    found = records.assessment(db, person, knowledge, today)
+    return Facts(knowledge, person, found.assessment, found.results, found.findings, found.ranges,
+                 language, today, found.readings, found.limits)
 
 
 def marker_facts(knowledge: Knowledge, marker_id: str, language: str) -> str:
     """For the shared explanation. Nothing about any person."""
     marker = knowledge.markers[marker_id]
     area = knowledge.areas.get(marker.area)
-    material = {"blood": "blood", "urine": "urine", "stool": "stool"}[marker.material]
+    material = {"body": "the body, at home, many times"}.get(marker.material, marker.material)
     related = [getattr(knowledge.markers[one].name, language) for one in marker.related
                if one in knowledge.markers]
     lines = [f"Marker: {getattr(marker.name, language)}",

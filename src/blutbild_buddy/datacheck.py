@@ -44,11 +44,14 @@ def look(knowledge: Knowledge, results: list, assessment: Assessment) -> list[Su
         found += _jumps(knowledge, marker_id, line)
         found += _units(knowledge, marker_id, line)
 
-    without_profile = [seen.result.id for seen in assessment.current.values()
+    # Averages of the blood pressure have no result that could be corrected.
+    current = {marker_id: seen for marker_id, seen in assessment.current.items()
+               if seen.marker.material != "body"}
+    without_profile = [seen.result.id for seen in current.values()
                        if seen.judged.reason == "profile"]
     if without_profile:
         found.append(Suggestion("profile", "profile", without_profile))
-    for marker_id, seen in assessment.current.items():
+    for marker_id, seen in current.items():
         if seen.judged.reason == "no_range":
             found.append(Suggestion(f"range:{marker_id}", "range_missing", [seen.result.id],
                                     marker_id))

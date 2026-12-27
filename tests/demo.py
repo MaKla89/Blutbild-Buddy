@@ -157,6 +157,21 @@ WORDS = {
 }
 
 
+def pressure_table() -> bytes:
+    """Invented readings as Omron exports them: some weeks a year ago, then every day."""
+    lines = ["Date,Time,Systolic (mmHg),Diastolic (mmHg),Pulse (bpm),Irregular heartbeat,Notes"]
+    for ago in [*range(420, 392, -1), *range(300, 279, -1), *range(178, -1, -1)]:
+        base = 125 + (420 - ago) / 420 * 12
+        for hour, more in ((7, 3), (20, -2)):
+            swing = (ago * 7 + hour * 13) % 11 - 5
+            upper, lower = round(base + more + swing), round(base * 0.62 + more / 2 + swing / 2)
+            when = TODAY - timedelta(days=ago)
+            if ago or hour == 7:
+                lines.append(f"{when:%d %b %Y},{hour:02}:{(ago * 11) % 50:02},{upper},{lower},"
+                             f"{62 + (ago * 5 + hour) % 9},{'Detected' if ago == 71 else '-'},-")
+    return "\n".join(lines).encode()
+
+
 class DemoModel(FakeModel):
     """Copies the pages above and writes the texts above."""
 
@@ -173,6 +188,11 @@ class DemoModel(FakeModel):
         if not isinstance(question, str):  # with a picture
             return json.dumps(self.pages.pop(0) if self.pages else copied(samples.BLOOD))
         words = WORDS["de" if "German" in messages[0]["content"] else "en"]
+        if "table with blood pressure" in messages[0]["content"]:
+            holds = {"Quando": "date", "Batida": "pulse", "Alta": "systolic", "Baixa": "diastolic"}
+            return json.dumps({"columns": [
+                {"number": int(number), "holds": holds.get(name, "other")} for number, name in
+                re.findall(r"(\d+): (\w+)", question.splitlines()[0])]})
         if "You answer questions" in messages[0]["content"]:
             def last(name):
                 block = messages[0]["content"].split(f"\n{name}", 1)[1].split(":\n- ", 1)[1]
@@ -186,7 +206,7 @@ class DemoModel(FakeModel):
                             ("Write the summary", "overall")):
             if question.startswith(start):
                 return words[kind]
-        newest = question.split("results, newest last):")[-1].split("Related")[0]
+        newest = question.split(", newest last):")[-1].split("Related")[0]
         lines = [one for one in newest.splitlines() if one.startswith("- ") and "range" in one]
         return words["within" if lines and "within its range" in lines[-1] else "off"]
 
@@ -246,6 +266,8 @@ class Demo:
                     if item["questions"]:
                         self.answer(path, item)
                 self.call("post", f"{path}/import")
+            self.client.post(f"/api{base}/readings", params={"name": "OMRON report.csv"},
+                             content=pressure_table()).raise_for_status()
             for language in languages:
                 self.call("post", f"{base}/texts", language=language, only_needed=True,
                           kinds=["interpretation", "area", "risk", "overall"])

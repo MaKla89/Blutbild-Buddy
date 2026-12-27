@@ -150,8 +150,9 @@ def test_area_unremarkable():
 
 
 def test_area_without_core_markers_is_fine_so_far():
-    assert area("heart", [result("ck", "100", "U/l")]) == ("partial", "no_core")
-    assert area("heart", [result("ck", "s. Kommentar", "U/l")]) == ("no_data", "core_unclear")
+    assert area("hormones", [result("prolactin", "10", "ng/ml")]) == ("partial", "no_core")
+    assert area("hormones", [result("prolactin", "s. Kommentar", "ng/ml")]) == (
+        "no_data", "core_unclear")
 
 
 def test_old_values_in_an_area_with_new_ones():

@@ -11,6 +11,7 @@ from blutbild_buddy import (
     llm,
     meaning,
     modeltest,
+    pressure_file,
     review,
     settings,
     texts,
@@ -218,5 +219,13 @@ def compare_models(run: Run) -> dict:
     return {"models": found}
 
 
-JOBS = {"report": read_report, "texts": write_texts, "question": answer_question,
-        "test": test_model, "compare": compare_models}
+def find_columns(run: Run) -> dict:
+    """What the columns of an unknown table hold. A person confirms the answer."""
+    roles = pressure_file.ask(run.client(), run.payload["rows"])
+    if roles is None:
+        raise Failed("columns_unknown")
+    return {"columns": roles}
+
+
+JOBS = {"report": read_report, "columns": find_columns, "texts": write_texts,
+        "question": answer_question, "test": test_model, "compare": compare_models}

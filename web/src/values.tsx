@@ -54,7 +54,7 @@ const decimals = (text: string) => text.match(/^\D*\d+[.,](\d+)/)?.[1]?.length ?
 
 /** Everything that turns a result into text. */
 export function useValues() {
-  const { t, number, list } = useWords()
+  const { t, number, list, date } = useWords()
   const { knowledge } = usePerson()
 
   function value(one: Result): string {
@@ -83,7 +83,10 @@ export function useValues() {
   }
   const withUnit = (one: Result) => [value(one), one.unit].filter(Boolean).join(' ')
   const name = (one: Result) => knowledge.marker(one.marker_id, one.name)
-  return { value, range, status, withUnit, name }
+  /** The day, or the time that an average is about. */
+  const when = (one: Result) =>
+    one.average ? t.pressure.span(date(one.average.first), date(one.date)) : date(one.date)
+  return { value, range, status, withUnit, name, when }
 }
 
 export const rowKey = (one: Result) => one.marker_id ?? `:${one.name.trim().toLowerCase()}`

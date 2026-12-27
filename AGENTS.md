@@ -12,6 +12,7 @@
 | `src/blutbild_buddy/knowledge/` | Medical knowledge as data, with its checks |
 | `src/blutbild_buddy/reading.py`, `assess.py`, `datacheck.py` | Rules: reading a value, status and risks, data check |
 | `src/blutbild_buddy/extract.py`, `meaning.py`, `review.py`, `pages.py` | Reading reports, questions, import |
+| `src/blutbild_buddy/sheets.py`, `pressure_file.py`, `pressure.py` | Blood pressure: opening a table, its columns, averages and their rules |
 | `src/blutbild_buddy/llm.py`, `texts.py`, `assistant.py`, `tasks.py`, `worker.py` | Language model, texts, background tasks |
 | `src/blutbild_buddy/models.py`, `migrations/` | Tables and their upgrades |
 | `web/src/` | Interface, built into `src/blutbild_buddy/web/` |
