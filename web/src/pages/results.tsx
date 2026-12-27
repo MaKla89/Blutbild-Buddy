@@ -29,7 +29,7 @@ export function Results() {
       {open && <h1 className="sr-only lg:hidden">{t.results.title}</h1>}
       <div className={open ? 'max-lg:hidden' : ''}>
         <PageTitle>{t.results.title}</PageTitle>
-        <nav aria-label={t.results.views} className="mt-3 flex gap-x-6 overflow-x-auto border-b border-line text-quiet">
+        <nav aria-label={t.results.views} className="mt-3 flex flex-wrap gap-x-6 border-b border-line text-quiet max-sm:gap-x-4.5">
           {VIEWS.map((one) => (
             <NavLink
               key={one}

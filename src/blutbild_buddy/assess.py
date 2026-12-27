@@ -314,6 +314,7 @@ class Risk:
     finding: str | None = None
     pattern: str | None = None
     urgency_known: bool = True
+    without_limit: list[str] = field(default_factory=list)  # the markers that are why it is not
     newest: date | None = None
     detail: dict | None = None  # numbers of single blood pressure readings
 
@@ -487,7 +488,9 @@ def _risks(knowledge, series, current, outdated, findings, today) -> list[Risk]:
         found.append(Risk(
             f"pattern:{pattern.id}", "pattern", "discuss", parts[0].area, "pattern", names,
             [seen.result.id for seen in parts], pattern=pattern.id,
-            urgency_known=all(seen.judged.urgency_known for seen in parts), newest=max(days)))
+            urgency_known=all(seen.judged.urgency_known for seen in parts),
+            without_limit=[seen.marker.id for seen in parts if not seen.judged.urgency_known],
+            newest=max(days)))
 
     if covered & {"systolic", "diastolic"}:
         covered |= {"systolic", "diastolic"}  # one blood pressure
@@ -511,7 +514,9 @@ def _risks(knowledge, series, current, outdated, findings, today) -> list[Risk]:
                 found.append(Risk(
                     f"outside:{marker_id}", "outside", urgency, seen.area, reason, [marker_id],
                     [one.result.id for one in (last if again else [seen])],
-                    urgency_known=seen.judged.urgency_known, newest=seen.result.date))
+                    urgency_known=seen.judged.urgency_known,
+                    without_limit=[] if seen.judged.urgency_known else [marker_id],
+                    newest=seen.result.date))
         found += _moves(knowledge, seen, line)
 
     # One entry per area, or old markers would bury everything else.

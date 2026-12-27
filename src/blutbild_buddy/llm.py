@@ -19,6 +19,9 @@ from urllib.parse import urlsplit
 CONNECT_SECONDS = 10
 # For one text. Many models think before they write, and both have to fit.
 TEXT_TOKENS, TEXT_TOKENS_WITHOUT_THINKING = 8000, 4000
+MOST_TEXT_TOKENS = 32000  # if a large context is set in the settings
+LEAST_TOKENS = 2000  # with less room, asking for a page again makes no sense
+IMAGE_TOKENS = 5000  # about, for a whole page. It depends on the model.
 
 
 class ModelError(Exception):
@@ -72,14 +75,26 @@ def find_json(text: str) -> object:
     raise ModelError("answer_invalid")
 
 
+def tokens(messages: list[dict]) -> int:
+    """About how much room a question takes. Rather too much: nobody knows how a model counts."""
+    count = 0
+    for one in messages:
+        content = one["content"]
+        for part in [{"text": content}] if isinstance(content, str) else content:
+            count += len(part["text"]) // 3 if "text" in part else IMAGE_TOKENS
+    return count
+
+
 class Client:
     def __init__(self, url: str, key: str = "", model: str = "", answers: str = "schema",
-                 silence: float = 600):
+                 silence: float = 600, context: int = 0):
         self.url = urlsplit(url)
         self.key = key
         self.model = model
         self.answers = answers  # gets simpler when the server refuses it
         self.silence = silence
+        self.context = context  # tokens for the question and the answer. 0: not known
+        self._most = 0  # what a program accepted after it had refused more
         self._extras = True  # asks the model not to think before it reads a page
         self._thinks = True  # before it writes a text
         self._socket: socket.socket | None = None
@@ -169,16 +184,24 @@ class Client:
 
     def chat(self, system: str, content: str | list, schema: dict | None = None,
              max_tokens: int = 8000, thinking: bool = True, history: list | None = None,
-             on_text: Callable[[int], None] | None = None) -> str:
+             on_text: Callable[[int], None] | None = None, shrink: bool = False) -> str:
         """The answer without thoughts. With a schema it is hoped to be JSON.
 
         Whoever asked for JSON has to check it: not every program holds to it.
+        Some programs refuse if the question and the longest answer do not fit together. With
+        `shrink`, they are asked again for a shorter one, which is usually long enough.
         """
+        messages = [{"role": "system", "content": system}, *(history or []),
+                    {"role": "user", "content": content}]
+        if self.context:
+            room = self.context - tokens(messages) - (len(json.dumps(schema)) // 3 if schema else 0)
+            max_tokens = min(max_tokens, max(room, self.context // 4))
+        if shrink and self._most:
+            max_tokens = min(max_tokens, self._most)
         while True:
             body = {
                 "model": self.model, "stream": True, "temperature": 0.1, "max_tokens": max_tokens,
-                "messages": [{"role": "system", "content": system}, *(history or []),
-                             {"role": "user", "content": content}],
+                "messages": messages,
             }
             if schema and self.answers == "schema":
                 body["response_format"] = {"type": "json_schema", "json_schema": {
@@ -190,6 +213,10 @@ class Client:
             try:
                 return self._stream(body, on_text)
             except ModelError as error:
+                if (shrink and error.code == "too_long" and error.status != 413
+                        and max_tokens // 2 >= LEAST_TOKENS):
+                    max_tokens = self._most = max_tokens // 2
+                    continue
                 if error.status not in (400, 422, 500, 501) or error.code in (
                         "too_long", "no_images", "model_unknown"):
                     raise
@@ -205,8 +232,9 @@ class Client:
               history: list | None = None) -> str:
         """A text. The model may think first, unless that leaves no room for the text."""
         if self._thinks:
+            most = max(TEXT_TOKENS, min(self.context // 4, MOST_TEXT_TOKENS))
             try:
-                return self.chat(system, question, schema, TEXT_TOKENS, history=history)
+                return self.chat(system, question, schema, most, history=history)
             except ModelError as error:
                 # "too_long": some programs refuse if the room for the answer does not fit.
                 if error.code not in ("answer_cut", "answer_empty", "too_long"):

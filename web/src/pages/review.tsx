@@ -327,8 +327,20 @@ function Review(props: { report: Detail; reload: () => Promise<void> }) {
   const path = `${base}/reports/${report.id}`
   const order = [HEAD, ...report.items.map((one) => one.id)]
 
+  // On a phone the next question would else open somewhere in its middle, or out of sight.
+  const top = useRef<HTMLDivElement>(null)
+  const panel = useRef<HTMLDivElement>(null)
+  const [jump, setJump] = useState<{ to: 'top' | 'question' } | null>(null)
+  useEffect(() => {
+    const target = jump && (jump.to === 'top' ? top : panel).current
+    if (!target) return
+    const { top: place } = target.getBoundingClientRect()
+    if (place < 0 || place > innerHeight / 2) target.scrollIntoView()
+  }, [jump])
+
   function select(id: string) {
     setSelected(id)
+    setJump({ to: 'question' })
     const found = report.items.find((one) => one.id === id)
     if (found?.page) setPage(found.page)
   }
@@ -336,7 +348,7 @@ function Review(props: { report: Detail; reload: () => Promise<void> }) {
   async function answered() {
     await again()
     if (goOn) goOn()
-    else if (selected.startsWith('new')) select(HEAD)
+    else setJump({ to: 'top' })  // where the button for the import is
   }
   const step = (by: number) => {
     const list = asked.length ? asked : order
@@ -352,7 +364,7 @@ function Review(props: { report: Detail; reload: () => Promise<void> }) {
   const used = report.items.filter((one) => one.decision !== 'skip' && !isOpen(one)).length
   return (
     <>
-      <div className="flex flex-wrap items-end justify-between gap-x-8 gap-y-3">
+      <div ref={top} className="flex scroll-mt-4 flex-wrap items-end justify-between gap-x-8 gap-y-3">
         <div className="min-w-0 flex-[1_1_360px]">
           <PageTitle>{queue.length ? t.review.title(queue.length) : report.items.length ? t.review.ready : t.review.byHand}</PageTitle>
           <p className="mt-2 break-words text-quiet">
@@ -385,7 +397,7 @@ function Review(props: { report: Detail; reload: () => Promise<void> }) {
       <Meanings report={report} path={path} onPick={select} onDone={again} />
       <div className="mt-5 flex flex-wrap items-start gap-x-10 gap-y-7">
         <Pages report={report} page={page} onPage={setPage} className="max-lg:order-last lg:sticky lg:top-4" />
-        <div className="min-w-0 flex-[1_1_min(400px,100%)]">
+        <div ref={panel} className="min-w-0 flex-[1_1_min(400px,100%)] scroll-mt-4">
           <div className="flex items-center justify-between gap-3">
             <span className="text-quiet" role="status">
               {place >= 0 ? t.review.question(place + 1, asked.length) : selected.startsWith('new') ? t.review.adding : t.review.noQuestion}
@@ -402,9 +414,9 @@ function Review(props: { report: Detail; reload: () => Promise<void> }) {
             : entry ? <EntryPanel key={`${entry.id}${entry.decision}`} entry={entry} report={report} path={path} answered={answeredNow} onNext={goOn} onDone={answered} onKept={again} />
             : <NewEntry key={selected} kind={selected === NEW.finding ? 'finding' : 'value'} page={page} path={path} onDone={again} />}
           <div className="mt-5 flex flex-wrap gap-x-6">
-            <Button look="link" onClick={() => setSelected(NEW.value)}>{t.review.addValue}</Button>
-            <Button look="link" onClick={() => setSelected(NEW.finding)}>{t.review.addFinding}</Button>
-            <Button look="link" onClick={() => setSelected(HEAD)}>{t.review.dateAndLab}</Button>
+            <Button look="link" onClick={() => select(NEW.value)}>{t.review.addValue}</Button>
+            <Button look="link" onClick={() => select(NEW.finding)}>{t.review.addFinding}</Button>
+            <Button look="link" onClick={() => select(HEAD)}>{t.review.dateAndLab}</Button>
           </div>
           {report.items.length > 0 && <Entries report={report} selected={selected} onPick={select} />}
           <Manage report={report} />
@@ -601,19 +613,24 @@ function useQuestionText() {
   }
 }
 
+const withUnit = (value: string, unit: string) => [value, unit].filter(Boolean).join(' ')
+
 function EntryPanel(props: { entry: Entry; report: Detail; path: string; answered: boolean; onNext?: () => void; onDone: () => Promise<void>; onKept: () => Promise<void> }) {
   const { t } = useWords()
   const { knowledge } = usePerson()
   const { entry, report } = props
   const nameOf = useEntryName()
   const explain = useQuestionText()
-  const [content, setContent] = useState(entry.content)
+  const suggestion = entry.decision === null ? entry.questions.find((one) => one.suggest)?.suggest : undefined
+  // The form always shows what its first button saves, so a suggestion is filled in.
+  const [start] = useState(() =>
+    suggestion && 'value' in entry.content ? { ...entry.content, value: suggestion.value } : entry.content)
+  const [content, setContent] = useState(start)
   const [changing, setChanging] = useState(false)
   const { busy, error, run } = useAction()
   const path = `${props.path}/entries/${entry.id}`
-  const suggestion = entry.questions.find((one) => one.suggest)?.suggest
   const similar = entry.questions.flatMap((one) => one.similar ?? []).filter((id) => knowledge.markers.has(id))
-  const changed = JSON.stringify(content) !== JSON.stringify(entry.content)
+  const changed = JSON.stringify(content) !== JSON.stringify(start)
   const decide = async (decision: Entry['decision'], now = content) => {
     const body = { decision, [entry.kind]: decision === 'use' ? now : null }
     if (!(await run(() => put(path, body)))) return
@@ -642,13 +659,10 @@ function EntryPanel(props: { entry: Entry; report: Detail; path: string; answere
           {isValue ? <Printed text={entry.printed} /> : <blockquote className="paper whitespace-pre-line">{entry.printed.quote}</blockquote>}
         </div>
       )}
-      {suggestion && entry.decision === null && 'value' in content && content.value !== suggestion.value && (
-        <Notice className="mt-3.5 flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5">
-          <span>
-            <span className="block text-[13px] text-quiet">{t.review.suggestion}</span>
-            <strong className="font-semibold">{[suggestion.value, content.unit].filter(Boolean).join(' ')}</strong>
-          </span>
-          <Button look="link" onClick={() => setContent({ ...content, value: suggestion.value })}>{t.review.editFirst}</Button>
+      {suggestion && 'value' in saved && (
+        <Notice className="mt-3.5">
+          <span className="block text-[13px] text-quiet">{t.review.suggestion}</span>
+          <strong className="font-semibold">{withUnit(suggestion.value, saved.unit)}</strong> {t.review.insteadOf(withUnit(saved.value, saved.unit))}
         </Notice>
       )}
       {closed && (
@@ -686,10 +700,10 @@ function EntryPanel(props: { entry: Entry; report: Detail; path: string; answere
         <div className="col-span-full grid gap-3">
           <Message text={error} />
           <div className="flex flex-wrap items-center gap-2.5">
-            {suggestion && !changed && entry.decision === null && 'value' in content && content.value !== suggestion.value ? (
+            {suggestion && !changed && 'value' in saved ? (
               <>
-                <Button look="primary" disabled={busy} onClick={() => decide('use', { ...content, value: suggestion.value })}>{t.review.useSuggestion}</Button>
-                <Button type="submit" disabled={busy}>{t.review.asRead}</Button>
+                <Button type="submit" look="primary" disabled={busy}>{t.review.useSuggestion(withUnit(suggestion.value, saved.unit))}</Button>
+                <Button disabled={busy} onClick={() => decide('use', saved)}>{t.review.asReadValue(withUnit(saved.value, saved.unit))}</Button>
               </>
             ) : (
               <Button type="submit" look="primary" disabled={busy}>

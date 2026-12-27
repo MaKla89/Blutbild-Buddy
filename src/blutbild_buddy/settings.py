@@ -23,6 +23,7 @@ class ModelSettings:
     key: str = ""  # encrypted, or FROM_ENVIRONMENT
     model: str = ""
     text_model: str = ""  # empty: the same model
+    context: int = 0  # tokens that fit into the model, set in its own program. 0: not known
     silence_minutes: int = 10
     read_twice: bool = False
     cloud_confirmed: bool = False

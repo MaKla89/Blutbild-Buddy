@@ -68,14 +68,16 @@ export function Risks() {
   const act = risks.filter((one) => one.urgency === 'act').length
   const review = reports.filter((one) => one.state === 'review').length
   const list = open ? 'max-lg:hidden' : ''
+  // Nothing was looked at, so "no risks" would be a false comfort.
+  const empty = !everything.results.length && !everything.findings.length && !everything.readings
   return (
     <>
       {/* On narrow screens the opened entry takes the place of the title. */}
       {open && <h1 className="sr-only lg:hidden">{t.nav.risks}</h1>}
       <div className={list}>
-        <PageTitle>{risks.length ? t.overview.risks(risks.length, act) : t.risks.none}</PageTitle>
-        <p className="mt-2 max-w-[72ch] text-quiet">{risks.length ? t.risks.intro : t.risks.noneText}</p>
-        <LinkButton to={to('doctor')}>{t.doctor.make}</LinkButton>
+        <PageTitle>{risks.length ? t.overview.risks(risks.length, act) : empty ? t.risks.empty : t.risks.none}</PageTitle>
+        <p className="mt-2 max-w-[72ch] text-quiet">{risks.length ? t.risks.intro : empty ? t.risks.emptyText : t.risks.noneText}</p>
+        {!empty && <LinkButton to={to('doctor')}>{t.doctor.make}</LinkButton>}
         <WriteTexts kinds={['risk']} label={t.texts.writeRisks} />
         {review > 0 && (
           <Notice className="mt-4 flex flex-wrap items-center justify-between gap-x-6">
@@ -135,8 +137,8 @@ export function Risks() {
 }
 
 function Detail(props: { risk: Risk }) {
-  const { t, date } = useWords()
-  const { everything, text, canEdit, base, reload, to } = usePerson()
+  const { t, date, list } = useWords()
+  const { everything, knowledge, text, canEdit, base, reload, to } = usePerson()
   const { title, rule, areaName } = useRiskWords()
   const values = useValues()
   const { risk } = props
@@ -159,7 +161,7 @@ function Detail(props: { risk: Risk }) {
       )}
       <h3 className="mt-4 font-semibold">{t.risks.why}</h3>
       <p className="max-w-[64ch]">{rule(risk)}</p>
-      {!risk.urgency_known && <p className="mt-2 max-w-[64ch] text-quiet">{t.risks.unknownUrgency}</p>}
+      {!risk.urgency_known && <p className="mt-2 max-w-[64ch] text-quiet">{t.risks.unknownUrgency(list(risk.without_limit.map((id) => knowledge.marker(id))))}</p>}
 
       <div className="mt-5 rounded-lg bg-surface px-4.5 py-4">
         <ModelText kind="risk" textKey={risk.key} name={title(risk)} saved={text('risk', risk.key)} />

@@ -34,7 +34,8 @@ def day(ago: int) -> str:
 
 def report(name: str, ago: int, rows: list[tuple], remarks=()) -> samples.Sample:
     return samples.Sample(name, "Alex Sample", "14.05.1974", day(ago), day(ago - 1),
-                          "Labor Musterstadt", [(one[0], [one[1]], *one[2:]) for one in rows],
+                          "Labor Musterstadt", [
+                              (one[0], [one[1]], *one[2:]) if one[1:] else one for one in rows],
                           remarks=list(remarks))
 
 
@@ -66,8 +67,8 @@ REPORTS = [
     report("Blutbild Jahr 3", 730, [*blood("138", "47", "144", "5,6", "96", "0,97", "29"),
                                     ("CRP", "1,4", "< 5,0", "mg/l")]),
     report("Urin und Stuhl", 214, [
+        ("INR", "1,0", "0,9 - 1,2", ""), ("Urinstatus",),
         ("Eiweiß", "negativ", "negativ", ""), ("Nitrit", "negativ", "negativ", ""),
-        ("INR", "1,0", "0,9 - 1,2", ""),
     ], ["Ultraschall Oberbauch: Kleine Zyste in der linken Niere, vermutlich harmlos.",
         "Wir empfehlen eine Kontrolle in einem Jahr."]),
     report("Blutbild Jahr 4", 23, [

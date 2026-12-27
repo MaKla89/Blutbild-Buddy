@@ -186,6 +186,8 @@ export type Risk = {
   finding: string | null
   pattern: string | null
   urgency_known: boolean
+  /** The markers without a checked limit, which are why the urgency is not known. */
+  without_limit: string[]
   newest: string | null
   /** The numbers behind a risk from single readings. */
   detail: { systolic: number; diastolic: number; day: string; count: number } | null

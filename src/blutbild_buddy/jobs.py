@@ -191,7 +191,7 @@ def test_model(run: Run) -> dict:
     if not model.ready:
         raise Failed("not_configured")
     client = run.use(llm.Client(model.url, settings.decrypt(run.folder, model.key), model.model,
-                                silence=model.silence_minutes * 60))
+                                silence=model.silence_minutes * 60, context=model.context))
 
     def report(steps: list[dict]) -> None:
         with run.database.write() as db:
@@ -219,7 +219,7 @@ def compare_models(run: Run) -> dict:
     while left:
         run.check()
         client = run.use(llm.Client(model.url, settings.decrypt(run.folder, model.key), left[0],
-                                    silence=model.silence_minutes * 60))
+                                    silence=model.silence_minutes * 60, context=model.context))
         found.append({"model": left[0]} | modeltest.compare(client, areas, run.check))
         left.pop(0)
         run.progress(len(found), total, models=left, found=found)

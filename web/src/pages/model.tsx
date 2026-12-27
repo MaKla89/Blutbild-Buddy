@@ -40,6 +40,7 @@ type Settings = {
   has_key: boolean
   model: string
   text_model: string
+  context: number
   silence_minutes: number
   read_twice: boolean
   tested: boolean
@@ -89,6 +90,7 @@ function ModelForm(props: {
   const [dropKey, setDropKey] = useState(false)
   const [model, setModel] = useState(now.model)
   const [textModel, setTextModel] = useState(now.text_model)
+  const [context, setContext] = useState(now.context ? String(now.context) : '')
   const [silence, setSilence] = useState(String(now.silence_minutes))
   const [twice, setTwice] = useState(now.read_twice)
   const [cloud, setCloud] = useState(now.cloud)
@@ -100,7 +102,7 @@ function ModelForm(props: {
 
   const minutes = Number(silence) || 10
   const unsaved = program !== now.program || url.trim() !== now.url || model.trim() !== now.model ||
-    textModel.trim() !== now.text_model || minutes !== now.silence_minutes || twice !== now.read_twice ||
+    textModel.trim() !== now.text_model || Number(context) !== now.context || minutes !== now.silence_minutes || twice !== now.read_twice ||
     key !== '' || dropKey
   useEffect(() => onUnsaved(unsaved), [onUnsaved, unsaved])
 
@@ -115,7 +117,7 @@ function ModelForm(props: {
   const save = async () => {
     try {
       await put('/admin/model', {
-        program, url, model, text_model: textModel, silence_minutes: minutes,
+        program, url, model, text_model: textModel, context: Number(context), silence_minutes: minutes,
         read_twice: twice, cloud_confirmed: cloud, key: dropKey ? '' : key || null,
       })
     } catch (caught) {
@@ -170,6 +172,7 @@ function ModelForm(props: {
           </div>
         )}
       </div>
+      <TextField className="sm:max-w-[480px]" label={t.model.context} help={t.model.contextHelp} placeholder={t.model.contextUnknown} type="number" min={2048} max={10000000} value={context} onChange={(event) => setContext(event.target.value)} />
       <TextField className="sm:max-w-[300px]" label={t.model.silence} help={t.model.silenceHelp} type="number" min={1} max={120} value={silence} onChange={(event) => setSilence(event.target.value)} />
       <Check label={t.model.twice} help={t.model.twiceHelp} checked={twice} onChange={setTwice} />
       {askCloud && (

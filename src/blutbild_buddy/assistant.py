@@ -27,7 +27,7 @@ MESSAGES_BEFORE = 8
 _REFERENCES = re.compile(r"\[\s*(R\d+(?:\s*[,;/]\s*R\d+)*)\s*\]")
 
 
-def facts(about: Facts, areas: list[str]) -> tuple[str, dict[str, str]]:
+def facts(about: Facts, areas: list[str], most: int = MOST_RESULTS) -> tuple[str, dict[str, str]]:
     """(text, results by reference). Only the chosen areas; none means all."""
     lines, refs = [*about.profile(), "Areas:"], {}
     chosen = [one for one in about.assessment.areas if not areas or one.id in areas]
@@ -42,7 +42,7 @@ def facts(about: Facts, areas: list[str]) -> tuple[str, dict[str, str]]:
                   f"{REASON[one.reason]} Urgency: {URGENCY[one.urgency]}." for one in risks[:20]]
     markers = [one for one in about.by_marker if about.knowledge.markers[one].area in ids]
     # Few values per marker are better than some markers without any.
-    each = max(1, min(12, MOST_RESULTS // max(1, len(markers))))
+    each = max(1, min(12, most // max(1, len(markers))))
     lines += ["", "Results, oldest first:"]
     for marker_id in markers:
         line = about.by_marker[marker_id]
@@ -64,6 +64,14 @@ def answer(client: llm.Client, about: Facts, areas: list[str], history: list[tup
            question: str) -> tuple[str, list[str]]:
     """(text, results behind it). In the text, [1] means the first result."""
     known, refs = facts(about, areas)
+    if client.context:
+        # Half of the room is for the answer. Newer results are worth more than older ones.
+        said = [{"content": SYSTEM + question}, *({"content": text}
+                                                  for _role, text in history[-MESSAGES_BEFORE:])]
+        for most in (120, 60, 0):
+            if llm.tokens([*said, {"content": known}]) <= client.context // 2:
+                break
+            known, refs = facts(about, areas, most)
     system = SYSTEM.replace("{language}", LANGUAGE[about.language]) + known
     before = [{"role": role, "content": re.sub(r"\s?\[\d+(?:, ?\d+)*\]", "", text)}
               for role, text in history[-MESSAGES_BEFORE:]]

@@ -95,8 +95,9 @@ Then open Settings, Language model:
 
 1. Choose the program and enter the address of the PC, such as `http://192.168.1.20:8080`. Inside Docker, `localhost` is the container itself.
 2. Choose a model from the list and start the test. It says step by step what works and what to do if something does not.
-3. If you have several models, compare them with the invented sample reports.
-4. If the model makes many reading errors, switch on “Read every page twice”. It takes twice as long, and differences become questions in the review.
+3. If you know the context length that is set in the program, you can enter it, so that the app asks for answers that fit. At least 16384 is best.
+4. If you have several models, compare them with the invented sample reports.
+5. If the model makes many reading errors, switch on “Read every page twice”. It takes twice as long, and differences become questions in the review.
 
 A cloud service with the same interface works too. The app asks you to confirm this first, because reports with names and values then leave your home. It also asks for some VPN addresses, such as those of Tailscale.
 

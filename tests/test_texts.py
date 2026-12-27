@@ -5,7 +5,7 @@ from conftest import ok, refused
 from test_results import add
 
 from blutbild_buddy import numbers, tasks
-from blutbild_buddy.settings import decrypt, load_model
+from blutbild_buddy.settings import decrypt, load_model, save_model
 
 
 @pytest.fixture
@@ -198,6 +198,27 @@ def test_assistant(owner, base, family, home, model):
         refused(family[who].get(path), 404, "not_found")
     ok(owner.delete(path))
     assert ok(owner.get(f"{base}/conversations")) == []
+
+
+def test_assistant_with_little_room(owner, base, home, model):
+    for month in range(1, 10):
+        ok(owner.post(f"{base}/results", json={
+            "marker_id": "ldl_cholesterol", "name": "LDL", "value": str(100 + month),
+            "unit": "mg/dl", "range": "", "date": f"2025-0{month}-01"}))
+    model.otherwise = "Ja."
+    seen = []
+    for context in (0, 2048):
+        with home.app.state.database.write() as db:
+            save_model(db, home.app.state.database.folder, dataclasses.replace(
+                load_model(db), context=context))
+            db.commit()
+        ok(owner.post(f"{base}/conversations", json={
+            "language": "de", "text": "Wie ist mein LDL? " * 50}))
+        home.work()
+        seen.append(model.requests[-1]["messages"][0]["content"])
+    assert "101 mg/dl" in seen[0] and "older results are not shown" not in seen[0]
+    assert "101 mg/dl" not in seen[1] and "older results are not shown" in seen[1]
+    assert "168" in seen[1]  # the newest one always stays
 
 
 def test_assistant_tries_again(owner, base, home, model):

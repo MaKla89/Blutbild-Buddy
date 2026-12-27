@@ -363,7 +363,9 @@ def test_risk_pattern():
     found = risks(pair)
     # The single results are part of the pattern and not listed again.
     assert set(found) == {"pattern:ferritin_and_hemoglobin_low"}
-    assert found["pattern:ferritin_and_hemoglobin_low"].urgency == "discuss"
+    one = found["pattern:ferritin_and_hemoglobin_low"]
+    assert one.urgency == "discuss"
+    assert (one.urgency_known, one.without_limit) == (False, ["ferritin"])  # not hemoglobin
     assert set(risks(pair[:1])) == {"outside:ferritin"}
     normal = [pair[0], result("hemoglobin", "13", "g/dl")]
     assert set(risks(normal)) == {"outside:ferritin"}

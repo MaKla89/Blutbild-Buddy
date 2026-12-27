@@ -275,7 +275,7 @@ Nothing from a report counts until the report was reviewed. The review can wait,
 3. **Unknown names.** The medical knowledge has German and English names. If a report uses others, the language model picks the marker from the list, and says what results in words mean. Codes that can mean several things, such as “HS” or “NL-K”, are handled the same way, with the other names of the report as a hint. For this the model is only sent names, units, headings and these words. Fixed rules refuse picks that do not fit the unit or the material.
 4. **Automatic checks.** Fixed rules compare every reading with the page, the unit, the range and earlier results.
 5. **Notice.** “Ready to review”, with *Review now* and *Review later*. Later only hides the notice: nothing is imported, and answers given so far stay saved. Several finished reports share one notice.
-6. **Review.** The report page and the questions are side by side. Entries without a question can be opened too. A question that was answered shows its answer instead of the form, with *Change answer* and *Next open question*. It keeps its number, and the list below says which ones are answered.
+6. **Review.** The report page and the questions are side by side. Entries without a question can be opened too. A question that was answered shows its answer instead of the form, with *Change answer* and *Next open question*. It keeps its number, and the list below says which ones are answered. If the app suggests a value, the form is filled with it, and both buttons name the value that they save. After an answer, the page goes to the start of the next question, and after the last one to the button for the import.
 7. **Import.** Confirmed entries become results and findings. Status and risks are calculated again.
 
 **When the app asks a question**
@@ -287,7 +287,7 @@ Nothing from a report counts until the report was reviewed. The review can wait,
 | Number not in the text of the PDF | The PDF contains text, but not this number. Not asked for scans, whose text is only guessed by the scanner. If many numbers differ, there is one question for the whole page |
 | Unknown or unusual unit | Iron in µmol/l instead of µg/dl |
 | No range, or a range that makes no sense | Lower limit above the upper limit |
-| Marker unknown or unclear | Leukocytes in blood or in urine |
+| Marker unknown or unclear | Leukocytes in blood or in urine, or protein in the blood with a result in words, which only exists in urine |
 | Probable meaning of a name, code or word | “Kaliémie” is potassium, “HS” beside “HST” is uric acid. All of these can be confirmed together, and a confirmed name is not asked again for this person |
 | Day and month may be swapped | 03/04/2026 in an English report |
 | Result in words or titer | `Spur`, `1:320` |
@@ -395,7 +395,8 @@ Trends and clear changes are looked for in each unit on its own if units cannot 
 - A risk stays visible even if the language model has not written a text.
 - Several results with the same cause are grouped. Nothing is hidden because a maximum number is reached.
 - A risk disappears only when its rule no longer applies. A user can mark it as “discussed”, with a date and a note.
-- **If a marker has no checked limit for “Act soon”, the risk says that the app cannot judge the urgency.** It must not say “not urgent”.
+- **If a marker has no checked limit for “Act soon”, the risk says that the app cannot judge the urgency, and names the marker.** It must not say “not urgent”.
+- “No open risks” is only said if there are saved results. Without any, the page says that there is nothing to check yet.
 
 ### Names the app does not know
 
@@ -529,7 +530,8 @@ The app remembers what the server can do and uses only that.
 - For structured answers the app uses a JSON schema if possible, then plain JSON mode, then normal text. The answer is always checked by the app itself.
 - Images are sent inside the request. The model server never has to fetch anything from the NAS.
 - Thinking parts of an answer are recognized and never shown or saved. For reading pages, thinking is switched off if the model allows it. For texts and the assistant the model may think. If that leaves no room for the text, it is asked once more without thinking.
-- Long inputs are divided to fit the context size. Nothing is cut off silently.
+- The context size belongs to the program of the model, and the app cannot change it. Admins can enter it in the settings. The app then asks for answers that fit, leaves models with much room more of it to think, and gives the assistant fewer old values if space is tight. The assistant is told how many are missing.
+- Without this number nothing is assumed. If a program refuses to read a page because the longest allowed answer does not fit, it is asked again for a shorter one, down to 2000 tokens.
 - One model can read pages and another can write texts. By default, one model does both.
 
 **Slow or missing model**

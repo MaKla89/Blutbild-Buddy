@@ -73,6 +73,38 @@ def test_a_text_without_room_is_written_without_thinking(server):
     assert len(server.requests) == before + 3
 
 
+def test_a_program_without_room_for_the_longest_answer(server):
+    """vLLM refuses if the page and 16000 tokens do not fit together."""
+    server.answers = [(400, "maximum context length is 16384 tokens"), "A page.", "Another."]
+    one = client(server)
+    read = lambda: one.chat("s", "q", max_tokens=16000, thinking=False, shrink=True)  # noqa: E731
+    assert (read(), read()) == ("A page.", "Another.")
+    assert [body["max_tokens"] for body in server.requests] == [16000, 8000, 8000]  # remembered
+    # The page itself is too long. This ends, and says so.
+    server.answers = [(400, "maximum context length exceeded")] * 9
+    assert failing(lambda: client(server).chat(
+        "s", "q", max_tokens=16000, thinking=False, shrink=True)) == "too_long"
+    assert [body["max_tokens"] for body in server.requests[3:]] == [16000, 8000, 4000, 2000]
+
+
+def test_answers_fit_into_the_context_that_is_set(server):
+    server.otherwise = "A text."
+    page = [{"type": "text", "text": "Copy this page."}, llm.Image(b"jpeg").part()]
+
+    def asked(context, content, **more):
+        client(server, context=context).chat("s" * 3000, content, thinking=False, **more)
+        return server.requests[-1]["max_tokens"]
+
+    assert asked(0, page, max_tokens=16000) == 16000
+    assert 8000 < asked(16384, page, max_tokens=16000) < 16384 - 1000 - llm.IMAGE_TOKENS
+    assert asked(65536, page, max_tokens=16000) == 16000  # a limit, not a wish
+    assert asked(4096, page, max_tokens=16000) == 1024
+    # A model with much room may think longer before it writes.
+    for context, most in ((0, 8000), (16384, 8000), (65536, 16384), (1_000_000, 32000)):
+        client(server, context=context).write("s", "q")
+        assert server.requests[-1]["max_tokens"] == most
+
+
 @pytest.mark.parametrize("text", [
     '<think>First {"a": 5}</think>{"a": 1}', 'thoughts</think>\n{"a": 1}',
     'Here you are:\n```json\n{"a": 1}\n```\nDone.', '{"a": 1} And more.',

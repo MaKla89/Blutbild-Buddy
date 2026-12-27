@@ -57,7 +57,8 @@ class Run:
             raise llm.Unreachable("not_configured")
         name = (self.model.text_model or self.model.model) if writing else self.model.model
         return self.use(llm.Client(self.model.url, settings.decrypt(self.folder, self.model.key),
-                                   name, self.model.answers, self.model.silence_minutes * 60))
+                                   name, self.model.answers, self.model.silence_minutes * 60,
+                                   self.model.context))
 
     def use(self, client: llm.Client) -> llm.Client:
         self._client = client

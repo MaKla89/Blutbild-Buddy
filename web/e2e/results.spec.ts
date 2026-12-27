@@ -15,7 +15,16 @@ demo('from the review to the overview', async ({ open }) => {
   await expect(page.getByRole('button', { name: /^Import/ })).toBeDisabled()
   await expect(page.getByRole('img', { name: /^Page 1 of the report/ })).toBeVisible()
   await expect(page.getByText('The decimal point may be missing.')).toBeVisible()
-  await page.getByRole('button', { name: 'Use the suggestion' }).click()
+  // The form shows what the first button saves, and the other one names its value too.
+  await expect(page.getByText('4,4 mmol/l instead of 44 mmol/l')).toBeVisible()
+  const field = page.getByLabel('Value', { exact: true })
+  await expect(field).toHaveValue('4,4')
+  await expect(page.getByRole('button', { name: 'Correct as read: 44 mmol/l' })).toBeVisible()
+  await field.fill('4,5')
+  await expect(page.getByRole('button', { name: 'Use the suggestion' })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Save and import' })).toBeVisible()
+  await field.fill('4,4')
+  await page.getByRole('button', { name: 'Use the suggestion: 4,4 mmol/l' }).click()
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('1 question is left')
   await page.getByRole('button', { name: 'Don’t import' }).click()
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Ready to import')
@@ -443,6 +452,16 @@ demo('settings of the model: saved is shown, and a cloud has to be confirmed', a
   await save.click()
   await expect(page.getByText('Something above is not saved yet.')).toBeHidden()
   await expect(page.getByRole('button', { name: 'demo-model-small' })).toHaveAttribute('aria-pressed', 'true')
+  // The context can be left out, entered and removed again.
+  const context = page.getByLabel(/^Context length/)
+  for (const tokens of ['32768', '']) {
+    await context.fill(tokens)
+    await expect(page.getByText('Something above is not saved yet.')).toBeVisible()
+    await save.click()
+    await expect(page.getByText('Something above is not saved yet.')).toBeHidden()
+    await page.reload()
+    await expect(context).toHaveValue(tokens)
+  }
 })
 
 demo('units, single readings, own markers and conversations', async ({ open }) => {
@@ -767,6 +786,39 @@ demo('a marker that was added by hand can be chosen again', async ({ open }) => 
   await page.getByLabel('Value', { exact: true }).fill('14')
   await page.getByRole('button', { name: 'Add', exact: true }).click()
   await expect(page.getByRole('button', { name: /^Invented factor/ })).toBeVisible()
+})
+
+demo('on a phone, the review goes on where the next question starts', async ({ open }) => {
+  const { defaultBrowserType: _, ...phone } = devices['iPhone 13']
+  const page = await open(phone)
+  const base = await signIn(page)
+  await page.goto(`${base}/reports`)
+  await page.getByRole('link', { name: 'Review now' }).click()
+  await page.getByRole('button', { name: 'Use the suggestion' }).click()
+  await expect(page.getByText('Question 2 of 2')).toBeInViewport()
+  await expect(page.getByRole('heading', { level: 2, name: /^Beurteilung/ })).toBeInViewport()
+  await page.getByRole('button', { name: 'Don’t import' }).click()
+  await expect(page.getByRole('heading', { level: 1, name: 'Ready to import' })).toBeInViewport()
+  await expect(page.getByRole('button', { name: /^Import 6/ })).toBeInViewport({ ratio: 1 })
+  // An entry of the list below opens at its start as well.
+  await page.getByRole('button', { name: /^Uric acid/ }).click()
+  await expect(page.getByRole('heading', { level: 2, name: 'Uric acid' })).toBeInViewport()
+
+  // All parts of the results can be seen, also the last one.
+  await page.goto(`${base}/results`)
+  await expect(page.getByRole('link', { name: /^Data check/ })).toBeInViewport({ ratio: 1 })
+})
+
+demo('no risks is only said if there was something to look at', async ({ open }) => {
+  const page = await open()
+  const base = await signIn(page)
+  await page.goto(`${base}/risks`)
+  await page.getByRole('main').getByRole('link', { name: /High blood pressure and high LDL/ }).click()
+  // Only one of the two has no limit.
+  await expect(page.getByText('For LDL cholesterol, this app has no checked limit')).toBeVisible()
+  await page.goto(`${await pagesOf(page, 'Robin Sample')}/risks`)
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('No results to check yet')
+  await expect(page.getByText('No open risks')).toHaveCount(0)
 })
 
 demo('a range may be below zero', async ({ open }) => {

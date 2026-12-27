@@ -232,7 +232,7 @@ def read_page(client: llm.Client, jpeg: bytes, areas: list[str], on_text=None) -
             f"{number}. {one}" for number, one in enumerate(faults, 1)))}] if faults else []
         try:
             return parse(client.chat(system, content + told, schema(areas), MAX_TOKENS,
-                                     thinking=False, on_text=on_text))
+                                     thinking=False, on_text=on_text, shrink=True))
         except llm.ModelError as error:
             if error.code not in ("answer_invalid", "answer_empty"):
                 raise
@@ -489,6 +489,14 @@ def _marker(knowledge: Knowledge, row: Row, text: str,
         # Nobody survives this in the blood. The heading of the urine test was overlooked.
         marker, doubt = "urine_ph", "marker_unclear"
     before = knowledge.markers.get(chosen.get(name_key(row.name)) or "")
+    found = knowledge.markers.get(marker or "")
+    if found and found.material == "blood" and "words" not in found.results and (
+            reading.value(text, knowledge).kind == "words"):
+        # "Protein: negative" is never the blood. The heading of the urine test was overlooked.
+        urine, _certain = knowledge.recognize(row.name, "urine")
+        if urine and "words" in urine.results:
+            marker, doubt = urine.id, "marker_unclear"
+            before = before if before == urine else None
     if doubt and before and not names.is_generic(row.name) and (
             before.material == row.material or row.material in ("unknown", "other")
             or marker in (None, before.id)) and (

@@ -212,6 +212,38 @@ def test_a_name_that_was_typed_in_is_known_too(owner, base, home, model):  # noq
     assert found["items"][0]["content"]["name"] == "Phantasin"
 
 
+def test_protein_in_words_is_not_the_blood(owner, base, home, model):  # noqa: F811
+    """The heading "urine" was overlooked. The amount in the blood is always a number."""
+    def sample(day, value="negativ", value_range="negativ", unit=""):
+        return samples.Sample("Invented", "Alex Sample", "14.05.1974", day, day, "Labor", [
+            ("Eiweiß", [value], value_range, unit)])
+
+    def read(one):
+        model.otherwise = copied(one)
+        report = upload(owner, base, one)
+        home.work()
+        [entry] = get(owner, base, report)["items"]
+        return report, entry, [one["code"] for one in entry["questions"]]
+
+    # An earlier choice of the blood for this name must not hide the question.
+    ok(owner.post(f"{base}/results", json={
+        "marker_id": "total_protein", "name": "Eiweiß", "value": "7,2", "unit": "g/dl",
+        "range": "", "date": "2026-01-01"}))
+    report, entry, asked = read(sample("02.01.2026"))
+    assert (entry["content"]["marker_id"], asked) == ("urine_protein", ["marker_unclear"])
+    path = f"{base}/reports/{report}"
+    ok(owner.put(path, json={"date": "2026-01-02", "date_source": "sample", "lab": "",
+                             "confirmed": True}))
+    value = {name: entry["content"][name] for name in (
+        "marker_id", "name", "value", "unit", "range", "note")}
+    ok(owner.put(f"{path}/entries/{entry['id']}", json={"decision": "use", "value": value}))
+    ok(owner.post(f"{path}/import"))
+    _report, entry, asked = read(sample("02.02.2026"))
+    assert (entry["content"]["marker_id"], asked) == ("urine_protein", [])  # once is enough
+    _report, entry, asked = read(sample("02.03.2026", "7,1", "6,4 - 8,3", "g/dl"))
+    assert (entry["content"]["marker_id"], asked) == ("total_protein", [])
+
+
 def test_ranges_that_are_far_apart():
     assert not unknown.is_far(10, 35, 8, 40)
     assert unknown.is_far(100, 350, 10, 35)  # not one value in common

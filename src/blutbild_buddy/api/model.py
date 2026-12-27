@@ -28,7 +28,8 @@ def get_model(me: Admin, db: Db):
     now = settings.load_model(db)
     return {
         "program": now.program, "url": now.url, "has_key": bool(now.key), "model": now.model,
-        "text_model": now.text_model, "silence_minutes": now.silence_minutes,
+        "text_model": now.text_model, "context": now.context,
+        "silence_minutes": now.silence_minutes,
         "read_twice": now.read_twice, "tested": now.tested, "answers": now.answers,
         "cloud": settings.is_cloud(now.url), "cloud_confirmed": now.cloud_confirmed,
         "test": _last(db, "test"), "comparison": _last(db, "compare"),
@@ -46,6 +47,7 @@ class ModelIn(BaseModel):
                                           pattern=r"^[\x21-\x7e]*$")] | None = None
     model: Short = ""
     text_model: Short = ""
+    context: Literal[0] | Annotated[int, Field(ge=2048, le=10_000_000)] = 0
     silence_minutes: Annotated[int, Field(ge=1, le=120)] = 10
     read_twice: bool = False
     cloud_confirmed: bool = False
