@@ -3,7 +3,41 @@
 All notable changes to Blutbild-Buddy are documented here.
 This project adheres to [Semantic Versioning](https://semver.org/).
 
-## [v2.0.0] — unreleased
+## [v2.0.1] — unreleased
+
+*Improvements from the first use of version 2: a clearer review, better pages on phones, and a setting for the context length of the model.*
+
+### Please read before updating
+
+- **Your data stays.** The database has not changed. Get the new version, build it again, and everything goes on as before.
+- **Check the protein in the urine.** Version 2.0.0 could save “Protein: negative” from a urine test as the protein in the blood. The update does not change results that are already saved. If *Results* shows “Total protein” with a word such as “negative”, open the value and change its marker to “Protein (urine)”.
+
+### Added
+
+- **Context length of the model**, under Settings, Language model. It is optional. If you enter the number that is set in the program of the model, the app asks for answers that fit, gives models with a large context more room to think, and gives the assistant fewer old values if space is tight. It does not change the program itself.
+- Your own markers can be chosen. A name that you typed in once is listed under “Your own markers”, in the review and when you add a result by hand. If a later report prints that name, the app knows it.
+
+### Changed
+
+- **Answered questions in the review are easy to tell from open ones.** An answered question shows your answer instead of the form, such as “✓ Answered: will be imported”, with “Change answer” and “Next open question”.
+- If the app suggests a value, the form is already filled with it, and both buttons name the value that they save, such as “Use the suggestion: 4.4 mmol/l” and “Correct as read: 44 mmol/l”.
+- On a phone, the review goes to the start of the next question after each answer, and to the import button after the last one.
+- If a program refuses to read a page because the longest allowed answer does not fit, the app asks again for a shorter one instead of giving up.
+
+### Fixed
+
+- “Protein: negative” without a urine heading is no longer taken for the protein in the blood. The app suggests the one in the urine and asks.
+- “No open risks” was also shown for a person without any results. The page now says that there is nothing to check yet.
+- If a risk has several markers and one of them has no checked limit, the note now names that marker.
+- On a phone, the table of results no longer covers the navigation at the bottom.
+- On a phone, all tabs of the results can be seen, also “Data check”.
+- In Trends, a long status no longer squeezes the name of a marker into single letters.
+
+### Tests
+
+- 670 server tests and 36 tests in a real browser, 0 failures.
+
+## [v2.0.0] — 2026-12-27
 
 *Written from scratch: a new app for a whole household, with sign-in, a body map and rules that decide instead of the language model.*
 
@@ -98,10 +132,11 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Tests
 
-- 670 server tests and 36 tests in a real browser, 0 failures.
+- 665 server tests and 32 tests in a real browser, 0 failures.
 
 ## Older versions
 
 The changes up to v1.0.0 are in the [changelog of version 1](https://github.com/MaKla89/Blutbild-Buddy/blob/v1.0.0/CHANGELOG.md).
 
+[v2.0.1]: https://github.com/MaKla89/Blutbild-Buddy/compare/v2.0.0...v2.0.1
 [v2.0.0]: https://github.com/MaKla89/Blutbild-Buddy/compare/v1.0.0...v2.0.0
