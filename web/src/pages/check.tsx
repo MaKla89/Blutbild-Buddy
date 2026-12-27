@@ -107,7 +107,7 @@ function Item(props: {
   busy: boolean
   onDo: (action: 'accept' | 'dismiss' | 'show_again') => void
 }) {
-  const { t, date, number, list } = useWords()
+  const { t, number, list } = useWords()
   const bounds = useBounds()
   const { everything, knowledge, canEdit, person, to } = usePerson()
   const values = useValues()
@@ -139,7 +139,7 @@ function Item(props: {
       {first && kind !== 'profile' && (
         <div className="mt-3 flex flex-wrap items-center gap-x-8 gap-y-2 rounded-lg bg-surface px-4 py-3">
           <span>
-            <span className="block text-[13px] text-quiet">{date(first.date)}</span>
+            <span className="block text-[13px] text-quiet">{values.when(first)}</span>
             {values.withUnit(first)}
             {kind === 'range_far' && <span className="text-quiet"> ({values.range(first.range)})</span>}
           </span>

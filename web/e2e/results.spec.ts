@@ -429,6 +429,41 @@ demo('antibodies belong to the immune system, and names nobody knows are not ove
   await checkPage(page)
 })
 
+demo('two samples of one day in one report', async ({ open }) => {
+  const page = await open()
+  const base = await signIn(page)
+  // Any wide picture: the pretend model copies a sheet with two columns of the same day.
+  const picture = await page.screenshot({ clip: { x: 0, y: 0, width: 900, height: 500 } })
+  await page.getByTestId('upload').setInputFiles({ name: 'sheet.png', mimeType: 'image/png', buffer: picture })
+  await page.goto(`${base}/reports`)
+  await page.getByRole('link', { name: /^Review.*9 June 2026/ }).click()
+  // One question about the times, and none about each value.
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('1 question is left')
+  await expect(page.getByRole('heading', { name: '2 samples of the same day' })).toBeVisible()
+  await expect(page.getByText('Measured results: 09.06.2026; 09.06.2026')).toBeVisible()
+  await expect(page.getByText('Reference range: Referenzbereich')).toBeVisible()
+  await page.getByLabel(/^Time of sample 1/).fill('08:10')
+  await page.getByLabel(/^Time of sample 2/).fill('14:30')
+  await checkPage(page)
+  await page.getByRole('button', { name: 'Save', exact: true }).click()
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Ready to import')
+  await expect(page.getByRole('button', { name: /pH \(blood\).*14:30/ })).toBeVisible()
+  await page.getByRole('button', { name: 'Import 6 entries' }).click()
+  await expect(page.getByText('6 entries saved.')).toBeVisible()
+
+  // Two columns in the table, and the later sample decides.
+  await page.goto(`${base}/results`)
+  await expect(page.getByRole('columnheader', { name: '09/06/2026 08:10' })).toBeVisible()
+  await expect(page.getByRole('columnheader', { name: '09/06/2026 14:30' })).toBeVisible()
+  await checkPage(page)
+  await page.getByRole('button', { name: /^Lactate.*14:30: 1.4 mmol\/l, In range/ }).click()
+  await expect(page.getByLabel('Time of the sample')).toHaveValue('14:30')
+  await page.goto(`${base}/results/check`)
+  await expect(page.getByText('Nothing stands out in the saved values.')).toBeVisible()
+  await page.goto(`${base}/risks`)
+  await expect(page.getByRole('link', { name: /Lactate/ })).toHaveCount(0)
+})
+
 test('without a language model: enter the values of a report by hand', async ({ server, open }) => {
   const page = await open()
   await setUp(page, server.code)

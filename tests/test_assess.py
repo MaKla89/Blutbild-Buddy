@@ -19,7 +19,7 @@ KNOWLEDGE = Knowledge(store.shipped())
 def result(marker, value, unit="", range_="", days=0, **more):
     fields = records.read_result(KNOWLEDGE, marker, value, unit, range_)
     one = SimpleNamespace(id=f"{marker}-{days}-{value}", date=TODAY - timedelta(days=days),
-                          used=True, name=marker, **fields)
+                          used=True, name=marker, time=None, **fields)
     one.__dict__.update(more)
     return one
 
@@ -242,6 +242,12 @@ def test_area_nothing_open():
 def test_a_later_normal_result_ends_the_alarm():
     line = [LIVER[0], result("ggt", "200", "U/l", days=100), result("ggt", "20", "U/l")]
     assert area("liver", line) == ("fine", "fine")
+    # The same day with times: the later sample counts.
+    timed = [result("potassium", "5,3", "mmol/l", "3,5-5,1", time="08:10"),
+             result("potassium", "4,5", "mmol/l", "3,5-5,1", time="14:30")]
+    assert "outside:potassium" not in risks(timed)
+    assert "outside:potassium" in risks([timed[0], result("potassium", "4,4", "mmol/l",
+                                                          "3,5-5,1")])
     # On the same day the worse one counts.
     line = [LIVER[0], result("ggt", "200", "U/l"), result("ggt", "20", "U/l")]
     assert area("liver", line) == ("notable", "notable")

@@ -30,6 +30,7 @@ def past(value: date) -> date:
 
 
 Day = Annotated[date, AfterValidator(past)]
+Time = Annotated[str, StringConstraints(pattern=r"^([01]\d|2[0-3]):[0-5]\d$")]
 
 
 def judged_out(one: Judged) -> dict:
@@ -46,7 +47,7 @@ def judged_out(one: Judged) -> dict:
 def result_out(knowledge, one: Result, judged: Judged) -> dict:
     return {
         "id": one.id, "marker_id": one.marker_id, "name": one.name,
-        "area": area_of(knowledge, one), "date": one.date,
+        "area": area_of(knowledge, one), "date": one.date, "time": one.time,
         "date_source": one.date_source, "kind": one.kind, "sign": one.sign, "value": one.value,
         "word": one.word, "titer": one.titer, "unit": one.unit, "text": one.printed["value"],
         "used": one.used, "corrected": one.corrected, "report_id": one.report_id,
@@ -108,6 +109,7 @@ class ResultIn(BaseModel):
     marker_id: Annotated[str, Field(max_length=60)] | None = None
     name: Annotated[Short, StringConstraints(max_length=100)] = ""
     date: Day
+    time: Time | None = None
     date_source: Literal["sample", "report"] = "sample"
     value: Annotated[Short, StringConstraints(min_length=1)]
     unit: Annotated[Short, StringConstraints(max_length=40)] = ""

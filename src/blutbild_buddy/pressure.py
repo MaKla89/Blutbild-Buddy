@@ -158,6 +158,7 @@ class Average:
     readings: int
     name: str = ""
     kind: str = "number"
+    time: str | None = None
     date_source: str = "sample"
     sign: str | None = None
     word: str | None = None

@@ -249,6 +249,94 @@ def test_several_dates_in_one_table(owner, base, home, model):
     assert ldl == {"2024-02-06": 156, "2024-08-14": 138}
 
 
+GASES = samples.Sample("gases", "Alex Sample", "", "", "", "", [
+    ("Blutgase",),
+    ("PH", ["7.38", "", "7.40"], "7,35 - 7,45", ""),
+    ("Kalium", ["4,0", "", "4,4"], "3,5 - 5,1", "mmol/l")], ["first", "second", "third"])
+
+
+def gases(*headers, day="09.06.2026", **head):
+    """A sheet with an empty column between two samples of one day."""
+    page = copied(GASES) | head
+    for column, header in zip(page["columns"][1:], headers, strict=False):
+        column |= {"header": header, "date": day, "time": ""}
+    for row in page["rows"]:
+        row["values"] = [one for one in row["values"] if one["text"]]
+    return page
+
+
+def test_several_samples_of_one_day(owner, base, home, model):
+    model.otherwise = gases("100001 08:10", "100002 09:20", "100003 14:30")
+    report = upload(owner, base, GASES)
+    home.work()
+    found = get(owner, base, report)
+    assert (found["date"], found["open"], found["entries"]) == ("2026-06-09", 0, 4)
+    assert [one["content"]["time"] for one in found["items"]] == ["08:10", "14:30"] * 2
+    ok(owner.post(f"{base}/reports/{report}/import"))
+    saved = ok(owner.get(f"{base}/results"))
+    assert [(one["time"], one["value"]) for one in saved["results"]
+            if one["marker_id"] == "potassium"] == [("08:10", 4.0), ("14:30", 4.4)]
+    assert ok(owner.get(f"{base}/check")) == []
+    # The same report once more: every value is already there, at its own time.
+    again = upload(owner, base, GASES, GASES, name="again.pdf")
+    home.work()
+    first = get(owner, base, again)["items"][:4]
+    assert {one["decision"] for one in first} == {"skip"}
+
+
+def test_samples_of_one_day_without_times(owner, base, home, model):
+    model.otherwise = gases("100001", "100002", "100003")
+    report = upload(owner, base, GASES)
+    home.work()
+    found = get(owner, base, report)
+    # One question, and not one for every value.
+    assert found["open"] == 1 and not questions(found)
+    [question] = found["head"]["questions"]
+    assert question["code"] == "same_day"
+    assert [one["header"] for one in question["samples"]] == ["100001", "100003"]
+    ids = [one["id"] for one in question["samples"]]
+    path = f"{base}/reports/{report}"
+    refused(owner.put(path, json={"date": "2026-06-09", "times": {ids[0]: "25:00"}}), 422,
+            "invalid")
+    ok(owner.put(path, json={"date": "2026-06-09", "confirmed": True,
+                             "times": {ids[0]: "08:10", ids[1]: "14:30"}}))
+    found = get(owner, base, report)
+    assert found["open"] == 0
+    assert [one["content"]["time"] for one in found["items"]] == ["08:10", "14:30"] * 2
+
+
+def test_a_column_that_may_hold_references(owner, base, home, model):
+    page = gases("09.06.2026 08:10", "", "Zielwert")
+    page["columns"][3]["date"] = ""
+    for row in page["rows"]:
+        row["range"] = ""
+    model.otherwise = page
+    report = upload(owner, base, GASES)
+    home.work()
+    found = get(owner, base, report)
+    [question] = found["head"]["questions"]
+    assert (question["code"], question["samples"]) == ("column_role", [{
+        "id": "1 Zielwert", "header": "Zielwert", "examples": ["PH: 7.40", "Kalium: 4,4"]}])
+    ok(owner.put(f"{base}/reports/{report}", json={
+        "date": "2026-06-09", "confirmed": True, "no_results": ["1 Zielwert"]}))
+    ok(owner.post(f"{base}/reports/{report}/import"))
+    saved = ok(owner.get(f"{base}/results"))["results"]
+    assert [one["value"] for one in saved] == [7.38, 4.0]
+
+
+def test_only_a_time_above_the_columns(owner, base, home, model):
+    model.otherwise = gases("08:10", "09:20", "14:30", day="", sample_date="09.06.2026")
+    report = upload(owner, base, GASES)
+    home.work()
+    found = get(owner, base, report)
+    assert (found["date"], found["open"]) == ("2026-06-09", 0)
+    # The same time twice is one sample, or a reading error.
+    model.otherwise = gases("a 08:10", "b", "c 08:10")
+    report = upload(owner, base, GASES, GASES, name="other.pdf")
+    home.work()
+    assert "same_day" in [one["code"] for one in get(owner, base, report)["head"]["questions"]]
+
+
 def test_columns_without_dates_are_a_question(owner, base, home, model):
     answer = copied(samples.COLUMNS, person="", birth_date="", report_date="")
     answer["columns"][1] |= {"header": "liegend", "date": ""}

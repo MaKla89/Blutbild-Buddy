@@ -86,7 +86,8 @@ export function useValues() {
   const name = (one: Result) => knowledge.marker(one.marker_id, one.name)
   /** The day, or the time that an average is about. */
   const when = (one: Result) =>
-    one.average ? t.pressure.span(date(one.average.first), date(one.date)) : date(one.date)
+    one.average ? t.pressure.span(date(one.average.first), date(one.date))
+      : [date(one.date), one.time].filter(Boolean).join(', ')
   return { value, range, status, withUnit, name, when, plain: number }
 }
 
@@ -95,7 +96,7 @@ export const rowKey = (one: Result) => one.marker_id ?? `:${one.name.trim().toLo
 const RANK: Record<Status, number> = {
   within: 0, expected: 0, unknown: 1, above: 2, below: 2, unexpected: 2,
 }
-/** Used results by marker, oldest first. On the same day the worst one is last, as on the server. */
+/** Used results by marker, oldest first. Without times, the worst one of a day is last, as on the server. */
 export function series(results: Result[]): Map<string, Result[]> {
   const found = new Map<string, Result[]>()
   for (const one of results) {
@@ -103,11 +104,14 @@ export function series(results: Result[]): Map<string, Result[]> {
     const key = rowKey(one)
     found.set(key, [...(found.get(key) ?? []), one])
   }
-  for (const line of found.values())
+  for (const line of found.values()) {
+    const unclear = new Set(line.filter((one) => !one.time).map((one) => one.date))
+    const time = (one: Result) => (unclear.has(one.date) ? '' : (one.time ?? ''))
     line.sort(
       (a, b) =>
-        a.date.localeCompare(b.date) || RANK[a.status] - RANK[b.status] ||
+        a.date.localeCompare(b.date) || time(a).localeCompare(time(b)) || RANK[a.status] - RANK[b.status] ||
         Number(a.notable) - Number(b.notable),
     )
+  }
   return found
 }

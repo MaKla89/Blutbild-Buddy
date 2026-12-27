@@ -191,7 +191,7 @@ function Sheet(props: SheetProps) {
             {outside.map(({ key, one }) => (
               <li key={key}>
                 {values.name(one)} <strong className="font-semibold">{values.withUnit(one)}</strong> {statusSign(one.status)}{' '}
-                <span className="text-quiet">({values.range(one.range)}; {date(one.date)})</span>
+                <span className="text-quiet">({values.range(one.range)}; {values.when(one)})</span>
               </li>
             ))}
           </ul>
@@ -289,7 +289,7 @@ function Point(props: { risk: Risk; lines: Result[][]; known: Set<string> }) {
 
 /** The newest value with its range, and the ones before it. */
 function Values(props: { line: Result[]; short: boolean }) {
-  const { t, date, month } = useWords()
+  const { t, month } = useWords()
   const values = useValues()
   const { line } = props
   const one = line.at(-1)!
@@ -299,7 +299,7 @@ function Values(props: { line: Result[]; short: boolean }) {
     <div className="[&+&]:mt-1">
       <p>
         {values.name(one)} <strong className="font-semibold">{values.withUnit(one)}</strong> {statusSign(one.status)}{' '}
-        <span className="text-quiet">({props.short ? t.doctor.above : `${values.range(one.range)}${source}; ${date(one.date)}`})</span>
+        <span className="text-quiet">({props.short ? t.doctor.above : `${values.range(one.range)}${source}; ${values.when(one)}`})</span>
       </p>
       {before.length > 0 && !props.short && (
         <p className="text-quiet">

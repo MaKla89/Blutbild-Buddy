@@ -57,7 +57,9 @@ def save_reading(db: Session, report: Report, head: dict, found: list[dict]) -> 
             entry.item_id = before.item_id
             # Not decided yet: a newer version of the app may know more now.
             if _equal(before, new) and (before.edited or before.decision or before.item_id):
-                entry.content, entry.edited = before.content, before.edited
+                # What was decided before the app knew times gets the one that is printed.
+                entry.content = {"time": new["content"].get("time")} | before.content
+                entry.edited = before.edited
                 entry.decision, questions = before.decision, before.questions
                 if entry.decision is None and before.item_id:
                     entry.decision = "use"

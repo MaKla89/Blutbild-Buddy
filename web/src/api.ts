@@ -115,6 +115,8 @@ export type Result = {
   marker_id: string | null
   name: string
   date: string
+  /** "08:10", only if it is known. */
+  time: string | null
   date_source: 'sample' | 'report'
   kind: 'number' | 'words' | 'titer' | 'none'
   sign: '<' | '>' | null

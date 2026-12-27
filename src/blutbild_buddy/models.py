@@ -251,6 +251,8 @@ class Result(Base):
     marker_id: Mapped[str | None] = mapped_column(String(60))
     name: Mapped[str] = mapped_column(String(100))
     date: Mapped[date]
+    # "08:10". Only if it was printed or typed in: several samples can be of one day.
+    time: Mapped[str | None] = mapped_column(String(5))
     date_source: Mapped[str] = mapped_column(String(6), default="sample")
     kind: Mapped[str] = mapped_column(String(6))  # number, words, titer, none
     sign: Mapped[str | None] = mapped_column(String(1))

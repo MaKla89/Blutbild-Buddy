@@ -227,6 +227,11 @@ def expected(text: str, knowledge: Knowledge, unit: str | None = None) -> Expect
     return Expected(low=low, high=high, rest=rest)
 
 
+def limits(text: str) -> tuple[float | None, float | None, str] | None:
+    """(from, to, rest) of a printed range without words, in any order."""
+    return _range(text)
+
+
 def looks_reversed(text: str) -> bool:
     found = _range(text)
     return bool(found and None not in found[:2] and found[0] > found[1])
@@ -296,3 +301,20 @@ def day(text: str, month_first: bool = False) -> date | None:
     except ValueError:
         return None
     return found if found and year >= 1880 else None
+
+
+TIME = re.compile(r"(?<![\d.:])(\d{1,2})(?:[:h]|\.(?=\d{2}\s*uhr))\s?(\d{2})(?::\d{2}(?:\.\d+)?)?"
+                  r"\s*(?:([ap])\.?\s?m\b\.?)?(?![\d])", re.IGNORECASE)
+
+
+def clock(text: str) -> str | None:
+    """A printed time as "14:30". With a.m. and p.m. as well."""
+    match = TIME.search(text)
+    if not match:
+        return None
+    hour, minute = int(match[1]), int(match[2])
+    if match[3]:
+        if not 1 <= hour <= 12:
+            return None
+        hour = hour % 12 + (12 if match[3].lower() == "p" else 0)
+    return f"{hour:02}:{minute:02}" if hour < 24 and minute < 60 else None

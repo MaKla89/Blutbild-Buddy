@@ -352,6 +352,21 @@ Nothing from a report counts until the report was reviewed. The review can wait,
 - An antibody against something, such as “Borrelia IgG”, is never saved as the total amount of IgG. If the report only says “IgG”, the heading above it, the unit and the kind of result decide, otherwise the app asks.
 - Results can also be entered by hand, without a report.
 
+**Results or reference ranges.** The model says what each column holds. Fixed rules in `columns.py` then look down every column, because its content often proves the role:
+
+| What the column shows | What the app does |
+|---|---|
+| Mostly spans such as “3.5 - 5.1” in a column of results | Treats it as the reference range |
+| Plain numbers in the column of ranges, while another column holds the ranges | Swaps both |
+| Lower and upper limits in two columns | Joins them to one range |
+| Numbers that repeat the limits of the range beside them | Leaves the column out |
+| One row that slipped by a column | Puts the range back. If value and range were swapped, a person confirms it |
+| A heading such as “Zielwert”, or a sign before every value, without proof | Asks once for the whole column |
+
+Counts such as “0-5” in urine and “<0.35” in allergy tests can be real results and stay. If a page has several columns of results, the review shows below the page how its columns were read.
+
+**Several samples in one report.** Every column with values is a sample of its own, with day and time. Two samples of one day are no duplicate if their times differ, they get a column each in the table of results, and the later one decides about the status. If the times cannot be read, the review asks for them once for the whole report. Values without a time stay possible: then the worst result of the day counts.
+
 **Data check.** After every import, and on request, the app looks for mixed units, duplicate names, unusual jumps and missing ranges in saved results. It suggests changes with a preview and never makes them by itself.
 
 ## Status and risk rules

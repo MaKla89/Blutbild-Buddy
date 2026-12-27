@@ -15,8 +15,8 @@ from blutbild_buddy.problems import Problem, not_found
 
 __all__ = ("judge", "reading")  # used through this module by the addresses
 FIELDS = {
-    "result": ("report_id", "page", "marker_id", "name", "date", "date_source", "kind", "sign",
-               "value", "word", "titer", "unit", "low", "high", "expected", "highest_titer",
+    "result": ("report_id", "page", "marker_id", "name", "date", "time", "date_source", "kind",
+               "sign", "value", "word", "titer", "unit", "low", "high", "expected", "highest_titer",
                "printed", "note", "used", "corrected"),
     "finding": ("report_id", "page", "date", "title", "quote", "area", "follow_up", "due", "note"),
     "range": ("low", "high", "unit", "expected", "highest_titer", "printed", "note"),
@@ -79,8 +79,8 @@ def result_fields(knowledge: Knowledge, text: dict, printed_name: str | None = N
         raise Problem(422, "range_unreadable", fields=["range"])
     if strict and fields["kind"] == "number" and marker and marker.unit and not fields["unit"]:
         raise Problem(422, "unit_missing", fields=["unit"])
-    return fields | {"date": text["date"], "date_source": text["date_source"],
-                     "note": text["note"]}
+    return fields | {"date": text["date"], "time": text.get("time"),
+                     "date_source": text["date_source"], "note": text["note"]}
 
 
 def snapshot(kind: str, row) -> dict:
@@ -143,7 +143,7 @@ def change_result(db: Session, person: Person, knowledge: Knowledge, result_id: 
     if "used" not in change:
         text = {"marker_id": row.marker_id, "name": row.name, "value": row.printed["value"],
                 "unit": row.printed["unit"], "range": row.printed["range"], "date": row.date,
-                "date_source": row.date_source, "note": row.note}
+                "time": row.time, "date_source": row.date_source, "note": row.note}
         fields = result_fields(knowledge, text | change, row.printed.get("name"), strict=False)
         fields["corrected"] = row.corrected or "value" in change
     write(db, person, "result", row.id, fields, by)
@@ -155,7 +155,11 @@ def undo(db: Session, person: Person, change_id: int, by: str) -> None:
         raise not_found()
     row = _find(db, person, change.kind, change.item_id)
     now = snapshot(change.kind, row) if row is not None else None
-    if change.undone or now != change.after:
+    after = change.after
+    if after is not None and now is not None:
+        # Changes from older versions of the app do not know every field.
+        after = {name: after.get(name) for name in now}
+    if change.undone or now != after:
         # Something newer was changed since. That has to be undone first.
         raise Problem(409, "undo_too_late")
     write(db, person, change.kind, change.item_id,
@@ -172,7 +176,7 @@ def profile(person: Person) -> Profile:
 
 def load(db: Session, person: Person) -> tuple[list[Result], list[Finding], dict]:
     results = list(db.scalars(select(Result).where(Result.person_id == person.id)
-                              .order_by(Result.date, Result.created_at, Result.id)))
+                              .order_by(Result.date, Result.time, Result.created_at, Result.id)))
     findings = list(db.scalars(select(Finding).where(Finding.person_id == person.id)
                                .order_by(Finding.date.desc(), Finding.id)))
     ranges = {one.marker_id: one for one in db.scalars(

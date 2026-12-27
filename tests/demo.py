@@ -7,6 +7,8 @@ new temporary folder and is gone afterwards. Sign in as "Admin" with the passwor
 """
 
 import argparse
+import base64
+import io
 import json
 import re
 import tempfile
@@ -16,6 +18,7 @@ from pathlib import Path
 
 from fake_model import FakeModel, copied
 from fastapi.testclient import TestClient
+from PIL import Image
 
 from blutbild_buddy import db, samples
 from blutbild_buddy.app import create_app
@@ -98,6 +101,13 @@ MEANINGS = {
     "Hémoglobine": "hemoglobin", "Plaquettes": "platelets", "Fer sérique": "iron",
     "Ferritine": "ferritin", "Kaliémie": "potassium", "Glycémie à jeun": "glucose_fasting",
     "Vitamine D (25-OH)": "vitamin_d", "Sérologie de Lyme IgG": "borrelia_igg"}
+
+# A sheet from a hospital: two samples of one day, and nobody could read the times.
+SHEET = samples.Sample("sheet", "Alex Sample", "14.05.1974", "", "", "Klinik Musterstadt", [
+    ("Blutgase",),
+    ("PH", ["7.38", "7.40"], "7,35 - 7,45", ""),
+    ("PCO2", ["38.0", "41.5"], "35,0 - 45,0", "mmHg"),
+    ("Laktat", ["2,6", "1,4"], "0,5 - 2,2", "mmol/l")], ["09.06.2026", "09.06.2026"])
 
 # What the pretend model says about names that the app does not know.
 NAMES = {
@@ -193,7 +203,11 @@ class DemoModel(FakeModel):
         messages = body["messages"]
         question = messages[-1]["content"]
         if not isinstance(question, str):  # with a picture
-            return json.dumps(self.pages.pop(0) if self.pages else copied(samples.BLOOD))
+            if self.pages:
+                return json.dumps(self.pages.pop(0))
+            data = re.search(r"base64,([\w+/=]+)", json.dumps(question))[1]
+            width, height = Image.open(io.BytesIO(base64.b64decode(data))).size
+            return json.dumps(copied(SHEET if width > height else samples.BLOOD))
         words = WORDS["de" if "German" in messages[0]["content"] else "en"]
         if "table with blood pressure" in messages[0]["content"]:
             holds = {"Quando": "date", "Batida": "pulse", "Alta": "systolic", "Baixa": "diastolic"}

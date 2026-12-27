@@ -6,7 +6,7 @@ fixed rules, so that a mistake is noticed instead of guessed away.
 
 import difflib
 import re
-from collections import Counter
+from collections import Counter, defaultdict
 from dataclasses import dataclass
 from datetime import date
 from typing import Annotated, Literal
@@ -34,13 +34,20 @@ STEP 1 - THE COLUMNS. Mixing up columns is the most common mistake, so look at t
 List every column of the results table from left to right in "columns", with its index (from 0), \
 its printed header and exactly one role:
 - "name": names of the tests
-- "result": measured values
-- "range": reference ranges ("Referenzbereich", "Normalwert")
+- "result": measured values of this patient
+- "range": reference ranges ("Referenzbereich", "Normalwert"), the same for every patient
 - "unit": units
 - "flag": arrows, plus signs or letters that mark abnormal values
 - "other": everything else
-There is at most one "range" column. There can be several "result" columns, usually one per \
-date. For these, copy the date into "date".
+There is at most one "range" column. There can be several "result" columns, one for every sample. \
+Copy the date of the sample into "date" and its time, such as "14:30", into "time". Several \
+samples can be of the same day: then only the time or the order number is different, and each one \
+is a column of its own. List a column of a sample as well if it is empty.
+Results and ranges are easy to tell apart by looking down the whole column. A range column \
+belongs to all samples, usually stands first or last, has no date, and holds limits such as \
+"3,5 - 5,1", "< 200" or "bis 35". A result column stands under a date, a time or an order number \
+and holds single values. If the lower and the upper limit stand in two columns, call the first \
+one "range" and the second one "other", and join both in "range" of the row: "3,5 - 5,1".
 
 STEP 2 - THE ROWS. One entry in "rows" for every test that has a result, in printed order:
 - "name": the test, with everything that is printed in brackets or below it
@@ -50,8 +57,9 @@ or "Borrelien-Antikörper".
 - "material": "blood", "urine", "stool" or "other". Use the heading above the row, for example \
 "Urinstatus". Use "blood" for serum, plasma and whole blood. Use "unknown" if you cannot tell.
 - "values": one entry per result column that has a value in this row, with the index of the column \
-and the text of the cell. Keep signs and words: "<0,5", "negativ", "(+)", "1:320". Leave out a \
-flag such as "H", "+" or an arrow if it only marks the value as abnormal.
+that the value stands under, and the text of the cell. Keep signs and words: "<0,5", "negativ", \
+"(+)", "1:320". Leave out a flag such as "H", "+" or an arrow if it only marks the value as \
+abnormal.
 - "unit": the unit, or "" if none is printed
 - "range": the reference range of this row, or "" if none is printed. Copy it from the "range" \
 column only. Never put a measured value here, and never a reference range into "values".
@@ -66,9 +74,10 @@ findings, assessments, diagnoses and recommendations by the doctor or the labora
 Leave out greetings, addresses, methods, general notes and legal texts.
 
 STEP 4 - THE HEAD of the page. Copy the name of the patient, the date of birth, the date when \
-the sample was taken ("Entnahme", "Abnahme"), the date of the report and the name of the \
-laboratory. Use "" for everything that is not printed on this page. "language" is the language \
-of the report as a code of two letters, for example "de", "en" or "fr".
+the sample was taken ("Entnahme", "Abnahme") with its time if one is printed, the \
+date of the report and the name of the laboratory. Use "" for everything that is not printed on \
+this page. "language" is the language of the report as a code of two letters, for example "de", \
+"en" or "fr".
 
 If the page has no results and no findings, return empty lists.
 
@@ -87,6 +96,7 @@ class Column(BaseModel):
     header: _text(100) = ""
     role: Literal["name", "result", "range", "unit", "flag", "other"]
     date: _text(40) = ""
+    time: _text(20) = ""
 
 
 class Cell(BaseModel):
@@ -127,6 +137,8 @@ class Page(BaseModel):
     columns: Annotated[list[Column], Field(max_length=30)]
     rows: Annotated[list[Row], Field(max_length=200)]
     findings: Annotated[list[Sentence], Field(max_length=60)]
+    # Columns that may hold references instead of results, see columns.py. Not from the model.
+    doubtful: list[int] = []
 
     @model_validator(mode="after")
     def _columns_fit(self):
@@ -136,6 +148,12 @@ class Page(BaseModel):
         if sum(role == "range" for role in roles.values()) > 1:
             raise ValueError("there is more than one column with ranges")
         for row in self.rows:
+            # A range among the values, but with the right column: nothing to ask again for.
+            for cell in [one for one in row.values if roles.get(one.column) == "range"]:
+                if len(row.values) > 1 and reading.limits(cell.text) and (
+                        "".join(row.range.split()) in ("", "".join(cell.text.split()))):
+                    row.range = cell.text
+                    row.values.remove(cell)
             for cell in row.values:
                 if self.columns and roles.get(cell.column) != "result":
                     raise ValueError(f'"{row.name}" has a value from a column without results')
@@ -167,7 +185,8 @@ def schema(areas: list[str]) -> dict:
         laboratory=_STRING, language=_STRING,
         columns=_list(_object(
             index=_NUMBER, header=_STRING,
-            role=_choice("name", "result", "range", "unit", "flag", "other"), date=_STRING)),
+            role=_choice("name", "result", "range", "unit", "flag", "other"), date=_STRING,
+            time=_STRING)),
         rows=_list(_object(
             name=_STRING, heading=_STRING,
             material=_choice("blood", "urine", "stool", "other", "unknown"),
@@ -378,7 +397,7 @@ def check_value(knowledge: Knowledge, content: dict, day: date | None, known: Kn
         if doubt:
             questions.append(doubt)
     for one in saved:
-        if one.date == day:
+        if one.date == day and not (one.time and content.get("time") not in (None, one.time)):
             same = same_value(knowledge, marker, one, fields)
             questions.append(_question("duplicate", same=same, text=one.printed["value"],
                                        unit=one.unit))
@@ -499,24 +518,46 @@ def entries(knowledge: Knowledge, pages: list[tuple[int, Page, Page | None, str]
     report_day = date.fromisoformat(head["date"]) if head["date"] else None
     chosen, kept = _chosen(known), _kept_unknown(known)
     found = []
-    page_day = None
+    page_day = page_time = None
+    head["columns"] = {}
+    doubtful: dict[str, dict] = {}  # columns that may hold no results
+    unclear: dict[str, dict] = {}  # samples of one day that nobody can tell apart
     for number, page, second, text in pages:
-        page_day = reading.day(page.sample_date, bool(american)) or page_day
+        if day := reading.day(page.sample_date, bool(american)):
+            clock = reading.clock(page.sample_date)
+            page_day, page_time = day, clock or (page_time if day == page_day else None)
         missing, count = _not_in_text(page, text)
         if len(missing) > max(3, count * 0.2):
             # Not that many mistakes, but a text that does not fit. One question is enough.
             head["questions"].append(_question("text_differs", page=number, count=len(missing)))
             missing = set()
         columns = {one.index: one for one in page.columns if one.role == "result"}
+        head["columns"][str(number)] = [
+            {"header": one.header or one.date, "role": one.role} for one in page.columns
+            if one.role in ("result", "range")]
+        samples = _samples(page, columns, page_day, page_time, bool(american))
+        for index in page.doubtful:
+            if index in samples:
+                doubtful.setdefault(samples[index].id, {
+                    "id": samples[index].id, "header": samples[index].header,
+                    "examples": [f"{row.name}: {cell.text}" for row in page.rows
+                                 for cell in row.values if cell.column == index][:3]})
+        for one in _same_day({index: one for index, one in samples.items()
+                              if index not in page.doubtful}):
+            unclear.setdefault(one.id, {
+                "id": one.id, "header": one.header, "date": one.day and one.day.isoformat()})
         other = _cells(second) if second else None
         seen = Counter()
         for row in page.rows:
             for cell in row.values:
                 column = columns.get(cell.column)
                 printed_day = column.date or column.header if column else ""
+                sample = samples.get(cell.column) or _Sample("", "", None, page_time)
                 day = reading.day(printed_day, bool(american))
                 questions = []
-                if len(columns) > 1 and (day is None or american is None and
+                # Only a time in the heading: then it is the day at the top of the page.
+                no_day = day is None and not (sample.time and page_day)
+                if len(columns) > 1 and (no_day or american is None and
                                          reading.day_order(printed_day) == "either"):
                     questions.append(_question("columns", header=column.header if column else ""))
                 day = day or page_day
@@ -545,15 +586,17 @@ def entries(knowledge: Knowledge, pages: list[tuple[int, Page, Page | None, str]
                 value, value_range = as_word.get("value", value), as_word.get("range", value_range)
                 if as_word:
                     questions.append(_question("word_meant", **as_word))
-                if value_range and reading.number(cell.text) is not None and (
-                        re.sub(r"\s", "", value_range) == re.sub(r"\s", "", cell.text)):
-                    # One number in both places: the wrong column was copied.
+                if value_range and reading.number(value_range) is not None and (
+                        re.sub(r"\s", "", value_range) in
+                        {re.sub(r"\s", "", one.text) for one in row.values}):
+                    # A result of this row in both places: the wrong column was copied.
                     value_range = ""
                     questions.append(_question("range_odd", same=True))
                 content = {
                     "marker_id": marker, "name": name, "value": value, "unit": row.unit,
                     "range": value_range, "note": "",
-                    "date": day.isoformat() if day and day != report_day else None}
+                    "date": day.isoformat() if day and day != report_day else None,
+                    "time": sample.time}
                 if other is not None:
                     key = name_key(row.name), row.material == "urine", cell.column
                     seen[key] += 1
@@ -569,7 +612,7 @@ def entries(knowledge: Knowledge, pages: list[tuple[int, Page, Page | None, str]
                     "page": number, "kind": "value", "content": content,
                     "printed": {"name": row.name, "value": cell.text, "unit": row.unit,
                                 "range": row.range, "material": row.material,
-                                "column": column.header if column else ""}
+                                "column": column.header if column else "", "sample": sample.id}
                     | ({"meant": as_word} if as_word else {}),
                     "questions": [] if note else _once(questions)}
                     | ({"decision": "skip"} if note else {}))
@@ -583,7 +626,7 @@ def entries(knowledge: Knowledge, pages: list[tuple[int, Page, Page | None, str]
                 "content": {"marker_id": marker, "name": name, "value": value, "unit": unit,
                             "range": value_range, "note": "",
                             "date": page_day.isoformat() if page_day and page_day != report_day
-                            else None},
+                            else None, "time": None},
                 "printed": {"name": name, "value": value, "unit": unit, "range": value_range,
                             "material": "", "column": ""},
                 "questions": [_question("readings_differ", other=None)]})
@@ -597,8 +640,50 @@ def entries(knowledge: Knowledge, pages: list[tuple[int, Page, Page | None, str]
                             "date": page_day.isoformat() if page_day and page_day != report_day
                             else None},
                 "printed": {"quote": one.quote}, "questions": [_question("finding")]})
-    _repeated(found)
+    if doubtful:
+        head["questions"].append(_question("column_role", samples=list(doubtful.values())))
+    if unclear:
+        head["questions"].append(_question("same_day", samples=list(unclear.values())))
+    _repeated(found, set(unclear))
     return head, found
+
+
+@dataclass(frozen=True)
+class _Sample:
+    """One column with results."""
+
+    id: str
+    header: str
+    day: date | None
+    time: str | None
+
+
+def _samples(page: Page, columns: dict[int, Column], page_day: date | None,
+             page_time: str | None, month_first: bool) -> dict[int, _Sample]:
+    """All columns that hold a value, by their number."""
+    used = {cell.column for row in page.rows for cell in row.values} & set(columns)
+    headers, found = Counter(), {}
+    for index in sorted(used):
+        one = columns[index]
+        # On the next page, the same heading is the same sample.
+        headers[one.header] += 1
+        time = reading.clock(one.time) or reading.clock(one.date) or (
+            reading.clock(one.header) if ":" in one.header else None)
+        found[index] = _Sample(
+            f"{headers[one.header]} {one.header}" if len(used) > 1 else "", one.header,
+            reading.day(one.date or one.header, month_first) or (page_day if time else None),
+            time or (page_time if len(used) == 1 else None))
+    return found
+
+
+def _same_day(samples: dict[int, _Sample]) -> list[_Sample]:
+    """Samples of one day whose times are not known or not different."""
+    days = defaultdict(list)
+    for one in samples.values():
+        if one.day:
+            days[one.day].append(one)
+    return [one for mine in days.values()
+            if 1 < len(mine) != len({each.time for each in mine if each.time}) for one in mine]
 
 
 def _once(questions: list[dict]) -> list[dict]:
@@ -610,20 +695,33 @@ def _once(questions: list[dict]) -> list[dict]:
     return kept
 
 
-def _repeated(found: list[dict]) -> None:
-    """The same marker twice for one day in one report, for example on two pages."""
-    seen = {}
+def _repeated(found: list[dict], unclear: set[str]) -> None:
+    """The same marker twice for one sample in one report, for example on two pages.
+
+    `unclear` are samples of one day without times. They are asked about once, and not
+    for every value.
+    """
+    def apart(left, right):
+        if left["content"].get("time") and right["content"].get("time"):
+            return left["content"]["time"] != right["content"]["time"]
+        ids = left["printed"].get("sample", ""), right["printed"].get("sample", "")
+        return ids[0] != ids[1] and unclear.issuperset(ids)
+
+    seen = defaultdict(list)
     for one in found:
         content = one["content"]
         if one["kind"] != "value" or not content["marker_id"]:
             continue
-        first = seen.setdefault((content["marker_id"], content["date"]), one)
+        earlier = seen[content["marker_id"], content["date"]]
         # "%" and absolute numbers of the same cells are printed side by side.
-        if first is not one and content["unit"] == first["content"]["unit"]:
+        first = next((each["content"] for each in earlier if not apart(each, one)
+                      and each["content"]["unit"] == content["unit"]), None)
+        if first:
             one["questions"].append(_question(
-                "duplicate", same=content["value"] == first["content"]["value"], here=True,
-                text=first["content"]["value"], unit=first["content"]["unit"]))
+                "duplicate", same=content["value"] == first["value"], here=True,
+                text=first["value"], unit=first["unit"]))
             one["questions"] = _once(one["questions"])
+        earlier.append(one)
 
 
 def same_name(left: str, right: str) -> bool:

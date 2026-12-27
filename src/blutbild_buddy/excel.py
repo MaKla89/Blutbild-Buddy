@@ -10,12 +10,13 @@ from blutbild_buddy.assess import area_of
 from blutbild_buddy.records import result_value
 
 HEAD = {
-    "en": (("Results", ("Date", "Marker", "Printed as", "Area", "Result", "Unit", "Range",
+    "en": (("Results", ("Date", "Time", "Marker", "Printed as", "Area", "Result", "Unit", "Range",
                         "Range from", "Status", "Used", "Corrected", "Note")),
            ("Findings", ("Date", "Finding", "Quote", "Area", "Follow-up", "Due", "Note")),
            ("Blood pressure", ("Date", "Time", "Upper (mmHg)", "Lower (mmHg)", "Pulse (/min)",
                                "Irregular heartbeat"))),
-    "de": (("Ergebnisse", ("Datum", "Marker", "Gedruckt als", "Bereich", "Ergebnis", "Einheit",
+    "de": (("Ergebnisse", ("Datum", "Uhrzeit", "Marker", "Gedruckt als", "Bereich", "Ergebnis",
+                           "Einheit",
                            "Referenzbereich", "Bereich aus", "Status", "Verwendet", "Korrigiert",
                            "Notiz")),
            ("Befunde", ("Datum", "Befund", "Zitat", "Bereich", "Kontrolle", "Fällig", "Notiz")),
@@ -65,7 +66,7 @@ def workbook(knowledge, results, findings, assessment, language: str, readings=(
         page = book.create_sheet(title)
         page.freeze_panes = "A2"
         for number, width in enumerate(widths):
-            page.column_dimensions["ABCDEFGHIJKL"[number]].width = width
+            page.column_dimensions["ABCDEFGHIJKLM"[number]].width = width
         cells = []
         for column in columns:
             cell = WriteOnlyCell(page, column)
@@ -78,11 +79,11 @@ def workbook(knowledge, results, findings, assessment, language: str, readings=(
         found = knowledge.areas.get(area_id)
         return getattr(found.name, language) if found else ""
 
-    page = sheet(0, (12, 30, 26, 24, 14, 16, 18, 20, 20, 11, 11, 30))
+    page = sheet(0, (12, 8, 30, 26, 24, 14, 16, 18, 20, 20, 11, 11, 30))
     for one in results:
         judged, marker = assessment.seen[one.id], knowledge.markers.get(one.marker_id)
         page.append([_text(cell) if not isinstance(cell, (int, float)) else cell for cell in (
-            one.date, getattr(marker.name, language) if marker else one.name,
+            one.date, one.time or "", getattr(marker.name, language) if marker else one.name,
             one.printed.get("name", ""), area(area_of(knowledge, one)),
             result_value(one, knowledge, language), one.unit or "",
             range_text(judged.used, knowledge, language),

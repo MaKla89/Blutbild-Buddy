@@ -9,7 +9,7 @@ function points(line: Result[]) {
   return line.flatMap((one) => {
     if (one.kind !== 'number' || one.value === null) return []
     const value = one.same ? one.same.value : one.unit === unit ? one.value : null
-    return value === null ? [] : [{ one, value, time: Date.parse(one.date) }]
+    return value === null ? [] : [{ one, value, time: Date.parse(`${one.date}T${one.time ?? '00:00'}Z`) }]
   })
 }
 

@@ -3,6 +3,9 @@ import io
 import pytest
 from conftest import ok, refused
 from openpyxl import load_workbook
+from sqlalchemy import select
+
+from blutbild_buddy.models import Change
 
 
 @pytest.fixture
@@ -150,10 +153,10 @@ def test_excel(owner, base):
     book = load_workbook(io.BytesIO(answer.content))
     rows = list(book["Ergebnisse"].iter_rows(values_only=True))
     assert len(rows) == 3 and book["Befunde"]["B2"].value == "Invented spot"
-    ldl = next(row for row in rows if row[4] == 168)
-    assert (ldl[1], ldl[6], ldl[8]) == ("LDL-Cholesterin", "≤ 130", "über dem Bereich")
-    crp = next(row for row in rows if row[4] == "< 0.5")
-    assert crp[11] == "'=1+1"
+    ldl = next(row for row in rows if row[5] == 168)
+    assert (ldl[2], ldl[7], ldl[9]) == ("LDL-Cholesterin", "≤ 130", "über dem Bereich")
+    crp = next(row for row in rows if row[5] == "< 0.5")
+    assert crp[12] == "'=1+1"
 
 
 def test_other_people_cannot_be_reached_through_an_id(family, owner, base):
@@ -162,3 +165,19 @@ def test_other_people_cannot_be_reached_through_an_id(family, owner, base):
     for method, path in (("GET", f"results/{result}"), ("DELETE", f"results/{result}"),
                          ("POST", f"changes/{ok(owner.get(f'{base}/changes'))[0]['id']}/undo")):
         refused(owner.request(method, f"/api/people/{other}/{path}"), 404, "not_found")
+
+
+def test_changes_from_before_the_app_knew_times_can_be_undone(owner, base, home):
+    result = add(owner, base, "potassium", "4", "mmol/l")
+    ok(owner.put(f"{base}/results/{result}/used", json={"used": False}))
+    with home.app.state.database.write() as db:
+        for change in db.scalars(select(Change)):
+            for side in ("before", "after"):
+                if getattr(change, side):
+                    old = {name: value for name, value in getattr(change, side).items()
+                           if name != "time"}
+                    setattr(change, side, old)
+        db.commit()
+    newest = ok(owner.get(f"{base}/changes"))[0]["id"]
+    ok(owner.post(f"{base}/changes/{newest}/undo"))
+    assert one(owner, base, result)["used"]

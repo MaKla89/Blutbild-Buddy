@@ -169,7 +169,7 @@ class Facts:
             status += ", clearly"
         elif judged.harmless:
             status += ", which is not a problem on this side for this marker"
-        day = self.day(one.date)
+        day = self.day(one.date) + (f", {one.time}" if one.time else "")
         if isinstance(one, pressure.Average):
             day = f"average from {self.day(one.first)} to {day}"
         return f"{day}: {self.value(one)}, {self.range(one)}, {status}"

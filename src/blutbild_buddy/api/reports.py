@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session
 
 from blutbild_buddy import files, records, review, tasks
 from blutbild_buddy.access import Db, Editor, Viewer
-from blutbild_buddy.api.results import Day, FindingIn, Note, Short, finding_fields
+from blutbild_buddy.api.results import Day, FindingIn, Note, Short, Time, finding_fields
 from blutbild_buddy.models import Entry, Finding, Person, Report, Result, Task
 from blutbild_buddy.problems import Problem, not_found
 
@@ -168,6 +168,11 @@ class HeadIn(BaseModel):
     lab: Annotated[Short, StringConstraints(max_length=120)] = ""
     # "This report belongs to this person", although name or date of birth differ.
     confirmed: bool = False
+    # For columns of the same day without a time, by the name of the sample.
+    times: Annotated[dict[str, Time], Field(max_length=100)] = {}
+    # Columns that hold no results of this person, but references.
+    no_results: Annotated[list[Annotated[str, StringConstraints(max_length=120)]],
+                          Field(max_length=100)] = []
 
 
 @router.put("/{report_id}")
@@ -180,6 +185,13 @@ def change_head(report_id: str, body: HeadIn, access: Editor, request: Request, 
     head["questions"] = [one | ({"confirmed": True} if body.confirmed else {})
                          for one in head.get("questions", ())]
     report.printed = head
+    for entry in _entries(db, report):
+        sample = entry.printed.get("sample", "")
+        if sample and sample in body.no_results:
+            entry.decision = "skip"
+        time = body.times.get(sample)
+        if time and entry.kind == "value":
+            entry.content = entry.content | {"time": time}
     if moved:
         # Another day: what is a duplicate, and which range fits, may change.
         knowledge = request.app.state.knowledge.knowledge(db)
@@ -215,6 +227,7 @@ class ValueContent(BaseModel):
     range: Short = ""
     note: Note = ""
     date: OwnDay | None = None
+    time: Time | None = None
 
 
 class FindingContent(FindingIn):

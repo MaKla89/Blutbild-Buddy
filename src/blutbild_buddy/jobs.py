@@ -6,6 +6,7 @@ from sqlalchemy import select
 
 from blutbild_buddy import (
     assistant,
+    columns,
     extract,
     files,
     llm,
@@ -44,8 +45,8 @@ def read_report(run: Run) -> dict:
             jpeg = files.page_file(run.folder, run.report_id, number).read_bytes()
             done[key] = extract.read_page(client, jpeg, areas).model_dump()
             run.progress(number if again or not twice else number - 1, pages=done)
-    pages = [(number, extract.Page(**done[str(number)]),
-              extract.Page(**done[f"{number}b"]) if f"{number}b" in done else None,
+    pages = [(number, columns.check(extract.Page(**done[str(number)])),
+              columns.check(extract.Page(**done[f"{number}b"])) if f"{number}b" in done else None,
               files.page_file(run.folder, run.report_id, number, "txt").read_text("utf-8"))
              for number in range(1, count + 1)]
     meant = _meanings(run, client, pages, count)

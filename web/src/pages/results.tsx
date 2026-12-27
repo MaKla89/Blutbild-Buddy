@@ -65,7 +65,7 @@ export function Results() {
 type Filter = 'all' | 'off' | 'unknown' | 'corrected'
 
 function AllValues(props: { asked: Set<string> }) {
-  const { t, day, language, date } = useWords()
+  const { t, day, language } = useWords()
   const { everything, knowledge, canEdit, base } = usePerson()
   const values = useValues()
   const [search, setSearch] = useSearchParams()
@@ -76,11 +76,18 @@ function AllValues(props: { asked: Set<string> }) {
   // Averages are no printed values. They have their own view.
   const results = useMemo(() => everything.results.filter((one) => !one.average), [everything])
 
-  const dates = useMemo(() => [...new Set(results.map((one) => one.date))].sort(), [results])
+  // One column for every day, or for every sample if there were several on a day.
+  const samples = useMemo(() => {
+    const days = new Map<string, Set<string>>()
+    for (const one of results) days.set(one.date, (days.get(one.date) ?? new Set()).add(one.time ?? ''))
+    const several = (one: Result) => [...days.get(one.date)!].filter(Boolean).length > 1
+    const place = (one: Result) => (several(one) ? `${one.date} ${one.time ?? ''}` : one.date)
+    return { place, all: [...new Set(results.map(place))].sort() }
+  }, [results])
   useEffect(() => {
     // The newest values are on the right.
     if (scroll.current) scroll.current.scrollLeft = scroll.current.scrollWidth
-  }, [dates.length])
+  }, [samples.all.length])
   const lines = useMemo(() => series(results), [results])
   const rows = useMemo(() => {
     const found = new Map<string, Result[]>()
@@ -200,9 +207,10 @@ function AllValues(props: { asked: Set<string> }) {
                   <th scope="col" className="sticky top-0 left-0 z-2 min-w-[150px] border-b border-edge bg-bg py-2 pr-2.5 text-left text-[13px] font-medium text-quiet sm:min-w-[220px]">
                     {t.results.markerAndRange}
                   </th>
-                  {dates.map((one) => (
+                  {samples.all.map((one) => (
                     <th key={one} scope="col" className="sticky top-0 z-1 border-b border-edge bg-bg px-2.5 py-2 text-right text-[13px] font-medium whitespace-nowrap text-quiet">
-                      {day(one)}
+                      {day(one.slice(0, 10))}
+                      {one.length > 11 && <span className="block">{one.slice(11)}</span>}
                     </th>
                   ))}
                 </tr>
@@ -216,9 +224,9 @@ function AllValues(props: { asked: Set<string> }) {
                         {[values.range(row.newest?.range ?? null), row.newest?.range && row.newest.unit].filter(Boolean).join(' ')}
                       </span>
                     </th>
-                    {dates.map((one) => (
+                    {samples.all.map((one) => (
                       <td key={one} className="border-b border-line p-0 text-right">
-                        {row.all.filter((result) => result.date === one).map((result) => {
+                        {row.all.filter((result) => samples.place(result) === one).map((result) => {
                           const asked = props.asked.has(result.id)
                           const sign = result.used ? statusSign(result.status) : ''
                           const marks = [
@@ -232,7 +240,7 @@ function AllValues(props: { asked: Set<string> }) {
                               type="button"
                               onClick={() => pick(result.id)}
                               aria-pressed={result === chosen}
-                              aria-label={`${row.name}, ${date(one)}: ${values.withUnit(result)}, ${[values.status(result), ...marks].join(', ')}`}
+                              aria-label={`${row.name}, ${values.when(result)}: ${values.withUnit(result)}, ${[values.status(result), ...marks].join(', ')}`}
                               className={`min-h-12 w-full rounded px-2.5 text-right whitespace-nowrap tabular-nums hover:bg-surface ${result === chosen ? 'bg-surface shadow-[inset_0_0_0_2px_var(--ac)]' : ''}`}
                             >
                               <span className="font-semibold" style={{ color: result.notable ? 'var(--bad)' : 'var(--watch)' }}>{sign}</span>

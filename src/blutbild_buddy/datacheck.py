@@ -115,6 +115,9 @@ def _duplicates(knowledge, marker_id: str, line: list) -> list[Suggestion]:
     for same_day in days.values():
         for later in same_day[1:]:
             first = same_day[0]
+            if first.report_id and first.report_id == later.report_id or (
+                    first.time and later.time and first.time != later.time):
+                continue  # asked in the review already, or two samples
             if (first.unit, later.unit) != (first.unit, first.unit) and _value(
                     knowledge, marker, later, first.unit) is None:
                 continue  # "%" and absolute numbers of the same cells

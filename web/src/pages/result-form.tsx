@@ -134,6 +134,20 @@ export function ResultFields(props: {
   )
 }
 
+/** Two samples of one day differ in their time. */
+export function TimeField(props: { value: string | null; onChange: (time: string | null) => void }) {
+  const { t } = useWords()
+  return (
+    <TextField
+      label={t.values.time}
+      help={t.values.timeHelp}
+      type="time"
+      value={props.value ?? ''}
+      onChange={(event) => props.onChange(event.target.value || null)}
+    />
+  )
+}
+
 export const FORM = 'mt-4 grid grid-cols-2 items-start gap-3'
 const EMPTY: ResultText = { marker_id: null, name: '', value: '', unit: '', range: '', note: '' }
 
@@ -142,12 +156,13 @@ export function AddResult(props: { onDone: () => void }) {
   const { base, reload } = usePerson()
   const [text, setText] = useState(EMPTY)
   const [day, setDay] = useState(today())
+  const [time, setTime] = useState<string | null>(null)
   const [saved, setSaved] = useState(false)
   const { busy, error, run } = useAction()
   const send = async () => {
     setSaved(false)
     const done = await run(async () => {
-      await post(`${base}/results`, { ...text, date: day })
+      await post(`${base}/results`, { ...text, date: day, time })
       await reload()
     })
     if (done) {
@@ -161,7 +176,6 @@ export function AddResult(props: { onDone: () => void }) {
       <p className="mt-1 text-quiet">{t.results.addText}</p>
       <form onSubmit={onSubmit(send)} className={FORM}>
         <TextField
-          className="col-span-full"
           label={t.results.day}
           type="date"
           required
@@ -169,6 +183,7 @@ export function AddResult(props: { onDone: () => void }) {
           value={day}
           onChange={(event) => setDay(event.target.value)}
         />
+        <TimeField value={time} onChange={setTime} />
         <ResultFields text={text} onChange={(one) => { setText(one); setSaved(false) }} />
         <div className="col-span-full grid gap-3">
           <Message text={error} />
@@ -193,7 +208,7 @@ type Detail = Result & {
 }
 
 export function CorrectResult(props: { result: Result; onClose: () => void }) {
-  const { t, date } = useWords()
+  const { t } = useWords()
   const { base, canEdit, reload, to } = usePerson()
   const values = useValues()
   const { result } = props
@@ -202,6 +217,7 @@ export function CorrectResult(props: { result: Result; onClose: () => void }) {
   const { data: changes, reload: reloadChanges } = useLoad<Change[]>(`${base}/changes`)
   const [text, setText] = useState<ResultText | null>(null)
   const [day, setDay] = useState(result.date)
+  const [time, setTime] = useState(result.time)
   const [saved, setSaved] = useState(false)
   const { busy, error, run } = useAction()
   const { problem } = useWords()
@@ -210,6 +226,7 @@ export function CorrectResult(props: { result: Result; onClose: () => void }) {
     const { value, unit, range } = data.printed
     setText({ marker_id: data.marker_id, name: data.name, value, unit, range, note: data.note })
     setDay(data.date)
+    setTime(data.time)
   }, [data])
   const change = (action: () => Promise<unknown>) =>
     run(async () => {
@@ -225,7 +242,7 @@ export function CorrectResult(props: { result: Result; onClose: () => void }) {
     <>
       <h2 className="text-2xl leading-tight font-semibold tracking-tight">{values.name(result)}</h2>
       <p className="mt-1 flex flex-wrap items-center gap-x-1.5 text-quiet">
-        {date(result.date)}, <Dot one={result} /> {values.status(result)}
+        {values.when(result)}, <Dot one={result} /> {values.status(result)}
         {!result.used && `, ${t.results.notUsed}`}
       </p>
       {result.range && (
@@ -250,12 +267,11 @@ export function CorrectResult(props: { result: Result; onClose: () => void }) {
         <form
           className={FORM}
           onSubmit={onSubmit(async () => {
-            if (await change(() => put(path, { ...text, date: day, date_source: data.date_source, seen: data.printed })))
+            if (await change(() => put(path, { ...text, date: day, time, date_source: data.date_source, seen: data.printed })))
               setSaved(true)
           })}
         >
           <TextField
-            className="col-span-full"
             label={t.results.day}
             type="date"
             required
@@ -263,6 +279,7 @@ export function CorrectResult(props: { result: Result; onClose: () => void }) {
             value={day}
             onChange={(event) => setDay(event.target.value)}
           />
+          <TimeField value={time} onChange={setTime} />
           <ResultFields text={text} onChange={(one) => { setText(one); setSaved(false) }} />
           <TextField
             className="col-span-full"

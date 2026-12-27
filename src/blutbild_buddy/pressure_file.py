@@ -40,8 +40,6 @@ _MORNING = re.compile(r"morg|früh|frueh|vormit|morning|matin|mañana|manana|mat
                       r"|\brano\b|утр")
 _EVENING = re.compile(r"abend|nacht|evening|night|\bsoir|tarde|noche|\bsera\b|avond"
                       r"|wiecz|вечер")
-_TIME = re.compile(r"(?<![\d.:])(\d{1,2})(?:[:h]|\.(?=\d{2}\s*uhr))\s?(\d{2})(?::\d{2}(?:\.\d+)?)?"
-                   r"\s*(?:([ap])\.?\s?m\b\.?)?(?![\d])", re.IGNORECASE)
 _PAIR = re.compile(r"(?<!\d)(\d{2,3})(?:[.,]0+)?\D{1,12}?(\d{2,3})(?:[.,]0+)?(?!\d)")
 _NUMBER = re.compile(r"(?<![\d.,:/-])(\d{2,3})(?:[.,]\d+)?(?![\d:/])")
 _DATES = re.compile(r"(?<!\d)(?:\d{4}[-./]\d{1,2}[-./]\d{1,2}(?!\d)"
@@ -163,7 +161,7 @@ def _by_content(rows: list[list[str]], roles: list[str], free: list[bool]) -> li
     if "time" not in roles:
         for index, cells in enumerate(columns):
             if free[index] and not roles[index] and _share(
-                    cells, lambda one: _TIME.fullmatch(one)) > 0.6:
+                    cells, lambda one: reading.TIME.fullmatch(one)) > 0.6:
                 roles[index] = "time"
                 break
     if not any(one in roles for one in VALUES):
@@ -199,18 +197,6 @@ def fits(rows: list[list[str]], found: Layout) -> bool:
 
 
 # One reading for each row
-
-
-def clock(text: str) -> str | None:
-    match = _TIME.search(text)
-    if not match:
-        return None
-    hour, minute = int(match[1]), int(match[2])
-    if match[3]:
-        if not 1 <= hour <= 12:
-            return None
-        hour = hour % 12 + (12 if match[3].lower() == "p" else 0)
-    return f"{hour:02}:{minute:02}" if hour < 24 and minute < 60 else None
 
 
 def day_order(rows: list[list[str]], found: Layout) -> str | None:
@@ -299,8 +285,8 @@ def _rows(rows, found: Layout, month_first: bool, today: date
             else:
                 index = group.get("both", group.get("systolic"))
                 good.append(Reading(
-                    last, clock(cell(group.get("time"))) or (
-                        clock(_DATES.sub(" ", printed)) if len(groups) == 1 else None),
+                    last, reading.clock(cell(group.get("time"))) or (
+                        reading.clock(_DATES.sub(" ", printed)) if len(groups) == 1 else None),
                     systolic, diastolic, pulse, found.parts[index] if found.parts else "",
                     any(_is_yes(cell(one)) for one in marked),
                     " ".join(text for one in notes if (text := cell(one)).strip("-– "))[:200]))

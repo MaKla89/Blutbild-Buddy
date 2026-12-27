@@ -10,7 +10,7 @@ import {
 } from '../ui'
 import { FindingFields, type FindingText } from './findings'
 import { Progress, reportName, skip } from './reports'
-import { FORM, Printed, ResultFields, type ResultText } from './result-form'
+import { FORM, Printed, ResultFields, type ResultText, TimeField } from './result-form'
 import { today } from './risks'
 
 type Printing = { name?: string; value: string; unit: string; range: string; quote?: string; column?: string }
@@ -36,13 +36,14 @@ type Question = {
   marker?: string
   value?: string
   range?: string
+  samples?: { id: string; header: string; examples?: string[] }[]
 }
 type Entry = {
   id: string
   page: number
   kind: 'value' | 'finding'
   printed: Printing
-  content: (ResultText | FindingText) & { date: string | null }
+  content: (ResultText | FindingText) & { date: string | null; time?: string | null }
   questions: Question[]
   decision: 'use' | 'skip' | null
   edited: boolean
@@ -50,7 +51,7 @@ type Entry = {
   by_hand: boolean
 }
 type Detail = Report & {
-  head: { person: string; birth_date: string | null; questions: Question[] } | null
+  head: { person: string; birth_date: string | null; questions: Question[]; columns?: Record<string, { header: string; role: 'result' | 'range' }[]> } | null
   empty_pages: number[]
   items: Entry[]
 }
@@ -188,6 +189,7 @@ function Pages(props: { report: Detail; page?: number; onPage?: (page: number) =
   const page = Math.min(Math.max(props.page ?? own, 1), pages || 1)
   const go = props.onPage ?? setOwn
   if (!pages) return null
+  const columns = report.head?.columns?.[page] ?? []
   return (
     <section aria-label={t.review.pages} className={`min-w-0 flex-[1_1_min(520px,100%)] ${props.className ?? ''}`}>
       <div tabIndex={0} role="region" aria-label={t.review.pageOf(page, pages)} className={`rounded bg-white outline-offset-2 focus-visible:outline-2 focus-visible:outline-accent ${large ? 'max-h-[85dvh] overflow-auto' : ''}`}>
@@ -209,6 +211,17 @@ function Pages(props: { report: Detail; page?: number; onPage?: (page: number) =
           )}
         </span>
       </div>
+      {columns.filter((one) => one.role === 'result').length > 1 && (
+        <div className="text-[13px] text-quiet">
+          <p>{t.review.columnsRead}:</p>
+          <ul>
+            {(['result', 'range'] as const).map((role) => {
+              const mine = columns.filter((one) => one.role === role)
+              return mine.length > 0 && <li key={role} className="break-words">{t.review.roles[role]}: {mine.map((one) => one.header || '–').join('; ')}</li>
+            })}
+          </ul>
+        </div>
+      )}
       {report.empty_pages.length > 0 && <p className="text-[13px]">{t.review.emptyPages(report.empty_pages)}</p>}
     </section>
   )
@@ -242,6 +255,7 @@ function Entries(props: { report: Detail; selected: string | null; onPick?: (id:
                 {nameOf(one)}
                 <span className="sr-only">, {state}</span>
               </span>
+              {one.content.time && <span className="text-[13px] text-quiet tabular-nums">{one.content.time}</span>}
               {'value' in one.content && (
                 <span className="text-right tabular-nums">
                   {one.content.value} <span className="text-[13px] text-quiet">{one.content.unit}</span>
@@ -429,14 +443,18 @@ function Head(props: { report: Detail; path: string; onDone: () => Promise<void>
   const [lab, setLab] = useState(report.lab)
   const { busy, error, run } = useAction()
   const doubts = (report.head?.questions ?? []).filter((one) => one.code !== 'date_missing' && !one.confirmed)
-  const wrongPerson = doubts.some((one) => one.code !== 'date_order' && one.code !== 'text_differs')
+  const of = (code: string) => doubts.flatMap((one) => (one.code === code ? (one.samples ?? []) : []))
+  const [samples, doubtful] = [of('same_day'), of('column_role')]
+  const [references, setReferences] = useState<string[]>([])
+  const [times, setTimes] = useState<Record<string, string>>({})
+  const wrongPerson = doubts.some((one) => !['date_order', 'text_differs', 'same_day', 'column_role'].includes(one.code))
   const compare = !wrongPerson && doubts.some((one) => one.code === 'text_differs')
   return (
     <>
-      <h2 className={TITLE}>{wrongPerson ? t.review.whose(person.name) : compare ? t.review.compare : t.review.dateAndLab}</h2>
+      <h2 className={TITLE}>{wrongPerson ? t.review.whose(person.name) : compare ? t.review.compare : doubtful.length ? t.review.columnRole : samples.length ? t.review.sameDay(samples.length) : t.review.dateAndLab}</h2>
       {doubts.map((one) => (
         <p key={`${one.code}${one.page ?? ''}`} className="mt-1.5 max-w-[60ch]">
-          {one.code === 'name_differs' ? t.review.nameDiffers(one.printed ?? '') : one.code === 'date_order' ? t.review.dateOrder : one.code === 'text_differs' ? t.review.textDiffers(one.page ?? 1, one.count ?? 0) : t.review.birthDiffers(one.printed ? date(one.printed) : '')}
+          {one.code === 'name_differs' ? t.review.nameDiffers(one.printed ?? '') : one.code === 'date_order' ? t.review.dateOrder : one.code === 'same_day' ? t.review.sameDayText : one.code === 'column_role' ? t.review.columnRoleText : one.code === 'text_differs' ? t.review.textDiffers(one.page ?? 1, one.count ?? 0) : t.review.birthDiffers(one.printed ? date(one.printed) : '')}
         </p>
       ))}
       {wrongPerson && <p className="mt-1.5 max-w-[60ch] text-[13px] text-quiet">{t.review.wrongPerson}</p>}
@@ -444,9 +462,28 @@ function Head(props: { report: Detail; path: string; onDone: () => Promise<void>
       <form
         className={FORM}
         onSubmit={onSubmit(async () => {
-          if (await run(() => put(props.path, { date: day, date_source: source, lab, confirmed: true }))) await props.onDone()
+          if (await run(() => put(props.path, { date: day, date_source: source, lab, confirmed: true, times: Object.fromEntries(Object.entries(times).filter(([, time]) => time)), no_results: references }))) await props.onDone()
         })}
       >
+        {doubtful.map((one) => (
+          <SelectField
+            key={one.id}
+            className="col-span-full"
+            label={t.review.columnHolds(one.header || '–', (one.examples ?? []).join('; '))}
+            value={references.includes(one.id) ? 'range' : 'result'}
+            onPick={(role) => setReferences(role === 'range' ? [...references, one.id] : references.filter((id) => id !== one.id))}
+            options={[['result', t.review.roles.result], ['range', t.review.roles.rangeSkip]]}
+          />
+        ))}
+        {samples.map((one, index) => (
+          <TextField
+            key={one.id}
+            label={t.review.sampleTime(index + 1, one.header)}
+            type="time"
+            value={times[one.id] ?? ''}
+            onChange={(event) => setTimes({ ...times, [one.id]: event.target.value })}
+          />
+        ))}
         <TextField label={t.values.date} type="date" required max={today()} value={day} onChange={(event) => setDay(event.target.value)} />
         <SelectField label={t.review.dateIs} value={source} onPick={setSource} options={[['sample', t.review.sampleDay], ['report', t.review.reportDay]]} />
         <TextField className="col-span-full" label={t.review.lab} maxLength={120} value={lab} onChange={(event) => setLab(event.target.value)} />
@@ -547,7 +584,10 @@ function EntryPanel(props: { entry: Entry; report: Detail; path: string; onDone:
           ? <ResultFields text={content} onChange={(one) => setContent({ ...content, ...one })} />
           : <FindingFields text={content as FindingText} onChange={(one) => setContent({ ...content, ...one })} withQuote />}
         {(showDate || !isValue) && (
-          <TextField className="col-span-full" label={t.review.ownDay} help={t.review.ownDayHelp} type="date" max={today()} value={content.date ?? ''} onChange={(event) => setContent({ ...content, date: event.target.value || null })} />
+          <TextField className={isValue ? '' : 'col-span-full'} label={t.review.ownDay} help={t.review.ownDayHelp} type="date" max={today()} value={content.date ?? ''} onChange={(event) => setContent({ ...content, date: event.target.value || null })} />
+        )}
+        {isValue && (showDate || Boolean(content.time) || entry.questions.some((one) => one.code === 'duplicate')) && (
+          <TimeField value={content.time ?? null} onChange={(time) => setContent({ ...content, time })} />
         )}
         <div className="col-span-full grid gap-3">
           <Message text={error} />

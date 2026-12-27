@@ -340,8 +340,11 @@ def assess(knowledge: Knowledge, profile: Profile, results: Iterable, findings: 
 
     current, outdated = {}, {}
     for marker_id, line in series.items():
-        # The newest day decides. On the same day the worst result does.
-        line.sort(key=lambda one: (one.result.date, -_WORST[one.judged.status],
+        # The newest sample decides. Without times, the worst result of a day does.
+        unclear = {one.result.date for one in line if not one.result.time}
+        line.sort(key=lambda one: (one.result.date,
+                                   "" if one.result.date in unclear else one.result.time,
+                                   -_WORST[one.judged.status],
                                    one.judged.notable, one.judged.act_soon, one.result.id))
         newest = line[-1]
         limit = months_before(today, newest.marker.current_months)
