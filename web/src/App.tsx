@@ -63,7 +63,8 @@ function Entry() {
   if (state.kind === 'setup') return <SetupPage />
   if (state.kind === 'signed-out') return <SignInPage />
   return (
-    <TasksProvider>
+    // Another account starts with nothing of the one before.
+    <TasksProvider key={state.me.id}>
     <UploadsProvider>
     <Shell>
       <Safely

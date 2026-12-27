@@ -26,10 +26,12 @@ export type Suggestion = {
 export function useCheck() {
   const { base, everything } = usePerson()
   // Saved results changed: look again.
-  const stamp = useMemo(
-    () => everything.results.reduce((sum, one) => (sum * 31 + (one.value ?? 7) + one.id.charCodeAt(3) + (one.used ? 1 : 0) + (one.marker_id ?? one.name).length) % 1e9, 7),
-    [everything],
-  )
+  const stamp = useMemo(() => {
+    const text = JSON.stringify([everything.results, everything.ranges])
+    let sum = 7
+    for (let index = 0; index < text.length; index += 1) sum = (sum * 31 + text.charCodeAt(index)) | 0
+    return sum >>> 0
+  }, [everything])
   const { data, reload } = useLoad<Suggestion[]>(`${base}/check?v=${stamp}`)
   // The language model may have answered something about names.
   const { ended } = useTasks()

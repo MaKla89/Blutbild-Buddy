@@ -253,18 +253,15 @@ def delete_conversation(conversation_id: str, access: Viewer, db: Db):
 RECENT = 20
 
 
-def _names(db: Session, me, ids: set) -> dict[str, str]:
-    """Only of people that the account can still see."""
-    shared = select(Share.person_id).where(Share.account_id == me.account.id)
-    return {one.id: one.name for one in db.scalars(select(Person).where(
-        Person.id.in_(ids), (Person.owner_id == me.account.id) | Person.id.in_(shared)))}
-
-
 @router.get("/tasks")
 def my_tasks(me: CurrentMe, db: Db):
-    rows = list(db.scalars(select(Task).where(Task.account_id == me.account.id).order_by(
-        Task.finished_at.is_not(None), Task.created_at.desc()).limit(RECENT)))
-    names = _names(db, me, {one.person_id for one in rows})
+    """Only about people that the account can still see. The outcome names their results."""
+    shared = select(Share.person_id).where(Share.account_id == me.account.id)
+    names = {one.id: one.name for one in db.scalars(select(Person).where(
+        (Person.owner_id == me.account.id) | Person.id.in_(shared)))}
+    rows = list(db.scalars(select(Task).where(
+        Task.account_id == me.account.id, Task.person_id.is_(None) | Task.person_id.in_(names))
+        .order_by(Task.finished_at.is_not(None), Task.created_at.desc()).limit(RECENT)))
     return {"tasks": [tasks.out(one, names.get(one.person_id)) for one in rows],
             "model": settings.load_model(db).ready}
 

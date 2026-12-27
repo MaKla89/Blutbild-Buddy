@@ -442,7 +442,7 @@ def test_jump_by_a_factor_of_ten_compared_with_earlier_values(owner, base, home,
 
 def test_reading_twice(owner, base, home, model):
     with home.app.state.database.write() as db:
-        save_model(db, dataclasses.replace(load_model(db), read_twice=True))
+        save_model(db, home.folder, dataclasses.replace(load_model(db), read_twice=True))
         db.commit()
     second = copied(changed(samples.BLOOD, Kalium=(["4,8"], "3,5 - 5,1", "mmol/l")))
     second["rows"].append(second["rows"][0] | {"name": "Ferritin"})
@@ -493,7 +493,7 @@ def test_waiting_for_the_model_and_going_on(owner, base, home, model):
     address, model_was = model.url, None
     with home.app.state.database.write() as db:
         model_was = load_model(db)
-        save_model(db, dataclasses.replace(model_was, url="http://127.0.0.1:9/v1"))
+        save_model(db, home.folder, dataclasses.replace(model_was, url="http://127.0.0.1:9/v1"))
         db.commit()
     report = upload(owner, base)
     home.work()
@@ -501,7 +501,7 @@ def test_waiting_for_the_model_and_going_on(owner, base, home, model):
     assert (found["task"]["state"], found["task"]["error"]) == ("no_model", "unreachable")
     assert found["pages"] == 1 and found["task"]["next_try_at"]  # the page can be seen already
     with home.app.state.database.write() as db:
-        save_model(db, dataclasses.replace(model_was, url=address))
+        save_model(db, home.folder, dataclasses.replace(model_was, url=address))
         tasks.try_now(db)
         db.commit()
     home.work()

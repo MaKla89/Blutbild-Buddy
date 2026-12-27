@@ -202,7 +202,8 @@ def test_model(run: Run) -> dict:
     with run.database.write() as db:
         now = settings.load_model(db)
         if (now.url, now.model) == (model.url, model.model):
-            settings.save_model(db, replace(now, tested=outcome["ok"], answers=outcome["answers"]))
+            settings.save_model(db, run.folder, replace(now, tested=outcome["ok"],
+                                                        answers=outcome["answers"]))
             db.commit()
     return outcome
 

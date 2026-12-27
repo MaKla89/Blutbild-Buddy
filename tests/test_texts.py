@@ -5,7 +5,7 @@ from conftest import ok, refused
 from test_results import add
 
 from blutbild_buddy import numbers, tasks
-from blutbild_buddy.settings import load_model
+from blutbild_buddy.settings import decrypt, load_model
 
 
 @pytest.fixture
@@ -36,6 +36,30 @@ GIVEN = "02.11.2026: 168 mg/dl, range up to 116, 5,13 mmol/l, 1.250 /µl, Age: 4
 ])
 def test_numbers_must_be_in_the_facts(text, wrong):
     assert numbers.strange(text, GIVEN, ["CA 19-9", "T3", "Vitamin B12", "HbA1c"]) == wrong
+
+
+@pytest.mark.parametrize(("text", "given", "wrong"), [
+    # The sign belongs to the number, however it is written.
+    ("Es sind -3 mmol/l.", "Base excess -3 mmol/l", []),
+    ("Es sind −3 mmol/l.", "Base excess -3 mmol/l", []),
+    ("Es sind minus 3 mmol/l.", "Base excess -3 mmol/l", []),
+    ("Es sind 3 mmol/l.", "Base excess -3 mmol/l", ["3"]), ("Es sind 3.", "Base excess -3", ["3"]),
+    ("Es sind -2,5 mmol/l.", "Kalium 2,5 mmol/l", ["-2,5"]),
+    ("It is minus 2.", "Potassium 2", ["minus 2"]),
+    ("From -3 to 3 is normal.", "range -3 to 3", []), ("4-5 mmol/l", "4 to 5 mmol/l", []),
+    ("LDL-3", "3", []), ("The change is -12%.", "12% lower", []), ("3,5 -5,1", "3,5 5,1", []),
+    ("3 markers are fine.", "Base excess -3", []),
+    # A dose is never normal language, unless somebody wrote it before.
+    ("Take 2 tablets a day.", "", ["2 tablets"]), ("Take two tablets.", "", ["two tablets"]),
+    ("Nimm 1 Tablette.", "", ["1 Tablette"]), ("Nimm zwei Tabletten.", "", ["zwei Tabletten"]),
+    ("Take 2 drops.", "The value is 2 mmol/l", ["2 drops"]),
+    ("Take 2 small tablets.", "", ["2 small tablets"]),
+    ("Of these, two drops are small.", "", []),
+    ("You take 2 tablets.", "Notes: takes 2 tablets of iron", []),
+    ("If one drops, two of 3 values stay.", "", []), ("Ask about your tablets in 2 weeks.", "", []),
+])
+def test_signs_and_doses(text, given, wrong):
+    assert numbers.strange(text, given) == wrong
 
 
 def write(client, base, *kinds, **more):
@@ -303,6 +327,42 @@ def test_settings_from_the_environment(home, monkeypatch):
     with home.app.state.database.read() as db:
         found = load_model(db)
     assert found.ready and dataclasses.asdict(found)["url"] == "http://gaming-pc:8080/v1"
+
+
+def test_the_key_from_the_environment_stays_with_its_address(home, admin, monkeypatch):
+    monkeypatch.setenv("LLM_BASE_URL", "http://gaming-pc:8080")
+    monkeypatch.setenv("LLM_MODEL", "sample")
+    monkeypatch.setenv("LLM_API_KEY", "invented-key")
+
+    def key():
+        with home.app.state.database.read() as db:
+            return decrypt(home.folder, load_model(db).key)
+
+    assert key() == "invented-key" and ok(admin.get("/api/admin/model"))["has_key"]
+    body = {"url": "http://gaming-pc:8080", "model": "another"}
+    ok(admin.put("/api/admin/model", json=body))
+    assert key() == "invented-key"
+    ok(admin.put("/api/admin/model", json=body | {"url": "http://other-pc:8080"}))
+    assert key() == "" and not ok(admin.get("/api/admin/model"))["has_key"]
+    ok(admin.put("/api/admin/model", json=body))
+    assert key() == ""  # it does not come back by itself
+
+
+def test_a_key_without_an_address_is_for_the_first_one(home, admin, monkeypatch):
+    monkeypatch.setenv("LLM_API_KEY", "invented-key")
+    ok(admin.put("/api/admin/model", json={"url": "http://gaming-pc:8080"}))
+    monkeypatch.delenv("LLM_API_KEY")  # only needed for the first launch
+    with home.app.state.database.read() as db:
+        saved = load_model(db).key
+    assert saved != "invented-key" and decrypt(home.folder, saved) == "invented-key"
+
+
+def test_an_emptied_key_stays_empty(home, admin, monkeypatch):
+    monkeypatch.setenv("LLM_BASE_URL", "http://gaming-pc:8080")
+    monkeypatch.setenv("LLM_API_KEY", "invented-key")
+    ok(admin.put("/api/admin/model", json={"url": "http://gaming-pc:8080", "key": ""}))
+    with home.app.state.database.read() as db:
+        assert decrypt(home.folder, load_model(db).key) == ""
 
 
 def test_units_that_cannot_be_converted_are_compared_on_their_own(owner, base, home, model):

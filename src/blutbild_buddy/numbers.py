@@ -11,14 +11,26 @@ _MONTHS = (r"jan(?:uary?)?|feb(?:ruary?)?|m(?:ä|ae)rz|mar(?:ch)?|apr(?:il)?|ma[
 _DATE = re.compile(
     r"(?<!\d)(?:\d{1,2}[./-]\s?\d{1,2}[./-]\s?\d{2,4}|\d{4}-\d{1,2}-\d{1,2}"
     r"|\d{1,2}\.?\s+(?:" + _MONTHS + r")\.?\s+\d{4})(?!\d)", re.IGNORECASE)
-_NUMBER = re.compile(r"(?<![\w.,])[-−]?\d[\d.,]*(?:[ \u00a0\u202f]\d{3}(?!\d))*")
+_NUMBER = re.compile(
+    r"(?<![\w.,])(?:(?<!\d\s)[-−–]|minus\s+)?\d[\d.,]*(?:[ \u00a0\u202f]\d{3}(?!\d))*",
+    re.IGNORECASE)
 _UNIT = re.compile(r"\s?(?:%|°|[mµnpk]?(?:g|mol|l|u|iu|ie|eq)\b|/|10[³⁶^])", re.IGNORECASE)
+_AS_COUNT = re.compile(r"\s+[^\W\d]")
 SMALL = 12
+# "Take 2 tablets" has no unit, but it is never just normal language.
+_DOSE = re.compile(
+    r"(?<!\w)(?:\d[\d.,/]*|[½¼¾]|one|two|three|four|five|six|half an?"
+    r"|zwei|drei|vier|fünf|sechs|eine halbe|je eine)\s+"
+    # "If one drops, ..." is something else.
+    r"(?:drops(?=\s+(?:of|a|per|each|every|daily|twice)\b|[.;]|$)|(?:\w+\s+)?"
+    r"(?:tablets?|pills?|capsules?|puffs?|sachets?|ampoules?|injections?|(?:tea|table)?spoons?"
+    r"|tabletten?|pillen?|kapseln?|tropfen|hub|hübe|beutel|ampullen?|spritzen?|(?:tee|ess)löffel"
+    r"|units of insulin|(?:insulin-?)?einheiten insulin))(?!\w)", re.IGNORECASE)
 
 
 def _values(text: str) -> set[float]:
     """1.234 can be read in two ways. Either one may be meant."""
-    plain = re.sub(r"[ \u00a0\u202f]", "", text).rstrip(".,").replace("−", "-")
+    plain = re.sub(r"minus|[−–]", "-", re.sub(r"\s", "", text.lower())).rstrip(".,")
     ways = [plain.replace(",", ".") if "." not in plain else plain]
     if re.fullmatch(r"-?\d{1,3}(\.\d{3})+(,\d+)?", plain):
         ways.append(plain.replace(".", "").replace(",", "."))
@@ -27,7 +39,7 @@ def _values(text: str) -> set[float]:
     found = set()
     for one in ways:
         try:
-            found.add(abs(float(one)))
+            found.add(float(one))
         except ValueError:
             continue
     return found
@@ -40,7 +52,9 @@ def in_text(text: str) -> set[float]:
 def strange(text: str, given: str, names: Iterable[str] = ()) -> list[str]:
     """The numbers and dates in `text` that are not in `given`.
 
-    Small whole numbers without a unit are normal language: "two of 3 markers".
+    Small whole numbers without a unit are normal language: "two of 3 markers". But not as a
+    dose, and not on their own ("it is 3") if the opposite was given.
+    The sign counts, but not of a change in percent: "-12%" is "12% lower".
     Numbers in names of markers, such as T3, are none.
     """
     for name in sorted((one for one in names if re.search(r"\d", one)), key=len, reverse=True):
@@ -50,12 +64,17 @@ def strange(text: str, given: str, names: Iterable[str] = ()) -> list[str]:
     found = [one for one in _DATE.findall(text) if reading.day(one) not in dates]
     text = _DATE.sub(" ", text)
     known = in_text(given)
+    doses = {" ".join(one.lower().split()) for one in _DOSE.findall(given)}
+    found += [one for one in _DOSE.findall(text) if " ".join(one.lower().split()) not in doses]
     for match in _NUMBER.finditer(text):
-        values = _values(match[0])
+        values, after = _values(match[0]), text[match.end():]
+        if re.match(r"\s?%", after):
+            values |= {-one for one in values}
         if values & known or values & years:
             continue
         whole = match[0].rstrip(".,")
-        if whole.isdigit() and int(whole) <= SMALL and not _UNIT.match(text[match.end():]):
+        small = whole.isdigit() and int(whole) <= SMALL and not _UNIT.match(after)
+        if small and (-int(whole) not in known or _AS_COUNT.match(after)):
             continue
         found.append(whole)
     return found

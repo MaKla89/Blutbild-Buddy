@@ -88,6 +88,8 @@ class RoleIn(BaseModel):
 def set_role(account_id: str, body: RoleIn, me: Admin, db: Db):
     account = _other(db, me, account_id)
     account.is_admin = body.role == "admin"
+    if not account.is_admin:
+        tasks.stop_for(db, account.id, None, tasks.FOR_ADMINS)
     _keep_one_admin(db)
     activity.record(db, "made_admin" if account.is_admin else "made_user",
                     actor=me.account.name, target=account.name)
@@ -106,6 +108,7 @@ def set_blocked(account_id: str, body: BlockIn, me: Admin, db: Db):
     if body.blocked:
         db.execute(delete(SignIn).where(SignIn.account_id == account.id))
         db.execute(delete(Link).where(Link.account_id == account.id))
+        tasks.stop_all(db, account.id)
     _keep_one_admin(db)
     activity.record(db, "blocked" if body.blocked else "unblocked",
                     actor=me.account.name, target=account.name)

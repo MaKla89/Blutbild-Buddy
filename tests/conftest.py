@@ -108,7 +108,7 @@ def model(home):
     """A language model that is switched on and set up."""
     model = FakeModel()
     with home.app.state.database.write() as session:
-        save_model(session, ModelSettings(url=model.url, model="sample-model"))
+        save_model(session, home.folder, ModelSettings(url=model.url, model="sample-model"))
         session.commit()
     yield model
     model.close()

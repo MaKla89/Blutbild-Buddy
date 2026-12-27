@@ -60,7 +60,7 @@ def save_model(body: ModelIn, me: Admin, request: Request, db: Db):
     moved = new.url != old.url
     if body.key is not None:
         new = replace(new, key=settings.encrypt(folder, body.key))
-    elif moved and old.key:
+    elif moved and old.url:
         # The key belongs to the old address. It must not be sent somewhere else.
         new = replace(new, key="")
     if settings.is_cloud(new.url) and not body.cloud_confirmed:
@@ -68,7 +68,7 @@ def save_model(body: ModelIn, me: Admin, request: Request, db: Db):
     new = replace(new, cloud_confirmed=settings.is_cloud(new.url))
     if moved or new.model != old.model:
         new = replace(new, tested=False, answers="schema")
-    settings.save_model(db, new)
+    settings.save_model(db, folder, new)
     activity.record(db, "model_changed", actor=me.account.name)
     tasks.try_now(db)
     db.commit()

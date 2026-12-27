@@ -16,9 +16,13 @@ export type Profile = Pick<
 
 /** Accepts a comma and a point. `undefined` means that it is not a number. */
 export function readNumber(text: string): number | null | undefined {
-  const clean = text.trim().replace(',', '.')
+  const clean = text.trim().replace(',', '.').replace(/^[−–]/, '-')
   if (!clean) return null
-  return /^\d+(\.\d+)?$/.test(clean) ? Number(clean) : undefined
+  return /^-?\d+(\.\d+)?$/.test(clean) ? Number(clean) : undefined
+}
+const readSize = (text: string) => {
+  const value = readNumber(text)
+  return typeof value === 'number' && value < 0 ? undefined : value
 }
 
 const showNumber = (value: number | null, language: Language) =>
@@ -40,8 +44,8 @@ export function ProfileForm(props: {
   const [saved, setSaved] = useState(false)
   const { busy, error, run } = useAction()
 
-  const heightNumber = readNumber(height)
-  const weightNumber = readNumber(weight)
+  const heightNumber = readSize(height)
+  const weightNumber = readSize(weight)
   const wrong = (value: unknown) => (value === undefined ? t.people.numberWrong : undefined)
 
   async function send() {

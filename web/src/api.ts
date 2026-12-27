@@ -22,7 +22,7 @@ export function whenSignedOut(call: () => void) {
   onSignedOut = call
 }
 
-async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
+async function request<T>(method: string, path: string, body?: unknown, signal?: AbortSignal): Promise<T> {
   const file = body instanceof Blob
   let response: Response
   try {
@@ -33,6 +33,7 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
         ...(body === undefined || file ? {} : { 'Content-Type': 'application/json' }),
       },
       body: body === undefined ? undefined : file ? body : JSON.stringify(body),
+      signal,
     })
   } catch {
     throw new Refusal('offline')
@@ -44,7 +45,7 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
 }
 
 export const get = <T>(path: string) => request<T>('GET', path)
-export const post = <T = unknown>(path: string, body?: unknown) => request<T>('POST', path, body)
+export const post = <T = unknown>(path: string, body?: unknown, signal?: AbortSignal) => request<T>('POST', path, body, signal)
 export const patch = <T = unknown>(path: string, body: unknown) => request<T>('PATCH', path, body)
 export const put = <T = unknown>(path: string, body: unknown) => request<T>('PUT', path, body)
 export const remove = <T = unknown>(path: string) => request<T>('DELETE', path)

@@ -116,6 +116,12 @@ export function UploadsProvider(props: { children: ReactNode }) {
   const { refresh } = useTasks()
   const [uploads, setUploads] = useState<Upload[]>([])
   const queue = useRef(Promise.resolve())
+  // After signing out nothing may go on, or it would be sent with the next account.
+  const ending = useRef(new AbortController())
+  useEffect(() => {
+    if (ending.current.signal.aborted) ending.current = new AbortController()
+    return () => ending.current.abort()
+  }, [])
   const send = useCallback(
     (personId: string, files: Iterable<File>) => {
       for (const file of files) {
@@ -124,9 +130,11 @@ export function UploadsProvider(props: { children: ReactNode }) {
           setUploads((all) => all.map((one) => (one.id === id ? { ...one, ...update } : one)))
         setUploads((all) => [...all, { id, personId, name: file.name, state: 'sending' }])
         // One after the other, so that a small server is not flooded.
+        const { signal } = ending.current
         queue.current = queue.current.then(async () => {
+          if (signal.aborted) return
           try {
-            await post(`/people/${personId}/reports?name=${encodeURIComponent(file.name)}`, file)
+            await post(`/people/${personId}/reports?name=${encodeURIComponent(file.name)}`, file, signal)
             change({ state: 'done' })
             await refresh()
           } catch (error) {

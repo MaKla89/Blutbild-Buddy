@@ -86,7 +86,7 @@ This works because a household creates little load, and the language model handl
 **Settings**
 
 - Only the data folder, address and port come from environment variables. Everything else is set in the app.
-- `LLM_BASE_URL`, `LLM_MODEL` and `LLM_API_KEY` still work, but only as starting values for the first launch.
+- `LLM_BASE_URL`, `LLM_MODEL` and `LLM_API_KEY` still work, but only as starting values for the first launch. The key is then saved with the address. With another address the app forgets it, like a key that was entered by hand.
 - Upgrades change the database automatically at start, after saving a backup copy.
 
 **Limits**
@@ -199,7 +199,10 @@ Every person has exactly one owner. The owner can share the person with other ac
 - The server checks access on every request. Hiding a button is never the only protection.
 - Asking for something without access gives the same answer as asking for something that does not exist.
 - Conversations with the assistant belong to the account that wrote them. Even the person’s owner cannot read them.
-- If sharing ends, access ends at once, including open pages and running tasks started by that account.
+- If sharing ends, access ends at once, including open pages and running tasks started by that account. Its list of tasks no longer shows anything about that person.
+- If “edit” becomes “view”, tasks of that account that would change something are stopped. Questions to the assistant go on.
+- If an account is blocked, all its tasks are stopped. If somebody is no administrator any more, their tests of the language model are stopped.
+- After signing out, waiting uploads of this browser are not sent any more.
 - An account that owns people can only be deleted after they were transferred or deleted.
 
 **Signing in**
@@ -477,7 +480,7 @@ The language model reads reports and writes explanations. It never decides a sta
 - Every text shows its date and that it comes from the language model.
 - A text is marked as outdated when newer results exist, when a result behind it was corrected, or when the marker entry changed.
 - Texts never contain a diagnosis or an instruction about medication. They may suggest talking to a doctor.
-- Every number in a text must match a result, range or calculated value that the model was given. If not, the text is written again, and after a second failure it is not shown.
+- Every number in a text must match a result, range or calculated value that the model was given, with its sign. The sign of a change in percent does not matter. Small whole numbers in normal language, such as “two of 3 values”, are fine. Doses, such as “2 tablets”, are not, unless they were given. If not, the text is written again, and after a second failure it is not shown.
 - Only reviewed, active results are used.
 - A shared explanation is created without any personal data.
 - Text inside a report is treated as content, never as an instruction to the model. The model has no access to files, the network or other people’s data.

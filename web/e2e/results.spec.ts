@@ -1,5 +1,5 @@
 import { devices, expect } from '@playwright/test'
-import { addPerson, checkPage, demo, pagesOf, setUp, signIn, test } from './server'
+import { addPerson, checkPage, demo, pagesOf, PASSWORD, setUp, signIn, test } from './server'
 
 const SHOTS = process.env.SHOTS
 
@@ -679,6 +679,69 @@ test('without a language model: enter the values of a report by hand', async ({ 
     { name: 'again.png', mimeType: 'image/png', buffer: picture })
   await page.getByRole('link', { name: 'Reports' }).click()
   await expect(page.getByText('This file was uploaded already.')).toBeVisible()
+})
+
+test('waiting uploads end when signing out', async ({ server, open }) => {
+  const page = await open()
+  await setUp(page, server.code)
+  await addPerson(page, 'Alex Sample')
+  await page.getByRole('link', { name: 'Upload the first report' }).click()
+  const sent: string[] = []
+  const broken: string[] = []
+  await page.route('**/reports?name=*', (route) => { sent.push(route.request().url()) }) // never answered
+  page.on('requestfailed', (request) => broken.push(request.url()))
+  await page.getByTestId('upload').setInputFiles(['one.png', 'two.png'].map((name) => (
+    { name, mimeType: 'image/png', buffer: Buffer.from(name) })))
+  await expect.poll(() => sent.length).toBe(1)
+  // Without loading the page again, as a click does.
+  await page.getByRole('link', { name: 'Settings' }).first().click()
+  await page.getByRole('button', { name: /^Sign out/ }).click()
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Sign in')
+  await expect.poll(() => broken.filter((url) => url.includes('one.png')).length).toBe(1)
+  await page.getByLabel('Name').fill('Admin')
+  await page.getByLabel('Password').fill(PASSWORD)
+  await page.getByRole('button', { name: 'Sign in' }).click()
+  await expect(page.getByRole('heading', { level: 1 })).not.toHaveText('Sign in')
+  await page.waitForTimeout(500)
+  expect(sent).toHaveLength(1)
+})
+
+demo('a corrected range is checked again at once', async ({ open }) => {
+  const page = await open()
+  const base = await signIn(page)
+  const added = await page.request.post(`/api/people/${base.split('/')[2]}/results`, {
+    headers: { 'x-blutbild-buddy': '1' },
+    data: { marker_id: 'potassium', value: '4.1', unit: 'mmol/l', range: '35 - 51', date: new Date().toISOString().slice(0, 10) },
+  })
+  await page.goto(`${base}/results?value=${(await added.json()).id}`)
+  const tab = page.getByRole('link', { name: /^Data check/ })
+  await tab.click()
+  const question = page.getByText('Potassium has an unusual printed range')
+  let checks = 0
+  page.on('response', (answer) => { if (answer.url().includes('/check?')) checks += 1 })
+  await expect(question).toBeVisible()
+  await page.goBack()
+  const before = checks
+  await page.getByLabel('Range as printed').fill('3.5 - 5.1')
+  await page.getByRole('button', { name: 'Save correction' }).click()
+  await expect.poll(() => checks).toBeGreaterThan(before)
+  await tab.click()
+  await expect(page.getByRole('heading', { name: 'Recent changes' })).toBeVisible()
+  await expect(question).toBeHidden()
+})
+
+demo('a range may be below zero', async ({ open }) => {
+  const page = await open()
+  await signIn(page)
+  await page.goto('/settings/knowledge/markers/base_excess')
+  const low = page.getByLabel('From', { exact: true }).first()
+  await expect(low).toHaveValue('-3')
+  await expect(page.locator('[aria-invalid=true]')).toHaveCount(0)
+  await low.fill('−2.5')
+  await page.getByRole('button', { name: 'Save', exact: true }).click()
+  await expect(page.getByText('Saved', { exact: true })).toBeVisible()
+  await page.reload()
+  await expect(low).toHaveValue('-2.5')
 })
 
 for (const [name, options] of [

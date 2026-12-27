@@ -1,6 +1,7 @@
 import pytest
 from conftest import my_id, ok, refused
 
+from blutbild_buddy import tasks
 from blutbild_buddy.models import Report, Task
 
 
@@ -118,6 +119,59 @@ def test_tasks_go_on_for_an_owner_who_keeps_access(home, family):
     ok(family["owner"].post(f"/api/people/{family['person']}/transfer",
                             json={"name": "Vera", "keep": "edit"}))
     assert task_of(home, task) == ("waiting", False)
+
+
+@pytest.mark.parametrize("end", ["share", "transfer"])
+def test_who_may_only_look_has_no_work_that_changes_something(home, family, end):
+    path = f"/api/people/{family['person']}"
+    who = "owner" if end == "transfer" else "editor"
+    task = reading(home, family, who, "waiting")[1]
+    with home.app.state.database.write() as db:
+        question = tasks.add(db, "question", my_id(family[who]), family["person"]).id
+        db.commit()
+    if end == "transfer":
+        ok(family["owner"].post(f"{path}/transfer", json={"name": "Vera", "keep": "view"}))
+    else:
+        ok(family["owner"].patch(f"{path}/shares/{my_id(family['editor'])}",
+                                 json={"role": "view"}))
+    assert task_of(home, task) == ("stopped", False)
+    assert task_of(home, question) == ("waiting", False)  # everybody may ask
+
+
+def test_nothing_goes_on_for_a_blocked_account(home, family):
+    waiting, running = (reading(home, family, "editor", one)[1] for one in ("waiting", "running"))
+    other = reading(home, family, "owner", "no_model")[1]
+    ok(family["admin"].put(f"/api/admin/accounts/{my_id(family['editor'])}/blocked",
+                           json={"blocked": True}))
+    assert task_of(home, waiting) == ("stopped", False)
+    assert task_of(home, running) == ("running", True)
+    assert task_of(home, other) == ("no_model", False)
+
+
+def test_who_is_no_admin_any_more_tests_no_model(home, admin):
+    second = home.join(admin, "Second", is_admin=True)
+    person = ok(second.post("/api/people", json={"name": "Robin Sample"}))["id"]
+    with home.app.state.database.write() as db:
+        server, own, explain = (
+            tasks.add(db, kind, my_id(second), one).id
+            for kind, one in (("compare", None), ("texts", person), ("texts", None)))
+        db.commit()
+    ok(admin.put(f"/api/admin/accounts/{my_id(second)}/role", json={"role": "user"}))
+    assert task_of(home, server) == ("stopped", False)
+    assert task_of(home, own) == task_of(home, explain) == ("waiting", False)
+
+
+def test_tasks_about_a_person_are_only_seen_with_access(home, family):
+    path = f"/api/people/{family['person']}"
+    with home.app.state.database.write() as db:
+        task = tasks.add(db, "names", my_id(family["editor"]), family["person"])
+        tasks.finish(db, task, "done", outcome={"all": True, "names": [{"name": "Invented"}]})
+        tasks.add(db, "texts", my_id(family["editor"]))  # explanations are about nobody
+        db.commit()
+    assert "Invented" in str(ok(family["editor"].get("/api/tasks")))
+    ok(family["editor"].post(f"{path}/leave"))
+    left = ok(family["editor"].get("/api/tasks"))["tasks"]
+    assert [one["kind"] for one in left] == ["texts"]
 
 
 @pytest.mark.parametrize("state", ["waiting", "running", "no_model"])

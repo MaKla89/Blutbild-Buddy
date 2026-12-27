@@ -377,7 +377,8 @@ function Source(props: { review: Review }) {
 function RuleForm(props: { content: { value: number; review?: Review }; busy: boolean; onSave: (content: object) => void }) {
   const { t, number } = useWords()
   const [value, setValue] = useState(number(props.content.value))
-  const parsed = readNumber(value)
+  const read = readNumber(value)
+  const parsed = read && read > 0 ? read : undefined
   return (
     <form className="grid gap-3" onSubmit={onSubmit(() => { if (parsed) props.onSave({ ...props.content, value: parsed }) })}>
       <TextField className="max-w-[240px]" label={t.values.value} inputMode="decimal" value={value} error={parsed ? undefined : t.people.numberWrong} onChange={(event) => setValue(event.target.value)} />
@@ -439,8 +440,8 @@ function MarkerForm(props: { content: MarkerEntry; busy: boolean; onSave: (conte
               <NumberInput label={k.high} value={one.high} onChange={(high) => setRanges(set(ranges, index, { high }))} />
               <SelectField label={t.values.unit} value={one.unit ?? ''} onPick={(unit) => setRanges(set(ranges, index, { unit: unit || null }))} options={[['', k.noUnit], ...units.map((unit) => [unit, unit] as const)]} />
               <SelectField label={k.sex} value={one.sex ?? ''} onPick={(sex) => setRanges(set(ranges, index, { sex: sex || null }))} options={[['', k.everybody], ['female', t.people.sexes.female], ['male', t.people.sexes.male]]} />
-              <NumberInput label={k.ageFrom} value={one.age_from} onChange={(age_from) => setRanges(set(ranges, index, { age_from }))} />
-              <NumberInput label={k.ageTo} value={one.age_to} onChange={(age_to) => setRanges(set(ranges, index, { age_to }))} />
+              <NumberInput positive label={k.ageFrom} value={one.age_from} onChange={(age_from) => setRanges(set(ranges, index, { age_from }))} />
+              <NumberInput positive label={k.ageTo} value={one.age_to} onChange={(age_to) => setRanges(set(ranges, index, { age_to }))} />
             </div>
           )}
           <ReviewFields review={one.review} onChange={(review) => setRanges(set(ranges, index, { review }))} />
@@ -487,10 +488,14 @@ function MarkerForm(props: { content: MarkerEntry; busy: boolean; onSave: (conte
   )
 }
 
-function NumberInput(props: { label: string; value: number | null; onChange: (value: number | null) => void }) {
+function NumberInput(props: { label: string; value: number | null; positive?: boolean; onChange: (value: number | null) => void }) {
   const { t, number } = useWords()
   const [text, setText] = useState(props.value === null ? '' : number(props.value))
-  const wrong = readNumber(text) === undefined
+  const read = (text: string) => {
+    const value = readNumber(text)
+    return props.positive && typeof value === 'number' && value < 0 ? undefined : value
+  }
+  const wrong = read(text) === undefined
   return (
     <TextField
       label={props.label}
@@ -499,7 +504,7 @@ function NumberInput(props: { label: string; value: number | null; onChange: (va
       error={wrong ? t.people.numberWrong : undefined}
       onChange={(event) => {
         setText(event.target.value)
-        const value = readNumber(event.target.value)
+        const value = read(event.target.value)
         if (value !== undefined) props.onChange(value)
       }}
     />

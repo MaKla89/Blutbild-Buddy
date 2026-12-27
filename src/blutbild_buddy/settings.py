@@ -2,6 +2,7 @@
 
 import ipaddress
 import os
+import re
 from dataclasses import asdict, dataclass, replace
 from urllib.parse import urlsplit
 
@@ -11,13 +12,15 @@ from blutbild_buddy.config import Folder
 from blutbild_buddy.models import Setting
 
 LLM = "language_model"
+# Until something is saved, this stands for the key from LLM_API_KEY.
+FROM_ENVIRONMENT = "environment"
 
 
 @dataclass(frozen=True)
 class ModelSettings:
     program: str = "other"  # basalt, llama_cpp, ollama, lm_studio, vllm, other
     url: str = ""
-    key: str = ""  # encrypted
+    key: str = ""  # encrypted, or FROM_ENVIRONMENT
     model: str = ""
     text_model: str = ""  # empty: the same model
     silence_minutes: int = 10
@@ -37,7 +40,11 @@ def is_cloud(url: str) -> bool:
     host = (urlsplit(url).hostname or "").lower().rstrip(".")
     try:
         address = ipaddress.ip_address(host)
+        address = getattr(address, "ipv4_mapped", None) or address
     except ValueError:
+        # 134744072 and 0x8080808 are other ways to write 8.8.8.8.
+        if re.fullmatch(r"\d+|0x[\da-f]*", host):
+            return True
         # A name without a dot can only be a computer in the same network.
         # Only fritz.box itself: everybody can buy other names that end with .box.
         return "." in host and host != "fritz.box" and not host.endswith(
@@ -50,13 +57,16 @@ def load_model(db: Session) -> ModelSettings:
     if row is None:
         # Starting values for the first launch.
         return ModelSettings(url=_base(os.environ.get("LLM_BASE_URL", "")),
-                             model=os.environ.get("LLM_MODEL", ""))
+                             model=os.environ.get("LLM_MODEL", ""),
+                             key=FROM_ENVIRONMENT if os.environ.get("LLM_API_KEY") else "")
     known = {name: value for name, value in row.value.items()
              if name in ModelSettings.__dataclass_fields__}
     return ModelSettings(**known)
 
 
-def save_model(db: Session, settings: ModelSettings) -> None:
+def save_model(db: Session, folder: Folder, settings: ModelSettings) -> None:
+    if settings.key == FROM_ENVIRONMENT:
+        settings = replace(settings, key=encrypt(folder, decrypt(folder, settings.key)))
     row = db.get(Setting, LLM)
     if row is None:
         db.add(Setting(key=LLM, value=asdict(settings)))
@@ -100,8 +110,10 @@ def decrypt(folder: Folder, text: str) -> str:
     """Empty if the key file is another one, for example after a restore elsewhere."""
     from cryptography.fernet import InvalidToken
 
-    if not text:
+    if text == FROM_ENVIRONMENT:
         return os.environ.get("LLM_API_KEY", "")
+    if not text:
+        return ""
     try:
         return _cipher(folder).decrypt(text.encode()).decode()
     except (InvalidToken, ValueError):

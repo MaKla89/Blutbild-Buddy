@@ -146,6 +146,8 @@ def find_share(access, account_id: str) -> Share:
 @router.patch("/{person_id}/shares/{account_id}")
 def change_share(account_id: str, body: RoleIn, access: Owner, db: Db):
     find_share(access, account_id).role = body.role
+    if body.role == "view":
+        tasks.stop_for(db, account_id, access.person.id, tasks.EDITING)
     db.commit()
     return {"ok": True}
 
@@ -189,8 +191,9 @@ def transfer(body: TransferIn, access: Owner, db: Db):
     person.owner_id = account.id
     if body.keep:
         db.add(Share(person_id=person.id, account_id=access.me.account.id, role=body.keep))
-    else:
-        tasks.stop_for(db, access.me.account.id, person.id)
+    if body.keep != "edit":
+        tasks.stop_for(db, access.me.account.id, person.id,
+                       tasks.EDITING if body.keep else None)
     activity.record(db, "transferred", actor=access.me.account.name, target=account.name)
     db.commit()
     return {"ok": True}

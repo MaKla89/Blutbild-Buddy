@@ -25,6 +25,8 @@ SOON, LATER = 1, 5
 CRASHES = 3
 SHORTEST_PAUSE, LONGEST_PAUSE = 5, 300  # seconds, after a crash
 KEEP_DAYS = 30
+EDITING = ("report", "columns", "names", "texts")  # not for accounts that may only look
+FOR_ADMINS = ("test", "compare")
 
 
 def add(db: Session, kind: str, account_id: str, person_id: str | None = None,
@@ -62,10 +64,22 @@ def stop(db: Session, task: Task) -> None:
         finish(db, task, "stopped")
 
 
-def stop_for(db: Session, account_id: str, person_id: str) -> None:
-    """This account has no access to the person any more."""
+def stop_for(db: Session, account_id: str, person_id: str | None,
+             kinds: tuple[str, ...] | None = None) -> None:
+    """This account lost its access to the person, or to these kinds of work.
+
+    `None` as the person: work that is about nobody, such as tests of the model.
+    """
     for task in db.scalars(select(Task).where(Task.account_id == account_id,
                                               Task.person_id == person_id,
+                                              Task.state.in_(ACTIVE))):
+        if kinds is None or task.kind in kinds:
+            stop(db, task)
+
+
+def stop_all(db: Session, account_id: str) -> None:
+    """Nothing goes on for a blocked account."""
+    for task in db.scalars(select(Task).where(Task.account_id == account_id,
                                               Task.state.in_(ACTIVE))):
         stop(db, task)
 

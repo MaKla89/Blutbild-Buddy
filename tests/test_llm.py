@@ -130,6 +130,10 @@ def test_stopping_closes_the_request(server):
     ("http://[fd00::1]:8080/v1", False), ("https://api.example.com/v1", True),
     ("http://8.8.8.8/v1", True), ("", False), ("http://fritz.box/v1", False),
     ("http://somebody.box/v1", True), ("http://notfritz.box/v1", True),
+    # Other ways to write 8.8.8.8.
+    ("http://134744072/v1", True), ("http://0x08080808/v1", True),
+    ("http://[::ffff:8.8.8.8]/v1", True), ("http://[::ffff:192.168.1.20]/v1", False),
+    ("http://pc2/v1", False), ("http://0xpc/v1", False),
 ])
 def test_cloud_or_home(url, cloud):
     assert settings.is_cloud(url) is cloud
