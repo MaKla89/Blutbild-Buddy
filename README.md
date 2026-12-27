@@ -96,7 +96,19 @@ A cloud service with the same interface works too. The app warns you first, beca
 | `blutbild-buddy reset-password <name>` | Creates a link for a new password and unblocks the account |
 | `blutbild-buddy doctor` | Checks the setup |
 
-With Docker, put `docker compose exec blutbild-buddy` in front. Restoring needs a stopped app:
+With Docker, put `docker compose exec blutbild-buddy` in front.
+
+## Backup and restore
+
+Admins find both under Settings, Backup:
+
+- **Save** a backup while everyone goes on working. It holds everything, also the original reports.
+- **Download** it and keep it on another device. The file is not encrypted and holds everyone’s results.
+- **Restore** one from the list, or add a downloaded file first, for example on a new computer. The backup replaces everything for everyone. The app saves the present state first, so there is a way back. Afterwards everyone signs in again with the name and password from that time.
+
+On a new computer, create any account with the setup code first, then add and restore the file. The access key of the language model is not part of a backup and must be entered again there.
+
+If the app does not start any more, restore with the command. It needs a stopped app:
 
 ```bash
 docker compose stop
@@ -112,7 +124,7 @@ docker compose start
 
 ## Good to know
 
-- **Who sees what.** Only the owner of a person and the accounts it was shared with. Admins manage accounts, but the app shows them nobody’s results.
+- **Who sees what.** Only the owner of a person and the accounts it was shared with. Admins manage accounts, but the app shows them nobody’s results. A backup that an admin downloads does hold them all; every download is in the activity log.
 - **Home network or VPN only.** Do not open the app to the internet. A second sign-in step does not exist yet.
 - **HTTPS.** Without it, others in the same network could read passwords and results. Put a proxy such as Caddy, or the one of your NAS, in front of the app. The proxy must send the header `X-Forwarded-Proto`; most do so by themselves.
 - **Backups.** A backup in the data folder does not protect against a broken disk. Copy it to another device. Backups are not encrypted.

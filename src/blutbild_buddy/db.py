@@ -94,10 +94,14 @@ def known_revisions() -> list[str]:
     return [revision.revision for revision in script.walk_revisions()]
 
 
-def upgrade(folder: Folder) -> None:
-    """Bring the database to this version, after saving a copy of the old one."""
+def migrate(database: Path) -> None:
     from alembic import command
 
+    command.upgrade(_alembic(database), "head")
+
+
+def upgrade(folder: Folder) -> None:
+    """Bring the database to this version, after saving a copy of the old one."""
     from blutbild_buddy import backup
 
     known = known_revisions()
@@ -111,5 +115,5 @@ def upgrade(folder: Folder) -> None:
         )
     if current is not None:
         backup.create(folder, label="before-upgrade", reports=False)
-    command.upgrade(_alembic(folder.database), "head")
+    migrate(folder.database)
     folder.database.chmod(0o600)

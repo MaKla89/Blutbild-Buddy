@@ -71,7 +71,8 @@ To try the app without HTTPS first, write `"8421:8421"` under `ports`. Everyone 
 
 ## 6. Backup and updates
 
-- Save a backup: container, *Terminal*, `blutbild-buddy backup`. Copy the file from `data/backups` to another device, for example with Hyper Backup.
+- Save a backup: in the app, *Settings*, *Backup*. Download the file, or copy it from `data/backups` to another device, for example with Hyper Backup.
+- Restore a backup: on the same page. If the proxy refuses a very large file, copy it into `data/backups` with File Station. It then appears in the list.
 - Update: import the new image, then stop and build the project again. The database is upgraded at the start, after a backup was saved.
 
 ## 7. Connect the language model

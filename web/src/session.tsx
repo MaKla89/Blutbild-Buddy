@@ -7,10 +7,10 @@ type State =
   | { kind: 'loading' }
   | { kind: 'offline' }
   | { kind: 'setup' }
-  | { kind: 'signed-out' }
+  | { kind: 'signed-out'; restored?: boolean }
   | { kind: 'ready'; me: Me; people: Person[] }
 
-type Session = { state: State; reload: () => Promise<void>; signedOut: () => void }
+type Session = { state: State; reload: () => Promise<void>; signedOut: (restored?: boolean) => void }
 
 const Context = createContext<Session | null>(null)
 
@@ -22,9 +22,10 @@ export function SessionProvider(props: { children: ReactNode }) {
   // Only the newest answer counts, whichever arrives last.
   const latest = useRef(0)
 
-  const signedOut = useCallback(() => {
+  /** `restored`: because a backup took the place of all data. */
+  const signedOut = useCallback((restored = false) => {
     latest.current += 1
-    setState({ kind: 'signed-out' })
+    setState({ kind: 'signed-out', restored })
   }, [])
 
   const reload = useCallback(async () => {

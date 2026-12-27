@@ -146,21 +146,26 @@ class Worker:
     def _again(self) -> None:
         with self._lock:
             self._timer = None
-        try:
-            with self.database.write() as db:
-                db.execute(update(Task).where(
-                    Task.state == "no_model", Task.next_try_at <= now()).values(state="waiting"))
-                db.commit()
-        except OperationalError as error:  # the database is in use: `wake` sets a new timer
-            log_failure(error)
+            if self._closed:
+                return
+            try:
+                with self.database.write() as db:
+                    db.execute(update(Task).where(
+                        Task.state == "no_model", Task.next_try_at <= now())
+                        .values(state="waiting"))
+                    db.commit()
+            except OperationalError as error:  # the database is in use: `wake` sets a new timer
+                log_failure(error)
         self.wake()
 
     def _watch(self, process: subprocess.Popen) -> None:
         code = process.wait()
         # First tidy up, then allow a new process: it must not lose its own first task.
-        while not self._closed:
+        while True:
             try:
-                self._clean_up()
+                with self._lock:
+                    if not self._closed:
+                        self._clean_up()
                 break
             except OperationalError as error:
                 log_failure(error)
@@ -191,6 +196,7 @@ class Worker:
             db.commit()
 
     def close(self) -> None:
+        """Afterwards nothing here uses the database any more."""
         with self._lock:
             self._closed = True
             if self._timer is not None:
@@ -202,3 +208,4 @@ class Worker:
                 process.wait(4)
             if process.poll() is None:
                 process.kill()
+                process.wait()

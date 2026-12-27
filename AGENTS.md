@@ -14,6 +14,7 @@
 | `src/blutbild_buddy/extract.py`, `meaning.py`, `review.py`, `pages.py` | Reading reports, questions, import |
 | `src/blutbild_buddy/sheets.py`, `pressure_file.py`, `pressure.py` | Blood pressure: opening a table, its columns, averages and their rules |
 | `src/blutbild_buddy/llm.py`, `texts.py`, `assistant.py`, `tasks.py`, `worker.py` | Language model, texts, background tasks |
+| `src/blutbild_buddy/backup.py`, `maintenance.py` | Backups, and restoring one while the app is running |
 | `src/blutbild_buddy/models.py`, `migrations/` | Tables and their upgrades |
 | `web/src/` | Interface, built into `src/blutbild_buddy/web/` |
 | `tests/`, `web/e2e/` | Tests of the server, and in a real browser |

@@ -11,7 +11,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from blutbild_buddy import __version__, activity
-from blutbild_buddy.access import COOKIE, LONGEST, CurrentMe, Db, Public
+from blutbild_buddy.access import COOKIE, LONGEST, CurrentMe, Db, Me, Public
 from blutbild_buddy.models import Account, Link, SignIn, now
 from blutbild_buddy.problems import Problem, not_found
 from blutbild_buddy.security import (
@@ -265,13 +265,19 @@ class PasswordIn(BaseModel):
     new: Password
 
 
+def confirm_password(request: Request, me: Me, db: Db, password: str) -> None:
+    """Ends the transaction of the request, because the check takes long."""
+    key, stored = me.account.name_key, me.account.password_hash
+    db.rollback()
+    if not request.app.state.passwords.verify(key, stored, password):
+        raise Problem(400, "password_wrong")
+
+
 @router.post("/me/password")
 def change_password(body: PasswordIn, request: Request, me: CurrentMe, db: Db):
     account_id, sign_in_id = me.account.id, me.sign_in.id
-    key, stored, name = me.account.name_key, me.account.password_hash, me.account.name
-    db.rollback()  # do not hold the database while the password is checked
-    if not request.app.state.passwords.verify(key, stored, body.current):
-        raise Problem(400, "password_wrong")
+    stored, name = me.account.password_hash, me.account.name
+    confirm_password(request, me, db, body.current)
     check_new_password(body.new, name)
     hashed = hash_password(body.new)
     with request.app.state.database.write() as fresh:

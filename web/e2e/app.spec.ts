@@ -115,6 +115,62 @@ test('account: password, devices, language, theme, sign out', async ({ server, o
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Sign in')
 })
 
+test('backup: save, download, delete, add the file and restore it', async ({ server, open }) => {
+  const page = await open()
+  await setUp(page, server.code)
+  await addPerson(page, 'Alex Sample')
+  await page.goto('/settings/backup')
+  await expect(page.getByText('There is no backup yet.')).toBeVisible()
+  await page.getByRole('button', { name: 'Save a backup now' }).click()
+  const row = page.getByRole('listitem').filter({ hasText: 'MB' })
+  await expect(row).toHaveCount(1)
+  await checkPage(page)
+
+  await row.getByRole('button', { name: /^Download/ }).click()
+  const dialog = page.getByRole('dialog')
+  await dialog.getByLabel('Your password').fill('something else here')
+  await dialog.getByRole('button', { name: 'Download' }).click()
+  await expect(dialog.getByRole('alert')).toHaveText('Your password is wrong.')
+  await checkPage(page)
+  await dialog.getByLabel('Your password').fill(PASSWORD)
+  const [download] = await Promise.all([
+    page.waitForEvent('download'), dialog.getByRole('button', { name: 'Download' }).click()])
+  expect(download.suggestedFilename()).toMatch(/^blutbild-.*-backup\.zip$/)
+  const file = await download.path()
+  await expect(dialog).toHaveCount(0)
+
+  await row.getByRole('button', { name: /^Delete/ }).click()
+  await dialog.getByRole('button', { name: 'Delete' }).click()
+  await expect(row).toHaveCount(0)
+  await addPerson(page, 'Robin Sample')
+  await page.goto('/settings/backup')
+  await page.getByTestId('backup').setInputFiles({
+    name: 'wrong.zip', mimeType: 'application/zip', buffer: Buffer.from('no zip') })
+  await expect(page.getByText('This file is not a backup of this app.')).toBeVisible()
+  await page.getByTestId('backup').setInputFiles(file)
+  await expect(page.getByText('The file was added to the list.')).toBeVisible()
+
+  const second = await page.context().newPage()
+  await second.goto('/settings/account')
+  await row.getByRole('button', { name: /^Restore/ }).click()
+  await dialog.getByLabel('Your password').fill(PASSWORD)
+  await dialog.getByRole('button', { name: 'Restore' }).click()
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Sign in', { timeout: 20_000 })
+  await expect(page.getByText('The backup was restored.')).toBeVisible()
+  await checkPage(page)
+  await second.reload()
+  await expect(second.getByRole('heading', { level: 1 })).toHaveText('Sign in')
+
+  await page.getByLabel('Name').fill('Admin')
+  await page.getByLabel('Password').fill(PASSWORD)
+  await page.getByRole('button', { name: 'Sign in' }).click()
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Backup')
+  await expect(page.getByText('Saved by the app before a restore')).toBeVisible()
+  await page.goto('/settings/people')
+  await expect(page.getByRole('link', { name: /Alex Sample/ })).toBeVisible()
+  await expect(page.getByRole('link', { name: /Robin Sample/ })).toHaveCount(0)
+})
+
 test('admins are told when the connection is not encrypted', async ({ server, open }) => {
   const page = await open()
   await setUp(page, server.code)
@@ -182,7 +238,7 @@ for (const [name, options] of [
     await page.getByRole('button', { name: /^Person:/ }).click()
     await expect(page.getByRole('menu')).toBeVisible()
     await shoot('person-menu')
-    for (const part of ['', '/account', `/people${base.slice(2)}`, '/about', '/users', '/activity']) {
+    for (const part of ['', '/account', `/people${base.slice(2)}`, '/about', '/users', '/backup', '/activity']) {
       await page.goto(`/settings${part}`)
       await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
       await page.waitForLoadState('networkidle')

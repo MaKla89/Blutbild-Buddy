@@ -62,8 +62,9 @@ def _find(db: Session, token: str | None) -> Me | None:
     return Me(account, sign_in)
 
 
-def is_signed_in(db: Session, token: str | None) -> bool:
-    return _find(db, token) is not None
+def is_signed_in(db: Session, token: str | None, as_admin: bool = False) -> bool:
+    me = _find(db, token)
+    return me is not None and (me.account.is_admin or not as_admin)
 
 
 def signed_in(request: Request, db: Db) -> Me:

@@ -33,6 +33,8 @@ EXAMPLES = {
     ("POST", "/api/admin/invitations"): {"name": "New"},
     ("PUT", "/api/admin/accounts/{account_id}/role"): {"role": "admin"},
     ("PUT", "/api/admin/accounts/{account_id}/blocked"): {"blocked": True},
+    ("POST", "/api/admin/backups/{name}/restore"): {"password": "invented-password-1"},
+    ("POST", "/api/admin/backups/{name}/download"): {"password": "invented-password-1"},
     ("POST", "/api/people/{person_id}/results"): {
         "marker_id": "potassium", "date": "2026-01-02", "value": "4", "unit": "mmol/l"},
     ("PUT", "/api/people/{person_id}/results/{result_id}"): {
@@ -107,7 +109,7 @@ def test_every_address_has_exactly_one_rule(routes):
 # What the owner has. Without it, "not found" could mean anything.
 IDS = {"link_id": "0" * 16, "device_id": "0" * 16, "kind": "markers", "entry_id": "potassium",
        "marker_id": "potassium", "page": 1, "key": "outside:potassium",
-       "conversation_id": "0" * 16, "task_id": "0" * 16}
+       "conversation_id": "0" * 16, "task_id": "0" * 16, "name": "some.zip"}
 
 
 def ask(client, method, path, person, account="0" * 16, ids=None):

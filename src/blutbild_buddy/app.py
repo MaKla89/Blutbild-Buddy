@@ -14,11 +14,12 @@ from starlette.exceptions import HTTPException
 from starlette.requests import cookie_parser as http_cookies
 from starlette.responses import JSONResponse
 
-from blutbild_buddy import files, web_files
+from blutbild_buddy import backup, files, web_files
 from blutbild_buddy.access import COOKIE, Public, is_signed_in
 from blutbild_buddy.api import (
     about,
     accounts,
+    backups,
     knowledge,
     model,
     names,
@@ -33,6 +34,7 @@ from blutbild_buddy.api import (
 from blutbild_buddy.config import Folder
 from blutbild_buddy.db import Database
 from blutbild_buddy.knowledge.store import Store
+from blutbild_buddy.maintenance import Door, Maintenance
 from blutbild_buddy.models import Report, SignIn, now
 from blutbild_buddy.problems import Problem, log_failure, not_found
 from blutbild_buddy.security import Busy, PasswordCheck, TooManyAttempts, new_setup_code
@@ -44,8 +46,10 @@ GUARD = "x-blutbild-buddy"
 MAX_BODY = 64 * 1024
 SAFE = ("GET", "HEAD", "OPTIONS")
 # Addresses that take a file. It is written to the disk while it arrives, and only
-# from someone who is signed in. The address finds it in `request.state.upload`.
+# from someone who is signed in, or from an admin if the address is only for them. The
+# address finds it in `request.state.upload`.
 UPLOADS = (
+    (re.compile(r"/api/admin/backups/upload"), 4 * 1024 * 1024 * 1024),
     (re.compile(r"/api/admin/knowledge/file(/preview)?"), 4 * 1024 * 1024),
     (re.compile(r"/api/people/\w+/reports"), 40 * 1024 * 1024),
     (re.compile(r"/api/people/\w+/readings(/preview|/columns)?"), 10 * 1024 * 1024),
@@ -72,9 +76,10 @@ def _answer(problem: Problem) -> JSONResponse:
 class Gate:
     """Runs before everything else: size, origin and headers."""
 
-    def __init__(self, app, database: Database):
+    def __init__(self, app, database: Database, door: Door):
         self.app = app
         self.database = database
+        self.door = door
 
     async def __call__(self, scope, receive, send):
         if scope["type"] != "http":
@@ -92,6 +97,17 @@ class Gate:
                 ]
             await send(message)
 
+        if not api:
+            return await self._check(scope, receive, send_with_headers)
+        if not self.door.enter():
+            refused = _answer(Problem(503, "restoring"))
+            return await refused(scope, receive, send_with_headers)
+        try:
+            return await self._check(scope, receive, send_with_headers)
+        finally:
+            self.door.leave()
+
+    async def _check(self, scope, receive, send):
         headers = {name.decode("latin-1"): value.decode("latin-1")
                    for name, value in scope["headers"]}
         if scope["method"] not in SAFE and (
@@ -99,22 +115,23 @@ class Gate:
             or headers.get("sec-fetch-site", "same-origin") not in ("same-origin", "none")
         ):
             refused = _answer(Problem(403, "wrong_origin"))
-            return await refused(scope, receive, send_with_headers)
+            return await refused(scope, receive, send)
 
         state = scope.setdefault("state", {})
         limit = next((size for pattern, size in UPLOADS if scope["method"] == "POST"
                       and pattern.fullmatch(scope["path"])), None)
-        if limit and not await anyio.to_thread.run_sync(self._knows, headers.get("cookie", "")):
+        if limit and not await anyio.to_thread.run_sync(
+                self._knows, headers.get("cookie", ""), scope["path"].startswith("/api/admin/")):
             limit = None
         if limit is None:
-            return await self._run(scope, receive, send_with_headers, state)
+            return await self._run(scope, receive, send, state)
         with tempfile.SpooledTemporaryFile(1024 * 1024, dir=self.database.folder.root) as file:
             state["upload"] = file
-            return await self._run(scope, receive, send_with_headers, state, limit)
+            return await self._run(scope, receive, send, state, limit)
 
-    def _knows(self, cookies: str) -> bool:
+    def _knows(self, cookies: str, as_admin: bool) -> bool:
         with self.database.read() as db:
-            return is_signed_in(db, http_cookies(cookies).get(COOKIE))
+            return is_signed_in(db, http_cookies(cookies).get(COOKIE), as_admin)
 
     async def _run(self, scope, receive, send, state, limit=None):
         # Read the body here, so that no address can be sent endless data. Nothing
@@ -131,7 +148,11 @@ class Gate:
                 refused = _answer(Problem(413, "file_too_large" if limit else "too_large"))
                 return await refused(scope, receive, send)
             if limit:
-                await anyio.to_thread.run_sync(state["upload"].write, part)
+                try:
+                    await anyio.to_thread.run_sync(state["upload"].write, part)
+                except OSError:
+                    refused = _answer(Problem(507, "disk_full"))
+                    return await refused(scope, receive, send)
             else:
                 body.append(part)
         delivered = False
@@ -177,6 +198,8 @@ def create_app(folder: Folder, announce=print, work: bool = True) -> FastAPI:
         anyio.to_thread.current_default_thread_limiter().total_tokens = 8
         app.state.worker.start()
         yield
+        # A restore that has begun is finished first.
+        await anyio.to_thread.run_sync(app.state.maintenance.wait)
         app.state.worker.close()
         app.state.database.close()
 
@@ -184,16 +207,23 @@ def create_app(folder: Folder, announce=print, work: bool = True) -> FastAPI:
                   redirect_slashes=False)
     app.state.database = Database(folder)
     app.state.passwords = PasswordCheck()
-    app.state.knowledge = Store()
-    app.state.worker = Worker(app.state.database, work)
-    app.state.setup_code = None
-    with app.state.database.read() as db:
-        files.tidy(folder, set(db.scalars(select(Report.id))))
-        if not session.has_accounts(db):
-            app.state.setup_code = new_setup_code()
-            announce(app.state.setup_code)
+    door = Door()
 
-    app.add_middleware(Gate, database=app.state.database)
+    def begin():
+        """At the start, and again after all data was replaced."""
+        app.state.knowledge = Store()
+        app.state.worker = Worker(app.state.database, work)
+        app.state.setup_code = None
+        with app.state.database.read() as db:
+            files.tidy(folder, set(db.scalars(select(Report.id))))
+            if not session.has_accounts(db):
+                app.state.setup_code = new_setup_code()
+                announce(app.state.setup_code)
+
+    begin()
+    backup.tidy(folder)
+    app.state.maintenance = Maintenance(app, door, begin)
+    app.add_middleware(Gate, database=app.state.database, door=door)
 
     @app.exception_handler(Problem)
     def problem(_request, error: Problem):
@@ -221,7 +251,7 @@ def create_app(folder: Folder, announce=print, work: bool = True) -> FastAPI:
     for router in (session.router, people.router, accounts.router, about.router,
                    knowledge.router, results.router, reports.router, readings.router,
                    risks.router, names.router, texts.router,
-                   model.router):
+                   model.router, backups.router):
         app.include_router(router)
 
     @app.get("/{path:path}", dependencies=[Public])

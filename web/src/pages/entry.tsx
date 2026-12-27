@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router'
 import { post } from '../api'
 import { useWords } from '../i18n'
 import { useSession } from '../session'
-import { Button, Message, onSubmit, PageTitle, TextField, useAction } from '../ui'
+import { Button, Message, Notice, onSubmit, PageTitle, TextField, useAction } from '../ui'
 
 function EntryPage(props: { title: string; intro?: string; children?: ReactNode }) {
   return (
@@ -67,7 +67,7 @@ export function useNewPassword() {
 
 export function SignInPage() {
   const { t } = useWords()
-  const { reload } = useSession()
+  const { state, reload } = useSession()
   const [name, setName] = useState('')
   const [password, setPassword] = useState('')
   const { busy, error, run } = useAction()
@@ -78,6 +78,9 @@ export function SignInPage() {
     })
   return (
     <EntryPage title={t.signIn.title}>
+      {state.kind === 'signed-out' && state.restored && (
+        <Notice><p role="status">{t.backup.restored}</p></Notice>
+      )}
       <form onSubmit={onSubmit(send)} className="grid gap-3.5">
         <TextField
           label={t.signIn.name}

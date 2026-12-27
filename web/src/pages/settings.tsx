@@ -6,6 +6,7 @@ import { Notice, PageTitle } from '../ui'
 import { AboutPage } from './about'
 import { AccountPage } from './account'
 import { ActivityPage, UsersPage } from './admin'
+import { BackupPage } from './backup'
 import { KnowledgePage } from './knowledge'
 import { ModelPage } from './model'
 import { PeoplePage } from './people'
@@ -36,6 +37,7 @@ export function SettingsPages() {
             <Item to="model">{t.settings.model}</Item>
             <Item to="knowledge">{t.settings.knowledge}</Item>
             <Item to="tasks">{t.settings.tasks}</Item>
+            <Item to="backup">{t.settings.backup}</Item>
             <Item to="activity">{t.settings.activity}</Item>
           </Group>
         )}
@@ -55,6 +57,7 @@ export function SettingsPages() {
           {me.is_admin && <Route path="model" element={<ModelPage />} />}
           {me.is_admin && <Route path="knowledge/:kind?/:entryId?" element={<KnowledgePage />} />}
           {me.is_admin && <Route path="tasks" element={<TasksPage />} />}
+          {me.is_admin && <Route path="backup" element={<BackupPage />} />}
           {me.is_admin && <Route path="activity" element={<ActivityPage />} />}
           <Route index element={<Start />} />
           <Route path="*" element={<Navigate replace to="/settings" />} />

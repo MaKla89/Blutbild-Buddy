@@ -3,13 +3,17 @@
 The key for the access to the language model is not part of it.
 """
 
+import errno
 import hashlib
 import json
 import os
 import re
+import shutil
 import sqlite3
 import tempfile
+import time
 import zipfile
+import zlib
 from datetime import datetime
 from pathlib import Path
 
@@ -21,10 +25,24 @@ MANIFEST = "backup.json"
 REPORTS = "reports"
 _REPORT_FILE = re.compile(
     r"reports/[0-9a-f]{16}/(original\.(pdf|jpg|png|webp)|\d+\.(jpg|txt)|pages\.json)")
+_KIND = re.compile(r"-(backup|before-restore|before-upgrade|uploaded)\.zip")
+_FORGOTTEN = 24 * 3600  # seconds after which an unfinished file is surely not in use
 
 
 class BackupError(ConfigError):
-    pass
+    """The text is for the terminal, the code for the interface."""
+
+    def __init__(self, text: str, code: str = "failed"):
+        super().__init__(text)
+        self.code = code
+
+
+def _trouble(what: str, error: OSError | sqlite3.Error) -> BackupError:
+    if isinstance(error, sqlite3.Error):
+        full = getattr(error, "sqlite_errorcode", 0) == sqlite3.SQLITE_FULL
+        return BackupError(f"{what}: {error}", "disk_full" if full else "failed")
+    return BackupError(f"{what}: {error.strerror}",
+                       "disk_full" if error.errno == errno.ENOSPC else "failed")
 
 
 def _copy_database(source: Path, target: Path) -> None:
@@ -43,10 +61,11 @@ def _check_database(file: Path) -> None:
     connection = sqlite3.connect(f"{file.as_uri()}?mode=ro", uri=True)
     try:
         if connection.execute("PRAGMA integrity_check").fetchone()[0] != "ok":
-            raise BackupError("The database in the backup is damaged.")
+            raise BackupError("The database in the backup is damaged.", "backup_broken")
         connection.execute("SELECT count(*) FROM accounts").fetchone()
     except sqlite3.DatabaseError as error:
-        raise BackupError("The backup does not contain a Blutbild-Buddy database.") from error
+        raise BackupError("The backup does not contain a Blutbild-Buddy database.",
+                          "backup_broken") from error
     finally:
         connection.close()
 
@@ -62,15 +81,19 @@ def _report_files(folder: Folder) -> list[tuple[str, Path]]:
     return [(name, file) for name, file in found if _REPORT_FILE.fullmatch(name)]
 
 
+def _new_file(folder: Folder, label: str) -> Path:
+    folder.backups.mkdir(mode=0o700, exist_ok=True)
+    moment = datetime.now().strftime("%Y-%m-%d-%H%M%S-%f")
+    return folder.backups / f"blutbild-{moment}-{label}.zip"
+
+
 def create(folder: Folder, target: Path | None = None, label: str = "backup",
            reports: bool = True) -> Path:
     """Without `reports` only the database, for the copy before an upgrade."""
     if not folder.database.exists():
         raise BackupError(f"There is no database in {folder.root}.")
     if target is None:
-        folder.backups.mkdir(mode=0o700, exist_ok=True)
-        moment = datetime.now().strftime("%Y-%m-%d-%H%M%S-%f")
-        target = folder.backups / f"blutbild-{moment}-{label}.zip"
+        target = _new_file(folder, label)
     if target.exists():
         raise BackupError(f"{target} exists already.")
     if not target.parent.is_dir():
@@ -85,37 +108,107 @@ def create(folder: Folder, target: Path | None = None, label: str = "backup",
                         "created": datetime.now().astimezone().isoformat(timespec="seconds"),
                         "sha256": _checksum(copy), "reports": reports, "files": files}
             descriptor = os.open(unfinished, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-            with os.fdopen(descriptor, "wb") as stream, zipfile.ZipFile(
-                    stream, "w", zipfile.ZIP_DEFLATED) as archive:
-                archive.write(copy, DATABASE)
-                for name, file in _report_files(folder) if reports else ():
-                    try:
-                        files[name] = _checksum(file)
-                        # PDF files and pictures do not get smaller.
-                        archive.write(file, name, zipfile.ZIP_STORED)
-                    except FileNotFoundError:
-                        files.pop(name, None)  # the report was deleted in this moment
-                archive.writestr(MANIFEST, json.dumps(manifest, indent=1))
+            with os.fdopen(descriptor, "wb") as stream:
+                with zipfile.ZipFile(stream, "w", zipfile.ZIP_DEFLATED) as archive:
+                    archive.write(copy, DATABASE)
+                    for name, file in _report_files(folder) if reports else ():
+                        try:
+                            files[name] = _checksum(file)
+                            # PDF files and pictures do not get smaller.
+                            archive.write(file, name, zipfile.ZIP_STORED)
+                        except FileNotFoundError:
+                            files.pop(name, None)  # the report was deleted in this moment
+                    archive.writestr(MANIFEST, json.dumps(manifest, indent=1))
+                stream.flush()
+                os.fsync(stream.fileno())
             # A backup counts only after it was opened and read again.
             _unpack(unfinished, Path(work) / "check", keep_files=False)
         unfinished.replace(target)
-    except OSError as error:
-        raise BackupError(f"The backup could not be written: {error.strerror}") from error
+    except (OSError, sqlite3.Error) as error:
+        raise _trouble("The backup could not be written", error) from error
     finally:
         unfinished.unlink(missing_ok=True)
     return target
+
+
+def _manifest(archive: zipfile.ZipFile) -> dict:
+    found = json.loads(archive.read(MANIFEST))
+    if not isinstance(found, dict) or found.get("app") != "blutbild-buddy":
+        raise ValueError("another app")
+    return found
+
+
+def saved(folder: Folder) -> list[Path]:
+    """All files in the folder for backups, also those that somebody copied there."""
+    return [one for one in folder.backups.glob("*.zip")
+            if one.is_file() and not one.is_symlink()]
+
+
+def describe(file: Path) -> dict:
+    """What the file says about itself. Whether it is whole is checked before a restore."""
+    status = file.stat()
+    kind = _KIND.search(file.name)
+    about = {"name": file.name, "size": status.st_size, "kind": kind[1] if kind else "uploaded",
+             "created": datetime.fromtimestamp(status.st_mtime).astimezone().isoformat(),
+             "reports": False, "usable": False}
+    try:
+        with zipfile.ZipFile(file) as archive:
+            manifest = _manifest(archive)
+        created = datetime.fromisoformat(manifest["created"]).astimezone().isoformat()
+    except (OSError, zipfile.BadZipFile, KeyError, ValueError, TypeError):
+        return about
+    return about | {"created": created, "reports": bool(manifest.get("reports")), "usable": True}
+
+
+def take_in(folder: Folder, stream) -> Path:
+    """Put an uploaded file beside the other backups."""
+    try:
+        with zipfile.ZipFile(stream) as archive:
+            _manifest(archive)
+    except (zipfile.BadZipFile, KeyError, ValueError) as error:
+        raise BackupError("This is not a backup of Blutbild-Buddy.", "backup_unknown") from error
+    target = _new_file(folder, "uploaded")
+    unfinished = target.with_name(target.name + ".part")
+    try:
+        stream.seek(0)
+        descriptor = os.open(unfinished, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(descriptor, "wb") as file:
+            shutil.copyfileobj(stream, file, 1 << 20)
+            file.flush()
+            os.fsync(file.fileno())
+        unfinished.replace(target)
+    except OSError as error:
+        raise _trouble("The file could not be saved", error) from error
+    finally:
+        unfinished.unlink(missing_ok=True)
+    return target
+
+
+def tidy(folder: Folder) -> None:
+    """At the start: what a power cut left behind. It holds health data and takes space."""
+    left = [*folder.root.glob(".backup-*"), *folder.root.glob(".restore-*"),
+            *folder.backups.glob("*.zip.part")]
+    for one in left:
+        if time.time() - one.lstat().st_mtime < _FORGOTTEN:
+            continue  # perhaps a command that is still running
+        if one.is_dir() and not one.is_symlink():
+            shutil.rmtree(one, ignore_errors=True)
+        else:
+            one.unlink(missing_ok=True)
 
 
 def _unpack(file: Path, into: Path, keep_files: bool = True) -> tuple[Path, bool]:
     """Take everything out of a backup and check it. (database, whether it has the reports)"""
     into.mkdir()
     database = into / DATABASE
-    damaged = BackupError(f"{file} is damaged or not a backup of Blutbild-Buddy.")
+    damaged = BackupError(f"{file} is damaged or not a backup of Blutbild-Buddy.",
+                          "backup_broken")
     try:
         with zipfile.ZipFile(file) as archive:
-            manifest = json.loads(archive.read(MANIFEST))
-            if manifest.get("app") != "blutbild-buddy":
-                raise damaged
+            manifest = _manifest(archive)
+            needed = sum(one.file_size for one in archive.infolist())
+            if keep_files and needed > shutil.disk_usage(into).free:
+                raise BackupError("There is not enough space to unpack the backup.", "disk_full")
             if _take_out(archive, DATABASE, database) != manifest.get("sha256"):
                 raise damaged
             for name, checksum in manifest.get("files", {}).items():
@@ -123,8 +216,10 @@ def _unpack(file: Path, into: Path, keep_files: bool = True) -> tuple[Path, bool
                     raise damaged
                 if _take_out(archive, name, into / name if keep_files else None) != checksum:
                     raise damaged
-    except (zipfile.BadZipFile, KeyError, ValueError, AttributeError) as error:
-        raise BackupError(f"{file} is not a backup of Blutbild-Buddy.") from error
+    except (zipfile.BadZipFile, zlib.error, EOFError, KeyError, ValueError,
+            AttributeError) as error:
+        raise BackupError(f"{file} is damaged or not a backup of Blutbild-Buddy.",
+                          "backup_broken") from error
     _check_database(database)
     return database, bool(manifest.get("reports"))
 
@@ -161,32 +256,65 @@ def _forget_sign_ins(database: Path) -> None:
     connection.close()
 
 
+def _one_file(database: Path) -> None:
+    """Put everything into the main file, so that it can be moved. Nobody else may use it."""
+    connection = sqlite3.connect(database)
+    try:
+        if connection.execute("PRAGMA journal_mode=DELETE").fetchone()[0] != "delete":
+            raise sqlite3.OperationalError("the database is in use")
+    finally:
+        connection.close()
+
+
 def restore(folder: Folder, file: Path) -> Path | None:
     """Replace all data. Returns the backup of the state before.
 
-    The caller holds the lock of the folder.
+    The caller holds the lock of the folder and has closed the database. If anything
+    goes wrong, everything stays as it was.
     """
-    from blutbild_buddy.db import current_revision, known_revisions
+    from blutbild_buddy.db import current_revision, known_revisions, migrate
 
     if not file.is_file():
-        raise BackupError(f"{file} does not exist.")
-    with tempfile.TemporaryDirectory(dir=folder.root, prefix=".restore-") as work:
-        database, with_reports = _unpack(file, Path(work) / "new")
-        if current_revision(database) not in known_revisions():
-            raise BackupError("The backup was written by a newer version of Blutbild-Buddy.")
-        before = create(folder, label="before-restore") if folder.database.exists() else None
-        _forget_sign_ins(database)
-        # Put everything of the old database into its main file, then swap.
-        if before:
-            old = sqlite3.connect(folder.database)
-            old.execute("PRAGMA journal_mode=DELETE")
-            old.close()
-        database.chmod(0o600)
+        raise BackupError(f"{file} does not exist.", "not_found")
+    try:
+        with tempfile.TemporaryDirectory(dir=folder.root, prefix=".restore-") as work:
+            database, with_reports = _unpack(file, Path(work) / "new")
+            known = known_revisions()
+            revision = current_revision(database)
+            if revision not in known:
+                raise BackupError("The backup was written by a newer version of Blutbild-Buddy.",
+                                  "backup_newer")
+            _forget_sign_ins(database)
+            if revision != known[0]:
+                migrate(database)
+            _one_file(database)
+            database.chmod(0o600)
+            with open(database, "rb+") as stream:
+                os.fsync(stream.fileno())
+            before = create(folder, label="before-restore") if folder.database.exists() else None
+            if before:
+                _one_file(folder.database)
+            _swap(folder, database, Path(work), with_reports)
+    except (OSError, sqlite3.Error) as error:
+        raise _trouble("The backup could not be restored", error) from error
+    return before
+
+
+def _swap(folder: Folder, database: Path, work: Path, with_reports: bool) -> None:
+    old, new = work / "old-reports", database.parent / REPORTS
+    moved = False
+    try:
         if with_reports:
             if folder.reports.exists():
-                folder.reports.rename(Path(work) / "old-reports")  # it is in `before`
-            new = Path(work) / "new" / REPORTS
+                folder.reports.rename(old)
+            moved = True
             if new.exists():
                 new.rename(folder.reports)
         os.replace(database, folder.database)
-    return before
+    except OSError:
+        if moved:
+            if folder.reports.exists():
+                folder.reports.rename(work / "unused-reports")
+            if old.exists():
+                old.rename(folder.reports)
+        raise

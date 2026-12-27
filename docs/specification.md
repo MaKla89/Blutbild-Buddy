@@ -192,6 +192,7 @@ Every person has exactly one owner. The owner can share the person with other ac
 - Change the language model and the medical knowledge.
 - Update existing shared explanations, one by one or all at once.
 - See background tasks without file names, values or texts, and see the activity log.
+- Save, download, add, delete and restore backups.
 
 **Rules**
 
@@ -208,7 +209,7 @@ Every person has exactly one owner. The owner can share the person with other ac
 - Passwords have at least 12 characters and are stored as Argon2id hashes. Repeated wrong attempts are slowed down.
 - Users see their signed-in devices and can sign them out.
 
-**Known limit:** whoever runs the server can read the database, and an admin could misuse a password reset to get into an account. The app therefore logs every reset and tells the user at the next sign-in. It cannot prevent it.
+**Known limits:** whoever runs the server can read the database. An admin could misuse a password reset to get into an account, so the app logs every reset and tells the user at the next sign-in. An admin can also download a backup, which holds everyone’s results, so the app logs every download. It cannot prevent either.
 
 ## Data
 
@@ -558,7 +559,7 @@ This table lists what each screen must do.
 | Review | Page beside questions, suggestion, correct as read, don’t import, skip for now |
 | Assistant | Conversations, choice of results, answers with the results behind them |
 | Settings, everyone | Account, people and sharing, about |
-| Settings, admins | Users, language model, medical knowledge, background tasks, activity |
+| Settings, admins | Users, language model, medical knowledge, background tasks, backup, activity |
 
 **Body map**
 
@@ -591,9 +592,14 @@ The app sends nothing to the internet by itself. The only outgoing connection is
 
 **Backup**
 
-- `blutbild-buddy backup` saves one file with the database and the reports, also while the app is running, and checks it. It does not contain the key that protects the access key of the model.
+- Settings, Backup and the command `blutbild-buddy backup` save one file with the database and the reports, also while the app is running, and check it. It does not contain the key that protects the access key of the model.
+- Admins can download a backup, add a file up to 4 GB, delete one and restore one. Downloading and restoring need the own password again. All of it is in the activity log.
+- The list shows every ZIP file in the folder `backups`, also one that was copied there.
+- Saving and restoring go on by themselves when the browser is closed. Only one of them runs at a time.
 - Before an upgrade of the database, a copy of it is saved by itself.
-- Restoring saves the current state first.
+- Restoring saves the current state first. It replaces everything, and an older backup is upgraded. If anything goes wrong, nothing changes.
+- While the app restores, it waits up to 20 seconds for running requests, stops the background worker and answers every new request with “a backup is being restored”. If requests do not end in that time, it does not restore.
+- After a restore every sign-in, open link and background task is gone.
 - The documentation says clearly that a backup in the same data folder does not protect against a broken disk.
 
 **Deleting and exporting**
