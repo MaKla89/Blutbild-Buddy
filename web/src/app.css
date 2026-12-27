@@ -16,7 +16,8 @@
   --bad: #ff5c86;
   --none: #7c8893;
 }
-[data-theme='light'] {
+[data-theme='light'],
+.sheet {
   color-scheme: light;
   --bg: #ffffff;
   --sf: #f2f3f4;
@@ -32,7 +33,7 @@
   --none: #727d86;
 }
 
-@theme {
+@theme inline {
   --font-sans: 'Geist Variable', 'Helvetica Neue', Arial, sans-serif;
   --color-bg: var(--bg);
   --color-surface: var(--sf);
@@ -92,5 +93,37 @@
   * {
     transition: none !important;
     animation: none !important;
+  }
+}
+
+/* On paper there is no dark theme. */
+@page {
+  size: A4;
+  margin: 13mm 14mm 14mm;
+  @bottom-right {
+    content: counter(page) ' / ' counter(pages);
+    font: 10px sans-serif;
+    color: #56616a;
+  }
+}
+@media print {
+  :root,
+  :root[data-theme] {
+    color-scheme: light;
+    --bg: #ffffff;
+    --sf: #f2f3f4;
+    --ln: #d9dde0;
+    --fg: #14181b;
+    --f2: #56616a;
+    --ac: #b23c12;
+    --body: #f0f2f3;
+    --edge: #7d8890;
+    --ok: #12806f;
+    --watch: #a87400;
+    --bad: #c4184c;
+    --none: #727d86;
+  }
+  body {
+    font-size: 12px;
   }
 }

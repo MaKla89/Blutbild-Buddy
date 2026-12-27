@@ -99,6 +99,13 @@ MEANINGS = {
     "Ferritine": "ferritin", "Kaliémie": "potassium", "Glycémie à jeun": "glucose_fasting",
     "Vitamine D (25-OH)": "vitamin_d", "Sérologie de Lyme IgG": "borrelia_igg"}
 
+# What the pretend model says about names that the app does not know.
+NAMES = {
+    "Osteocalcin": {"en": "Osteocalcin", "de": "Osteocalcin", "area": "vitamins",
+                    "low": 14, "high": 42},
+    "Bone-Gla-Protein": {"en": "Osteocalcin", "de": "Osteocalcin", "area": "vitamins",
+                         "low": 14, "high": 42, "same_as": "Osteocalcin"}}
+
 WORDS = {
     "en": {
         "overall": "Two things stand out: vitamin D is clearly below its range, and LDL "
@@ -193,6 +200,16 @@ class DemoModel(FakeModel):
             return json.dumps({"columns": [
                 {"number": int(number), "holds": holds.get(name, "other")} for number, name in
                 re.findall(r"(\d+): (\w+)", question.splitlines()[0])]})
+        if "tests that a program does not know" in messages[0]["content"]:
+            listed, wanted = question.split("ALL TESTS")[1].split("ANSWER FOR")
+            numbers = {name: int(number) for number, name in
+                       re.findall(r"^(\d+): (.*?);", listed, re.MULTILINE)}
+            return json.dumps({"tests": [
+                {"en": "", "de": "", "area": "other", "low": None, "high": None}
+                | NAMES.get(name, {}) | {"number": number, "same_as": numbers.get(
+                    NAMES.get(name, {}).get("same_as"), 0)}
+                for name, number in numbers.items()
+                if str(number) in re.findall(r"\d+", wanted)]})
         if "You answer questions" in messages[0]["content"]:
             def last(name):
                 block = messages[0]["content"].split(f"\n{name}", 1)[1].split(":\n- ", 1)[1]

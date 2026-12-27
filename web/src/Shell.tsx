@@ -67,7 +67,7 @@ export function Shell(props: { children: ReactNode }) {
       >
         {t.nav.skip}
       </a>
-      <header className="flex flex-wrap items-center gap-x-6 gap-y-1 border-b border-line px-[clamp(16px,2.4vw,32px)] py-2">
+      <header className="print:hidden flex flex-wrap items-center gap-x-6 gap-y-1 border-b border-line px-[clamp(16px,2.4vw,32px)] py-2">
         <Link to="/" className="text-lg font-semibold tracking-tight max-lg:hidden">
           Blutbild-Buddy
         </Link>
@@ -113,10 +113,10 @@ export function Shell(props: { children: ReactNode }) {
       <main
         id="content"
         tabIndex={-1}
-        className="mx-auto max-w-[1296px] px-[clamp(16px,2.4vw,32px)] pt-7 pb-8 outline-none max-md:pb-28"
+        className="mx-auto max-w-[1296px] px-[clamp(16px,2.4vw,32px)] pt-7 pb-8 outline-none max-md:pb-28 print:max-w-none print:p-0"
       >
         {me.reset_notice_at && (
-          <Notice className="mb-6 flex flex-wrap items-center gap-x-6">
+          <Notice className="mb-6 flex flex-wrap items-center gap-x-6 print:hidden">
             <p className="flex-[1_1_320px]">{t.notice.reset(dateTime(me.reset_notice_at))}</p>
             <Button look="link" onClick={() => post('/me/notice-seen').then(reload, () => {})}>
               {t.notice.seen}
@@ -129,7 +129,7 @@ export function Shell(props: { children: ReactNode }) {
       {person && (
         <nav
           aria-label={t.nav.main}
-          className="fixed inset-x-0 bottom-0 grid grid-cols-5 border-t border-line bg-bg pb-[env(safe-area-inset-bottom)] md:hidden"
+          className="print:hidden fixed inset-x-0 bottom-0 grid grid-cols-5 border-t border-line bg-bg pb-[env(safe-area-inset-bottom)] md:hidden"
         >
           {SCREENS.map((screen) => (
             <NavLink

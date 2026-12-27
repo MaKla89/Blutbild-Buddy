@@ -135,6 +135,20 @@ def write(db: Session, person: Person, kind: str, item_id: str | None, values: d
     return row
 
 
+def change_result(db: Session, person: Person, knowledge: Knowledge, result_id: str, change: dict,
+                  by: str) -> None:
+    """Change one thing in a saved result. Everything else is read again from the text."""
+    row = get(db, person, "result", result_id)
+    fields = change
+    if "used" not in change:
+        text = {"marker_id": row.marker_id, "name": row.name, "value": row.printed["value"],
+                "unit": row.printed["unit"], "range": row.printed["range"], "date": row.date,
+                "date_source": row.date_source, "note": row.note}
+        fields = result_fields(knowledge, text | change, row.printed.get("name"), strict=False)
+        fields["corrected"] = row.corrected or "value" in change
+    write(db, person, "result", row.id, fields, by)
+
+
 def undo(db: Session, person: Person, change_id: int, by: str) -> None:
     change = db.get(Change, change_id)
     if change is None or change.person_id != person.id:

@@ -67,6 +67,8 @@ Version 2 is built in the same repository, on the long-lived branch `v2`, which 
 | Printed names | A name that a person has assigned to a marker is remembered for that person |
 | No language model | Reports can be uploaded and typed in by hand beside the page |
 | Blood pressure and pulse | Added after the first tests, see “Blood pressure and pulse” |
+| Report for the doctor | Added after the first tests, see “Report for the doctor” |
+| Unknown marker names | Added after the first tests, see “Names the app does not know” |
 | Backups | Contain the report files, but not the key that protects the access key of the model. Copies before an upgrade contain only the database |
 
 ## Architecture and local deployment
@@ -414,6 +416,30 @@ Fixed rules decide every status and every urgency. All numbers in this section a
 
 The medical review should start with markers where small deviations can matter quickly, such as potassium, sodium, calcium, hemoglobin and troponin.
 
+### Names the app does not know
+
+Reports print the same test under different names. A name that no marker has is kept as printed. The data check lists these names, and the page for a single value looks at a name while it is typed in.
+
+| What | Who works it out |
+|---|---|
+| The name belongs to a known marker | Spellings of the knowledge package first, then the language model |
+| Two unknown names mean the same test | Language model. Fixed rules refuse it if units or kinds of result do not fit |
+| The printed range is far from the usual one | Fixed rule: no overlap, or a limit that differs by a factor of 3 or more. For known markers it is compared with checked ranges only, for unknown ones with what the model says, which is marked as not verified |
+
+- The model sees names, units, values and ranges, and never who they belong to.
+- Every answer is a suggestion with one decision per name. Agreeing changes all values of the name in one step that can be undone. What was printed stays saved.
+- A name that was confirmed once is not asked about again in later reports.
+- Administrators can add an unknown name as a marker of their own, with area, unit and range. Such a range is “not checked”: it judges values without a printed range, and never makes them “notable”.
+
+## Report for the doctor
+
+A page to print or save as PDF, made by the browser from what the app already knows. The server and the language model write nothing for it.
+
+- Order: person, own questions, points by urgency with reason, values, range and the values before, blood pressure, open findings, values within range as one line per area, and a table of all newest values on request.
+- Sections and single points can be left out. A point that is left out appears nowhere in the report.
+- The language of the report is chosen apart from the language of the app.
+- The questions are not saved.
+
 ## Blood pressure and pulse
 
 Series with several readings a day are no lab results. They have their own table, their own import and their own page, and only their averages take part in status, risks, texts and the assistant.
@@ -557,7 +583,7 @@ The mock is the reference for layout and wording. This table lists what each scr
 | Results: Blood pressure | Average of 30 days, table from the last 7 days to everything, chart, import with preview, personal target, files and single readings with removal |
 | Results: Trends | Choose a marker, chart with range, explanation, interpretation, both batch updates |
 | Results: Findings | Quotes, area, follow-up, due date, add by hand |
-| Results: Data check | Suggestions with preview, recent changes with undo |
+| Results: Data check | Suggestions with preview, names the app does not know, recent changes with undo |
 | Reports | Upload, progress, waiting reviews, list of all reports, open the original file |
 | Review | Page beside questions, suggestion, correct as read, don’t import, skip for now |
 | Assistant | Conversations, choice of results, answers with the results behind them |

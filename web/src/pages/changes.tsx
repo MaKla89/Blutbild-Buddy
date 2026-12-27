@@ -29,17 +29,36 @@ const printed = (one: Snapshot) =>
     ? [one.printed.value, one.printed.unit].filter(Boolean).join(' ')
     : [one.printed, one.unit].filter(Boolean).join(' ')
 
+const renamed = ({ before, after }: Pick<Change, 'before' | 'after'>) =>
+  before !== null && after !== null && printed(before) === printed(after) &&
+  (before.marker_id !== after.marker_id || before.name !== after.name)
+
+/** All values of a name were assigned at once, so they are one line and can be undone at once. */
+function together(changes: Change[]): Change[][] {
+  const about = (one: Change) =>
+    one.kind === 'result' && renamed(one)
+      ? [one.by, one.at.slice(0, 16), one.before!.marker_id, one.before!.name, one.after!.marker_id, one.after!.name].join('|')
+      : `${one.id}`
+  const groups: Change[][] = []
+  for (const one of changes) {
+    const last = groups.at(-1)
+    if (last && about(last[0]!) === about(one)) last.push(one)
+    else groups.push([one])
+  }
+  return groups
+}
+
 /** What was changed by hand, newest first. Only the newest change of an entry can be undone. */
 export function ChangeList(props: {
   changes: Change[]
   busy: boolean
-  onUndo: (id: number) => void
+  onUndo: (ids: number[]) => void
   named?: boolean
 }) {
   const { t, dateTime, day } = useWords()
   const { knowledge, canEdit } = usePerson()
   const seen = new Set<string>()
-  function sentence({ kind, before, after, item_id }: Change): string {
+  function sentence({ kind, before, after, item_id }: Change, named = props.named): string {
     const words = t.changes
     const one = (after ?? before)!
     const name =
@@ -52,24 +71,26 @@ export function ChangeList(props: {
       : !after ? words.deleted
       : before.used !== after.used ? (after.used ? words.usedAgain : words.leftOut)
       : kind === 'result' && printed(before) !== printed(after) ? words.changed(printed(before), printed(after))
-      : before.marker_id !== after.marker_id ? words.marker(knowledge.marker(before.marker_id ?? null, before.name), knowledge.marker(after.marker_id ?? null, after.name))
+      : renamed({ before, after }) ? words.marker(knowledge.marker(before.marker_id ?? null, before.name), knowledge.marker(after.marker_id ?? null, after.name))
       : words.edited
-    return props.named ? `${name}: ${what}` : what
+    return named ? `${name}: ${what}` : what
   }
   return (
     <ul>
-      {props.changes.map((one) => {
-        const key = `${one.kind} ${one.item_id}`
-        const newest = !seen.has(key)
-        seen.add(key)
+      {(props.named ? together(props.changes) : props.changes.map((one) => [one])).map((group) => {
+        const one = group[0]!
+        const keys = group.map((each) => `${each.kind} ${each.item_id}`)
+        const newest = keys.every((key) => !seen.has(key))
+        keys.forEach((key) => seen.add(key))
+        const text = group.length > 1 ? `${sentence(one, false)}, ${t.changes.many(group.length)}` : sentence(one)
         return (
           <li key={one.id} className="flex min-h-12 items-center justify-between gap-4 border-b border-line py-2">
             <span className="min-w-0 break-words">
-              {sentence(one)}
+              {text}
               <span className="block text-[13px] text-quiet">{t.changes.by(one.by, dateTime(one.at))}</span>
             </span>
             {canEdit && newest && (
-              <Button look="link" disabled={props.busy} aria-label={`${t.changes.undo}: ${sentence(one)}`} onClick={() => props.onUndo(one.id)}>
+              <Button look="link" disabled={props.busy} aria-label={`${t.changes.undo}: ${text}`} onClick={() => props.onUndo(group.map((each) => each.id))}>
                 {t.changes.undo}
               </Button>
             )}

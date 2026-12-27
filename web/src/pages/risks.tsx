@@ -11,7 +11,7 @@ import { FindingCard } from './finding-card'
 
 const URGENCIES: Urgency[] = ['act', 'discuss', 'watch']
 
-function useRiskWords() {
+export function useRiskWords() {
   const { t, list, date } = useWords()
   const { knowledge, everything } = usePerson()
   const areaName = (id: string) => t.areas[id as AreaId] ?? t.areaOther
@@ -75,6 +75,7 @@ export function Risks() {
       <div className={list}>
         <PageTitle>{risks.length ? t.overview.risks(risks.length, act) : t.risks.none}</PageTitle>
         <p className="mt-2 max-w-[72ch] text-quiet">{risks.length ? t.risks.intro : t.risks.noneText}</p>
+        <LinkButton to={to('doctor')}>{t.doctor.make}</LinkButton>
         <WriteTexts kinds={['risk']} label={t.texts.writeRisks} />
         {review > 0 && (
           <Notice className="mt-4 flex flex-wrap items-center justify-between gap-x-6">

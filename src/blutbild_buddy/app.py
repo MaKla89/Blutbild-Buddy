@@ -19,6 +19,7 @@ from blutbild_buddy.api import (
     accounts,
     knowledge,
     model,
+    names,
     people,
     readings,
     reports,
@@ -200,8 +201,8 @@ def create_app(folder: Folder, announce=print, work: bool = True) -> FastAPI:
 
     for router in (session.router, people.router, accounts.router, about.router,
                    knowledge.router, results.router, reports.router, readings.router,
-                   risks.router,
-                   texts.router, model.router):
+                   risks.router, names.router, texts.router,
+                   model.router):
         app.include_router(router)
 
     @app.get("/{path:path}", dependencies=[Public])

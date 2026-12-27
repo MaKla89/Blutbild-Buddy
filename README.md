@@ -12,6 +12,8 @@ A private, self-hosted web app that turns lab and doctor’s reports into an und
 
 - **Reads reports.** Upload a PDF or a photo. It can be in any language. A language model reads it, fixed rules look for reading errors, and nothing counts before you have reviewed it.
 - **Takes in blood pressure and pulse.** Import the CSV or PDF export of an Omron device, an Excel file or another table. Averages from the last days up to several years count for the heart area, the risks and the assistant.
+- **Sorts out names.** The same test has many names. The language model suggests which unknown names belong together, and ranges that look wrong are pointed out. You decide.
+- **Prepares the appointment.** A short report for your doctor with the main points first, in German or English, to print or save as PDF.
 - **Shows where you stand.** A body map and a status for each of 13 health areas, with the reason for it. Missing data is never shown as “fine”.
 - **Finds what needs clearing up.** Values outside their range, trends, combinations of values, and findings that need a follow-up, sorted by urgency.
 - **Explains.** What a marker is and what your results mean, in plain words. An assistant answers questions and names the values behind each answer.

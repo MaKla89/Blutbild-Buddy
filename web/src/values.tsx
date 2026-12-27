@@ -87,7 +87,7 @@ export function useValues() {
   /** The day, or the time that an average is about. */
   const when = (one: Result) =>
     one.average ? t.pressure.span(date(one.average.first), date(one.date)) : date(one.date)
-  return { value, range, status, withUnit, name, when }
+  return { value, range, status, withUnit, name, when, plain: number }
 }
 
 export const rowKey = (one: Result) => one.marker_id ?? `:${one.name.trim().toLowerCase()}`

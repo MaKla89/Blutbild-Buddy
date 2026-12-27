@@ -41,6 +41,12 @@ export function LanguageProvider(props: { language: Language; children: ReactNod
   useEffect(() => {
     document.documentElement.lang = language
   }, [language])
+  return <InLanguage language={language}>{props.children}</InLanguage>
+}
+
+/** A part of a page in another language than the rest. */
+export function InLanguage(props: { language: Language; children: ReactNode }) {
+  const { language } = props
   const words = useMemo<Words>(() => {
     const t = language === 'de' ? de : en
     const locale = language === 'de' ? 'de-DE' : 'en-GB'

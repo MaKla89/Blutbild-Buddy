@@ -183,6 +183,89 @@ demo('correct a value, undo it, and answer the data check', async ({ open }) => 
   await expect(page.getByRole('link', { name: /^TSH above the range/ })).toBeVisible()
 })
 
+demo('names the app does not know: compare, put together, add as a marker', async ({ open }) => {
+  const page = await open()
+  const base = await signIn(page)
+  await page.goto(`${base}/results?add=1`)
+  const add = async (day: string, name: string, value: string, range: string) => {
+    await page.getByLabel('Date of the sample').fill(day)
+    await page.getByLabel('Name of the marker').fill(name)
+    await page.getByLabel('Value', { exact: true }).fill(value)
+    await page.getByLabel('Unit', { exact: true }).fill('ng/ml')
+    await page.getByLabel('Range as printed').fill(range)
+  }
+  const save = async () => {
+    await page.getByRole('button', { name: 'Save', exact: true }).click()
+    await expect(page.getByText('Saved. You can add the next one.')).toBeVisible()
+  }
+  // A known name is offered as the known marker.
+  await add('2026-01-05', 'Ferritin', '80', '')
+  await expect(page.getByText('The app knows this as Ferritin.')).toBeVisible()
+  await add('2026-01-05', 'Osteocalcin', '21', '14 - 42')
+  await save()
+  await add('2026-02-05', 'Osteocalcin', '24', '')
+  await save()
+  await add('2026-03-05', 'Bone-Gla-Protein', '26', '140 - 420')
+  await page.getByRole('button', { name: 'Check name and range with the language model' }).click()
+  await expect(page.getByText('You already have values under the name “Osteocalcin”.')).toBeVisible()
+  await expect(page.getByText(/^The entered range is far from that/)).toBeVisible()
+  await checkPage(page)
+  await save()
+
+  await page.getByRole('link', { name: /^Data check/ }).click()
+  await expect(page.getByRole('heading', { name: '2 markers the app does not know' })).toBeVisible()
+  await page.getByRole('button', { name: 'Compare names and ranges' }).click()
+  await expect(page.getByRole('heading', { name: 'Is “Bone-Gla-Protein” the same as “Osteocalcin”?' })).toBeVisible()
+  await page.getByText('Show these markers').click()
+  await expect(page.getByText(/^The printed range is far from that/)).toBeVisible()
+  await checkPage(page)
+  await page.getByRole('button', { name: 'Yes, put together' }).click()
+  await expect(page.getByRole('heading', { name: '1 marker the app does not know' })).toBeVisible()
+  await expect(page.getByText('Also printed as Bone-Gla-Protein')).toBeVisible()
+
+  await page.getByRole('button', { name: 'Add as own marker: Osteocalcin' }).click()
+  await expect(page.getByLabel('Range from')).toHaveValue('140')
+  await expect(page.getByText('This range is printed in your report.')).toBeVisible()
+  await page.getByLabel('Range from').fill('14')
+  await page.getByLabel('Range to').fill('42')
+  await expect(page.getByLabel('Area')).toHaveValue('vitamins')
+  await checkPage(page)
+  await page.getByRole('button', { name: 'Add the marker' }).click()
+  await expect(page.getByRole('heading', { name: /the app does not know$/ })).toHaveCount(0)
+  // All three values moved at once, and could be moved back at once.
+  await expect(page.getByRole('button', { name: /^Undo: Osteocalcin.*3 values$/ })).toBeVisible()
+  await page.goto(`${base}/results/trends/own_osteocalcin`)
+  await expect(page.getByText('All 3 values as a table')).toBeVisible()
+})
+
+demo('a report for the doctor', async ({ open }) => {
+  const page = await open()
+  await signIn(page)
+  await page.getByRole('link', { name: 'Report for your doctor' }).click()
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Report for your doctor')
+  const sheet = page.getByRole('article', { name: 'Preview of the report' })
+  await expect(sheet).toContainText('Alex Sample')
+  await expect(sheet).toContainText('LDL cholesterol 151 mg/dl')
+  await expect(sheet).toContainText('Last 30 days: 137/85 mmHg')
+  await expect(sheet).toContainText('Vitamin D (25-OH) below the range')
+  // What is left out is nowhere in the report.
+  await page.getByLabel('Vitamin D (25-OH) below the range').uncheck()
+  await page.getByLabel('Table of all newest values').check()
+  await expect(sheet.getByRole('table')).toBeVisible()
+  await expect(sheet).not.toContainText('Vitamin D')
+  await page.getByLabel('Your questions for the appointment').fill('Which target suits me?')
+  await expect(sheet).toContainText('Which target suits me?')
+  await page.getByLabel('Language of the report').selectOption('de')
+  await expect(sheet).toContainText('Zu besprechen')
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Report for your doctor')
+  await expect(page.locator('html')).toHaveAttribute('lang', 'en')
+  // Only the report is printed.
+  await page.emulateMedia({ media: 'print' })
+  await expect(sheet).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Print or save as PDF' })).toBeHidden()
+  await expect(page.getByRole('banner')).toBeHidden()
+})
+
 demo('findings, risks and a personal target', async ({ open }) => {
   const page = await open()
   const base = await signIn(page)
@@ -401,7 +484,7 @@ for (const [name, options] of [
     for (const place of [
       'overview', 'overview?area=lipids', 'overview?area=kidneys', 'risks', risk!, 'results',
       'results?add=1', 'results/trends', 'results/trends/ldl_cholesterol', 'results/pressure',
-      'results/trends/systolic', 'overview?area=heart', 'results/findings',
+      'results/trends/systolic', 'overview?area=heart', 'doctor', 'results/findings',
       'results/findings/new', 'results/check', 'reports', `reports/${review}`, `reports/${done}`,
       `${robin}/reports/${foreign}`,
       'assistant', '/settings/model', '/settings/knowledge', '/settings/knowledge/markers/potassium',

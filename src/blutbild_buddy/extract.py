@@ -421,6 +421,12 @@ def _chosen(known: Known) -> dict[str, str]:
             for one in known.results if one.marker_id}
 
 
+def _kept_unknown(known: Known) -> dict[str, str]:
+    """Names that were saved without a marker before, and what they were called then."""
+    return {name_key(printed): one.name for one in known.results if not one.marker_id
+            and (printed := one.printed.get("name") or "") and not names.is_generic(printed)}
+
+
 def _marker(knowledge: Knowledge, row: Row, text: str,
             chosen: dict[str, str]) -> tuple[str | None, str | None]:
     """(marker, question), also from what the person decided before."""
@@ -445,14 +451,15 @@ def to_ask(knowledge: Knowledge, pages: list[tuple[int, Page, Page | None, str]]
            known: Known) -> tuple[list[Row], list[str], list[str]]:
     """The rows and the results in words that the medical knowledge does not explain, and
     all names of the report. They show what a code means: beside HST, HS is uric acid."""
-    chosen = _chosen(known)
+    chosen, kept = _chosen(known), _kept_unknown(known)
     rows, words, around = [], [], []
     for _number, page, *_rest in pages:
         for row in page.rows:
             if names.is_note(row.name):
                 continue
             answers = [_marker(knowledge, row, cell.text, chosen) for cell in row.values]
-            if any(doubt for _marker_id, doubt in answers):
+            if any(doubt and not (doubt == "marker_unknown" and name_key(row.name) in kept)
+                   for _marker_id, doubt in answers):
                 rows.append(row)
                 around.append(row.name)
             elif answers and answers[0][0]:
@@ -490,7 +497,7 @@ def entries(knowledge: Knowledge, pages: list[tuple[int, Page, Page | None, str]
     american = month_first(pages, known)
     head = _head(pages, known, american)
     report_day = date.fromisoformat(head["date"]) if head["date"] else None
-    chosen = _chosen(known)
+    chosen, kept = _chosen(known), _kept_unknown(known)
     found = []
     page_day = None
     for number, page, second, text in pages:
@@ -514,9 +521,12 @@ def entries(knowledge: Knowledge, pages: list[tuple[int, Page, Page | None, str]
                     questions.append(_question("columns", header=column.header if column else ""))
                 day = day or page_day
                 marker, doubt = _marker(knowledge, row, cell.text, chosen)
-                note = names.is_note(row.name)
+                note, name = names.is_note(row.name), row.name
                 if note:
                     marker = None
+                elif doubt == "marker_unknown" and name_key(row.name) in kept:
+                    # Somebody confirmed this unknown name before. Once is enough.
+                    name = kept[name_key(row.name)]
                 elif doubt and (meaning_of := meant.marker(row)):
                     agree = doubt != "marker_likely" or meaning_of == marker
                     marker = meaning_of
@@ -541,7 +551,7 @@ def entries(knowledge: Knowledge, pages: list[tuple[int, Page, Page | None, str]
                     value_range = ""
                     questions.append(_question("range_odd", same=True))
                 content = {
-                    "marker_id": marker, "name": row.name, "value": value, "unit": row.unit,
+                    "marker_id": marker, "name": name, "value": value, "unit": row.unit,
                     "range": value_range, "note": "",
                     "date": day.isoformat() if day and day != report_day else None}
                 if other is not None:

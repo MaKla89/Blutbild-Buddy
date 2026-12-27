@@ -10,12 +10,13 @@ import { Overview } from './overview'
 const page = <K extends string>(load: () => Promise<Record<K, ComponentType>>, name: K) =>
   lazy(async () => ({ default: (await load())[name] }))
 
-const SCREENS: Record<Screen, ComponentType> = {
+const SCREENS: Record<Screen | 'doctor', ComponentType> = {
   overview: Overview,
   risks: page(() => import('./risks'), 'Risks'),
   results: page(() => import('./results'), 'Results'),
   reports: page(() => import('./reports'), 'Reports'),
   assistant: page(() => import('./assistant'), 'Assistant'),
+  doctor: page(() => import('./doctor'), 'DoctorReport'),
 }
 
 /** All screens of one person. A change of the person starts every screen anew. */
@@ -24,7 +25,7 @@ export function PersonScreens() {
   const { people } = useSignedIn()
   const person = people.find((one) => one.id === personId)
   if (!person) return <NoAccess />
-  if (!isScreen(screen)) return <Navigate replace to={`/p/${person.id}/overview`} />
+  if (!isScreen(screen) && screen !== 'doctor') return <Navigate replace to={`/p/${person.id}/overview`} />
   const Shown = SCREENS[screen]
   return (
     <PersonProvider key={person.id} person={person}>

@@ -8,7 +8,7 @@ from fastapi import APIRouter, Request
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 
-from blutbild_buddy import datacheck, records
+from blutbild_buddy import datacheck, records, unknown
 from blutbild_buddy.access import Db, Editor, Viewer
 from blutbild_buddy.api.results import Day, Note
 from blutbild_buddy.models import Dismissal, RiskMark
@@ -51,7 +51,9 @@ def not_discussed(key: str, access: Editor, db: Db):
 def _suggestions(access, request: Request, db) -> list[datacheck.Suggestion]:
     knowledge = request.app.state.knowledge.knowledge(db)
     found = records.assessment(db, access.person, knowledge, date.today())
-    return datacheck.look(knowledge, found.printed, found.assessment)
+    return datacheck.look(knowledge, found.printed, found.assessment,
+                          records.profile(access.person),
+                          unknown.last_answers(db, access.person)[0])
 
 
 @router.get("/check")
@@ -78,18 +80,10 @@ def accept(body: SuggestionIn, access: Editor, request: Request, db: Db):
     one = _find(body.key, access, request, db)
     if not one.change:
         raise Problem(409, "nothing_to_change")
-    row = records.get(db, access.person, "result", one.results[0])
-    if "used" in one.change:
-        fields = one.change
-    else:
-        text = {"marker_id": row.marker_id, "name": row.name, "value": row.printed["value"],
-                "unit": row.printed["unit"], "range": row.printed["range"], "date": row.date,
-                "date_source": row.date_source, "note": row.note}
-        fields = records.result_fields(
-            request.app.state.knowledge.knowledge(db), text | one.change,
-            row.printed.get("name"), strict=False)
-        fields["corrected"] = row.corrected or "value" in one.change
-    records.write(db, access.person, "result", row.id, fields, access.me.account.name)
+    knowledge = request.app.state.knowledge.knowledge(db)
+    for result_id in one.results if one.every else one.results[:1]:
+        records.change_result(db, access.person, knowledge, result_id, one.change,
+                              access.me.account.name)
     db.commit()
     return {"ok": True}
 

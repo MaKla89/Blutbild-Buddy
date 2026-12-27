@@ -205,6 +205,8 @@ type PersonData = {
   texts: TextSet
   text: (kind: SavedText['kind'], key: string) => SavedText | undefined
   reload: () => Promise<void>
+  /** After a change of the medical knowledge. */
+  reloadKnowledge: () => Promise<void>
   /** Saves something and loads everything again. Until then the pages show that they are old. */
   update: (work: () => Promise<unknown>) => Promise<void>
   /** Loads again if somebody else may have changed something in the meantime. */
@@ -264,13 +266,13 @@ export function PersonProvider(props: { person: Person; children: ReactNode }) {
     () =>
       knowledge && everything.data && reports.data && texts.data
         ? {
-            person, base, knowledge, reload, update, refresh, updating: running > 0, everything: everything.data, reports: reports.data,
+            person, base, knowledge, reload, reloadKnowledge: catalog.reload, update, refresh, updating: running > 0, everything: everything.data, reports: reports.data,
             texts: texts.data, to: (page) => `/p/${person.id}/${page}`, canEdit: person.role !== 'view',
             text: (kind, key) =>
               texts.data?.texts.find((one) => one.kind === kind && one.key === key),
           }
         : null,
-    [person, base, knowledge, reload, update, refresh, running, everything.data, reports.data, texts.data],
+    [person, base, knowledge, reload, catalog.reload, update, refresh, running, everything.data, reports.data, texts.data],
   )
   const error = catalog.error ?? everything.error ?? reports.error ?? texts.error
   if (value)
@@ -293,6 +295,14 @@ export function PersonProvider(props: { person: Person; children: ReactNode }) {
       </div>
     )
   return <p className="text-quiet">{t.common.loading}</p>
+}
+
+/** The names of markers and areas in the language around it. */
+export function NamesInLanguage(props: { children: ReactNode }) {
+  const found = usePerson()
+  const knowledge = useKnowledge(found.knowledge.catalog)!
+  const value = useMemo(() => ({ ...found, knowledge }), [found, knowledge])
+  return <PersonContext value={value}>{props.children}</PersonContext>
 }
 
 export function usePerson(): PersonData {

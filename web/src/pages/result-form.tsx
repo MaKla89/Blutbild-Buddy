@@ -8,6 +8,7 @@ import {
 } from '../ui'
 import { Dot, useValues } from '../values'
 import { type Change, ChangeList } from './changes'
+import { NameHint } from './names'
 import { today } from './risks'
 
 export type ResultText = {
@@ -24,6 +25,7 @@ export function MarkerField(props: {
   value: string | null
   onPick: (id: string | null) => void
   help?: string
+  none?: string
 }) {
   const { t, language } = useWords()
   const { knowledge } = usePerson()
@@ -47,7 +49,7 @@ export function MarkerField(props: {
           value={props.value ?? ''}
           onChange={(event) => props.onPick(event.target.value || null)}
         >
-          <option value="">{t.results.otherMarker}</option>
+          <option value="">{props.none ?? t.results.otherMarker}</option>
           {groups.map(
             (group) =>
               group.items.length > 0 && (
@@ -127,6 +129,7 @@ export function ResultFields(props: {
         value={text.range}
         onChange={(event) => set({ range: event.target.value })}
       />
+      <NameHint text={text} onChange={set} />
     </>
   )
 }
@@ -298,7 +301,7 @@ export function CorrectResult(props: { result: Result; onClose: () => void }) {
       {mine.length > 0 && (
         <section className="mt-3">
           <h3 className="mb-1 font-semibold">{t.results.history}</h3>
-          <ChangeList changes={mine} onUndo={(id) => change(() => post(`${base}/changes/${id}/undo`))} busy={busy} />
+          <ChangeList changes={mine} onUndo={([id]) => change(() => post(`${base}/changes/${id}/undo`))} busy={busy} />
         </section>
       )}
     </>

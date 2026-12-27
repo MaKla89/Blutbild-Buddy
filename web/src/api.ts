@@ -202,7 +202,7 @@ export type Everything = {
 export type TaskState = 'waiting' | 'running' | 'no_model' | 'done' | 'failed' | 'stopped'
 export type Task = {
   id: string
-  kind: 'report' | 'texts' | 'question' | 'test' | 'compare' | 'columns'
+  kind: 'report' | 'texts' | 'question' | 'test' | 'compare' | 'columns' | 'names'
   state: TaskState
   done: number
   total: number | null

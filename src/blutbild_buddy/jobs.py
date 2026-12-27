@@ -15,6 +15,7 @@ from blutbild_buddy import (
     review,
     settings,
     texts,
+    unknown,
 )
 from blutbild_buddy.models import Conversation, Message, Person, Report, Task
 from blutbild_buddy.worker import Failed, Run
@@ -227,5 +228,15 @@ def find_columns(run: Run) -> dict:
     return {"columns": roles}
 
 
-JOBS = {"report": read_report, "columns": find_columns, "texts": write_texts,
-        "question": answer_question, "test": test_model, "compare": compare_models}
+def look_at_names(run: Run) -> dict:
+    """What unknown names mean, and which of them are the same. All of them, or only the last."""
+    with run.database.read() as db:
+        knowledge = run.store.knowledge(db)
+    rows, start = run.payload["rows"], run.payload["start"]
+    return {"all": run.payload["all"],
+            "names": unknown.ask(run.client(), knowledge, rows, start, run.check)}
+
+
+JOBS = {"report": read_report, "columns": find_columns, "names": look_at_names,
+        "texts": write_texts, "question": answer_question, "test": test_model,
+        "compare": compare_models}

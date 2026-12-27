@@ -1,10 +1,11 @@
 """Looks for mistakes in saved results. Suggests changes and never makes them itself."""
 
+import hashlib
 from collections import defaultdict
 from dataclasses import dataclass, field
 
-from blutbild_buddy import extract
-from blutbild_buddy.assess import Assessment, in_unit
+from blutbild_buddy import extract, unknown
+from blutbild_buddy.assess import Assessment, Profile, in_unit
 from blutbild_buddy.knowledge import names
 from blutbild_buddy.knowledge.lookup import Knowledge
 
@@ -12,15 +13,22 @@ from blutbild_buddy.knowledge.lookup import Knowledge
 @dataclass
 class Suggestion:
     key: str
-    kind: str  # duplicate, jump, units, unit_unknown, marker_known, range_missing, profile
+    # duplicate, jump, units, unit_unknown, marker_known, same_name, range_far, range_missing,
+    # profile
+    kind: str
     results: list[str]
     marker: str | None = None
-    # What accepting it changes in the first result. Empty: only a hint.
+    # What accepting it changes in the first result, or in all with `every`. Empty: only a hint.
     change: dict = field(default_factory=dict)
     usual: float | None = None
+    every: bool = False
+    by_model: bool = False
+    range: tuple[float | None, float | None] | None = None
 
 
-def look(knowledge: Knowledge, results: list, assessment: Assessment) -> list[Suggestion]:
+def look(knowledge: Knowledge, results: list, assessment: Assessment, profile: Profile,
+         answers: dict[str, dict] | None = None) -> list[Suggestion]:
+    """`answers` is what the language model said about unknown names."""
     found: list[Suggestion] = []
     used = [one for one in results if one.used]
     by_marker = defaultdict(list)
@@ -34,11 +42,7 @@ def look(knowledge: Knowledge, results: list, assessment: Assessment) -> list[Su
                                         {"marker_id": marker}))
         if one.marker_id in knowledge.markers:
             by_marker[one.marker_id].append(one)
-        else:
-            marker, doubt = extract.find_marker(knowledge, printed, "unknown")
-            if marker and not doubt:
-                found.append(Suggestion(f"marker:{one.id}", "marker_known", [one.id], marker,
-                                        {"marker_id": marker}))
+    found += _names(knowledge, used, answers or {})
     for marker_id, line in by_marker.items():
         found += _duplicates(knowledge, marker_id, line)
         found += _jumps(knowledge, marker_id, line)
@@ -55,7 +59,51 @@ def look(knowledge: Knowledge, results: list, assessment: Assessment) -> list[Su
         if seen.judged.reason == "no_range":
             found.append(Suggestion(f"range:{marker_id}", "range_missing", [seen.result.id],
                                     marker_id))
+        elif (far := _range_far(knowledge, seen, profile)):
+            found.append(far)
     return found
+
+
+def _short(text: str) -> str:
+    """For a key that stays the same as long as the name does."""
+    return hashlib.sha256(text.encode()).hexdigest()[:16]
+
+
+def _names(knowledge: Knowledge, used: list, answers: dict[str, dict]) -> list[Suggestion]:
+    """One question for each unknown name, and not for each of its results."""
+    found, left = [], []
+    for name in unknown.unknown(knowledge, used):
+        ids = [one.id for one in name.results]
+        marker = unknown.known_marker(knowledge, name)
+        by_model = marker is None
+        if by_model:
+            marker = answers.get(name.key, {}).get("marker")
+        if marker in knowledge.markers:
+            found.append(Suggestion(
+                f"name:{_short(name.key)}:{marker}", "marker_known", ids, marker,
+                {"marker_id": marker}, every=True, by_model=by_model))
+        else:
+            left.append(name)
+    named = {one.key: one for one in left}
+    for key, main in unknown.together(knowledge, left, answers).items():
+        found.append(Suggestion(
+            f"same:{_short(key)}:{_short(main)}", "same_name",
+            [one.id for one in named[key].results], None, {"name": named[main].name},
+            every=True, by_model=True))
+    return found
+
+
+def _range_far(knowledge: Knowledge, seen, profile: Profile) -> Suggestion | None:
+    """A printed range that is far from the usual one was often misread."""
+    one, used = seen.result, seen.judged.used
+    if used is None or used.source != "printed" or one.kind != "number" or not (
+            unknown.printed_is_far(knowledge, seen.marker, one.low, one.high, one.unit, profile,
+                                   one.date)):
+        return None
+    usual = unknown.usual_range(knowledge, seen.marker, one.unit, profile, one.date)
+    # The same range again is no new question.
+    key = f"far:{seen.marker.id}:{one.unit}:{one.low}:{one.high}"
+    return Suggestion(key, "range_far", [one.id], seen.marker.id, range=(usual.low, usual.high))
 
 
 def _duplicates(knowledge, marker_id: str, line: list) -> list[Suggestion]:
