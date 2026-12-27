@@ -305,6 +305,33 @@ demo('blood pressure: import, unknown headings, averages, removal', async ({ ope
   await expect(page).toHaveURL(/results\/pressure$/)
 })
 
+demo('antibodies belong to the immune system, and names nobody knows are not overlooked', async ({ open }) => {
+  const page = await open()
+  const base = await signIn(page)
+  await page.evaluate(async (path) => {
+    const date = new Date().toLocaleDateString('sv')
+    for (const [marker_id, name, value, range] of [
+      ['borrelia_igg', '', '4', '<10'], [null, 'Anti-Invented Ig', '0.4', '0.8-1.1'],
+      [null, 'Invented enzyme', '30', '3-10'], ['diamine_oxidase', '', '30', '3-10'],
+    ]) {
+      const done = await fetch(`/api${path}/results`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Blutbild-Buddy': '1' },
+        body: JSON.stringify({ marker_id, name, value, unit: 'U/ml', range, date }),
+      })
+      if (!done.ok) throw new Error(await done.text())
+    }
+  }, base.replace('/p/', '/people/'))
+  await page.goto(`${base}/overview?area=immunity`)
+  await expect(page.getByRole('button', { name: /^Borrelia antibodies IgG Not judged by this app/ })).toBeVisible()
+  await expect(page.getByRole('button', { name: /^Anti-Invented Ig Not judged: for antibodies/ })).toBeVisible()
+  await page.goto(`${base}/overview?area=digestion`)
+  await expect(page.getByRole('button', { name: /^Diamine oxidase .*Above range, but only low values count/ })).toBeVisible()
+  await page.goto(`${base}/overview?area=other`)
+  await expect(page.getByText('The app does not know the names of these results')).toBeVisible()
+  await expect(page.getByText(/leaves them out of the status: Invented enzyme\.$/)).toBeVisible()
+  await checkPage(page)
+})
+
 test('without a language model: enter the values of a report by hand', async ({ server, open }) => {
   const page = await open()
   await setUp(page, server.code)

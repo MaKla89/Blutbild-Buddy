@@ -133,6 +133,7 @@ export const en = {
       unknown: 'Not judged',
     },
     clearly: (status: string) => `Clearly ${status.charAt(0).toLowerCase()}${status.slice(1)}`,
+    harmless: { above: 'Above range, but only low values count', below: 'Below range, but only high values count' },
     reasons: {
       not_readable: 'Not judged: the value could not be read',
       not_judged: 'Not judged by this app',
@@ -141,6 +142,7 @@ export const en = {
       profile: 'Not judged: date of birth or sex is missing',
       unit: 'Not judged: the unit does not fit the range',
       sign: 'Not judged: not exact enough',
+      gray_zone: 'Not judged: for antibodies, such a range is often the borderline zone',
       kind: 'Not judged: value and range do not fit together',
     },
     noRange: 'No range known',
@@ -217,12 +219,15 @@ export const en = {
       very_high_once: () => 'One blood pressure reading was very high lately, later ones were lower.',
       recent: () => 'The blood pressure of the last days is above the limit, the average of 30 days is not.',
     },
-    basis: (fine: number, markers: number, findings: number, date: string) =>
+    basis: (fine: number, markers: number, open: number, findings: number, date: string) =>
       [
         markers && `${fine} of ${markers} markers in range`,
+        open && `${open} not judged`,
         findings && (findings === 1 ? '1 finding' : `${findings} findings`),
         `newest from ${date}`,
       ].filter(Boolean).join(', '),
+    onlyStrange: 'The app does not know the names of these results, so it cannot judge the area.',
+    strange: (names: string) => `Outside the range, but the app does not know these names and leaves them out of the status: ${names}.`,
     allMarkers: (count: number) => `Show all ${count} markers`,
     openTrend: 'Trend and explanation',
     openFindings: 'All findings',

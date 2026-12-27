@@ -90,17 +90,17 @@ function AllValues(props: { asked: Set<string> }) {
       const marker = knowledge.markers.get(key)
       const newest = lines.get(key)?.at(-1)
       return {
-        key, all, newest, area: marker?.area ?? 'other', name: values.name(all[0]!),
+        key, all, newest, area: all[0]!.area, name: values.name(all[0]!),
         words: [values.name(all[0]!), ...(marker?.spellings ?? []), ...all.map((one) => one.name)]
           .join(' ').toLowerCase(),
-        order: place.get(marker?.area ?? 'other') ?? 99,
+        order: place.get(all[0]!.area) ?? 99,
       }
     }).sort((a, b) => a.order - b.order || a.name.localeCompare(b.name, language))
   }, [results, knowledge, lines, language])
 
   const fits: Record<Filter, (row: (typeof rows)[number]) => boolean> = {
     all: () => true,
-    off: (row) => row.newest !== undefined && isOff(row.newest.status),
+    off: (row) => row.newest !== undefined && isOff(row.newest.status) && !row.newest.harmless,
     unknown: (row) => row.newest?.status === 'unknown',
     corrected: (row) => row.all.some((one) => one.corrected || !one.used),
   }

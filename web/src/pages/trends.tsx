@@ -43,7 +43,7 @@ export function Trends(props: { marker?: string }) {
   const groups = [...knowledge.catalog.areas.map((one) => one.id)].map((area) => ({
     area,
     items: [...known, ...others]
-      .filter(([id]) => (knowledge.markers.get(id)?.area ?? 'other') === area)
+      .filter(([, one]) => one.at(-1)!.area === area)
       .map(([id, one]) => ({ id, last: one.at(-1)!, name: values.name(one[0]!) }))
       .filter(({ id, name }) =>
         [name, ...(knowledge.markers.get(id)?.spellings ?? [])].join(' ').toLowerCase().includes(word))

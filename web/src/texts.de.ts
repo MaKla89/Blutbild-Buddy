@@ -136,6 +136,7 @@ export const de: Texts = {
       unknown: 'Nicht bewertet',
     },
     clearly: (status) => `Deutlich ${status.charAt(0).toLowerCase()}${status.slice(1)}`,
+    harmless: { above: 'Über dem Normbereich, es zählen aber nur niedrige Werte', below: 'Unter dem Normbereich, es zählen aber nur hohe Werte' },
     reasons: {
       not_readable: 'Nicht bewertet: Wert nicht lesbar',
       not_judged: 'Wird von der App nicht bewertet',
@@ -144,6 +145,7 @@ export const de: Texts = {
       profile: 'Nicht bewertet: Geburtsdatum oder Geschlecht fehlt',
       unit: 'Nicht bewertet: Die Einheit passt nicht zum Normbereich',
       sign: 'Nicht bewertet: nicht genau genug',
+      gray_zone: 'Nicht bewertet: Bei Antikörpern ist so ein Bereich oft die Grauzone',
       kind: 'Nicht bewertet: Wert und Normbereich passen nicht zusammen',
     },
     noRange: 'Kein Normbereich bekannt',
@@ -220,12 +222,15 @@ export const de: Texts = {
       very_high_once: () => 'Ein Blutdruckwert war zuletzt sehr hoch, spätere waren niedriger.',
       recent: () => 'Der Blutdruck der letzten Tage liegt über der Grenze, der Durchschnitt von 30 Tagen nicht.',
     },
-    basis: (fine, markers, findings, date) =>
+    basis: (fine, markers, open, findings, date) =>
       [
         markers && `${fine} von ${markers} Markern im Normbereich`,
+        open && `${open} nicht bewertet`,
         findings && (findings === 1 ? '1 Befund' : `${findings} Befunde`),
         `neuestes vom ${date}`,
       ].filter(Boolean).join(', '),
+    onlyStrange: 'Die App kennt die Namen dieser Ergebnisse nicht und kann den Bereich deshalb nicht beurteilen.',
+    strange: (names) => `Außerhalb des Normbereichs, aber die App kennt diese Namen nicht und lässt sie beim Status weg: ${names}.`,
     allMarkers: (count) => `Alle ${count} Marker zeigen`,
     openTrend: 'Verlauf und Erklärung',
     openFindings: 'Alle Befunde',

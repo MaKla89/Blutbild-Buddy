@@ -378,6 +378,10 @@ Fixed rules decide every status and every urgency. All numbers in this section a
 | 7 | Fine so far | At least one current value is within range and nothing stands out, but core markers are missing, outdated or not assessed, or the area has no core markers. The app names what is missing. Green with its own sign |
 | 8 | Not enough data | Everything else: no results at all, or none that can be assessed |
 
+- Antibodies against infections and vaccinations belong to “Inflammation and immunity”, like the autoimmune ones that concern no single organ. Antibodies against one organ stay there, such as TPO at the thyroid. They say little without a doctor, so the ones about infections are not judged.
+- Names that the app does not know belong to “Other”, antibodies among them to “Inflammation and immunity”. They do not change a status. If one is outside its printed range, the area says so.
+- For antibodies, laboratories often print the borderline zone. A result inside or below such numbers is “Not judged”.
+- If only high or only low values mean something for a marker, a result outside on the other side is shown without a warning colour.
 - An area with a notable result and an open finding shows “Notable” and also names the finding.
 - An area is never “Unremarkable” while data is missing, only “Fine so far”.
 - There is no score and no overall grade for a person.

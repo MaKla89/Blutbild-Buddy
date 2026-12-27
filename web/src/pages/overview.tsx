@@ -58,7 +58,7 @@ function Filled() {
   const [legend, setLegend] = useState(false)
   const areas = useMemo(() => new Map(everything.areas.map((one) => [one.id, one])), [everything])
   // "Other" is only worth a line if something is in it.
-  const listed = everything.areas.filter((one) => one.id !== 'other' || one.newest)
+  const listed = everything.areas.filter((one) => one.id !== 'other' || one.newest || everything.results.some((result) => result.used && result.area === 'other'))
   const sorted = GROUPS.map(([name, states]) => ({
     name,
     items: states.flatMap((state) => listed.filter((one) => one.status === state)),
@@ -205,6 +205,10 @@ function Filled() {
   )
 }
 
+/** What stands out first, what is not judged last. */
+const weight = (one: Result) =>
+  one.status === 'unknown' ? 2 : isOff(one.status) && !one.harmless ? 0 : 1
+
 function AreaDetail(props: { area: Area }) {
   const { t, date, list } = useWords()
   const { everything, knowledge, text, to, canEdit } = usePerson()
@@ -215,12 +219,12 @@ function AreaDetail(props: { area: Area }) {
   const lines = useMemo(() => {
     const order = area.reason === 'core_missing' ? [] : area.markers
     return [...series(everything.results)]
-      .filter(([id]) => (knowledge.markers.get(id)?.area ?? 'other') === area.id)
+      .filter(([, one]) => one.at(-1)!.area === area.id)
       .sort(([a, one], [b, other]) => {
         const place = (id: string) => (order.includes(id) ? order.indexOf(id) : 99)
         return (
           place(a) - place(b) ||
-          Number(isOff(other.at(-1)!.status)) - Number(isOff(one.at(-1)!.status)) ||
+          weight(one.at(-1)!) - weight(other.at(-1)!) ||
           values.name(one[0]!).localeCompare(values.name(other[0]!))
         )
       })
@@ -231,7 +235,11 @@ function AreaDetail(props: { area: Area }) {
   const now = line.at(-1)
   const findings = everything.findings.filter((one) => one.area === area.id)
   const shown = all ? lines : lines.slice(0, 8)
-  const fine = lines.filter(([, one]) => ['within', 'expected'].includes(one.at(-1)!.status)).length
+  const newest = lines.map(([, one]) => one.at(-1)!)
+  const fine = newest.filter((one) => ['within', 'expected'].includes(one.status)).length
+  const judged = newest.filter((one) => one.status !== 'unknown').length
+  // The app has no rules for names that it does not know. But nobody should overlook them.
+  const strange = newest.filter((one) => !one.marker_id && isOff(one.status))
   return (
     <>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
@@ -243,11 +251,16 @@ function AreaDetail(props: { area: Area }) {
       </div>
       <p className="mt-1.5 max-w-[60ch]">
         {area.status === 'partial' && `${t.overview.soFar} `}
-        {t.overview.reasons[area.reason](list(area.markers.map((id) => knowledge.marker(id))))}
+        {area.reason === 'nothing' && lines.length > 0
+          ? t.overview.onlyStrange
+          : t.overview.reasons[area.reason](list(area.markers.map((id) => knowledge.marker(id))))}
       </p>
+      {strange.length > 0 && (
+        <p className="mt-1.5 max-w-[60ch]">{t.overview.strange(list(strange.map(values.name)))}</p>
+      )}
       {area.newest && (
         <p className="mt-0.5 text-[13px] text-quiet">
-          {t.overview.basis(fine, lines.length, findings.length, date(area.newest))}
+          {t.overview.basis(fine, judged, lines.length - judged, findings.length, date(area.newest))}
         </p>
       )}
 

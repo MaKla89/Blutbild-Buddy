@@ -167,6 +167,8 @@ class Facts:
             status += ", beyond the limit for acting soon"
         elif judged.notable:
             status += ", clearly"
+        elif judged.harmless:
+            status += ", which is not a problem on this side for this marker"
         day = self.day(one.date)
         if isinstance(one, pressure.Average):
             day = f"average from {self.day(one.first)} to {day}"

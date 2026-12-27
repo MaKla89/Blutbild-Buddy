@@ -100,7 +100,7 @@ export type Catalog = {
 
 export type Status = 'within' | 'above' | 'below' | 'expected' | 'unexpected' | 'unknown'
 export type Unknown =
-  | 'not_readable' | 'not_judged' | 'undetermined' | 'no_range' | 'profile' | 'unit' | 'sign' | 'kind'
+  | 'not_readable' | 'not_judged' | 'undetermined' | 'no_range' | 'profile' | 'unit' | 'sign' | 'kind' | 'gray_zone'
 export type Range = {
   source: 'personal' | 'printed' | 'local' | 'default'
   low: number | null
@@ -130,6 +130,9 @@ export type Result = {
   reason: Unknown | ''
   notable: boolean
   act_soon: boolean
+  // Outside the range on the side that means nothing for this marker.
+  harmless: boolean
+  area: string
   range: Range | null
   /** An average of blood pressure readings, not a printed value. */
   average: { first: string; days: number; readings: number } | null

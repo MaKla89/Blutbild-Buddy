@@ -30,10 +30,10 @@ export const URGENCY_STATE: Record<Urgency, AreaState> = {
   act: 'notable', discuss: 'finding', watch: 'watch',
 }
 
-type Judged = Pick<Result, 'status' | 'notable'>
+type Judged = Pick<Result, 'status' | 'notable' | 'harmless'>
 export const isOff = (status: Status) => ['above', 'below', 'unexpected'].includes(status)
 export const statusColor = (one: Judged) =>
-  one.status === 'unknown' ? 'var(--none)'
+  one.status === 'unknown' || one.harmless ? 'var(--none)'
   : !isOff(one.status) ? 'var(--ok)'
   : one.notable ? 'var(--bad)' : 'var(--watch)'
 /** The sign in front of a value. */
@@ -79,6 +79,7 @@ export function useValues() {
   const status = (one: Result) => {
     if (one.status === 'unknown' && one.reason) return t.values.reasons[one.reason]
     const words = t.values.status[one.status]
+    if (one.harmless) return t.values.harmless[one.status as 'above' | 'below']
     return one.notable && isOff(one.status) ? t.values.clearly(words) : words
   }
   const withUnit = (one: Result) => [value(one), one.unit].filter(Boolean).join(' ')

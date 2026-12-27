@@ -10,7 +10,7 @@ from sqlalchemy import select
 
 from blutbild_buddy import pressure, records
 from blutbild_buddy.access import Db, Editor, Viewer
-from blutbild_buddy.assess import Judged
+from blutbild_buddy.assess import Judged, area_of
 from blutbild_buddy.models import Change, Report, Result, RiskMark
 from blutbild_buddy.problems import Problem
 
@@ -36,16 +36,17 @@ def judged_out(one: Judged) -> dict:
     used = one.used
     return {
         "status": one.status, "reason": one.reason, "notable": one.notable,
-        "act_soon": one.act_soon,
+        "act_soon": one.act_soon, "harmless": one.harmless,
         "range": {"source": used.source, "low": used.low, "high": used.high, "unit": used.unit,
                   "words": used.words, "titer": used.titer, "checked": used.checked}
         if used else None,
     }
 
 
-def result_out(one: Result, judged: Judged) -> dict:
+def result_out(knowledge, one: Result, judged: Judged) -> dict:
     return {
-        "id": one.id, "marker_id": one.marker_id, "name": one.name, "date": one.date,
+        "id": one.id, "marker_id": one.marker_id, "name": one.name,
+        "area": area_of(knowledge, one), "date": one.date,
         "date_source": one.date_source, "kind": one.kind, "sign": one.sign, "value": one.value,
         "word": one.word, "titer": one.titer, "unit": one.unit, "text": one.printed["value"],
         "used": one.used, "corrected": one.corrected, "report_id": one.report_id,
@@ -75,7 +76,7 @@ def list_results(access: Viewer, request: Request, db: Db):
     marks = {one.key: {"date": one.date, "note": one.note, "by": one.by} for one in db.scalars(
         select(RiskMark).where(RiskMark.person_id == access.person.id))}
     return {
-        "results": [result_out(one, found.seen[one.id]) | series.get(one.id, {})
+        "results": [result_out(knowledge, one, found.seen[one.id]) | series.get(one.id, {})
                     for one in results],
         "readings": len(everything.readings),
         "findings": [finding_out(one) for one in everything.findings],
@@ -138,7 +139,7 @@ def get_result(result_id: str, access: Viewer, request: Request, db: Db):
     changes = db.scalars(select(Change).where(
         Change.person_id == access.person.id, Change.kind == "result", Change.item_id == one.id,
         Change.undone.is_(False)).order_by(Change.id.desc()))
-    return result_out(one, judged) | {
+    return result_out(knowledge, one, judged) | {
         "printed": one.printed, "note": one.note, "page": one.page,
         "first": next((change.before["printed"] for change in reversed(list(changes))
                        if change.before), None),

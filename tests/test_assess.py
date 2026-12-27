@@ -6,7 +6,7 @@ from types import SimpleNamespace
 import pytest
 
 from blutbild_buddy import records
-from blutbild_buddy.assess import Profile, assess, judge, months_before
+from blutbild_buddy.assess import Profile, area_of, assess, judge, months_before
 from blutbild_buddy.knowledge import store
 from blutbild_buddy.knowledge.lookup import Knowledge
 from blutbild_buddy.knowledge.model import Review
@@ -76,6 +76,39 @@ def risks(*args, **more):
 ])
 def test_status_of_a_result(args, expected):
     assert status(*args) == expected
+
+
+def test_the_gray_zone_of_an_antibody_is_no_range():
+    """0.8 to 1.1 is borderline: 0.4 is negative and not "clearly below the range"."""
+    for marker, name in (("ccp_antibodies", ""), (None, "Anti-Invented Ig")):
+        def one(value, range_, marker=marker, name=name):
+            return status(marker, value, "U/ml", range_, name=name)
+        assert one("0,4", "0,8-1,1") == one("1,0", "0,8-1,1") == "unknown (gray_zone)"
+        assert one("3", "0,8-1,1") == "above"
+        assert one("0,4", "<0,8") == one("0,4", "0-0,8") == "within"
+    # The amount of a whole class or subclass has a real lower limit.
+    assert status("igg", "5", "g/l", "7-16") == "below"
+    assert status("igg_subclass_1", "3", "g/l", "4-10") == "below"
+    assert status(None, "3", "g/l", "4-10", name="Invented protein") == "below"
+
+
+def test_the_side_that_means_nothing_is_no_alarm():
+    one = judge(KNOWLEDGE, result("diamine_oxidase", "30", "U/ml", "3-10"), WOMAN)
+    assert (one.status, one.notable, one.harmless) == ("above", False, True)
+    one = judge(KNOWLEDGE, result("diamine_oxidase", "1", "U/ml", "3-10"), WOMAN)
+    assert (one.status, one.notable, one.harmless) == ("below", True, False)
+
+
+@pytest.mark.parametrize(("marker", "name", "expected"), [
+    ("borrelia_igg", "", "immunity"), ("hbs_antibodies", "", "immunity"),
+    ("ana", "", "immunity"), ("tpo_antibodies", "", "thyroid"),
+    ("helicobacter_igg", "", "digestion"), ("psa", "", "other"),
+    (None, "Yersinien IgA", "immunity"), (None, "Anti-Invented Ig", "immunity"),
+    (None, "Parietalzell-Antikörper", "immunity"),
+    (None, "Anti-Xa", "other"), (None, "Antithrombin", "other"), (None, "Invented", "other"),
+])
+def test_area_of_a_result(marker, name, expected):
+    assert area_of(KNOWLEDGE, SimpleNamespace(marker_id=marker, name=name)) == expected
 
 
 def test_which_range_counts():
@@ -189,6 +222,17 @@ def test_area_outdated():
         "partial", "core_missing")
     assert area("liver", [result("ggt", "200", "U/l", days=400)]) == ("outdated", "outdated")
     assert area("heart", [result("ck", "100", "U/l", days=400)]) == ("outdated", "outdated")
+
+
+def test_a_result_that_is_not_judged_does_not_change_an_area():
+    borrelia = result("borrelia_igg", "4", "U/ml", "<10")
+    assert area("immunity", [borrelia]) == ("no_data", "core_missing")
+    assert area("immunity", [borrelia, result("crp", "1", "mg/l", "<5", days=900)]) == (
+        "outdated", "outdated")
+    assert area("immunity", [borrelia, result("crp", "1", "mg/l", "<5")]) == ("fine", "fine")
+    # Above the range, but only low values mean something here.
+    assert area("digestion", [result("diamine_oxidase", "30", "U/ml", "3-10")]) == (
+        "partial", "no_core")
 
 
 def test_area_nothing_open():

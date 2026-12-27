@@ -10,6 +10,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 
+from blutbild_buddy.knowledge import names
 from blutbild_buddy.knowledge.lookup import Knowledge, age_on
 from blutbild_buddy.knowledge.model import Limit, Marker
 
@@ -48,6 +49,8 @@ class Judged:
     act_soon: bool = False
     # Whether there is a checked limit at all on the side where the result is.
     urgency_known: bool = False
+    # Outside the range on the side that means nothing for this marker.
+    harmless: bool = False
 
     @property
     def fine(self) -> bool:
@@ -157,6 +160,22 @@ def _beyond(result, limit: float, side: str) -> bool:
         result.value < limit or (result.sign == "<" and result.value == limit))
 
 
+def area_of(knowledge: Knowledge, result) -> str:
+    """An antibody belongs to the immune system, even if nobody knows against what it is."""
+    marker = knowledge.markers.get(result.marker_id) if result.marker_id else None
+    if marker is not None:
+        return marker.area
+    return "immunity" if "immunity" in knowledge.areas and names.is_antibody(
+        result.name or "") else "other"
+
+
+def _gray_zone(marker: Marker | None, result, used: Used) -> bool:
+    """For antibodies, laboratories often print from where to where a result is borderline.
+    Then a value below these numbers is a negative result, and not too low."""
+    return (used.source == "printed" and (used.low or 0) > 0
+            and names.is_antibody(marker.name.en if marker else result.name or ""))
+
+
 def judge(knowledge: Knowledge, result, profile: Profile, personal=None) -> Judged:
     marker = knowledge.markers.get(result.marker_id) if result.marker_id else None
     if result.kind == "none":
@@ -172,6 +191,8 @@ def judge(knowledge: Knowledge, result, profile: Profile, personal=None) -> Judg
     status = _side(result, used) if used else "unknown"
     if used and status == "unknown":
         reason = "sign"
+    elif used and status in ("below", "within") and _gray_zone(marker, result, used):
+        return Judged("unknown", "gray_zone", used)
     age = profile.age(result.date)
     act_soon = notable = known = False
     # The limits come from sources about adults.
@@ -200,7 +221,10 @@ def judge(knowledge: Knowledge, result, profile: Profile, personal=None) -> Judg
             for limit in [_limits(knowledge, marker, result, "act_soon", "above")]) else "below"
     if status == "unknown":
         return Judged("unknown", reason or "no_range", used)
-    return Judged(status, "", used, notable or act_soon, act_soon, known)
+    harmless = marker is not None and not act_soon and marker.material != "body" and (
+        (status, marker.direction) in (("below", "high"), ("above", "low")))
+    return Judged(status, "", used, (notable or act_soon) and not harmless, act_soon, known,
+                  harmless)
 
 
 def _side(result, used: Used) -> str:
@@ -547,8 +571,10 @@ def _area(area, series, current, outdated, findings, risks) -> AreaStatus:
         if own:
             return is_("nothing_open", "nothing_open", [], own)
         return is_("no_data", "nothing")
-    if not now:
-        return is_("outdated", "outdated", list(mine))
+    # A new result that is never judged does not make the old ones current.
+    old = [name for name, line in mine.items() if name in outdated and line[-1].marker.judged]
+    if not now or old and not any(seen.marker.judged for seen in now.values()):
+        return is_("outdated", "outdated", old or list(mine))
     missing = [name for name in area.core if name not in now]
     unclear = [name for name in area.core or now if name in now and not now[name].judged.fine
                and not now[name].judged.off]
@@ -558,7 +584,8 @@ def _area(area, series, current, outdated, findings, risks) -> AreaStatus:
     bad = [name for name in mine if name in outdated and matters(outdated[name])]
     if bad:
         return is_("outdated", "was_outside", bad)
-    status = "partial" if any(seen.judged.fine for seen in now.values()) else "no_data"
+    status = "partial" if any(
+        seen.judged.fine or seen.judged.harmless for seen in now.values()) else "no_data"
     if missing:
         return is_(status, "core_missing", missing)
     if unclear and (area.core or status == "no_data"):

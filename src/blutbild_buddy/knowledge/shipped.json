@@ -1,6 +1,6 @@
 {
  "format": 1,
- "version": "2026.12.4",
+ "version": "2026.12.5",
  "date": "2026-12-27",
  "notes": {
   "de": "Bereiche, Grenzen und Umrechnungen mit veröffentlichten Quellen verglichen, aber nicht ärztlich geprüft.",
@@ -2452,6 +2452,7 @@
    "unit": "IU/ml",
    "units": ["IU/ml", "IU/l", "U/ml", "U/l"],
    "ranges": [{"high": 34.0, "unit": "IU/ml", "age_from": 18.0}],
+   "direction": "high",
    "area": "thyroid",
    "related": ["tsh", "free_t4", "free_t3"]
   },
@@ -2462,6 +2463,7 @@
    "unit": "IU/l",
    "units": ["IU/l"],
    "ranges": [{"high": 1.5, "unit": "IU/l", "age_from": 18.0}],
+   "direction": "high",
    "area": "thyroid",
    "related": ["tsh", "free_t4", "free_t3"]
   },
@@ -2723,6 +2725,7 @@
    "unit": "IU/ml",
    "units": ["IU/ml", "U/ml"],
    "ranges": [{"high": 40.0, "unit": "IU/ml", "age_from": 18.0}],
+   "direction": "high",
    "area": "thyroid"
   },
   {
@@ -4952,6 +4955,39 @@
    "area": "immunity"
   },
   {
+   "id": "c1_inhibitor",
+   "name": {"de": "C1-Inhibitor", "en": "C1 inhibitor"},
+   "spellings": ["Cl-Inhibitor", "C1-Esterase-Inhibitor", "C1-INH", "C1-Inaktivator", "C1-Inhibitor-Protein", "C1-Inhibitor (Antigen)"],
+   "unit": "g/l",
+   "units": ["g/l", "%"],
+   "direction": "low",
+   "area": "immunity"
+  },
+  {
+   "id": "c1_inhibitor_function",
+   "name": {"de": "C1-Inhibitor, Aktivität", "en": "C1 inhibitor, activity"},
+   "spellings": [
+    "C1-Inhibitor-Aktivität", "C1-Inhibitor (funktionell)", "C1-Inhibitor-Funktion", "C1-INH-Aktivität", "C1-INH-Funktion",
+    "C1-Esterase-Inhibitor-Aktivität", "Cl-Inhibitor-Aktivität"
+   ],
+   "unit": "%",
+   "units": ["%", "U/ml"],
+   "direction": "low",
+   "area": "immunity"
+  },
+  {
+   "id": "ace",
+   "name": {"de": "ACE (Angiotensin-Konversionsenzym)", "en": "ACE (angiotensin-converting enzyme)"},
+   "spellings": [
+    "ACE", "Angiotensin-Converting-Enzym", "Angiotensin Converting Enzyme", "Angiotensin-Konversionsenzym",
+    "Angiotensin-Conversions-Enzym", "SACE"
+   ],
+   "unit": "U/l",
+   "units": ["U/l", "IU/l"],
+   "direction": "high",
+   "area": "immunity"
+  },
+  {
    "id": "ccp_antibodies",
    "name": {"de": "CCP-Antikörper", "en": "Anti-CCP antibodies"},
    "spellings": ["Anti-CCP", "CCP-AK", "ACPA", "Citrullin-Antikörper", "CCP-Ak (IgG)", "Anti-CCP IgG", "Cyclisches citrulliniertes Peptid Ak"],
@@ -4965,6 +5001,7 @@
      "review": {"state": "checked", "source": "gesundheit.gv.at, Laborwerte (26.12.2026)", "reviewer": "source-check", "date": "2026-12-26"}
     }
    ],
+   "direction": "high",
    "area": "immunity"
   },
   {
@@ -4981,6 +5018,7 @@
      "review": {"state": "checked", "source": "gesundheit.gv.at, Laborwerte (26.12.2026)", "reviewer": "source-check", "date": "2026-12-26"}
     }
    ],
+   "direction": "high",
    "area": "digestion"
   },
   {
@@ -6232,6 +6270,7 @@
    "results": ["number", "words"],
    "unit": "U/ml",
    "units": ["U/ml", "IU/ml", "IU/l", "U/l", "AU/ml", "RE/ml", "VE/ml", "Ratio"],
+   "direction": "high",
    "area": "digestion"
   },
   {
@@ -6247,6 +6286,7 @@
    "results": ["number", "words"],
    "unit": "U/ml",
    "units": ["U/ml", "IU/ml", "IU/l", "U/l", "AU/ml", "RE/ml", "VE/ml", "Ratio"],
+   "direction": "high",
    "area": "digestion"
   },
   {
@@ -6262,6 +6302,7 @@
    "results": ["number", "words"],
    "unit": "U/ml",
    "units": ["U/ml", "IU/ml", "IU/l", "U/l", "AU/ml", "RE/ml", "VE/ml", "Ratio"],
+   "direction": "high",
    "area": "digestion"
   },
   {
@@ -6274,6 +6315,7 @@
    "results": ["number", "words"],
    "unit": "GPL-U/ml",
    "units": ["GPL-U/ml", "U/ml", "IU/ml", "IU/l", "U/l", "AU/ml", "RE/ml", "VE/ml", "Ratio"],
+   "direction": "high",
    "area": "clotting"
   },
   {
@@ -6286,6 +6328,7 @@
    "results": ["number", "words"],
    "unit": "MPL-U/ml",
    "units": ["MPL-U/ml", "U/ml", "IU/ml", "IU/l", "U/l", "AU/ml", "RE/ml", "VE/ml", "Ratio"],
+   "direction": "high",
    "area": "clotting"
   },
   {
@@ -6303,6 +6346,7 @@
    "results": ["number", "words"],
    "unit": "U/ml",
    "units": ["U/ml", "IU/ml", "IU/l", "U/l", "AU/ml", "RE/ml", "VE/ml", "Ratio"],
+   "direction": "high",
    "area": "clotting"
   },
   {
@@ -6320,6 +6364,7 @@
    "results": ["number", "words"],
    "unit": "U/ml",
    "units": ["U/ml", "IU/ml", "IU/l", "U/l", "AU/ml", "RE/ml", "VE/ml", "Ratio"],
+   "direction": "high",
    "area": "clotting"
   },
   {
@@ -6332,6 +6377,7 @@
    "results": ["number", "words", "titer"],
    "unit": "U/ml",
    "units": ["U/ml", "IU/ml", "IU/l", "U/l", "AU/ml", "RE/ml", "VE/ml", "Ratio"],
+   "direction": "high",
    "area": "immunity"
   },
   {
@@ -6464,7 +6510,7 @@
    "name": {"de": "HBs-Antigen", "en": "Hepatitis B surface antigen"},
    "spellings": ["HBsAg", "Hepatitis B s-Antigen"],
    "results": ["words", "number"],
-   "area": "other",
+   "area": "immunity",
    "judged": false
   },
   {
@@ -6473,7 +6519,7 @@
    "spellings": ["HBs-Antikörper", "Hepatitis-B-Impftiter", "HBs-AK", "Anti-HBs quantitativ", "HBs-Ak-Titer"],
    "unit": "IU/l",
    "units": ["IU/l"],
-   "area": "other",
+   "area": "immunity",
    "judged": false
   },
   {
@@ -6481,7 +6527,7 @@
    "name": {"de": "Hepatitis-C-Antikörper", "en": "Hepatitis C antibodies"},
    "spellings": ["Anti-HCV", "HCV-AK", "HCV-Antikörper"],
    "results": ["words", "number"],
-   "area": "other",
+   "area": "immunity",
    "judged": false
   },
   {
@@ -6489,7 +6535,7 @@
    "name": {"de": "HIV-Suchtest", "en": "HIV screening test"},
    "spellings": ["HIV", "HIV 1/2", "HIV-Ak/Ag", "HIV Combo", "HIV-1/2-Antikörper"],
    "results": ["words", "number"],
-   "area": "other",
+   "area": "immunity",
    "judged": false
   },
   {
@@ -6515,7 +6561,7 @@
    "results": ["number", "words", "titer"],
    "unit": "U/ml",
    "units": ["U/ml", "IU/ml", "IU/l", "U/l", "AU/ml", "RE/ml", "VE/ml", "Ratio"],
-   "area": "other",
+   "area": "immunity",
    "judged": false
   },
   {
@@ -6531,7 +6577,7 @@
    "results": ["number", "words", "titer"],
    "unit": "U/ml",
    "units": ["U/ml", "IU/ml", "IU/l", "U/l", "AU/ml", "RE/ml", "VE/ml", "Ratio"],
-   "area": "other",
+   "area": "immunity",
    "judged": false
   },
   {
@@ -6546,7 +6592,7 @@
    "results": ["number", "words", "titer"],
    "unit": "U/ml",
    "units": ["U/ml", "IU/ml", "IU/l", "U/l", "AU/ml", "RE/ml", "VE/ml", "Ratio"],
-   "area": "other",
+   "area": "immunity",
    "judged": false
   },
   {
@@ -6561,7 +6607,7 @@
    "results": ["number", "words", "titer"],
    "unit": "U/ml",
    "units": ["U/ml", "IU/ml", "IU/l", "U/l", "AU/ml", "RE/ml", "VE/ml", "Ratio"],
-   "area": "other",
+   "area": "immunity",
    "judged": false
   },
   {
@@ -6575,7 +6621,7 @@
    "results": ["number", "words", "titer"],
    "unit": "U/ml",
    "units": ["U/ml", "IU/ml", "IU/l", "U/l", "AU/ml", "RE/ml", "VE/ml", "Ratio"],
-   "area": "other",
+   "area": "immunity",
    "judged": false
   },
   {
@@ -6590,7 +6636,7 @@
    "results": ["number", "words", "titer"],
    "unit": "U/ml",
    "units": ["U/ml", "IU/ml", "IU/l", "U/l", "AU/ml", "RE/ml", "VE/ml", "Ratio"],
-   "area": "other",
+   "area": "immunity",
    "judged": false
   },
   {
@@ -6605,7 +6651,7 @@
    "results": ["number", "words", "titer"],
    "unit": "U/ml",
    "units": ["U/ml", "IU/ml", "IU/l", "U/l", "AU/ml", "RE/ml", "VE/ml", "Ratio"],
-   "area": "other",
+   "area": "immunity",
    "judged": false
   },
   {
@@ -6618,7 +6664,7 @@
    "results": ["number", "words", "titer"],
    "unit": "U/ml",
    "units": ["U/ml", "IU/ml", "IU/l", "U/l", "AU/ml", "RE/ml", "VE/ml", "Ratio"],
-   "area": "other",
+   "area": "immunity",
    "judged": false
   },
   {
@@ -6631,7 +6677,7 @@
    "results": ["number", "words", "titer"],
    "unit": "U/ml",
    "units": ["U/ml", "IU/ml", "IU/l", "U/l", "AU/ml", "RE/ml", "VE/ml", "Ratio"],
-   "area": "other",
+   "area": "immunity",
    "judged": false
   },
   {
@@ -6644,7 +6690,7 @@
    "results": ["number", "words", "titer"],
    "unit": "U/ml",
    "units": ["U/ml", "IU/ml", "IU/l", "U/l", "AU/ml", "RE/ml", "VE/ml", "Ratio"],
-   "area": "other",
+   "area": "immunity",
    "judged": false
   },
   {
@@ -6657,7 +6703,7 @@
    "results": ["number", "words", "titer"],
    "unit": "U/ml",
    "units": ["U/ml", "IU/ml", "IU/l", "U/l", "AU/ml", "RE/ml", "VE/ml", "Ratio"],
-   "area": "other",
+   "area": "immunity",
    "judged": false
   },
   {
@@ -6670,7 +6716,7 @@
    "results": ["number", "words", "titer"],
    "unit": "U/ml",
    "units": ["U/ml", "IU/ml", "IU/l", "U/l", "AU/ml", "RE/ml", "VE/ml", "Ratio"],
-   "area": "other",
+   "area": "immunity",
    "judged": false
   },
   {
@@ -6680,7 +6726,7 @@
    "results": ["number", "words", "titer"],
    "unit": "U/ml",
    "units": ["U/ml", "IU/ml", "IU/l", "U/l", "AU/ml", "RE/ml", "VE/ml", "Ratio"],
-   "area": "other",
+   "area": "immunity",
    "judged": false
   },
   {
@@ -6696,7 +6742,7 @@
    "results": ["number", "words", "titer"],
    "unit": "U/ml",
    "units": ["U/ml", "IU/ml", "IU/l", "U/l", "AU/ml", "RE/ml", "VE/ml", "Ratio"],
-   "area": "other",
+   "area": "immunity",
    "judged": false
   },
   {
@@ -6709,7 +6755,7 @@
    "results": ["number", "words", "titer"],
    "unit": "U/ml",
    "units": ["U/ml", "IU/ml", "IU/l", "U/l", "AU/ml", "RE/ml", "VE/ml", "Ratio"],
-   "area": "other",
+   "area": "immunity",
    "judged": false
   },
   {
@@ -6722,7 +6768,7 @@
    "results": ["number", "words", "titer"],
    "unit": "U/ml",
    "units": ["U/ml", "IU/ml", "IU/l", "U/l", "AU/ml", "RE/ml", "VE/ml", "Ratio"],
-   "area": "other",
+   "area": "immunity",
    "judged": false
   },
   {
@@ -6736,7 +6782,7 @@
    "results": ["number", "words", "titer"],
    "unit": "U/ml",
    "units": ["U/ml", "IU/ml", "IU/l", "U/l", "AU/ml", "RE/ml", "VE/ml", "Ratio"],
-   "area": "other",
+   "area": "immunity",
    "judged": false
   },
   {
@@ -6751,7 +6797,37 @@
    "results": ["number", "words", "titer"],
    "unit": "BAU/ml",
    "units": ["BAU/ml", "U/ml", "IU/ml", "IU/l", "U/l", "AU/ml", "RE/ml", "VE/ml", "Ratio"],
-   "area": "other",
+   "area": "immunity",
+   "judged": false
+  },
+  {
+   "id": "candida_igg",
+   "name": {"de": "Candida-Antikörper IgG", "en": "Candida antibodies IgG"},
+   "spellings": ["Candida IgG", "Anti-Candida IgG", "Candida albicans IgG", "Candida albicans-Antikörper IgG", "Anti-Candida albicans IgG"],
+   "results": ["number", "words", "titer"],
+   "unit": "U/ml",
+   "units": ["U/ml", "IU/ml", "IU/l", "U/l", "AU/ml", "RE/ml", "VE/ml", "Ratio"],
+   "area": "immunity",
+   "judged": false
+  },
+  {
+   "id": "candida_iga",
+   "name": {"de": "Candida-Antikörper IgA", "en": "Candida antibodies IgA"},
+   "spellings": ["Candida IgA", "Anti-Candida IgA", "Candida albicans IgA", "Candida albicans-Antikörper IgA", "Anti-Candida albicans IgA"],
+   "results": ["number", "words", "titer"],
+   "unit": "U/ml",
+   "units": ["U/ml", "IU/ml", "IU/l", "U/l", "AU/ml", "RE/ml", "VE/ml", "Ratio"],
+   "area": "immunity",
+   "judged": false
+  },
+  {
+   "id": "candida_igm",
+   "name": {"de": "Candida-Antikörper IgM", "en": "Candida antibodies IgM"},
+   "spellings": ["Candida IgM", "Anti-Candida IgM", "Candida albicans IgM", "Candida albicans-Antikörper IgM", "Anti-Candida albicans IgM"],
+   "results": ["number", "words", "titer"],
+   "unit": "U/ml",
+   "units": ["U/ml", "IU/ml", "IU/l", "U/l", "AU/ml", "RE/ml", "VE/ml", "Ratio"],
+   "area": "immunity",
    "judged": false
   },
   {
@@ -6766,6 +6842,28 @@
    "units": ["U/ml", "IU/ml", "IU/l", "U/l", "AU/ml", "RE/ml", "VE/ml", "Ratio"],
    "area": "digestion",
    "judged": false
+  },
+  {
+   "id": "helicobacter_antibodies",
+   "name": {"de": "Helicobacter-pylori-Antikörper", "en": "Helicobacter pylori antibodies"},
+   "spellings": [
+    "Anti-Helicobacter pylori", "Anti-Helicobacter pylori Ig", "Helicobacter pylori Ig", "Helicobacter-Antikörper", "H. pylori-Antikörper",
+    "Anti-H. pylori", "Helicobacter pylori-Antikörper gesamt"
+   ],
+   "results": ["number", "words", "titer"],
+   "unit": "U/ml",
+   "units": ["U/ml", "IU/ml", "IU/l", "U/l", "AU/ml", "RE/ml", "VE/ml", "Ratio"],
+   "area": "digestion",
+   "judged": false
+  },
+  {
+   "id": "diamine_oxidase",
+   "name": {"de": "Diaminoxidase (DAO)", "en": "Diamine oxidase (DAO)"},
+   "spellings": ["Diaminoxidase", "Diaminooxidase", "DAO", "Diamine oxidase", "DAO-Aktivität", "Diaminoxidase-Aktivität"],
+   "unit": "U/ml",
+   "units": ["U/ml", "U/l"],
+   "direction": "low",
+   "area": "digestion"
   },
   {
    "id": "urine_creatinine",

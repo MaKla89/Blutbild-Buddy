@@ -6,6 +6,7 @@ from openpyxl import Workbook
 from openpyxl.cell import WriteOnlyCell
 from openpyxl.styles import Font
 
+from blutbild_buddy.assess import area_of
 from blutbild_buddy.records import result_value
 
 HEAD = {
@@ -82,7 +83,7 @@ def workbook(knowledge, results, findings, assessment, language: str, readings=(
         judged, marker = assessment.seen[one.id], knowledge.markers.get(one.marker_id)
         page.append([_text(cell) if not isinstance(cell, (int, float)) else cell for cell in (
             one.date, getattr(marker.name, language) if marker else one.name,
-            one.printed.get("name", ""), area(marker.area if marker else "other"),
+            one.printed.get("name", ""), area(area_of(knowledge, one)),
             result_value(one, knowledge, language), one.unit or "",
             range_text(judged.used, knowledge, language),
             words[judged.used.source] if judged.used else "", words[judged.status],

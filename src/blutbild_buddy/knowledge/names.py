@@ -146,6 +146,15 @@ def says_nothing(text: str) -> bool:
     return all(one in CLASSES or one.isdigit() for one in left) and not re.search(r"\d,\d", text)
 
 
+def is_antibody(name: str) -> bool:
+    """An antibody against something, and not the amount of a whole class or subclass."""
+    left = set(_without_noise(_tokens(name)))
+    if left & {"subklasse", "subklassen", "subkl", "subclass", "liquor", "csf", "xa"}:
+        return False  # anti-Xa measures a medicine
+    return bool(left & (CLASSES | {"ak", "ig"})) and any(
+        one not in _GENERIC and not one.isdigit() for one in left)
+
+
 def is_generic(name: str) -> bool:
     """"IgG", "Antikörper (IgM)", "Index": of what?"""
     left = _without_noise(_tokens(name))
