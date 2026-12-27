@@ -123,4 +123,24 @@ export async function checkPage(page: Page) {
   // Not innerWidth: a phone zooms out if the page is too wide, and innerWidth grows with it.
   const width = await page.evaluate(() => document.documentElement.scrollWidth)
   expect(width).toBeLessThanOrEqual(page.viewportSize()!.width)
+  // Nothing of the page may cover the navigation at the bottom of a phone, wherever it is scrolled to.
+  // An open menu or dialog may.
+  const covering = await page.evaluate(() => {
+    const bar = [...document.querySelectorAll('nav')].find((one) => getComputedStyle(one).position === 'fixed')
+    if (!bar?.offsetHeight) return []
+    const before = scrollY
+    const box = bar.getBoundingClientRect()
+    const found = new Set<string>()
+    for (let top = 0; top <= document.body.scrollHeight; top += 40) {
+      scrollTo(0, top)
+      for (const x of [20, 0.3 * innerWidth, 0.5 * innerWidth, innerWidth - 30])
+        for (const y of [box.top + 6, box.bottom - 6]) {
+          const one = document.elementFromPoint(x, y)
+          if (one?.closest('main')) found.add(one.outerHTML.slice(0, 120))
+        }
+    }
+    scrollTo(0, before)
+    return [...found]
+  })
+  expect(covering).toEqual([])
 }

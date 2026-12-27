@@ -113,7 +113,8 @@ export function Shell(props: { children: ReactNode }) {
       <main
         id="content"
         tabIndex={-1}
-        className="mx-auto max-w-[1296px] px-[clamp(16px,2.4vw,32px)] pt-7 pb-8 outline-none max-md:pb-28 print:max-w-none print:p-0"
+        // isolate: the fixed headings of a table stay below the navigation, menus and dialogs.
+        className="isolate mx-auto max-w-[1296px] px-[clamp(16px,2.4vw,32px)] pt-7 pb-8 outline-none max-md:pb-28 print:max-w-none print:p-0"
       >
         {me.reset_notice_at && (
           <Notice className="mb-6 flex flex-wrap items-center gap-x-6 print:hidden">
