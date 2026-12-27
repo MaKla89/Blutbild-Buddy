@@ -226,7 +226,7 @@ demo('leave out values that are saved twice, all at once', async ({ open }) => {
   await page.getByRole('link', { name: /^Data check/ }).click()
   await expect(page.getByRole('heading', { name: 'Ferritin is saved twice for the same day' })).toBeVisible()
   await checkPage(page)
-  await page.getByRole('button', { name: 'Leave out all 2 copies' }).click()
+  await page.getByRole('button', { name: 'Filter out all 2 duplicates' }).click()
   await expect(page.getByRole('heading', { name: /is saved twice/ })).toHaveCount(0)
   await page.getByRole('link', { name: 'All values' }).click()
   await expect(copies).toHaveCount(1)
@@ -234,7 +234,7 @@ demo('leave out values that are saved twice, all at once', async ({ open }) => {
   await expect(copies).toHaveCount(2)
   await page.getByRole('link', { name: /^Data check/ }).click()
   await page.getByRole('button', { name: 'Undo: left out, 2 values' }).click()
-  await expect(page.getByRole('button', { name: 'Leave out all 2 copies' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Filter out all 2 duplicates' })).toBeVisible()
 })
 
 demo('names the app does not know: compare, put together, add as a marker', async ({ open }) => {

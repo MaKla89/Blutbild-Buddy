@@ -9,15 +9,15 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Please read before updating
 
-- **Clean up values that are saved twice.** Open *Results*, *Data check* and choose *Leave out all copies*. One of each stays, preferably the one with a time. This can be undone.
+- **Clean up values that are saved twice.** Open *Results*, *Data check* and choose *Filter out all duplicates*. One of each stays, preferably the one with a time. This can be undone.
 - **Reports with two samples of one day that were imported before v2.0.3** may hold the values of one sample twice. The data check points this out if nearly all values are the same. For a clean start, open the report, download the original, choose *Delete report* and upload the file again. Deleting removes all values of this report, also those that you corrected.
 
 ### Changed
 
-- The data check now also finds values that are saved twice within one report, also under a name that the app does not know. One button leaves out all copies. Two samples of one page are never merged.
+- The data check now also finds values that are saved twice within one report, also under a name that the app does not know. One button filters out all duplicates. Two samples of one page are never merged.
 - If two samples of a report have the same values, the data check suggests reading the report again, because the values of the other sample are probably missing.
-- The table of results no longer shows copies that were left out. The filter *Corrected or left out* still does.
-- *Undo* takes back all values that were left out together.
+- The table of results no longer shows duplicates that were filtered out. The filter *Corrected or left out* still does.
+- *Undo* takes back all values that were filtered out together.
 
 ### Fixed
 
