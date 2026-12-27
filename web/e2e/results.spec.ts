@@ -684,6 +684,41 @@ demo('two samples of one day in one report', async ({ open }) => {
   await expect(page.getByRole('link', { name: /Lactate|Oxygen/ })).toHaveCount(0)
 })
 
+demo('two samples that were read with the same values', async ({ open }) => {
+  const page = await open()
+  const base = await signIn(page)
+  // A very wide picture: the pretend model writes the first sample down twice.
+  const picture = await page.screenshot({ clip: { x: 0, y: 0, width: 1200, height: 300 } })
+  await page.getByTestId('upload').setInputFiles({ name: 'sheet.png', mimeType: 'image/png', buffer: picture })
+  await page.goto(`${base}/reports`)
+  await page.getByRole('link', { name: /^Review.*9 June 2026/ }).click()
+  await expect(page.getByRole('heading', { name: 'Two samples with the same values' })).toBeVisible()
+  await expect(page.getByText(/^On page 1, two samples have the same numbers/)).toBeVisible()
+  await expect(page.getByRole('button', { name: /^Import/ })).toBeDisabled()
+  for (const [name, value] of [['PH', '7.40'], ['PCO2', '41.5'], ['Laktat', '1,4']] as const) {
+    const field = page.getByLabel(`${name}, Sample 2`)
+    await expect(field).toHaveValue(await page.getByLabel(`${name}, Sample 1`).inputValue())
+    await field.fill(value)
+  }
+  for (const width of [390, 1280]) {
+    await page.setViewportSize({ width, height: 900 })
+    await checkPage(page)
+    if (SHOTS) await page.screenshot({ path: `${SHOTS}/twins-${width}.png`, fullPage: true })
+  }
+  await page.getByLabel(/^Time of sample 1/).fill('08:10')
+  await page.getByLabel(/^Time of sample 2/).fill('14:30')
+  for (const kind of await page.getByLabel(/^What kind of blood/).all())
+    await kind.selectOption({ label: 'Venous: do not judge the oxygen' })
+  await page.getByRole('button', { name: 'I have compared them' }).click()
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Ready to import')
+  await page.getByRole('button', { name: 'Import 10 entries' }).click()
+  await expect(page.getByText('10 entries saved.')).toBeVisible()
+  await page.goto(`${base}/results`)
+  await expect(page.getByRole('button', { name: /^Lactate.*08:10: 2.6 mmol/ })).toBeVisible()
+  await expect(page.getByRole('button', { name: /^Lactate.*14:30: 1.4 mmol/ })).toBeVisible()
+  await expect(page.getByRole('button', { name: /^pH \(blood\).*14:30: 7.40/ })).toBeVisible()
+})
+
 test('without a language model: enter the values of a report by hand', async ({ server, open }) => {
   const page = await open()
   await setUp(page, server.code)

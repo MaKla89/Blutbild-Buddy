@@ -308,6 +308,95 @@ def test_samples_of_one_day_without_times(owner, base, home, model):
     assert [one["content"]["time"] for one in found["items"]] == ["08:10", "14:30"] * 2
 
 
+LARGE = samples.Sample("large", "Alex Sample", "", "", "", "", [
+    ("Kalium", ["4,0", "4,4"], "3,5 - 5,1", "mmol/l"),
+    ("Natrium", ["138", "141"], "135 - 145", "mmol/l"),
+    ("Calcium", ["2,31", "2,42"], "2,20 - 2,65", "mmol/l"),
+    ("Troponin T", ["<0,3", "<0,3"], "< 14", "ng/l")], ["first", "second"])
+
+
+def two_samples(same: bool, **head) -> dict:
+    page = copied(LARGE) | head
+    for column, clock in zip(page["columns"][1:3], ("08:10", "14:30"), strict=True):
+        column |= {"header": f"09.06.2026 {clock}", "date": "09.06.2026", "time": clock}
+    if same:
+        for row in page["rows"]:
+            row["values"][1]["text"] = row["values"][0]["text"]
+    return page
+
+
+def potassium(client, base) -> dict:
+    return {one["time"]: one["value"] for one in ok(client.get(f"{base}/results"))["results"]
+            if one["marker_id"] == "potassium"}
+
+
+def test_one_sample_that_was_copied_twice(owner, base, home, model):
+    """The model is told about it and reads the page once more."""
+    model.answers = [two_samples(same=True), two_samples(same=False)]
+    report = upload(owner, base, LARGE)
+    home.work()
+    told = model.requests[1]["messages"][1]["content"][2]["text"]
+    assert "columns 1 and 2" in told and '"Kalium": 4,0' in told
+    found = get(owner, base, report)
+    assert found["open"] == 0 and len(model.requests) == 2
+    ok(owner.post(f"{base}/reports/{report}/import"))
+    assert potassium(owner, base) == {"08:10": 4.0, "14:30": 4.4}
+
+
+def test_two_samples_that_stay_the_same_are_a_question(owner, base, home, model):
+    model.otherwise = two_samples(same=True)
+    report = upload(owner, base, LARGE)
+    home.work()
+    found = get(owner, base, report)
+    assert found["open"] == 1 and not questions(found) and len(model.requests) == 2
+    [question] = found["head"]["questions"]
+    assert (question["code"], question["page"]) == ("same_values", 1)
+    assert [one["header"] for one in question["samples"]] == [
+        "09.06.2026 08:10", "09.06.2026 14:30"]
+    path = f"{base}/reports/{report}"
+    refused(owner.post(f"{path}/import"), 409, "questions_open")
+    ok(owner.put(path, json={"date": "2026-06-09", "confirmed": True}))
+    ok(owner.post(f"{path}/import"))
+    assert potassium(owner, base) == {"08:10": 4.0, "14:30": 4.0}  # a person said so
+
+    # Read again after the import: only what is different now is asked, and then put right.
+    model.otherwise = two_samples(same=False)
+    ok(owner.post(f"{path}/read"))
+    home.work()
+    found = get(owner, base, report)
+    asked = [one for one in found["items"] if one["questions"]]
+    assert [(one["content"]["value"], one["questions"][0]["code"]) for one in asked] == [
+        (value, "differs_from_saved") for value in ("4,4", "141", "2,42")]
+    for one in asked:
+        ok(owner.put(f"{path}/entries/{one['id']}", json={"decision": "use"}))
+    ok(owner.post(f"{path}/import"))
+    assert potassium(owner, base) == {"08:10": 4.0, "14:30": 4.4}
+
+    # The other way round, the question also comes for a report that was imported before.
+    model.otherwise = two_samples(same=True)
+    ok(owner.post(f"{path}/read"))
+    home.work()
+    assert [one["code"] for one in get(owner, base, report)["head"]["questions"]
+            if not one.get("confirmed")] == ["same_values"]
+
+
+def test_a_second_answer_that_cannot_be_used(owner, base, home, model):
+    model.answers = [two_samples(same=True), "no JSON"]
+    report = upload(owner, base, LARGE)
+    home.work()
+    assert [one["code"] for one in get(owner, base, report)["head"]["questions"]] == [
+        "same_values"]
+
+
+def test_samples_that_agree_in_some_values_are_fine(owner, base, home, model):
+    page = two_samples(same=False)
+    page["rows"][0]["values"][1]["text"] = "4,0"
+    model.otherwise = page
+    report = upload(owner, base, LARGE)
+    home.work()
+    assert get(owner, base, report)["open"] == 0 and len(model.requests) == 1
+
+
 def test_a_column_that_may_hold_references(owner, base, home, model):
     page = gases("09.06.2026 08:10", "", "Zielwert")
     page["columns"][3]["date"] = ""

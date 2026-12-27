@@ -5,6 +5,7 @@ fixed rules, so that a mistake is noticed instead of guessed away.
 """
 
 import difflib
+import itertools
 import re
 from collections import Counter, defaultdict
 from dataclasses import dataclass
@@ -21,6 +22,11 @@ from blutbild_buddy.problems import Problem
 
 ATTEMPTS = 3
 MAX_TOKENS = 16000
+SAME = """\
+The columns {columns} got the same value in nearly every row, for example {example}. Every result \
+column is a sample of its own, and two samples hardly ever agree everywhere. Read every cell at \
+the place where it is printed, and never repeat the value of the column beside it. If the page \
+really shows these values in both columns, or has only one column with values, copy just that."""
 
 AGAIN = """\
 Earlier answers for this page could not be used:
@@ -62,9 +68,10 @@ or "Borrelien-Antikörper".
 - "material": "blood", "urine", "stool" or "other". Use the heading above the row, for example \
 "Urinstatus". Use "blood" for serum, plasma and whole blood. Use "unknown" if you cannot tell.
 - "values": one entry per result column that has a value in this row, with the index of the column \
-that the value stands under, and the text of the cell. Keep signs and words: "<0,5", "negativ", \
-"(+)", "1:320". Leave out a flag such as "H", "+" or an arrow if it only marks the value as \
-abnormal.
+that the value stands under, and the text of the cell. With several result columns, read every \
+cell on its own: never repeat the value of the column beside it, and leave out empty cells. \
+Keep signs and words: "<0,5", "negativ", "(+)", "1:320". Leave out a flag such as "H", "+" or an \
+arrow if it only marks the value as abnormal.
 - "unit": the unit, or "" if none is printed
 - "range": the reference range of this row, or "" if none is printed. Copy it from the "range" \
 column only. Never put a measured value here, and never a reference range into "values".
@@ -218,11 +225,37 @@ def _faults(error: ValidationError) -> str:
     return "; ".join(found)[:600]
 
 
+def same_values(page: Page) -> list[int]:
+    """Result columns that hold the same numbers. Models tend to read one of two samples and
+    write it down for both. Values with a sign are left out: "<0.35" is often in all columns."""
+    found: set[int] = set()
+    results = [one.index for one in page.columns if one.role == "result"]
+    cells = {index: {} for index in results}
+    for place, row in enumerate(page.rows):
+        for cell in row.values:
+            if cell.column in cells and re.fullmatch(r"[\d.,\s]*[1-9][\d.,\s]*", cell.text):
+                cells[cell.column][place] = re.sub(r"\s", "", cell.text)
+    for left, right in itertools.combinations(results, 2):
+        both = cells[left].keys() & cells[right].keys()
+        if len(both) >= 3 and sum(
+                cells[left][one] == cells[right][one] for one in both) >= 0.8 * len(both):
+            found |= {left, right}
+    return sorted(found)
+
+
+def _told_same(page: Page, twins: list[int]) -> str:
+    row, text = next((row, cell.text) for row in page.rows for cell in row.values
+                     if cell.column == twins[0] and re.search(r"[1-9]", cell.text))
+    return SAME.format(columns=" and ".join(map(str, twins)), example=f'"{row.name}": {text}')
+
+
 def read_page(client: llm.Client, jpeg: bytes, areas: list[str], on_text=None) -> Page:
     """Asks again if the answer is not valid, and says why. After three times it fails.
+    Asks once more as well if two samples have the same values.
 
     An answer that was cut off would only be cut off again.
     """
+    usable: Page | None = None
     system = SYSTEM.replace("{areas}", ", ".join(f'"{one}"' for one in areas))
     content = [{"type": "text", "text": "Copy this page."}, llm.Image(jpeg).part()]
     faults: list[str] = []
@@ -231,9 +264,18 @@ def read_page(client: llm.Client, jpeg: bytes, areas: list[str], on_text=None) -
         told = [{"type": "text", "text": AGAIN.replace("{faults}", "\n".join(
             f"{number}. {one}" for number, one in enumerate(faults, 1)))}] if faults else []
         try:
-            return parse(client.chat(system, content + told, schema(areas), MAX_TOKENS,
+            page = parse(client.chat(system, content + told, schema(areas), MAX_TOKENS,
                                      thinking=False, on_text=on_text, shrink=True))
+            twins = same_values(page)
+            if usable or not twins or len(faults) + 1 >= ATTEMPTS:
+                return page  # the review asks about columns that are still the same
+            usable = page
+            faults.append(_told_same(page, twins))
+        except llm.Unreachable:
+            raise
         except llm.ModelError as error:
+            if usable:
+                return usable
             if error.code not in ("answer_invalid", "answer_empty"):
                 raise
             faults.append(error.details or (
@@ -585,6 +627,11 @@ def entries(knowledge: Knowledge, pages: list[tuple[int, Page, Page | None, str]
                               if index not in page.doubtful}):
             unclear.setdefault(one.id, {
                 "id": one.id, "header": one.header, "date": one.day and one.day.isoformat()})
+        twins = [samples[index] for index in same_values(page)
+                 if index in samples and index not in page.doubtful]
+        if len(twins) > 1:
+            head["questions"].append(_question("same_values", page=number, samples=[
+                {"id": one.id, "header": one.header} for one in twins]))
         other = _cells(second) if second else None
         seen = Counter()
         for row in page.rows:

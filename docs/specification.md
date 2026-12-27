@@ -292,6 +292,7 @@ Nothing from a report counts until the report was reviewed. The review can wait,
 | Day and month may be swapped | 03/04/2026 in an English report |
 | Result in words or titer | `Spur`, `1:320` |
 | Several result columns | Which column belongs to which date |
+| Two samples with the same values | Potassium 4.0 and sodium 138 at 08:10 and at 14:30 as well |
 | Name or date of birth differs | The report may belong to someone else |
 | Written finding | Always confirmed by a person |
 
@@ -321,6 +322,8 @@ Nothing from a report counts until the report was reviewed. The review can wait,
 Counts such as “0-5” in urine and “<0.35” in allergy tests can be real results and stay. If a page has several columns of results, the review shows below the page how its columns were read.
 
 **Several samples in one report.** Every column with values is a sample of its own, with day and time. Two samples of one day are no duplicate if their times differ, they get a column each in the table of results, and the later one decides about the status. If the times cannot be read, the review asks for them once for the whole report. Values without a time stay possible: then the worst result of the day counts.
+
+**Samples with the same values.** Models tend to read one of two samples and write it down for both. If two columns of a page share at least three numbers in the same rows and at least 80 % of them are equal, the page is read once more, and the model is told why. Values with a sign do not count, because “<0.35” is often in every column. If the columns stay the same, there is one question for the page: both samples side by side, where values can be corrected or a sample left out. This also happens if a report that was imported before is read again.
 
 **Arterial or venous blood.** Oxygen can be judged in arterial or capillary blood only, not in venous blood ([gesundheit.gv.at](https://www.gesundheit.gv.at/labor/laborwerte/blutgase-saeure-basen-haushalt/sauerstoffsaettigung)). Fixed rules in `bloodgas.py` compare what the report says, which ranges it prints and what pO₂ and saturation look like. If they do not agree, the review names the contradiction and asks once per sample:
 

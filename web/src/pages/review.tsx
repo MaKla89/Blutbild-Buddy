@@ -13,7 +13,7 @@ import { Progress, reportName, skip } from './reports'
 import { FORM, Printed, ResultFields, type ResultText, TimeField } from './result-form'
 import { today } from './risks'
 
-type Printing = { name?: string; value: string; unit: string; range: string; quote?: string; column?: string }
+type Printing = { name?: string; value: string; unit: string; range: string; quote?: string; column?: string; sample?: string }
 type Blood = 'arterial' | 'venous'
 type Question = {
   code: string
@@ -488,6 +488,9 @@ function Answered(props: { title: string; good?: boolean; text?: string; busy?: 
   )
 }
 
+/** Questions that are answered when a person types in the value. */
+const ABOUT_THE_VALUE = ['decimal_point', 'not_in_text', 'hard_to_read', 'readings_differ', 'duplicate', 'differs_from_saved', 'new_in_report', 'correction']
+
 const TITLE = 'mt-1 text-2xl leading-tight font-semibold tracking-tight break-words'
 
 function Head(props: { report: Detail; path: string; answered: boolean; onNext?: () => void; onDone: () => Promise<void> }) {
@@ -505,7 +508,22 @@ function Head(props: { report: Detail; path: string; answered: boolean; onNext?:
   const [blood, setBlood] = useState<Record<string, Blood | 'unsure' | ''>>({})
   const [references, setReferences] = useState<string[]>([])
   const [times, setTimes] = useState<Record<string, string>>({})
-  const wrongPerson = doubts.some((one) => !['date_order', 'text_differs', 'same_day', 'column_role', 'blood_kind'].includes(one.code))
+  // Two samples with the same values: each one can be compared with the page and corrected here.
+  const twins = doubts.filter((one) => one.code === 'same_values')
+  const [typed, setTyped] = useState<Record<string, string>>({})
+  const twinValues = (question: Question) => report.items.filter((one) =>
+    one.page === question.page && 'value' in one.content && (one.decision !== 'skip' || one.questions.length > 0) &&
+    (question.samples ?? []).some((sample) => sample.id === one.printed.sample))
+  const correctTwins = async () => {
+    for (const one of twins.flatMap(twinValues)) {
+      const value = typed[one.id]?.trim()
+      if (!value || !('value' in one.content) || value === one.content.value || references.includes(one.printed.sample ?? '')) continue
+      // A question about something else, such as the marker, stays open.
+      const answers = one.item_id || one.questions.every((question) => ABOUT_THE_VALUE.includes(question.code))
+      await put(`${props.path}/entries/${one.id}`, { decision: answers ? 'use' : null, value: { ...one.content, value } })
+    }
+  }
+  const wrongPerson = doubts.some((one) => !['date_order', 'text_differs', 'same_values', 'same_day', 'column_role', 'blood_kind'].includes(one.code))
   const compare = !wrongPerson && doubts.some((one) => one.code === 'text_differs')
   if (props.answered && !changing)
     return (
@@ -516,10 +534,10 @@ function Head(props: { report: Detail; path: string; answered: boolean; onNext?:
     )
   return (
     <>
-      <h2 className={TITLE}>{wrongPerson ? t.review.whose(person.name) : compare ? t.review.compare : gases.length ? t.review.blood.title : doubtful.length ? t.review.columnRole : samples.length ? t.review.sameDay(samples.length) : t.review.dateAndLab}</h2>
+      <h2 className={TITLE}>{wrongPerson ? t.review.whose(person.name) : compare ? t.review.compare : twins.length ? t.review.sameValues : gases.length ? t.review.blood.title : doubtful.length ? t.review.columnRole : samples.length ? t.review.sameDay(samples.length) : t.review.dateAndLab}</h2>
       {doubts.map((one) => (
         <p key={`${one.code}${one.page ?? ''}`} className="mt-1.5 max-w-[60ch]">
-          {one.code === 'name_differs' ? t.review.nameDiffers(one.printed ?? '') : one.code === 'date_order' ? t.review.dateOrder : one.code === 'same_day' ? t.review.sameDayText : one.code === 'column_role' ? t.review.columnRoleText : one.code === 'blood_kind' ? t.review.blood.text : one.code === 'text_differs' ? t.review.textDiffers(one.page ?? 1, one.count ?? 0) : t.review.birthDiffers(one.printed ? date(one.printed) : '')}
+          {one.code === 'name_differs' ? t.review.nameDiffers(one.printed ?? '') : one.code === 'date_order' ? t.review.dateOrder : one.code === 'same_values' ? t.review.sameValuesText(one.page ?? 1) : one.code === 'same_day' ? t.review.sameDayText : one.code === 'column_role' ? t.review.columnRoleText : one.code === 'blood_kind' ? t.review.blood.text : one.code === 'text_differs' ? t.review.textDiffers(one.page ?? 1, one.count ?? 0) : t.review.birthDiffers(one.printed ? date(one.printed) : '')}
         </p>
       ))}
       {wrongPerson && <p className="mt-1.5 max-w-[60ch] text-[13px] text-quiet">{t.review.wrongPerson}</p>}
@@ -527,12 +545,73 @@ function Head(props: { report: Detail; path: string; answered: boolean; onNext?:
       <form
         className={FORM}
         onSubmit={onSubmit(async () => {
-          if (await run(() => put(props.path, { date: day, date_source: source, lab, confirmed: true, times: Object.fromEntries(Object.entries(times).filter(([, time]) => time)), no_results: references, blood: Object.fromEntries(Object.entries(blood).filter(([, kind]) => kind === 'arterial' || kind === 'venous')) }))) {
+          if (await run(async () => { await correctTwins(); return put(props.path, { date: day, date_source: source, lab, confirmed: true, times: Object.fromEntries(Object.entries(times).filter(([, time]) => time)), no_results: references, blood: Object.fromEntries(Object.entries(blood).filter(([, kind]) => kind === 'arterial' || kind === 'venous')) }) })) {
             setChanging(false)
             await props.onDone()
           }
         })}
       >
+        {twins.map((question) => {
+          const entries = twinValues(question)
+          const [first, ...others] = (question.samples ?? []).map((sample) => entries.filter((one) => one.printed.sample === sample.id))
+          const all = [first ?? [], ...others]
+          // The same test can stand in several rows: the second one of a column belongs to the second row.
+          const place = (list: Entry[], one: Entry) => `${one.printed.name} ${list.filter((other) => other.printed.name === one.printed.name).indexOf(one)}`
+          const rows = [...new Set(all.flatMap((list) => list.map((one) => place(list, one))))]
+          return (
+            <div key={question.page} className="col-span-full overflow-x-auto">
+              <table className="w-full">
+                <thead>
+                  <tr className="text-left text-[13px] text-quiet">
+                    <th scope="col" className="py-1.5 pr-3 font-medium">{t.values.marker}</th>
+                    {(question.samples ?? []).map((sample, index) => (
+                      <th key={sample.id} scope="col" className="py-1.5 pr-2 font-medium">{t.review.sampleName(index + 1, sample.header)}</th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {rows.map((row) => {
+                    const cells = all.map((list) => list.find((one) => place(list, one) === row))
+                    const name = cells.find(Boolean)?.printed.name ?? ''
+                    return (
+                      <tr key={row} className="border-t border-line">
+                        <th scope="row" className="min-w-[92px] py-1.5 pr-3 text-left font-normal break-words">
+                          {name} <span className="text-[13px] text-quiet">{cells.find(Boolean)?.printed.unit}</span>
+                        </th>
+                        {cells.map((one, index) => (
+                          <td key={index} className="py-1.5 pr-2">
+                            {one && 'value' in one.content && (
+                              <input
+                                aria-label={`${name}, ${t.review.sampleName(index + 1, '')}`}
+                                className="field min-w-[84px]"
+                                autoComplete="off"
+                                maxLength={200}
+                                required
+                                disabled={references.includes(one.printed.sample ?? '')}
+                                value={typed[one.id] ?? one.content.value}
+                                onChange={(event) => setTyped({ ...typed, [one.id]: event.target.value })}
+                              />
+                            )}
+                          </td>
+                        ))}
+                      </tr>
+                    )
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )
+        })}
+        {[...new Map(twins.flatMap((one) => one.samples ?? []).map((one) => [one.id, one])).values()].map((one, index) => (
+          <SelectField
+            key={one.id}
+            className="max-sm:col-span-full"
+            label={t.review.sampleName(index + 1, one.header)}
+            value={references.includes(one.id) ? 'skip' : 'use'}
+            onPick={(role) => setReferences(role === 'skip' ? [...references, one.id] : references.filter((id) => id !== one.id))}
+            options={[['use', t.review.sampleThere], ['skip', t.review.sampleNotThere]]}
+          />
+        ))}
         {gases.some((one) => one.values === 'venous') && <p className="col-span-full max-w-[60ch]">{t.review.blood.low}</p>}
         {gases.map((one, index) => (
           <div key={one.id} className="col-span-full">
@@ -576,7 +655,7 @@ function Head(props: { report: Detail; path: string; answered: boolean; onNext?:
         <TextField className="col-span-full" label={t.review.lab} maxLength={120} value={lab} onChange={(event) => setLab(event.target.value)} />
         <div className="col-span-full grid justify-items-start gap-3">
           <Message text={error} />
-          <Button type="submit" look="primary" disabled={busy}>{wrongPerson ? t.review.belongs(person.name) : compare ? t.review.compared : t.common.save}</Button>
+          <Button type="submit" look="primary" disabled={busy}>{wrongPerson ? t.review.belongs(person.name) : compare || twins.length ? t.review.compared : t.common.save}</Button>
         </div>
       </form>
     </>
@@ -621,7 +700,7 @@ function EntryPanel(props: { entry: Entry; report: Detail; path: string; answere
   const { entry, report } = props
   const nameOf = useEntryName()
   const explain = useQuestionText()
-  const suggestion = entry.decision === null ? entry.questions.find((one) => one.suggest)?.suggest : undefined
+  const suggestion = entry.decision === null && !entry.edited ? entry.questions.find((one) => one.suggest)?.suggest : undefined
   // The form always shows what its first button saves, so a suggestion is filled in.
   const [start] = useState(() =>
     suggestion && 'value' in entry.content ? { ...entry.content, value: suggestion.value } : entry.content)

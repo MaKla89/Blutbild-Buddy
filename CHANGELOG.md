@@ -3,6 +3,23 @@
 All notable changes to Blutbild-Buddy are documented here.
 This project adheres to [Semantic Versioning](https://semver.org/).
 
+## [v2.0.3] — unreleased
+
+*Reports with several samples: the same values for both are no longer accepted without a question.*
+
+### Please read before updating
+
+- **Check reports with two samples that you have already imported.** If both samples have the same values everywhere, open the report under *Reports* and choose *Read again*. The app asks about every value that is different now, and changes it after you confirm. It keeps the old value in the history.
+
+### Fixed
+
+- If a report had two samples side by side, the language model could write the values of one sample down for both. The app did not notice. Now it tells the model about it and has the page read once more. If the samples are still the same, the review shows both side by side. There you can correct single values or leave out a sample that does not exist. Nothing is imported before that.
+- The instructions for the language model now say more clearly that every column is read on its own.
+
+### Tests
+
+- 674 server tests and 37 tests in a real browser, 0 failures.
+
 ## [v2.0.2] — 2026-12-27
 
 *Only the version number and the instructions. The app works like version 2.0.1.*
@@ -158,6 +175,7 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 
 The changes up to v1.0.0 are in the [changelog of version 1](https://github.com/MaKla89/Blutbild-Buddy/blob/v1.0.0/CHANGELOG.md).
 
+[v2.0.3]: https://github.com/MaKla89/Blutbild-Buddy/compare/v2.0.2...v2.0.3
 [v2.0.2]: https://github.com/MaKla89/Blutbild-Buddy/compare/v2.0.1...v2.0.2
 [v2.0.1]: https://github.com/MaKla89/Blutbild-Buddy/compare/v2.0.0...v2.0.1
 [v2.0.0]: https://github.com/MaKla89/Blutbild-Buddy/compare/v1.0.0...v2.0.0

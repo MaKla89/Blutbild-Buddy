@@ -49,6 +49,12 @@ def save_reading(db: Session, report: Report, head: dict, found: list[dict]) -> 
         report.date = date.fromisoformat(head["date"]) if head["date"] else None
         report.date_source, report.lab = head["date_source"], head["lab"]
         report.printed = head
+    else:
+        # The person and the date were confirmed. What is new are columns that look wrong.
+        report.printed = (report.printed or {}) | {"columns": head["columns"], "questions": [
+            *(one for one in (report.printed or {}).get("questions", ())
+              if one["code"] != "same_values"),
+            *(one for one in head["questions"] if one["code"] == "same_values")]}
     for position, new in enumerate(found):
         before = next((one for one in old if _same(one, new)), None)
         entry = Entry(report_id=report.id, reading=report.reading, position=position, **new)
