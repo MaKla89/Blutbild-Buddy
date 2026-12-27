@@ -1,6 +1,6 @@
 {
  "format": 1,
- "version": "2026.12.5",
+ "version": "2026.12.6",
  "date": "2026-12-27",
  "notes": {
   "de": "Bereiche, Grenzen und Umrechnungen mit veröffentlichten Quellen verglichen, aber nicht ärztlich geprüft.",
@@ -4782,7 +4782,7 @@
   {
    "id": "po2",
    "name": {"de": "Sauerstoff-Partialdruck (pO₂)", "en": "Oxygen pressure (pO₂)"},
-   "spellings": ["pO2", "paO2", "pvO2", "O2-Partialdruck", "Sauerstoffpartialdruck"],
+   "spellings": ["pO2", "paO2", "O2-Partialdruck", "Sauerstoffpartialdruck"],
    "unit": "mmHg",
    "units": ["mmHg", "kPa"],
    "area": "other"
@@ -4805,6 +4805,33 @@
    "unit": "mmHg",
    "units": ["mmHg", "Ratio"],
    "area": "other"
+  },
+  {
+   "id": "po2_venous",
+   "name": {"de": "Sauerstoff-Partialdruck, venös (pvO₂)", "en": "Oxygen pressure, venous (pvO₂)"},
+   "spellings": ["pvO2", "pO2 venös", "pO2 ven.", "pO2 venous", "pO2(v)"],
+   "unit": "mmHg",
+   "units": ["mmHg", "kPa"],
+   "area": "other",
+   "judged": false
+  },
+  {
+   "id": "oxygen_saturation_venous",
+   "name": {"de": "Sauerstoffsättigung, venös (SvO₂)", "en": "Oxygen saturation, venous (SvO₂)"},
+   "spellings": ["SvO2", "ScvO2", "sO2 venös", "sO2 ven.", "sO2 venous", "sO2(v)"],
+   "unit": "%",
+   "units": ["%"],
+   "area": "other",
+   "judged": false
+  },
+  {
+   "id": "horovitz_venous",
+   "name": {"de": "pO₂/FiO₂ aus venösem Blut", "en": "pO₂/FiO₂ from venous blood"},
+   "spellings": ["pvO2/FiO2"],
+   "unit": "mmHg",
+   "units": ["mmHg", "Ratio"],
+   "area": "other",
+   "judged": false
   },
   {
    "id": "carboxyhemoglobin",

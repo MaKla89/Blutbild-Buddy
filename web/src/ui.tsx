@@ -73,6 +73,7 @@ export function SelectField<T extends string>(
     onPick: (value: T) => void
     options: readonly (readonly [T, string])[]
     disabled?: boolean
+    required?: boolean
   },
 ) {
   return (
@@ -81,6 +82,7 @@ export function SelectField<T extends string>(
         <select
           {...link}
           className="field"
+          required={props.required}
           value={props.value}
           disabled={props.disabled}
           onChange={(event) => props.onPick(event.target.value as T)}

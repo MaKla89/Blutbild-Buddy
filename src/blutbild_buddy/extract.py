@@ -13,7 +13,7 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, BeforeValidator, Field, ValidationError, model_validator
 
-from blutbild_buddy import llm, meaning, reading, records
+from blutbild_buddy import bloodgas, llm, meaning, reading, records
 from blutbild_buddy.assess import in_unit
 from blutbild_buddy.knowledge import names
 from blutbild_buddy.knowledge.lookup import Knowledge, name_key
@@ -474,7 +474,7 @@ def to_ask(knowledge: Knowledge, pages: list[tuple[int, Page, Page | None, str]]
     rows, words, around = [], [], []
     for _number, page, *_rest in pages:
         for row in page.rows:
-            if names.is_note(row.name):
+            if any(bloodgas.is_note(row.name, cell.text) for cell in row.values):
                 continue
             answers = [_marker(knowledge, row, cell.text, chosen) for cell in row.values]
             if any(doubt and not (doubt == "marker_unknown" and name_key(row.name) in kept)
@@ -562,7 +562,7 @@ def entries(knowledge: Knowledge, pages: list[tuple[int, Page, Page | None, str]
                     questions.append(_question("columns", header=column.header if column else ""))
                 day = day or page_day
                 marker, doubt = _marker(knowledge, row, cell.text, chosen)
-                note, name = names.is_note(row.name), row.name
+                note, name = bloodgas.is_note(row.name, cell.text), row.name
                 if note:
                     marker = None
                 elif doubt == "marker_unknown" and name_key(row.name) in kept:
@@ -613,7 +613,8 @@ def entries(knowledge: Knowledge, pages: list[tuple[int, Page, Page | None, str]
                     "printed": {"name": row.name, "value": cell.text, "unit": row.unit,
                                 "range": row.range, "material": row.material,
                                 "column": column.header if column else "", "sample": sample.id}
-                    | ({"meant": as_word} if as_word else {}),
+                    | ({"meant": as_word} if as_word else {})
+                    | ({"heading": row.heading} if row.heading else {}),
                     "questions": [] if note else _once(questions)}
                     | ({"decision": "skip"} if note else {}))
         for (_name, _urine, _column, _count), (value, unit, value_range) in (other or {}).items():
@@ -640,6 +641,8 @@ def entries(knowledge: Knowledge, pages: list[tuple[int, Page, Page | None, str]
                             "date": page_day.isoformat() if page_day and page_day != report_day
                             else None},
                 "printed": {"quote": one.quote}, "questions": [_question("finding")]})
+    if blood := bloodgas.compare(found):
+        head["questions"].append(_question("blood_kind", samples=blood))
     if doubtful:
         head["questions"].append(_question("column_role", samples=list(doubtful.values())))
     if unclear:

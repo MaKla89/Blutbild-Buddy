@@ -14,6 +14,7 @@ import { FORM, Printed, ResultFields, type ResultText, TimeField } from './resul
 import { today } from './risks'
 
 type Printing = { name?: string; value: string; unit: string; range: string; quote?: string; column?: string }
+type Blood = 'arterial' | 'venous'
 type Question = {
   code: string
   suggest?: { value: string }
@@ -36,7 +37,10 @@ type Question = {
   marker?: string
   value?: string
   range?: string
-  samples?: { id: string; header: string; examples?: string[] }[]
+  samples?: {
+    id: string; header: string; examples?: string[]
+    said?: Blood | null; ranges?: Blood | null; values?: Blood | null
+  }[]
 }
 type Entry = {
   id: string
@@ -444,17 +448,18 @@ function Head(props: { report: Detail; path: string; onDone: () => Promise<void>
   const { busy, error, run } = useAction()
   const doubts = (report.head?.questions ?? []).filter((one) => one.code !== 'date_missing' && !one.confirmed)
   const of = (code: string) => doubts.flatMap((one) => (one.code === code ? (one.samples ?? []) : []))
-  const [samples, doubtful] = [of('same_day'), of('column_role')]
+  const [samples, doubtful, gases] = [of('same_day'), of('column_role'), of('blood_kind')]
+  const [blood, setBlood] = useState<Record<string, Blood | 'unsure' | ''>>({})
   const [references, setReferences] = useState<string[]>([])
   const [times, setTimes] = useState<Record<string, string>>({})
-  const wrongPerson = doubts.some((one) => !['date_order', 'text_differs', 'same_day', 'column_role'].includes(one.code))
+  const wrongPerson = doubts.some((one) => !['date_order', 'text_differs', 'same_day', 'column_role', 'blood_kind'].includes(one.code))
   const compare = !wrongPerson && doubts.some((one) => one.code === 'text_differs')
   return (
     <>
-      <h2 className={TITLE}>{wrongPerson ? t.review.whose(person.name) : compare ? t.review.compare : doubtful.length ? t.review.columnRole : samples.length ? t.review.sameDay(samples.length) : t.review.dateAndLab}</h2>
+      <h2 className={TITLE}>{wrongPerson ? t.review.whose(person.name) : compare ? t.review.compare : gases.length ? t.review.blood.title : doubtful.length ? t.review.columnRole : samples.length ? t.review.sameDay(samples.length) : t.review.dateAndLab}</h2>
       {doubts.map((one) => (
         <p key={`${one.code}${one.page ?? ''}`} className="mt-1.5 max-w-[60ch]">
-          {one.code === 'name_differs' ? t.review.nameDiffers(one.printed ?? '') : one.code === 'date_order' ? t.review.dateOrder : one.code === 'same_day' ? t.review.sameDayText : one.code === 'column_role' ? t.review.columnRoleText : one.code === 'text_differs' ? t.review.textDiffers(one.page ?? 1, one.count ?? 0) : t.review.birthDiffers(one.printed ? date(one.printed) : '')}
+          {one.code === 'name_differs' ? t.review.nameDiffers(one.printed ?? '') : one.code === 'date_order' ? t.review.dateOrder : one.code === 'same_day' ? t.review.sameDayText : one.code === 'column_role' ? t.review.columnRoleText : one.code === 'blood_kind' ? t.review.blood.text : one.code === 'text_differs' ? t.review.textDiffers(one.page ?? 1, one.count ?? 0) : t.review.birthDiffers(one.printed ? date(one.printed) : '')}
         </p>
       ))}
       {wrongPerson && <p className="mt-1.5 max-w-[60ch] text-[13px] text-quiet">{t.review.wrongPerson}</p>}
@@ -462,9 +467,28 @@ function Head(props: { report: Detail; path: string; onDone: () => Promise<void>
       <form
         className={FORM}
         onSubmit={onSubmit(async () => {
-          if (await run(() => put(props.path, { date: day, date_source: source, lab, confirmed: true, times: Object.fromEntries(Object.entries(times).filter(([, time]) => time)), no_results: references }))) await props.onDone()
+          if (await run(() => put(props.path, { date: day, date_source: source, lab, confirmed: true, times: Object.fromEntries(Object.entries(times).filter(([, time]) => time)), no_results: references, blood: Object.fromEntries(Object.entries(blood).filter(([, kind]) => kind === 'arterial' || kind === 'venous')) }))) await props.onDone()
         })}
       >
+        {gases.some((one) => one.values === 'venous') && <p className="col-span-full max-w-[60ch]">{t.review.blood.low}</p>}
+        {gases.map((one, index) => (
+          <div key={one.id} className="col-span-full">
+            {gases.length > 1 && <h3 className="font-semibold">{t.review.blood.sample(index + 1, one.header)}</h3>}
+            <p className="break-words tabular-nums">{one.examples?.join('; ')}</p>
+            <ul className="mt-1 mb-2 max-w-[60ch] list-disc pl-5">
+              <li>{t.review.blood.said[one.said ?? 'nothing']}</li>
+              {one.ranges && <li>{t.review.blood.ranges[one.ranges]}</li>}
+              {one.values && <li>{t.review.blood.values[one.values]}</li>}
+            </ul>
+            <SelectField
+              label={gases.length > 1 ? t.review.blood.which(one.header || `${index + 1}`) : t.review.blood.label}
+              required
+              value={blood[one.id] ?? ''}
+              onPick={(kind) => setBlood({ ...blood, [one.id]: kind })}
+              options={[['', t.review.blood.choose], ['arterial', t.review.blood.arterial], ['venous', t.review.blood.venous], ['unsure', t.review.blood.unsure]]}
+            />
+          </div>
+        ))}
         {doubtful.map((one) => (
           <SelectField
             key={one.id}

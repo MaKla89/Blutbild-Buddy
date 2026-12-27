@@ -367,6 +367,14 @@ Counts such as “0-5” in urine and “<0.35” in allergy tests can be real r
 
 **Several samples in one report.** Every column with values is a sample of its own, with day and time. Two samples of one day are no duplicate if their times differ, they get a column each in the table of results, and the later one decides about the status. If the times cannot be read, the review asks for them once for the whole report. Values without a time stay possible: then the worst result of the day counts.
 
+**Arterial or venous blood.** Oxygen can be judged in arterial or capillary blood only, not in venous blood ([gesundheit.gv.at](https://www.gesundheit.gv.at/labor/laborwerte/blutgase-saeure-basen-haushalt/sauerstoffsaettigung)). Fixed rules in `bloodgas.py` compare what the report says, which ranges it prints and what pO₂ and saturation look like. If they do not agree, the review names the contradiction and asks once per sample:
+
+- Arterial: judged by the printed range.
+- Venous: saved as markers of their own (pvO₂, SvO₂), so they are not judged and never share a trend with arterial values.
+- Not known: kept and judged as printed, so that a real lack of oxygen is not hidden.
+
+Clear venous samples need no question. pH, pCO₂ and bicarbonate are judged as printed in every case.
+
 **Data check.** After every import, and on request, the app looks for mixed units, duplicate names, unusual jumps and missing ranges in saved results. It suggests changes with a preview and never makes them by itself.
 
 ## Status and risk rules

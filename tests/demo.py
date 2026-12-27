@@ -102,12 +102,16 @@ MEANINGS = {
     "Ferritine": "ferritin", "Kaliémie": "potassium", "Glycémie à jeun": "glucose_fasting",
     "Vitamine D (25-OH)": "vitamin_d", "Sérologie de Lyme IgG": "borrelia_igg"}
 
-# A sheet from a hospital: two samples of one day, and nobody could read the times.
+# A sheet from a hospital: two samples of one day without readable times, and venous blood
+# beside the ranges of arterial blood.
 SHEET = samples.Sample("sheet", "Alex Sample", "14.05.1974", "", "", "Klinik Musterstadt", [
     ("Blutgase",),
     ("PH", ["7.38", "7.40"], "7,35 - 7,45", ""),
     ("PCO2", ["38.0", "41.5"], "35,0 - 45,0", "mmHg"),
-    ("Laktat", ["2,6", "1,4"], "0,5 - 2,2", "mmol/l")], ["09.06.2026", "09.06.2026"])
+    ("PO2", ["41,0", "43,0"], "75,0 - 100,0", "mmHg"),
+    ("O2S", ["72", "75"], "94 - 98", "%"),
+    ("Laktat", ["2,6", "1,4"], "0,5 - 2,2", "mmol/l"),
+    ("BLUTTYP", ["venös", "venös"], "", "")], ["09.06.2026", "09.06.2026"])
 
 # What the pretend model says about names that the app does not know.
 NAMES = {

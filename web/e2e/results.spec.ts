@@ -439,17 +439,25 @@ demo('two samples of one day in one report', async ({ open }) => {
   await page.getByRole('link', { name: /^Review.*9 June 2026/ }).click()
   // One question about the times, and none about each value.
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('1 question is left')
-  await expect(page.getByRole('heading', { name: '2 samples of the same day' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Arterial or venous blood?' })).toBeVisible()
+  await expect(page.getByText('The report has several columns with values for the same day.')).toBeVisible()
+  await expect(page.getByText('The report calls this sample venous blood.')).toHaveCount(2)
+  await expect(page.getByText('The printed ranges are meant for arterial blood.')).toHaveCount(2)
   await expect(page.getByText('Measured results: 09.06.2026; 09.06.2026')).toBeVisible()
   await expect(page.getByText('Reference range: Referenzbereich')).toBeVisible()
   await page.getByLabel(/^Time of sample 1/).fill('08:10')
   await page.getByLabel(/^Time of sample 2/).fill('14:30')
+  await page.getByLabel(/^What kind of blood/).first().selectOption({ label: 'Venous: do not judge the oxygen' })
+  // Without an answer for the second one, nothing is saved.
+  await page.getByRole('button', { name: 'Save', exact: true }).click()
+  await expect(page.getByRole('heading', { name: 'Arterial or venous blood?' })).toBeVisible()
+  await page.getByLabel(/^What kind of blood/).last().selectOption({ label: 'Venous: do not judge the oxygen' })
   await checkPage(page)
   await page.getByRole('button', { name: 'Save', exact: true }).click()
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Ready to import')
   await expect(page.getByRole('button', { name: /pH \(blood\).*14:30/ })).toBeVisible()
-  await page.getByRole('button', { name: 'Import 6 entries' }).click()
-  await expect(page.getByText('6 entries saved.')).toBeVisible()
+  await page.getByRole('button', { name: 'Import 10 entries' }).click()
+  await expect(page.getByText('10 entries saved.')).toBeVisible()
 
   // Two columns in the table, and the later sample decides.
   await page.goto(`${base}/results`)
@@ -461,7 +469,7 @@ demo('two samples of one day in one report', async ({ open }) => {
   await page.goto(`${base}/results/check`)
   await expect(page.getByText('Nothing stands out in the saved values.')).toBeVisible()
   await page.goto(`${base}/risks`)
-  await expect(page.getByRole('link', { name: /Lactate/ })).toHaveCount(0)
+  await expect(page.getByRole('link', { name: /Lactate|Oxygen/ })).toHaveCount(0)
 })
 
 test('without a language model: enter the values of a report by hand', async ({ server, open }) => {

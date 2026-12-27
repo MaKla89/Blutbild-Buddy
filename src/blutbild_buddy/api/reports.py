@@ -12,7 +12,7 @@ from pydantic import BaseModel, Field, StringConstraints
 from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
-from blutbild_buddy import files, records, review, tasks
+from blutbild_buddy import bloodgas, files, records, review, tasks
 from blutbild_buddy.access import Db, Editor, Viewer
 from blutbild_buddy.api.results import Day, FindingIn, Note, Short, Time, finding_fields
 from blutbild_buddy.models import Entry, Finding, Person, Report, Result, Task
@@ -173,6 +173,8 @@ class HeadIn(BaseModel):
     # Columns that hold no results of this person, but references.
     no_results: Annotated[list[Annotated[str, StringConstraints(max_length=120)]],
                           Field(max_length=100)] = []
+    # Arterial or venous, by the name of the sample.
+    blood: Annotated[dict[str, Literal["arterial", "venous"]], Field(max_length=100)] = {}
 
 
 @router.put("/{report_id}")
@@ -185,6 +187,7 @@ def change_head(report_id: str, body: HeadIn, access: Editor, request: Request, 
     head["questions"] = [one | ({"confirmed": True} if body.confirmed else {})
                          for one in head.get("questions", ())]
     report.printed = head
+    changed = set()
     for entry in _entries(db, report):
         sample = entry.printed.get("sample", "")
         if sample and sample in body.no_results:
@@ -192,11 +195,18 @@ def change_head(report_id: str, body: HeadIn, access: Editor, request: Request, 
         time = body.times.get(sample)
         if time and entry.kind == "value":
             entry.content = entry.content | {"time": time}
-    if moved:
-        # Another day: what is a duplicate, and which range fits, may change.
+        kind = body.blood.get(sample)
+        if kind and entry.kind == "value":
+            content = bloodgas.assign(entry.content, kind)
+            if content != entry.content:
+                entry.content = content
+                changed.add(entry.id)
+    if moved or changed:
+        # Another day or marker: what is a duplicate, and which range fits, may change.
         knowledge = request.app.state.knowledge.knowledge(db)
         for entry in _entries(db, report):
-            if entry.kind == "value" and entry.decision is None and not entry.content["date"]:
+            if entry.kind == "value" and entry.decision is None and (
+                    entry.id in changed or moved and not entry.content["date"]):
                 kept = [one for one in entry.questions if one["code"] in KEPT]
                 entry.questions = kept + [
                     one for one in review.recheck(db, access.person, report, entry, knowledge)
