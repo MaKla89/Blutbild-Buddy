@@ -11,7 +11,7 @@
 | `src/blutbild_buddy/app.py` | Protection that applies to every request |
 | `src/blutbild_buddy/knowledge/` | Medical knowledge as data, with its checks |
 | `src/blutbild_buddy/reading.py`, `assess.py`, `datacheck.py` | Rules: reading a value, status and risks, data check |
-| `src/blutbild_buddy/extract.py`, `review.py`, `pages.py` | Reading reports, questions, import |
+| `src/blutbild_buddy/extract.py`, `meaning.py`, `review.py`, `pages.py` | Reading reports, questions, import |
 | `src/blutbild_buddy/llm.py`, `texts.py`, `assistant.py`, `tasks.py`, `worker.py` | Language model, texts, background tasks |
 | `src/blutbild_buddy/models.py`, `migrations/` | Tables and their upgrades |
 | `web/src/` | Interface, built into `src/blutbild_buddy/web/` |
@@ -28,6 +28,7 @@
 - Only invented people in tests and pictures, such as “Alex Sample”.
 - The app must run on a NAS with 2 GB of memory and a processor without AVX. No pandas, no polling on the server, no writes to the disk while nobody uses it.
 - Status, urgency and corrections come from fixed rules, never from the language model.
+- The language model may say what an unknown name or word means (`meaning.py`), but a person has to confirm it.
 - Nothing from a report counts before a person has confirmed it.
 - Medical ranges, limits, factors and patterns need a source and a date to be `checked`. Without them they stay unchecked and are not used for “Notable” or “Act soon”. A comparison by an AI is marked as `source-check`, never as a check by a doctor.
 - What the language model writes is only shown if every number in it was given to it.

@@ -1,5 +1,5 @@
 import { devices, expect } from '@playwright/test'
-import { addPerson, checkPage, demo, setUp, signIn, test } from './server'
+import { addPerson, checkPage, demo, pagesOf, setUp, signIn, test } from './server'
 
 const SHOTS = process.env.SHOTS
 
@@ -39,6 +39,35 @@ demo('from the review to the overview', async ({ open }) => {
   await page.goto(`${base}/results`)
   await expect(page.getByRole('button', { name: /^Potassium, .*: 4.4 mmol\/l, In range/ })).toHaveCount(5)
   await expect(page.getByRole('button', { name: /^Sodium, .*: 141 mmol\/l/ })).toHaveCount(1)
+})
+
+demo('a report in another language, and many texts at once', async ({ open }) => {
+  const page = await open()
+  await signIn(page)
+  const base = await pagesOf(page, 'Robin Sample')
+  await page.goto(`${base}/reports`)
+  await expect(page.getByText('Nothing is imported before you have reviewed it.')).toBeVisible()
+  await page.getByRole('button', { name: 'Review later' }).click()
+  await expect(page.getByRole('link', { name: 'Review now' })).toBeHidden()
+  await page.getByRole('link', { name: /^Review/ }).click()
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('8 questions are left')
+  const names = page.locator('section').filter({ hasText: '8 names or results that the app did not know' })
+  await expect(names.getByRole('listitem').filter({ hasText: 'Plaquettes' })).toContainText('Platelets')
+  await checkPage(page)
+  await names.getByRole('button', { name: 'Change: Kaliémie' }).click()
+  await expect(page.getByText('The report says “Kaliémie”. The language model takes this for “Potassium”.')).toBeVisible()
+  await names.getByRole('button', { name: 'All 8 are right' }).click()
+  await page.getByRole('button', { name: 'Import 8 entries' }).click()
+  await expect(page.getByText('8 entries saved.')).toBeVisible()
+
+  await page.goto(`${base}/risks`)
+  await page.getByRole('button', { name: /^Write all risk texts \(\d+\)/ }).click()
+  await expect(page.getByRole('button', { name: /^Update: / })).toBeVisible()
+  await expect(page.getByRole('button', { name: /^Write all risk texts/ })).toBeHidden()
+  await page.goto(`${base}/overview`)
+  await page.getByRole('button', { name: /^Write the summary and all area texts \(\d+\)/ }).click()
+  await expect(page.getByRole('button', { name: 'Update: Summary' })).toBeVisible()
+  await expect(page.getByRole('button', { name: /^Write the summary/ })).toBeHidden()
 })
 
 demo('correct a value, undo it, and answer the data check', async ({ open }) => {
@@ -191,6 +220,10 @@ for (const [name, options] of [
       const list = await fetch(`/api${path}/reports`).then((one) => one.json())
       return ['review', 'done'].map((state) => list.find((one: { state: string }) => one.state === state).id)
     }, base.replace('/p/', '/people/'))
+    const robin = await pagesOf(page, 'Robin Sample')
+    const foreign = await page.evaluate(
+      (path) => fetch(`/api${path}/reports`).then((one) => one.json()).then((list) => list[0].id),
+      robin.replace('/p/', '/people/'))
     // The first risk, opened.
     await page.goto(`${base}/risks`)
     const risk = await page.getByRole('main').getByRole('link', { name: /LDL/ }).first().getAttribute('href')
@@ -198,6 +231,7 @@ for (const [name, options] of [
       'overview', 'overview?area=lipids', 'overview?area=kidneys', 'risks', risk!, 'results',
       'results?add=1', 'results/trends', 'results/trends/ldl_cholesterol', 'results/findings',
       'results/findings/new', 'results/check', 'reports', `reports/${review}`, `reports/${done}`,
+      `${robin}/reports/${foreign}`,
       'assistant', '/settings/model', '/settings/knowledge', '/settings/knowledge/markers/potassium',
       '/settings/knowledge/rules/trend_reports', '/settings/tasks',
     ]) {

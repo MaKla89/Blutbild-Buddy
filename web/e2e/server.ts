@@ -87,6 +87,15 @@ export async function signIn(page: Page) {
   return new URL(page.url()).pathname.replace(/\/overview$/, '')
 }
 
+/** The address of another person's pages. */
+export async function pagesOf(page: Page, name: string) {
+  const id = await page.evaluate(async (wanted) => {
+    const people = await fetch('/api/people').then((one) => one.json())
+    return people.find((one: { name: string }) => one.name === wanted).id
+  }, name)
+  return `/p/${id}`
+}
+
 export async function setUp(page: Page, code: string, name = 'Admin') {
   await page.goto('/')
   await page.getByLabel(/^(Setup code|Einrichtungscode)/).fill(code)

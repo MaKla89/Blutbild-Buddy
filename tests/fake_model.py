@@ -9,7 +9,7 @@ import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from blutbild_buddy import samples
+from blutbild_buddy import meaning, samples
 
 
 def copied(one: samples.Sample, **head) -> dict:
@@ -26,9 +26,10 @@ def copied(one: samples.Sample, **head) -> dict:
         if len(row) == 1:
             material = "urine" if row[0].startswith("Urin") else "blood"
             continue
-        rows.append({"name": row[0], "material": material, "unit": row[3], "range": row[2],
-                     "unsure": False, "values": [{"column": number + 1, "text": value}
-                                                 for number, value in enumerate(row[1])]})
+        rows.append({"name": row[0], "heading": "", "material": material, "unit": row[3],
+                     "range": row[2], "unsure": False,
+                     "values": [{"column": number + 1, "text": value}
+                                for number, value in enumerate(row[1])]})
     findings = [{"quote": text, "title": text.rstrip("."), "area": "urine",
                  "follow_up": "empfehlen" in text} for text in one.remarks]
     return {"person": one.patient, "birth_date": one.birth_date, "sample_date": one.taken,
@@ -41,6 +42,9 @@ class FakeModel:
         self.answers: list = []  # used one after the other: text, dict or (status, text)
         self.otherwise = copied(samples.BLOOD)
         self.requests: list[dict] = []
+        # What names and words mean, by their printed text. Asked for in a separate request.
+        self.meanings: dict[str, str] = {}
+        self.asked: list[str] = []
         self.keys: list[str | None] = []
         self.models = ["sample-model", "second-model"]
         self.key = ""
@@ -79,6 +83,10 @@ class FakeModel:
             def do_POST(self):
                 body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
                 if not self._allowed():
+                    return
+                if body["messages"][0]["content"] == meaning.SYSTEM:
+                    outer.asked.append(body["messages"][1]["content"])
+                    self._stream(json.dumps(outer.meant(outer.asked[-1])))
                     return
                 outer.requests.append(body)
                 if self.path != "/v1/chat/completions":
@@ -120,6 +128,14 @@ class FakeModel:
         self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
         self.server.daemon_threads = True
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
+
+    def meant(self, question: str) -> dict:
+        tests, words = question.split("\nTESTS\n")[1].split("\nWORDS\n")
+        return {kind: [{"number": number, "id": next(
+            (one for text, one in self.meanings.items() if json.dumps(
+                text, ensure_ascii=False) in line), "")}
+            for number, line in enumerate(lines.strip().splitlines(), 1) if line != "none"]
+            for kind, lines in (("tests", tests), ("words", words))}
 
     @property
     def url(self) -> str:

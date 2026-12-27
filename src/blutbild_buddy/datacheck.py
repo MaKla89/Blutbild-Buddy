@@ -5,6 +5,7 @@ from dataclasses import dataclass, field
 
 from blutbild_buddy import extract
 from blutbild_buddy.assess import Assessment, in_unit
+from blutbild_buddy.knowledge import names
 from blutbild_buddy.knowledge.lookup import Knowledge
 
 
@@ -24,11 +25,17 @@ def look(knowledge: Knowledge, results: list, assessment: Assessment) -> list[Su
     used = [one for one in results if one.used]
     by_marker = defaultdict(list)
     for one in used:
+        printed = one.printed.get("name") or one.name
+        if one.marker_id in extract.CLASS_TOTALS and not names.asks_for_class_only(printed):
+            # Read before the app could tell antibodies against something from the total amount.
+            marker, doubt = extract.find_marker(knowledge, printed, "blood")
+            if marker and not doubt and marker != one.marker_id:
+                found.append(Suggestion(f"marker:{one.id}", "marker_known", [one.id], marker,
+                                        {"marker_id": marker}))
         if one.marker_id in knowledge.markers:
             by_marker[one.marker_id].append(one)
         else:
-            marker, doubt = extract.find_marker(knowledge, one.printed.get("name") or one.name,
-                                                "unknown")
+            marker, doubt = extract.find_marker(knowledge, printed, "unknown")
             if marker and not doubt:
                 found.append(Suggestion(f"marker:{one.id}", "marker_known", [one.id], marker,
                                         {"marker_id": marker}))

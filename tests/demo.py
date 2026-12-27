@@ -81,6 +81,23 @@ OPEN = samples.Sample(
         ("CK", ["187"], "< 190", "U/l"),
         ("Harnsäure", ["6,2"], "3,4 - 7,0", "mg/dl"),
     ], remarks=["Beurteilung: Leicht erhöhte Muskelwerte nach Sport möglich."])
+# A report in another language, to see how unknown names are matched.
+FRENCH = samples.Sample(
+    "Bilan sanguin", "Robin Sample", "02/08/2015", day(12).replace(".", "/"),
+    day(11).replace(".", "/"), "Laboratoire Exemple", [
+        ("Hémoglobine", ["12,9"], "11,5 à 15,5", "g/dL"),
+        ("Plaquettes", ["268"], "150 à 400", "G/L"),
+        ("Fer sérique", ["38"], "50 à 120", "µg/dL"),
+        ("Ferritine", ["9"], "15 à 80", "µg/L"),
+        ("Kaliémie", ["4,2"], "3,5 à 5,1", "mmol/L"),
+        ("Glycémie à jeun", ["88"], "70 à 100", "mg/dL"),
+        ("Vitamine D (25-OH)", ["17"], "30 à 100", "µg/L"),
+        ("Sérologie de Lyme IgG", ["négatif"], "négatif", ""),
+    ])
+MEANINGS = {
+    "Hémoglobine": "hemoglobin", "Plaquettes": "platelets", "Fer sérique": "iron",
+    "Ferritine": "ferritin", "Kaliémie": "potassium", "Glycémie à jeun": "glucose_fasting",
+    "Vitamine D (25-OH)": "vitamin_d", "Sérologie de Lyme IgG": "borrelia_igg"}
 
 WORDS = {
     "en": {
@@ -148,6 +165,7 @@ class DemoModel(FakeModel):
         self.pages: list[dict] = []
         self.models = ["demo-model", "demo-model-small"]
         self.otherwise = self.reply
+        self.meanings = MEANINGS
 
     def reply(self, body: dict) -> str:
         messages = body["messages"]
@@ -200,8 +218,8 @@ class Demo:
                 raise RuntimeError("the background work does not end")
             time.sleep(0.05)
 
-    def upload(self, base: str, one: samples.Sample) -> str:
-        self.model.pages.append(copied(one))
+    def upload(self, base: str, one: samples.Sample, **head) -> str:
+        self.model.pages.append(copied(one, **head))
         answer = self.client.post(f"/api{base}/reports", params={"name": f"{one.name}.pdf"},
                                   content=samples.pdf(one))
         answer.raise_for_status()
@@ -217,6 +235,7 @@ class Demo:
             person = self.call("post", "/people", name=name, birth_date=born, sex=sex)
             base = f"/people/{person['id']}"
             if name != "Alex Sample":
+                self.upload(base, FRENCH, language="fr")
                 continue
             for one in REPORTS:
                 path = f"{base}/reports/{self.upload(base, one)}"

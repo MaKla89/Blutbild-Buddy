@@ -195,6 +195,7 @@ def change_head(report_id: str, body: HeadIn, access: Editor, request: Request, 
 
 # Questions about the page itself. Another date does not answer them.
 KEPT = ("readings_differ", "not_in_text", "columns", "marker_unknown", "marker_unclear",
+        "marker_meant", "word_meant",
         "differs_from_saved", "new_in_report", "not_read_again", "hard_to_read")
 
 
@@ -256,7 +257,7 @@ def decide(report_id: str, entry_id: str, body: EntryIn, access: Editor, request
         entry.content = content
         # A chosen marker or area is an answer, not a correction of the text.
         entry.edited = entry.kind == "value" and any(
-            content[one] != entry.printed.get(one, "") for one in ("value", "unit", "range"))
+            content[one] != text for one, text in review.as_read(entry).items())
     if body.decision == "use":
         if review.day_of(report, entry.content) is None:
             raise Problem(422, "date_missing_first")
@@ -264,12 +265,35 @@ def decide(report_id: str, entry_id: str, body: EntryIn, access: Editor, request
             review.result_fields(knowledge, report, entry)  # refuses what cannot be read
     if body.decision is None and content is None and entry.edited:
         # Taken back: as it was read. A chosen marker stays.
-        entry.content = entry.content | {
-            one: entry.printed.get(one, "") for one in ("value", "unit", "range")}
+        entry.content = entry.content | review.as_read(entry)
         entry.edited = False
     entry.decision = body.decision
     db.commit()
     return _entry(entry)
+
+
+class MeaningsIn(BaseModel):
+    entries: Annotated[list[Annotated[str, StringConstraints(max_length=40)]],
+                       Field(min_length=1, max_length=500)]
+
+
+@router.post("/{report_id}/meanings")
+def confirm_meanings(report_id: str, body: MeaningsIn, access: Editor, db: Db):
+    """Confirms at once what the model thinks these names and words mean. Entries with
+    any other question stay open."""
+    report = find(db, access.person, report_id)
+    in_review(report)
+    count = 0
+    for entry in _entries(db, report):
+        if entry.id not in body.entries or entry.decision or not entry.questions or any(
+                one["code"] not in ("marker_meant", "word_meant") for one in entry.questions):
+            continue
+        if review.day_of(report, entry.content) is None:
+            raise Problem(422, "date_missing_first")
+        entry.decision = "use"
+        count += 1
+    db.commit()
+    return {"count": count}
 
 
 class EntryNew(EntryIn):

@@ -4,7 +4,7 @@ import { put, remove, type Risk, type Urgency } from '../api'
 import type { AreaId } from '../BodyMap'
 import { usePerson } from '../data'
 import { useWords } from '../i18n'
-import { ModelText } from '../texts'
+import { ModelText, WriteTexts } from '../texts'
 import { Button, FormDialog, LinkButton, Message, Notice, PageTitle, TextField, useAction } from '../ui'
 import { Dot, StateIcon, URGENCY_STATE, useValues } from '../values'
 import { FindingCard } from './finding-card'
@@ -61,6 +61,7 @@ export function Risks() {
       <div className={list}>
         <PageTitle>{risks.length ? t.overview.risks(risks.length, act) : t.risks.none}</PageTitle>
         <p className="mt-2 max-w-[72ch] text-quiet">{risks.length ? t.risks.intro : t.risks.noneText}</p>
+        <WriteTexts kinds={['risk']} label={t.texts.writeRisks} />
         {review > 0 && (
           <Notice className="mt-4 flex flex-wrap items-center justify-between gap-x-6">
             <p>{t.risks.review}</p>

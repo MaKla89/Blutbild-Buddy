@@ -1,7 +1,7 @@
 {
  "format": 1,
- "version": "2026.12.1",
- "date": "2026-12-26",
+ "version": "2026.12.2",
+ "date": "2026-12-27",
  "notes": {
   "de": "Bereiche, Grenzen und Umrechnungen mit veröffentlichten Quellen verglichen, aber nicht ärztlich geprüft.",
   "en": "Ranges, limits and conversions compared with published sources, but not reviewed by a doctor."
@@ -33,6 +33,12 @@
   {"id": "U/ml", "dimension": "U/l", "scale": 1000.0, "spellings": ["E/ml", "Einh./ml"]},
   {"id": "IU/ml", "dimension": "U/l", "scale": 1000.0, "spellings": ["IE/ml"]},
   {"id": "kU/l", "dimension": "U/l", "scale": 1000.0, "spellings": ["kIU/l", "kIE/l", "kE/l"]},
+  {"id": "AU/ml", "dimension": "AU/l", "spellings": ["AE/ml", "arb. U/ml"]},
+  {"id": "RE/ml", "dimension": "RE/l", "spellings": ["RU/ml"]},
+  {"id": "VE/ml", "dimension": "VE/l"},
+  {"id": "BAU/ml", "dimension": "BAU/l"},
+  {"id": "GPL-U/ml", "dimension": "GPL/l", "spellings": ["GPL", "GPL/ml", "PL-IgG-U/ml", "U/ml GPL"]},
+  {"id": "MPL-U/ml", "dimension": "MPL/l", "spellings": ["MPL", "MPL/ml", "PL-IgM-U/ml", "U/ml MPL"]},
   {"id": "/µl", "dimension": "/l", "scale": 1000000.0, "spellings": ["/mm³", "/cmm", "Zellen/µl"]},
   {
    "id": "10³/µl",
@@ -58,7 +64,7 @@
   {"id": "g/24h", "dimension": "g/24h", "spellings": ["g/d", "g/Tag"]},
   {"id": "mg/l FEU", "dimension": "g/l FEU", "scale": 0.001, "spellings": ["µg/ml FEU", "FEU"]},
   {"id": "mg/l DDU", "dimension": "g/l DDU", "scale": 0.001, "spellings": ["µg/ml DDU", "DDU"]},
-  {"id": "Ratio", "dimension": "ratio", "spellings": ["Quotient"]},
+  {"id": "Ratio", "dimension": "ratio", "spellings": ["Quotient", "Index", "S/CO", "S/Co-Ratio", "COI", "Signal/Cutoff"]},
   {"id": "s", "dimension": "s", "spellings": ["sec", "Sek.", "Sekunden", "sek"]},
   {"id": "mmHg", "dimension": "mmHg", "spellings": ["mm Hg", "Torr"]},
   {"id": "mmol/kg", "dimension": "mmol/kg", "spellings": ["mOsm/kg", "mosmol/kg", "mOsmol/kg"]},
@@ -72,15 +78,25 @@
    "name": {"de": "negativ", "en": "negative"},
    "spellings": [
     "neg", "nicht nachweisbar", "nicht nachgewiesen", "kein Nachweis", "n.n.", "keine", "nicht reaktiv", "not detected", "non reactive",
-    "ø"
+    "ø", "négatif", "négative", "negatif", "negativo", "negativa", "negatief", "negativt", "negativní", "negatív", "ujemny", "ujemna",
+    "ujemne", "отрицательный", "отрицательно", "не обнаружено", "nie wykryto", "non détecté", "non détectable", "no detectado",
+    "non rilevato", "niet aantoonbaar", "absent", "absence", "ausente", "assente"
    ]
   },
   {
    "id": "positive",
    "name": {"de": "positiv", "en": "positive"},
-   "spellings": ["pos", "nachweisbar", "nachgewiesen", "reaktiv", "detected", "reactive"]
+   "spellings": [
+    "pos", "nachweisbar", "nachgewiesen", "reaktiv", "detected", "reactive", "positif", "pozitif", "positivo", "positiva", "positief",
+    "positivt", "pozitivní", "dodatni", "dodatnia", "dodatnie", "положительный", "положительно", "обнаружено", "wykryto", "détecté",
+    "detectado", "rilevato", "aantoonbaar"
+   ]
   },
-  {"id": "trace", "name": {"de": "Spur", "en": "trace"}, "spellings": ["Spuren", "(+)", "±", "+/-"]},
+  {
+   "id": "trace",
+   "name": {"de": "Spur", "en": "trace"},
+   "spellings": ["Spuren", "(+)", "±", "+/-", "traces", "trazas", "tracce", "traços", "sporen", "ślad", "следы"]
+  },
   {"id": "plus_1", "name": {"de": "+", "en": "1+"}},
   {"id": "plus_2", "name": {"de": "++", "en": "2+"}},
   {"id": "plus_3", "name": {"de": "+++", "en": "3+"}},
@@ -88,13 +104,28 @@
   {
    "id": "normal",
    "name": {"de": "normal", "en": "normal"},
-   "spellings": ["unauffällig", "o.B.", "ohne Befund", "kein Befund", "nicht erhöht", "not elevated"]
+   "spellings": [
+    "unauffällig", "o.B.", "ohne Befund", "kein Befund", "nicht erhöht", "not elevated", "normale", "normaal", "norma", "норма",
+    "unremarkable"
+   ]
   },
-  {"id": "abnormal", "name": {"de": "auffällig", "en": "abnormal"}, "spellings": ["pathologisch"]},
+  {
+   "id": "abnormal",
+   "name": {"de": "auffällig", "en": "abnormal"},
+   "spellings": ["pathologisch", "anormal", "pathologique", "patológico", "patologico", "afwijkend"]
+  },
   {"id": "raised", "name": {"de": "erhöht", "en": "raised"}, "spellings": ["elevated"]},
   {"id": "lowered", "name": {"de": "erniedrigt", "en": "lowered"}, "spellings": ["niedrig", "low"]},
-  {"id": "borderline", "name": {"de": "grenzwertig", "en": "borderline"}, "spellings": ["equivocal"]},
-  {"id": "undetermined", "name": {"de": "nicht bestimmbar", "en": "not determinable"}, "spellings": ["nicht bestimmt"]}
+  {
+   "id": "borderline",
+   "name": {"de": "grenzwertig", "en": "borderline"},
+   "spellings": ["equivocal", "douteux", "équivoque", "dudoso", "dubbio", "duvidoso", "limite", "wątpliwy", "сомнительный", "indeterminate"]
+  },
+  {
+   "id": "undetermined",
+   "name": {"de": "nicht bestimmbar", "en": "not determinable"},
+   "spellings": ["nicht bestimmt", "indéterminé", "indeterminado", "indeterminato"]
+  }
  ],
  "areas": [
   {"id": "lipids", "name": {"de": "Blutfette", "en": "Blood lipids"}, "core": ["ldl_cholesterol", "hdl_cholesterol", "triglycerides"]},
@@ -124,7 +155,7 @@
   {
    "id": "leukocytes",
    "name": {"de": "Leukozyten", "en": "Leukocytes"},
-   "spellings": ["Leukozyten (WBC)", "WBC", "weiße Blutkörperchen", "Leuko"],
+   "spellings": ["Leukozyten (WBC)", "WBC", "weiße Blutkörperchen", "Leuko", "White blood cells", "Leukozytenzahl", "Gesamtleukozyten"],
    "unit": "10³/µl",
    "units": ["10³/µl", "/µl"],
    "ranges": [
@@ -186,7 +217,7 @@
   {
    "id": "erythrocytes",
    "name": {"de": "Erythrozyten", "en": "Erythrocytes"},
-   "spellings": ["Erythrozyten (RBC)", "RBC", "rote Blutkörperchen", "Erythro"],
+   "spellings": ["Erythrozyten (RBC)", "RBC", "rote Blutkörperchen", "Erythro", "Red blood cells", "Ery", "Erys"],
    "unit": "10⁶/µl",
    "units": ["10⁶/µl"],
    "ranges": [
@@ -251,7 +282,7 @@
   {
    "id": "hemoglobin",
    "name": {"de": "Hämoglobin", "en": "Hemoglobin"},
-   "spellings": ["Hämoglobin (Hb)", "Hb", "Haemoglobin", "Hgb"],
+   "spellings": ["Hämoglobin (Hb)", "Hb", "Haemoglobin", "Hgb", "Hämoglobinkonzentration"],
    "unit": "g/dl",
    "units": ["g/dl", "mmol/l"],
    "conversions": [
@@ -377,7 +408,7 @@
   {
    "id": "hematocrit",
    "name": {"de": "Hämatokrit", "en": "Hematocrit"},
-   "spellings": ["Hämatokrit (Hkt)", "Hkt", "Hct", "Packed Cell Volume", "PCV"],
+   "spellings": ["Hämatokrit (Hkt)", "Hkt", "Hct", "Packed Cell Volume", "PCV", "HK"],
    "unit": "%",
    "units": ["%", "l/l"],
    "ranges": [
@@ -468,7 +499,7 @@
   {
    "id": "mch",
    "name": {"de": "MCH", "en": "MCH"},
-   "spellings": ["Mean Corpuscular Hemoglobin", "corpusculärer Hämoglobingehalt"],
+   "spellings": ["Mean Corpuscular Hemoglobin", "corpusculärer Hämoglobingehalt", "HbE", "MCH (HbE)", "Mittleres korpuskuläres Hämoglobin"],
    "unit": "pg",
    "units": ["pg"],
    "ranges": [
@@ -504,7 +535,7 @@
   {
    "id": "mchc",
    "name": {"de": "MCHC", "en": "MCHC"},
-   "spellings": ["Mean Corpuscular Hb Conc.", "corpusculäre Hämoglobinkonzentration"],
+   "spellings": ["Mean Corpuscular Hb Conc.", "corpusculäre Hämoglobinkonzentration", "Mittlere korpuskuläre Hämoglobinkonzentration"],
    "unit": "g/dl",
    "units": ["g/dl", "g/l"],
    "ranges": [
@@ -527,7 +558,10 @@
   {
    "id": "mcv",
    "name": {"de": "MCV", "en": "MCV"},
-   "spellings": ["Mean Corpuscular Volume", "corpusculäres Volumen"],
+   "spellings": [
+    "Mean Corpuscular Volume", "corpusculäres Volumen", "Mittleres korpuskuläres Volumen", "Mittleres Zellvolumen",
+    "Mittleres Erythrozytenvolumen"
+   ],
    "unit": "fl",
    "units": ["fl"],
    "ranges": [
@@ -563,7 +597,7 @@
   {
    "id": "platelets",
    "name": {"de": "Thrombozyten", "en": "Platelets"},
-   "spellings": ["Thrombozyten (PLT)", "PLT", "Blutplättchen"],
+   "spellings": ["Thrombozyten (PLT)", "PLT", "Blutplättchen", "Thrombo", "Thrombozytenzahl"],
    "unit": "10³/µl",
    "units": ["10³/µl"],
    "ranges": [
@@ -625,7 +659,7 @@
   {
    "id": "neutrophils",
    "name": {"de": "Neutrophile", "en": "Neutrophils"},
-   "spellings": ["Neutrophile Granulozyten", "NEUT"],
+   "spellings": ["Neutrophile Granulozyten", "NEUT", "Neutro", "Granulozyten, neutrophile", "Neutrophile gesamt", "ANC", "Absolute neutrophil count"],
    "unit": "%",
    "units": ["10³/µl", "/µl", "%"],
    "ranges": [
@@ -674,7 +708,7 @@
   {
    "id": "lymphocytes",
    "name": {"de": "Lymphozyten", "en": "Lymphocytes"},
-   "spellings": ["LYM", "Lympho"],
+   "spellings": ["LYM", "Lympho", "Lymph"],
    "unit": "%",
    "units": ["10³/µl", "/µl", "%"],
    "ranges": [
@@ -875,7 +909,7 @@
   {
    "id": "iron",
    "name": {"de": "Eisen", "en": "Iron"},
-   "spellings": ["Serum-Eisen", "Fe", "serum iron", "Eisenspiegel", "serum Fe"],
+   "spellings": ["Serum-Eisen", "Fe", "serum iron", "Eisenspiegel", "serum Fe", "Eisen im Serum"],
    "unit": "µg/dl",
    "units": ["µg/dl", "nmol/l", "µmol/l"],
    "conversions": [
@@ -938,7 +972,7 @@
   {
    "id": "transferrin_saturation",
    "name": {"de": "Transferrinsättigung", "en": "Transferrin saturation"},
-   "spellings": ["TSAT", "TS", "Eisensättigung"],
+   "spellings": ["TSAT", "TS", "Eisensättigung", "TfS", "TF-Sättigung"],
    "unit": "%",
    "units": ["%"],
    "ranges": [
@@ -961,7 +995,7 @@
   {
    "id": "vitamin_b12",
    "name": {"de": "Vitamin B12", "en": "Vitamin B12"},
-   "spellings": ["B12", "Cobalamin", "Cyanocobalamin"],
+   "spellings": ["B12", "Cobalamin", "Cyanocobalamin", "Vit. B12"],
    "unit": "ng/l",
    "units": ["pg/ml", "pmol/l", "ng/l"],
    "conversions": [
@@ -997,7 +1031,12 @@
   {
    "id": "vitamin_d",
    "name": {"de": "Vitamin D (25-OH)", "en": "Vitamin D (25-OH)"},
-   "spellings": ["Vit D", "Vitamin D", "25-OH-Vitamin D", "Calcidiol", "VD", "Vitamin D3"],
+   "spellings": [
+    "Vit D", "Vitamin D", "25-OH-Vitamin D", "Calcidiol", "VD", "Vitamin D3", "25-OH-Vitamin D3", "25-Hydroxy-Vitamin D",
+    "25-Hydroxy-Vitamin D3", "25-OH-D", "25-OH-D3", "25(OH)D", "25(OH)D3", "25-OH-Cholecalciferol", "Calcifediol", "Vitamin D gesamt",
+    "Vitamin D3 (25-OH)", "Vitamin D 25-OH gesamt", "25-OH-Vitamin D gesamt", "25-OH-Vitamin D (D2+D3)", "25-OH-Vitamin D2+D3",
+    "Vitamin D (Calcidiol)"
+   ],
    "unit": "µg/l",
    "units": ["ng/ml", "nmol/l", "µg/l"],
    "conversions": [
@@ -1042,7 +1081,7 @@
   {
    "id": "folate",
    "name": {"de": "Folsäure", "en": "Folate"},
-   "spellings": ["Folat", "Folic Acid", "Vitamin B9"],
+   "spellings": ["Folat", "Folic Acid", "Vitamin B9", "Folsäure (Vitamin B9)", "Vitamin B9 (Folsäure)"],
    "unit": "µg/l",
    "units": ["ng/ml", "nmol/l", "µg/l"],
    "conversions": [
@@ -1078,7 +1117,7 @@
   {
    "id": "total_cholesterol",
    "name": {"de": "Gesamtcholesterin", "en": "Total cholesterol"},
-   "spellings": ["Cholesterin gesamt", "Cholesterin", "TC", "Chol"],
+   "spellings": ["Cholesterin gesamt", "Cholesterin", "TC", "Chol", "CHOL gesamt"],
    "unit": "mg/dl",
    "units": ["mg/dl", "mmol/l"],
    "conversions": [
@@ -1114,7 +1153,7 @@
   {
    "id": "hdl_cholesterol",
    "name": {"de": "HDL-Cholesterin", "en": "HDL cholesterol"},
-   "spellings": ["HDL", "HDL-Chol", "high-density lipoprotein"],
+   "spellings": ["HDL", "HDL-Chol", "high-density lipoprotein", "HDL-Cholesterin direkt", "HDL direkt"],
    "unit": "mg/dl",
    "units": ["mg/dl", "mmol/l"],
    "conversions": [
@@ -1158,7 +1197,7 @@
   {
    "id": "ldl_cholesterol",
    "name": {"de": "LDL-Cholesterin", "en": "LDL cholesterol"},
-   "spellings": ["LDL", "LDL-Chol", "low-density lipoprotein"],
+   "spellings": ["LDL", "LDL-Chol", "low-density lipoprotein", "LDL-Cholesterin direkt", "LDL direkt"],
    "unit": "mg/dl",
    "units": ["mg/dl", "mmol/l"],
    "conversions": [
@@ -1189,7 +1228,7 @@
   {
    "id": "triglycerides",
    "name": {"de": "Triglyceride", "en": "Triglycerides"},
-   "spellings": ["TG", "Triglyzeride", "Triacylglycerole", "TAG"],
+   "spellings": ["TG", "Triglyzeride", "Triacylglycerole", "TAG", "Neutralfette", "Trigl.", "Triglyceride (Neutralfette)"],
    "unit": "mg/dl",
    "units": ["mg/dl", "mmol/l"],
    "conversions": [
@@ -1268,7 +1307,7 @@
   {
    "id": "lipoprotein_a",
    "name": {"de": "Lipoprotein (a)", "en": "Lipoprotein (a)"},
-   "spellings": ["Lp(a)", "Lipoprotein a", "LPa"],
+   "spellings": ["Lp(a)", "Lipoprotein a", "LPa", "Lipoprotein klein a"],
    "unit": "nmol/l",
    "units": ["mg/dl", "nmol/l", "mg/l", "g/l"],
    "ranges": [
@@ -1296,7 +1335,7 @@
   {
    "id": "alt",
    "name": {"de": "GPT (ALT)", "en": "ALT (GPT)"},
-   "spellings": ["ALT", "GPT", "Alanin-Aminotransferase", "SGPT"],
+   "spellings": ["ALT", "GPT", "Alanin-Aminotransferase", "SGPT", "ALAT", "Glutamat-Pyruvat-Transaminase", "GPT (ALAT)"],
    "unit": "U/l",
    "units": ["U/l", "IU/l"],
    "ranges": [
@@ -1346,7 +1385,7 @@
   {
    "id": "ast",
    "name": {"de": "GOT (AST)", "en": "AST (GOT)"},
-   "spellings": ["AST", "GOT", "Aspartat-Aminotransferase", "SGOT"],
+   "spellings": ["AST", "GOT", "Aspartat-Aminotransferase", "SGOT", "ASAT", "Glutamat-Oxalacetat-Transaminase", "GOT (ASAT)"],
    "unit": "U/l",
    "units": ["U/l", "IU/l"],
    "ranges": [
@@ -1396,7 +1435,7 @@
   {
    "id": "ggt",
    "name": {"de": "Gamma-GT", "en": "Gamma-GT"},
-   "spellings": ["Gamma-GT (GGT)", "GGT", "γ-GT", "Gamma-glutamyltransferase"],
+   "spellings": ["Gamma-GT (GGT)", "GGT", "γ-GT", "Gamma-glutamyltransferase", "y-GT"],
    "unit": "U/l",
    "units": ["U/l", "IU/l"],
    "ranges": [
@@ -1432,7 +1471,7 @@
   {
    "id": "alkaline_phosphatase",
    "name": {"de": "Alkalische Phosphatase", "en": "Alkaline phosphatase"},
-   "spellings": ["Alkalische Phosphatase (AP)", "AP", "ALP", "alk. Phosphatase"],
+   "spellings": ["Alkalische Phosphatase (AP)", "AP", "ALP", "alk. Phosphatase", "Alkal. Phosphatase", "Phosphatase, alkalische"],
    "unit": "U/l",
    "units": ["U/l", "IU/l"],
    "ranges": [
@@ -1518,7 +1557,7 @@
   {
    "id": "bilirubin_direct",
    "name": {"de": "Bilirubin direkt", "en": "Direct bilirubin"},
-   "spellings": ["Bili dir.", "Direktes Bilirubin", "Conjugated Bilirubin", "DBil"],
+   "spellings": ["Bili dir.", "Direktes Bilirubin", "Conjugated Bilirubin", "DBil", "konjugiertes Bilirubin", "Bilirubin konjugiert"],
    "unit": "mg/dl",
    "units": ["mg/dl", "µmol/l"],
    "conversions": [
@@ -1542,7 +1581,7 @@
   {
    "id": "total_protein",
    "name": {"de": "Gesamteiweiß", "en": "Total protein"},
-   "spellings": ["Gesamtprotein", "TP", "Protein gesamt", "Protein"],
+   "spellings": ["Gesamtprotein", "TP", "Protein gesamt", "Protein", "Eiweiß gesamt", "Eiweiss, gesamt", "Eiweiß"],
    "unit": "g/dl",
    "units": ["g/dl", "g/l"],
    "ranges": [
@@ -1587,7 +1626,7 @@
   {
    "id": "creatinine",
    "name": {"de": "Kreatinin", "en": "Creatinine"},
-   "spellings": ["Crea", "Kreat"],
+   "spellings": ["Crea", "Kreat", "Krea"],
    "unit": "mg/dl",
    "units": ["mg/dl", "µmol/l"],
    "conversions": [
@@ -1700,7 +1739,7 @@
   {
    "id": "uric_acid",
    "name": {"de": "Harnsäure", "en": "Uric acid"},
-   "spellings": ["Harns.", "UA", "Harnsaure"],
+   "spellings": ["Harns.", "UA", "Harnsaure", "Urat"],
    "unit": "mg/dl",
    "units": ["mg/dl", "µmol/l"],
    "conversions": [
@@ -1759,7 +1798,10 @@
   {
    "id": "egfr_ckd_epi",
    "name": {"de": "eGFR (CKD-EPI)", "en": "eGFR (CKD-EPI)"},
-   "spellings": ["eGFR", "CKD-EPI", "estimated GFR", "Estimated Glomerular Filtration Rate", "glomeruläre Filtrationsrate"],
+   "spellings": [
+    "eGFR", "CKD-EPI", "estimated GFR", "Estimated Glomerular Filtration Rate", "glomeruläre Filtrationsrate", "GFR", "GFR (CKD-EPI)",
+    "eGFR (CKD-EPI Kreatinin)", "Glomeruläre Filtrationsrate geschätzt", "GFR geschätzt"
+   ],
    "unit": "ml/min/1.73m²",
    "units": ["ml/min/1.73m²", "ml/min"],
    "ranges": [
@@ -1791,7 +1833,7 @@
   {
    "id": "egfr_mdrd",
    "name": {"de": "eGFR (MDRD)", "en": "eGFR (MDRD)"},
-   "spellings": ["eGFR MDRD", "MDRD", "estimated GFR MDRD"],
+   "spellings": ["eGFR MDRD", "MDRD", "estimated GFR MDRD", "GFR MDRD", "MDRD-Formel"],
    "unit": "ml/min/1.73m²",
    "units": ["ml/min/1.73m²"],
    "ranges": [
@@ -2006,7 +2048,7 @@
   {
    "id": "calcium",
    "name": {"de": "Calcium", "en": "Calcium"},
-   "spellings": ["Ca", "Ca2+", "Gesamtkalzium"],
+   "spellings": ["Ca", "Ca2+", "Gesamtkalzium", "Kalzium", "Calcium gesamt"],
    "unit": "mmol/l",
    "units": ["mg/dl", "mmol/l"],
    "conversions": [
@@ -2226,7 +2268,7 @@
   {
    "id": "phosphate",
    "name": {"de": "Phosphat", "en": "Phosphate"},
-   "spellings": ["P", "PO4", "Phosphor", "Inorganisches Phosphat"],
+   "spellings": ["P", "PO4", "Phosphor", "Inorganisches Phosphat", "Phosphat anorg.", "Phosphat, anorganisch", "Anorganisches Phosphat"],
    "unit": "mmol/l",
    "units": ["mg/dl", "mmol/l"],
    "conversions": [
@@ -2320,7 +2362,10 @@
   {
    "id": "free_t3",
    "name": {"de": "Freies T3", "en": "Free T3"},
-   "spellings": ["fT3", "Triiodthyronin frei"],
+   "spellings": [
+    "fT3", "Triiodthyronin frei", "Freies Trijodthyronin", "Freies Triiodthyronin", "Trijodthyronin, frei", "T3 frei",
+    "Freies Trijodthyronin (fT3)"
+   ],
    "unit": "ng/l",
    "units": ["ng/l", "pg/ml", "pmol/l"],
    "conversions": [
@@ -2351,7 +2396,7 @@
   {
    "id": "free_t4",
    "name": {"de": "Freies T4", "en": "Free T4"},
-   "spellings": ["fT4", "Thyroxin frei"],
+   "spellings": ["fT4", "Thyroxin frei", "Freies Thyroxin", "T4 frei", "Freies Thyroxin (fT4)"],
    "unit": "ng/l",
    "units": ["ng/l", "ng/dl", "pmol/l"],
    "conversions": [
@@ -2396,7 +2441,10 @@
   {
    "id": "tpo_antibodies",
    "name": {"de": "TPO-Antikörper", "en": "TPO antibodies"},
-   "spellings": ["TPO-Ab", "Anti-TPO", "TPO-AK", "Thyroperoxidase-Antikörper"],
+   "spellings": [
+    "TPO-Ab", "Anti-TPO", "TPO-AK", "Thyroperoxidase-Antikörper", "MAK", "Mikrosomale Antikörper", "MAK (TPO-Ak)",
+    "Thyreoperoxidase-Antikörper", "Anti-Thyreoperoxidase"
+   ],
    "unit": "IU/ml",
    "units": ["IU/ml", "IU/l", "U/ml", "U/l"],
    "ranges": [{"high": 34.0, "unit": "IU/ml", "age_from": 18.0}],
@@ -2406,7 +2454,7 @@
   {
    "id": "trab",
    "name": {"de": "TSH-Rezeptor-Antikörper", "en": "TSH receptor antibodies"},
-   "spellings": ["TRAK", "TSI", "TSHR-Ab"],
+   "spellings": ["TRAK", "TSI", "TSHR-Ab", "TSH-R-AK", "TRAb", "TSH-Rezeptor-Autoantikörper", "TRAK (TSH-Rezeptor-AK)"],
    "unit": "IU/l",
    "units": ["IU/l"],
    "ranges": [{"high": 1.5, "unit": "IU/l", "age_from": 18.0}],
@@ -2416,7 +2464,7 @@
   {
    "id": "crp",
    "name": {"de": "CRP", "en": "CRP"},
-   "spellings": ["C-reaktives Protein", "hs-CRP", "high-sensitivity CRP"],
+   "spellings": ["C-reaktives Protein", "hs-CRP", "high-sensitivity CRP", "CRP (C-reaktives Protein)", "C-reactive protein"],
    "unit": "mg/l",
    "units": ["mg/dl", "mg/l"],
    "ranges": [
@@ -2453,7 +2501,10 @@
   {
    "id": "esr",
    "name": {"de": "Blutsenkung (BSG)", "en": "Sedimentation rate (ESR)"},
-   "spellings": ["BSG", "Blutsenkungsgeschwindigkeit", "ESR", "Sedimentation rate"],
+   "spellings": [
+    "BSG", "Blutsenkungsgeschwindigkeit", "ESR", "Sedimentation rate", "BKS", "Blutkörperchensenkungsgeschwindigkeit",
+    "Blutkörperchensenkung", "BSG 1h", "BKS 1h", "BSG 1 Std.", "BSG 1. Stunde", "BSG nach 1 h", "Blutsenkung 1h", "Senkung", "Blutsenkung"
+   ],
    "unit": "mm/h",
    "units": ["mm/h"],
    "ranges": [
@@ -2569,7 +2620,7 @@
   {
    "id": "ige_total",
    "name": {"de": "IgE gesamt", "en": "Total IgE"},
-   "spellings": ["IgE", "Gesamt IgE", "Immunoglobulin E"],
+   "spellings": ["IgE", "Gesamt IgE", "Immunoglobulin E", "IgE total", "Immunglobulin E"],
    "unit": "IU/ml",
    "units": ["IU/ml", "kU/l"],
    "ranges": [
@@ -2590,7 +2641,7 @@
   {
    "id": "rheumatoid_factor",
    "name": {"de": "Rheumafaktor", "en": "Rheumatoid factor"},
-   "spellings": ["RF", "RF-IgM"],
+   "spellings": ["RF", "RF-IgM", "Rheumafaktor (RF)", "RF quantitativ"],
    "unit": "IU/ml",
    "units": ["IU/ml", "IU/l", "U/ml", "U/l"],
    "ranges": [
@@ -2628,7 +2679,10 @@
   {
    "id": "ana",
    "name": {"de": "Antinukleäre Antikörper (ANA)", "en": "Antinuclear antibodies (ANA)"},
-   "spellings": ["ANA (Antikörper)", "ANA", "Antinukleäre Antikörper", "Antinuclear Antibodies"],
+   "spellings": [
+    "ANA (Antikörper)", "ANA", "Antinukleäre Antikörper", "Antinuclear Antibodies", "ANA-Titer", "ANA-Suchtest", "Antinukleäre Faktoren",
+    "ANF", "ANA (IFT)", "ANA IFT", "ANA HEp-2"
+   ],
    "results": ["titer", "words", "number"],
    "unit": "Ratio",
    "units": ["Ratio", "U/ml", "IU/ml"],
@@ -2658,7 +2712,10 @@
   {
    "id": "thyroglobulin_antibodies",
    "name": {"de": "Thyreoglobulin-Antikörper", "en": "Thyroglobulin antibodies"},
-   "spellings": ["Anti-Thyroglobulin (TgAb)", "Anti-Tg", "Anti-Thyroglobulin Antibody", "TgAb", "Thyroglobulin-Antikörper"],
+   "spellings": [
+    "Anti-Thyroglobulin (TgAb)", "Anti-Tg", "Anti-Thyroglobulin Antibody", "TgAb", "Thyroglobulin-Antikörper", "TAK", "Tg-AK",
+    "TAK (Tg-Ak)", "Anti-Thyreoglobulin"
+   ],
    "unit": "IU/ml",
    "units": ["IU/ml", "U/ml"],
    "ranges": [{"high": 40.0, "unit": "IU/ml", "age_from": 18.0}],
@@ -2697,7 +2754,10 @@
   {
    "id": "glucose_fasting",
    "name": {"de": "Glukose, nüchtern", "en": "Glucose, fasting"},
-   "spellings": ["Glukose (nüchtern)", "fasting glucose", "Nüchternglukose", "Nüchternblutzucker", "Glukose nüchtern", "Glucose (nüchtern)"],
+   "spellings": [
+    "Glukose (nüchtern)", "fasting glucose", "Nüchternglukose", "Nüchternblutzucker", "Glukose nüchtern", "Glucose (nüchtern)",
+    "Glucose nüchtern", "Blutzucker nüchtern", "Nüchternglucose", "Blutglukose nüchtern", "NBZ", "Plasmaglukose nüchtern"
+   ],
    "unit": "mg/dl",
    "units": ["mg/dl", "mmol/l"],
    "conversions": [
@@ -2768,7 +2828,9 @@
    "name": {"de": "HbA1c", "en": "HbA1c"},
    "spellings": [
     "HbA1c (%)", "Glykogenisiertes Hämoglobin", "A1c", "Hemoglobin A1c", "HbA1c (TDH)", "HbA1c (mmol/mol)", "HbA1c IFCC", "HbA1c (IFCC)",
-    "HbA1c (SI)", "Hemoglobin A1c IFCC"
+    "HbA1c (SI)", "Hemoglobin A1c IFCC", "Hämoglobin A1c", "HbAlc", "Glykiertes Hämoglobin", "Glykiertes Hb", "Glykohämoglobin",
+    "Glykosyliertes Hämoglobin", "Glycated hemoglobin", "Glykolisiertes Hämoglobin", "Langzeitzucker", "Langzeitblutzucker",
+    "Hämoglobin A1c (HbA1c)", "HbA1c Vollblut", "HbA1c EDTA-Vollblut"
    ],
    "unit": "%",
    "units": ["%", "mmol/mol"],
@@ -2837,7 +2899,7 @@
   {
    "id": "insulin_fasting",
    "name": {"de": "Insulin, nüchtern", "en": "Insulin, fasting"},
-   "spellings": ["Insulin (nüchtern)", "Insulin", "fasting insulin", "Nüchterinsulin"],
+   "spellings": ["Insulin (nüchtern)", "Insulin", "fasting insulin", "Nüchterinsulin", "Insulin nüchtern"],
    "unit": "mU/l",
    "units": ["µIU/ml", "mIU/l", "pmol/l", "mU/l"],
    "ranges": [
@@ -2860,7 +2922,7 @@
   {
    "id": "homa_index",
    "name": {"de": "HOMA-Index", "en": "HOMA index"},
-   "spellings": ["HOMA", "HOMA-IR", "Homeostasis Model Assessment"],
+   "spellings": ["HOMA", "HOMA-IR", "Homeostasis Model Assessment", "HOMA-Index (IR)", "Insulinresistenz-Index"],
    "ranges": [{"high": 2.5, "age_from": 18.0}],
    "direction": "high",
    "area": "sugar"
@@ -2898,7 +2960,7 @@
   {
    "id": "ck",
    "name": {"de": "Creatinkinase (CK)", "en": "Creatine kinase (CK)"},
-   "spellings": ["CK gesamt", "CK", "CPK", "Creatin-Kinase", "Creatine Kinase"],
+   "spellings": ["CK gesamt", "CK", "CPK", "Creatin-Kinase", "Creatine Kinase", "CK-Aktivität", "Kreatinkinase", "Creatinkinase gesamt"],
    "unit": "U/l",
    "units": ["U/l", "IU/l"],
    "ranges": [
@@ -2948,7 +3010,7 @@
   {
    "id": "ck_mb",
    "name": {"de": "CK-MB", "en": "CK-MB"},
-   "spellings": ["CK-Mass", "CK-MB Mass"],
+   "spellings": ["CK-Mass", "CK-MB Mass", "CK-MB-Aktivität"],
    "unit": "U/l",
    "units": ["U/l", "IU/l", "ng/ml", "µg/l"],
    "ranges": [
@@ -2995,7 +3057,7 @@
   {
    "id": "troponin_t",
    "name": {"de": "Troponin T", "en": "Troponin T"},
-   "spellings": ["TnT", "cTnT", "cardiac Troponin T", "hs-TnT", "high-sens Troponin T"],
+   "spellings": ["TnT", "cTnT", "cardiac Troponin T", "hs-TnT", "high-sens Troponin T", "Troponin T hs", "hs-Troponin T", "TNT-hs"],
    "unit": "ng/l",
    "units": ["ng/ml", "µg/l", "ng/l", "pg/ml"],
    "ranges": [
@@ -3125,7 +3187,7 @@
   {
    "id": "cortisol",
    "name": {"de": "Cortisol", "en": "Cortisol"},
-   "spellings": ["Hydrocortison", "Cort"],
+   "spellings": ["Hydrocortison", "Cort", "Kortisol"],
    "unit": "µg/dl",
    "units": ["µg/dl", "nmol/l", "µg/l"],
    "conversions": [
@@ -3232,7 +3294,7 @@
   {
    "id": "testosterone_free",
    "name": {"de": "Testosteron frei", "en": "Free testosterone"},
-   "spellings": ["Freies Testosteron"],
+   "spellings": ["Freies Testosteron", "Testosteron, frei", "fTestosteron", "fT"],
    "unit": "pg/ml",
    "units": ["pg/ml", "pmol/l", "ng/l"],
    "conversions": [
@@ -3304,7 +3366,7 @@
   {
    "id": "estradiol",
    "name": {"de": "Östradiol (E2)", "en": "Estradiol (E2)"},
-   "spellings": ["E2", "Östradiol", "Estradiol", "Estradiol E2"],
+   "spellings": ["E2", "Östradiol", "Estradiol", "Estradiol E2", "Oestradiol", "17-beta-Östradiol"],
    "unit": "ng/l",
    "units": ["pg/ml", "pmol/l", "ng/l"],
    "conversions": [
@@ -3959,7 +4021,10 @@
   {
    "id": "rdw",
    "name": {"de": "Erythrozyten-Verteilungsbreite (RDW)", "en": "Red cell distribution width (RDW)"},
-   "spellings": ["RDW", "RDW-CV", "EVB", "Erythrozytenverteilungsbreite"],
+   "spellings": [
+    "RDW", "RDW-CV", "EVB", "Erythrozytenverteilungsbreite", "RDW-SD-CV", "Erythrozytenverteilungsbreite (EVB)",
+    "Red cell distribution width", "Anisozytose-Index"
+   ],
    "unit": "%",
    "units": ["%"],
    "ranges": [
@@ -4241,7 +4306,10 @@
   {
    "id": "glucose",
    "name": {"de": "Glukose (nicht nüchtern oder ohne Angabe)", "en": "Glucose (not fasting or not stated)"},
-   "spellings": ["Glukose", "Glucose", "Blutzucker", "Blutglukose", "Blood glucose", "Glukose i.P.", "Glucose im Plasma"],
+   "spellings": [
+    "Glukose", "Glucose", "Blutzucker", "Blutglukose", "Blood glucose", "Glukose i.P.", "Glucose im Plasma", "Plasmaglukose", "BZ",
+    "Gelegenheitsblutzucker"
+   ],
    "unit": "mg/dl",
    "units": ["mg/dl", "mmol/l"],
    "conversions": [
@@ -4483,7 +4551,7 @@
   {
    "id": "ionized_calcium",
    "name": {"de": "Calcium, ionisiert", "en": "Ionized calcium"},
-   "spellings": ["Ionisiertes Calcium", "freies Calcium"],
+   "spellings": ["Ionisiertes Calcium", "freies Calcium", "Calcium ionisiert", "Ca++ ionisiert", "iCa"],
    "unit": "mmol/l",
    "units": ["mmol/l", "mg/dl"],
    "conversions": [
@@ -4714,7 +4782,7 @@
   {
    "id": "igg",
    "name": {"de": "Immunglobulin G", "en": "Immunoglobulin G"},
-   "spellings": ["IgG", "IgG gesamt"],
+   "spellings": ["IgG", "IgG gesamt", "Immunglobulin G (IgG)", "Immunglobuline IgG"],
    "unit": "g/l",
    "units": ["g/l"],
    "ranges": [
@@ -4736,7 +4804,7 @@
   {
    "id": "iga",
    "name": {"de": "Immunglobulin A", "en": "Immunoglobulin A"},
-   "spellings": ["IgA", "IgA gesamt"],
+   "spellings": ["IgA", "IgA gesamt", "Immunglobuline IgA"],
    "unit": "g/l",
    "units": ["g/l"],
    "ranges": [
@@ -4758,7 +4826,7 @@
   {
    "id": "igm",
    "name": {"de": "Immunglobulin M", "en": "Immunoglobulin M"},
-   "spellings": ["IgM", "IgM gesamt"],
+   "spellings": ["IgM", "IgM gesamt", "Immunglobuline IgM"],
    "unit": "g/l",
    "units": ["g/l"],
    "ranges": [
@@ -4824,7 +4892,7 @@
   {
    "id": "ccp_antibodies",
    "name": {"de": "CCP-Antikörper", "en": "Anti-CCP antibodies"},
-   "spellings": ["Anti-CCP", "CCP-AK", "ACPA", "Citrullin-Antikörper"],
+   "spellings": ["Anti-CCP", "CCP-AK", "ACPA", "Citrullin-Antikörper", "CCP-Ak (IgG)", "Anti-CCP IgG", "Cyclisches citrulliniertes Peptid Ak"],
    "unit": "U/ml",
    "units": ["U/ml"],
    "ranges": [
@@ -4840,7 +4908,10 @@
   {
    "id": "ttg_iga",
    "name": {"de": "Transglutaminase-Antikörper (IgA)", "en": "Transglutaminase antibodies (IgA)"},
-   "spellings": ["tTG-IgA", "Gewebstransglutaminase-IgA", "tTG-AK IgA", "Transglutaminase-IgA"],
+   "spellings": [
+    "tTG-IgA", "Gewebstransglutaminase-IgA", "tTG-AK IgA", "Transglutaminase-IgA", "Transglutaminase-Ak (IgA)",
+    "Gewebs-Transglutaminase-Ak IgA", "tTG IgA Ak", "Anti-tTG IgA", "TG2-IgA", "Anti-Transglutaminase IgA", "Gewebetransglutaminase-IgA"
+   ],
    "results": ["words", "number"],
    "ranges": [
     {
@@ -4938,7 +5009,7 @@
   {
    "id": "calprotectin",
    "name": {"de": "Calprotectin", "en": "Calprotectin"},
-   "spellings": ["Calprotectin im Stuhl"],
+   "spellings": ["Calprotectin im Stuhl", "Calprotectin (Stuhl)", "Calprotectin i. St.", "Fäkales Calprotectin"],
    "material": "stool",
    "unit": "µg/g",
    "units": ["µg/g"],
@@ -4961,7 +5032,7 @@
   {
    "id": "elastase",
    "name": {"de": "Pankreas-Elastase", "en": "Pancreatic elastase"},
-   "spellings": ["Elastase", "Elastase-1"],
+   "spellings": ["Elastase", "Elastase-1", "Pankreas-Elastase 1", "Pankreatische Elastase"],
    "material": "stool",
    "unit": "µg/g",
    "units": ["µg/g"],
@@ -4983,7 +5054,7 @@
   {
    "id": "stool_blood",
    "name": {"de": "Blut im Stuhl", "en": "Blood in stool"},
-   "spellings": ["iFOBT", "FIT", "Okkultes Blut", "Hämoglobin im Stuhl", "occult blood"],
+   "spellings": ["iFOBT", "FIT", "Okkultes Blut", "Hämoglobin im Stuhl", "occult blood", "Hämoccult", "Immunologischer Stuhltest", "Hb im Stuhl"],
    "material": "stool",
    "results": ["number", "words"],
    "unit": "µg/g",
@@ -5048,7 +5119,7 @@
   {
    "id": "prothrombin_time",
    "name": {"de": "Quick-Wert (TPZ)", "en": "Prothrombin time (Quick)"},
-   "spellings": ["Quick", "TPZ", "Thromboplastinzeit", "Prothrombinzeit", "PTZ", "Quickwert"],
+   "spellings": ["Quick", "TPZ", "Thromboplastinzeit", "Prothrombinzeit", "PTZ", "Quickwert", "Thromboplastinzeit (Quick)", "TPZ (Quick)", "Quick (TPZ)"],
    "unit": "%",
    "units": ["%"],
    "ranges": [
@@ -5065,7 +5136,7 @@
   {
    "id": "aptt",
    "name": {"de": "aPTT", "en": "aPTT"},
-   "spellings": ["PTT", "partielle Thromboplastinzeit", "aktivierte partielle Thromboplastinzeit"],
+   "spellings": ["PTT", "partielle Thromboplastinzeit", "aktivierte partielle Thromboplastinzeit", "PTT (aktiviert)", "Part. Thromboplastinzeit"],
    "unit": "s",
    "units": ["s"],
    "ranges": [
@@ -5333,7 +5404,7 @@
   {
    "id": "dhea_s",
    "name": {"de": "DHEA-S", "en": "DHEA-S"},
-   "spellings": ["DHEA-Sulfat", "Dehydroepiandrosteronsulfat"],
+   "spellings": ["DHEA-Sulfat", "Dehydroepiandrosteronsulfat", "DHEA-S (Dehydroepiandrosteronsulfat)"],
    "unit": "µg/dl",
    "units": ["µg/dl", "µmol/l"],
    "conversions": [
@@ -5680,7 +5751,7 @@
   {
    "id": "igf_1",
    "name": {"de": "IGF-1", "en": "IGF-1"},
-   "spellings": ["Somatomedin C", "Insulin-like growth factor 1"],
+   "spellings": ["Somatomedin C", "Insulin-like growth factor 1", "IGF-I"],
    "unit": "µg/l",
    "units": ["µg/l"],
    "ranges": [
@@ -6018,7 +6089,7 @@
   {
    "id": "troponin_i",
    "name": {"de": "Troponin I", "en": "Troponin I"},
-   "spellings": ["hs-Troponin I", "TnI", "cTnI"],
+   "spellings": ["hs-Troponin I", "TnI", "cTnI", "Troponin I hs", "TnI-hs"],
    "unit": "ng/l",
    "units": ["ng/l"],
    "ranges": [
@@ -6068,7 +6139,10 @@
   {
    "id": "urine_albumin_creatinine_ratio",
    "name": {"de": "Albumin/Kreatinin-Quotient (Urin)", "en": "Albumin/creatinine ratio (urine)"},
-   "spellings": ["ACR", "UACR", "Albumin/Kreatinin", "Albumin-Kreatinin-Quotient", "Albumin/Kreatinin-Ratio", "Mikroalbumin/Kreatinin"],
+   "spellings": [
+    "ACR", "UACR", "Albumin/Kreatinin", "Albumin-Kreatinin-Quotient", "Albumin/Kreatinin-Ratio", "Mikroalbumin/Kreatinin",
+    "Albumin/Kreatinin-Quotient", "Albumin/Krea-Quotient", "Albumin/Kreatinin i.U."
+   ],
    "material": "urine",
    "unit": "mg/g",
    "units": ["mg/g"],
@@ -6085,9 +6159,217 @@
    "related": ["egfr_ckd_epi", "creatinine"]
   },
   {
+   "id": "ttg_igg",
+   "name": {"de": "Transglutaminase-Antikörper IgG", "en": "Transglutaminase antibodies IgG"},
+   "spellings": [
+    "tTG IgG", "tTG-Antikörper IgG", "Anti-tTG IgG", "Transglutaminase IgG", "Anti-Transglutaminase IgG", "Gewebstransglutaminase IgG",
+    "Gewebstransglutaminase-Antikörper IgG", "Anti-Gewebstransglutaminase IgG", "Gewebetransglutaminase IgG",
+    "Gewebetransglutaminase-Antikörper IgG", "Anti-Gewebetransglutaminase IgG", "TG2 IgG", "TG2-Antikörper IgG", "Anti-TG2 IgG"
+   ],
+   "results": ["number", "words"],
+   "unit": "U/ml",
+   "units": ["U/ml", "IU/ml", "IU/l", "U/l", "AU/ml", "RE/ml", "VE/ml", "Ratio"],
+   "area": "digestion"
+  },
+  {
+   "id": "gliadin_igg",
+   "name": {"de": "Gliadin-Antikörper (deamidiert) IgG", "en": "Deamidated gliadin antibodies IgG"},
+   "spellings": [
+    "Gliadin IgG", "Gliadin-Antikörper IgG", "Anti-Gliadin IgG", "Gliadin (deamidiert) IgG", "Gliadin (deamidiert)-Antikörper IgG",
+    "Anti-Gliadin (deamidiert) IgG", "deamidiertes Gliadin IgG", "deamidiertes Gliadin-Antikörper IgG", "Anti-deamidiertes Gliadin IgG",
+    "DGP IgG", "DGP-Antikörper IgG", "Anti-DGP IgG", "Deamidierte Gliadinpeptide IgG", "Deamidierte Gliadinpeptide-Antikörper IgG",
+    "Anti-Deamidierte Gliadinpeptide IgG", "Gliadin-Peptid IgG", "Gliadin-Peptid-Antikörper IgG", "Anti-Gliadin-Peptid IgG",
+    "Deamidated gliadin peptide IgG", "Deamidated gliadin peptide-Antikörper IgG", "Anti-Deamidated gliadin peptide IgG"
+   ],
+   "results": ["number", "words"],
+   "unit": "U/ml",
+   "units": ["U/ml", "IU/ml", "IU/l", "U/l", "AU/ml", "RE/ml", "VE/ml", "Ratio"],
+   "area": "digestion"
+  },
+  {
+   "id": "gliadin_iga",
+   "name": {"de": "Gliadin-Antikörper (deamidiert) IgA", "en": "Deamidated gliadin antibodies IgA"},
+   "spellings": [
+    "Gliadin IgA", "Gliadin-Antikörper IgA", "Anti-Gliadin IgA", "Gliadin (deamidiert) IgA", "Gliadin (deamidiert)-Antikörper IgA",
+    "Anti-Gliadin (deamidiert) IgA", "deamidiertes Gliadin IgA", "deamidiertes Gliadin-Antikörper IgA", "Anti-deamidiertes Gliadin IgA",
+    "DGP IgA", "DGP-Antikörper IgA", "Anti-DGP IgA", "Deamidierte Gliadinpeptide IgA", "Deamidierte Gliadinpeptide-Antikörper IgA",
+    "Anti-Deamidierte Gliadinpeptide IgA", "Gliadin-Peptid IgA", "Gliadin-Peptid-Antikörper IgA", "Anti-Gliadin-Peptid IgA",
+    "Deamidated gliadin peptide IgA", "Deamidated gliadin peptide-Antikörper IgA", "Anti-Deamidated gliadin peptide IgA"
+   ],
+   "results": ["number", "words"],
+   "unit": "U/ml",
+   "units": ["U/ml", "IU/ml", "IU/l", "U/l", "AU/ml", "RE/ml", "VE/ml", "Ratio"],
+   "area": "digestion"
+  },
+  {
+   "id": "cardiolipin_igg",
+   "name": {"de": "Cardiolipin-Antikörper IgG", "en": "Cardiolipin antibodies IgG"},
+   "spellings": [
+    "Cardiolipin IgG", "Anti-Cardiolipin IgG", "ACA IgG", "ACA-Antikörper IgG", "Anti-ACA IgG", "ACLA IgG", "ACLA-Antikörper IgG",
+    "Anti-ACLA IgG"
+   ],
+   "results": ["number", "words"],
+   "unit": "GPL-U/ml",
+   "units": ["GPL-U/ml", "U/ml", "IU/ml", "IU/l", "U/l", "AU/ml", "RE/ml", "VE/ml", "Ratio"],
+   "area": "clotting"
+  },
+  {
+   "id": "cardiolipin_igm",
+   "name": {"de": "Cardiolipin-Antikörper IgM", "en": "Cardiolipin antibodies IgM"},
+   "spellings": [
+    "Cardiolipin IgM", "Anti-Cardiolipin IgM", "ACA IgM", "ACA-Antikörper IgM", "Anti-ACA IgM", "ACLA IgM", "ACLA-Antikörper IgM",
+    "Anti-ACLA IgM"
+   ],
+   "results": ["number", "words"],
+   "unit": "MPL-U/ml",
+   "units": ["MPL-U/ml", "U/ml", "IU/ml", "IU/l", "U/l", "AU/ml", "RE/ml", "VE/ml", "Ratio"],
+   "area": "clotting"
+  },
+  {
+   "id": "beta2_glycoprotein_igg",
+   "name": {"de": "Beta-2-Glykoprotein-Antikörper IgG", "en": "Beta-2 glycoprotein antibodies IgG"},
+   "spellings": [
+    "Beta-2-Glykoprotein IgG", "Anti-Beta-2-Glykoprotein IgG", "Beta-2-Glykoprotein I IgG", "Beta-2-Glykoprotein I-Antikörper IgG",
+    "Anti-Beta-2-Glykoprotein I IgG", "Beta-2-Glykoprotein 1 IgG", "Beta-2-Glykoprotein 1-Antikörper IgG",
+    "Anti-Beta-2-Glykoprotein 1 IgG", "β2-Glykoprotein IgG", "β2-Glykoprotein-Antikörper IgG", "Anti-β2-Glykoprotein IgG",
+    "β2-Glykoprotein I IgG", "β2-Glykoprotein I-Antikörper IgG", "Anti-β2-Glykoprotein I IgG", "ß2-Glykoprotein IgG",
+    "ß2-Glykoprotein-Antikörper IgG", "Anti-ß2-Glykoprotein IgG", "ß2-Glykoprotein I IgG", "ß2-Glykoprotein I-Antikörper IgG",
+    "Anti-ß2-Glykoprotein I IgG", "Beta-2-GPI IgG", "Beta-2-GPI-Antikörper IgG", "Anti-Beta-2-GPI IgG", "B2GPI IgG",
+    "B2GPI-Antikörper IgG", "Anti-B2GPI IgG"
+   ],
+   "results": ["number", "words"],
+   "unit": "U/ml",
+   "units": ["U/ml", "IU/ml", "IU/l", "U/l", "AU/ml", "RE/ml", "VE/ml", "Ratio"],
+   "area": "clotting"
+  },
+  {
+   "id": "beta2_glycoprotein_igm",
+   "name": {"de": "Beta-2-Glykoprotein-Antikörper IgM", "en": "Beta-2 glycoprotein antibodies IgM"},
+   "spellings": [
+    "Beta-2-Glykoprotein IgM", "Anti-Beta-2-Glykoprotein IgM", "Beta-2-Glykoprotein I IgM", "Beta-2-Glykoprotein I-Antikörper IgM",
+    "Anti-Beta-2-Glykoprotein I IgM", "Beta-2-Glykoprotein 1 IgM", "Beta-2-Glykoprotein 1-Antikörper IgM",
+    "Anti-Beta-2-Glykoprotein 1 IgM", "β2-Glykoprotein IgM", "β2-Glykoprotein-Antikörper IgM", "Anti-β2-Glykoprotein IgM",
+    "β2-Glykoprotein I IgM", "β2-Glykoprotein I-Antikörper IgM", "Anti-β2-Glykoprotein I IgM", "ß2-Glykoprotein IgM",
+    "ß2-Glykoprotein-Antikörper IgM", "Anti-ß2-Glykoprotein IgM", "ß2-Glykoprotein I IgM", "ß2-Glykoprotein I-Antikörper IgM",
+    "Anti-ß2-Glykoprotein I IgM", "Beta-2-GPI IgM", "Beta-2-GPI-Antikörper IgM", "Anti-Beta-2-GPI IgM", "B2GPI IgM",
+    "B2GPI-Antikörper IgM", "Anti-B2GPI IgM"
+   ],
+   "results": ["number", "words"],
+   "unit": "U/ml",
+   "units": ["U/ml", "IU/ml", "IU/l", "U/l", "AU/ml", "RE/ml", "VE/ml", "Ratio"],
+   "area": "clotting"
+  },
+  {
+   "id": "dsdna_antibodies",
+   "name": {"de": "ds-DNS-Antikörper", "en": "Anti-dsDNA antibodies"},
+   "spellings": [
+    "Anti-dsDNA", "dsDNA-AK", "ds-DNA-Antikörper", "Anti-ds-DNS", "dsDNS-AK", "ds-DNS-Ak (IgG)", "dsDNA-IgG", "DNS-Antikörper",
+    "Doppelstrang-DNS-Antikörper", "nDNA-Antikörper"
+   ],
+   "results": ["number", "words", "titer"],
+   "unit": "U/ml",
+   "units": ["U/ml", "IU/ml", "IU/l", "U/l", "AU/ml", "RE/ml", "VE/ml", "Ratio"],
+   "area": "immunity"
+  },
+  {
+   "id": "igg_subclass_1",
+   "name": {"de": "IgG-Subklasse 1", "en": "IgG subclass 1"},
+   "spellings": ["IgG1", "IgG Subkl. 1", "IgG1-Subklasse", "Immunglobulin G1", "IgG-Subklasse IgG1", "Subklasse IgG1", "Subklasse 1"],
+   "unit": "g/l",
+   "units": ["g/l", "mg/dl", "mg/l"],
+   "area": "immunity"
+  },
+  {
+   "id": "igg_subclass_2",
+   "name": {"de": "IgG-Subklasse 2", "en": "IgG subclass 2"},
+   "spellings": ["IgG2", "IgG Subkl. 2", "IgG2-Subklasse", "Immunglobulin G2", "IgG-Subklasse IgG2", "Subklasse IgG2", "Subklasse 2"],
+   "unit": "g/l",
+   "units": ["g/l", "mg/dl", "mg/l"],
+   "area": "immunity"
+  },
+  {
+   "id": "igg_subclass_3",
+   "name": {"de": "IgG-Subklasse 3", "en": "IgG subclass 3"},
+   "spellings": ["IgG3", "IgG Subkl. 3", "IgG3-Subklasse", "Immunglobulin G3", "IgG-Subklasse IgG3", "Subklasse IgG3", "Subklasse 3"],
+   "unit": "g/l",
+   "units": ["g/l", "mg/dl", "mg/l"],
+   "area": "immunity"
+  },
+  {
+   "id": "igg_subclass_4",
+   "name": {"de": "IgG-Subklasse 4", "en": "IgG subclass 4"},
+   "spellings": ["IgG4", "IgG Subkl. 4", "IgG4-Subklasse", "Immunglobulin G4", "IgG-Subklasse IgG4", "Subklasse IgG4", "Subklasse 4"],
+   "unit": "g/l",
+   "units": ["g/l", "mg/dl", "mg/l"],
+   "area": "immunity"
+  },
+  {
+   "id": "segmented_neutrophils",
+   "name": {"de": "Segmentkernige Neutrophile", "en": "Segmented neutrophils"},
+   "spellings": ["Segmentkernige", "Segmentkernige Granulozyten", "Segmentkernige neutrophile Granulozyten", "Segmentierte", "Segs", "Seg.", "Segmentk."],
+   "unit": "%",
+   "units": ["%", "10³/µl", "/µl"],
+   "area": "blood"
+  },
+  {
+   "id": "band_neutrophils",
+   "name": {"de": "Stabkernige Neutrophile", "en": "Band neutrophils"},
+   "spellings": ["Stabkernige", "Stabkernige Granulozyten", "Stabkernige neutrophile Granulozyten", "Stäbe", "Stabk.", "Bands"],
+   "unit": "%",
+   "units": ["%", "10³/µl", "/µl"],
+   "area": "blood"
+  },
+  {
+   "id": "immature_granulocytes",
+   "name": {"de": "Unreife Granulozyten", "en": "Immature granulocytes"},
+   "spellings": ["IG", "Unreife Granulozyten (IG)", "IG%", "Immature Granulozyten"],
+   "unit": "%",
+   "units": ["%", "10³/µl", "/µl"],
+   "area": "blood"
+  },
+  {
+   "id": "nucleated_red_cells",
+   "name": {"de": "Normoblasten", "en": "Nucleated red blood cells"},
+   "spellings": ["NRBC", "Erythroblasten", "Normoblasten (NRBC)", "Kernhaltige Erythrozyten"],
+   "unit": "%",
+   "units": ["%", "10³/µl", "/µl", "Ratio"],
+   "area": "blood"
+  },
+  {
+   "id": "urine_albumin",
+   "name": {"de": "Albumin (Urin)", "en": "Albumin (urine)"},
+   "spellings": ["Mikroalbumin", "Albumin", "Albumin im Urin", "Urin-Albumin", "Mikroalbumin im Urin", "U-Albumin", "Microalbumin"],
+   "material": "urine",
+   "results": ["number", "words"],
+   "unit": "mg/l",
+   "units": ["mg/l", "mg/dl", "g/l"],
+   "area": "urine"
+  },
+  {
+   "id": "lactoferrin",
+   "name": {"de": "Lactoferrin (Stuhl)", "en": "Lactoferrin (stool)"},
+   "spellings": ["Lactoferrin", "Laktoferrin", "Lactoferrin im Stuhl"],
+   "material": "stool",
+   "results": ["number", "words"],
+   "unit": "µg/g",
+   "units": ["µg/g"],
+   "area": "digestion"
+  },
+  {
+   "id": "vitamin_d_active",
+   "name": {"de": "1,25-Dihydroxy-Vitamin D", "en": "1,25-dihydroxyvitamin D"},
+   "spellings": [
+    "1,25-OH-Vitamin D", "1,25-OH-Vitamin D3", "1,25-(OH)2-Vitamin D", "1,25-(OH)2-Vitamin D3", "1,25-Dihydroxy-Vitamin D3", "Calcitriol",
+    "Vitamin D (1,25-OH)", "aktives Vitamin D"
+   ],
+   "unit": "ng/l",
+   "units": ["ng/l", "pg/ml", "pmol/l"],
+   "area": "vitamins"
+  },
+  {
    "id": "psa",
    "name": {"de": "PSA", "en": "PSA"},
-   "spellings": ["PSA gesamt", "Prostataspezifisches Antigen", "Total-PSA"],
+   "spellings": ["PSA gesamt", "Prostataspezifisches Antigen", "Total-PSA", "PSA total", "tPSA", "PSA (gesamt)"],
    "unit": "µg/l",
    "units": ["µg/l"],
    "area": "other",
@@ -6125,7 +6407,7 @@
   {
    "id": "hbs_antibodies",
    "name": {"de": "Anti-HBs", "en": "Hepatitis B surface antibodies"},
-   "spellings": ["HBs-Antikörper", "Hepatitis-B-Impftiter"],
+   "spellings": ["HBs-Antikörper", "Hepatitis-B-Impftiter", "HBs-AK", "Anti-HBs quantitativ", "HBs-Ak-Titer"],
    "unit": "IU/l",
    "units": ["IU/l"],
    "area": "other",
@@ -6156,7 +6438,300 @@
    "area": "other",
    "judged": false
   },
-  {"id": "digoxin", "name": {"de": "Digoxin", "en": "Digoxin"}, "unit": "µg/l", "units": ["µg/l"], "area": "other", "judged": false}
+  {"id": "digoxin", "name": {"de": "Digoxin", "en": "Digoxin"}, "unit": "µg/l", "units": ["µg/l"], "area": "other", "judged": false},
+  {
+   "id": "borrelia_igg",
+   "name": {"de": "Borrelien-Antikörper IgG", "en": "Borrelia antibodies IgG"},
+   "spellings": [
+    "Borrelien IgG", "Anti-Borrelien IgG", "Borrelia IgG", "Borrelia-Antikörper IgG", "Anti-Borrelia IgG", "Borrelia burgdorferi IgG",
+    "Borrelia burgdorferi-Antikörper IgG", "Anti-Borrelia burgdorferi IgG", "B. burgdorferi IgG", "B. burgdorferi-Antikörper IgG",
+    "Anti-B. burgdorferi IgG", "Borrelia burgdorferi s.l. IgG", "Borrelia burgdorferi s.l.-Antikörper IgG",
+    "Anti-Borrelia burgdorferi s.l. IgG", "Lyme-Borreliose IgG", "Lyme-Borreliose-Antikörper IgG", "Anti-Lyme-Borreliose IgG",
+    "Borrelien (EIA) IgG", "Borrelien (EIA)-Antikörper IgG", "Anti-Borrelien (EIA) IgG"
+   ],
+   "results": ["number", "words", "titer"],
+   "unit": "U/ml",
+   "units": ["U/ml", "IU/ml", "IU/l", "U/l", "AU/ml", "RE/ml", "VE/ml", "Ratio"],
+   "area": "other",
+   "judged": false
+  },
+  {
+   "id": "borrelia_igm",
+   "name": {"de": "Borrelien-Antikörper IgM", "en": "Borrelia antibodies IgM"},
+   "spellings": [
+    "Borrelien IgM", "Anti-Borrelien IgM", "Borrelia IgM", "Borrelia-Antikörper IgM", "Anti-Borrelia IgM", "Borrelia burgdorferi IgM",
+    "Borrelia burgdorferi-Antikörper IgM", "Anti-Borrelia burgdorferi IgM", "B. burgdorferi IgM", "B. burgdorferi-Antikörper IgM",
+    "Anti-B. burgdorferi IgM", "Borrelia burgdorferi s.l. IgM", "Borrelia burgdorferi s.l.-Antikörper IgM",
+    "Anti-Borrelia burgdorferi s.l. IgM", "Lyme-Borreliose IgM", "Lyme-Borreliose-Antikörper IgM", "Anti-Lyme-Borreliose IgM",
+    "Borrelien (EIA) IgM", "Borrelien (EIA)-Antikörper IgM", "Anti-Borrelien (EIA) IgM"
+   ],
+   "results": ["number", "words", "titer"],
+   "unit": "U/ml",
+   "units": ["U/ml", "IU/ml", "IU/l", "U/l", "AU/ml", "RE/ml", "VE/ml", "Ratio"],
+   "area": "other",
+   "judged": false
+  },
+  {
+   "id": "ebv_vca_igg",
+   "name": {"de": "EBV-VCA-Antikörper IgG", "en": "EBV VCA antibodies IgG"},
+   "spellings": [
+    "EBV-VCA IgG", "Anti-EBV-VCA IgG", "VCA IgG", "VCA-Antikörper IgG", "Anti-VCA IgG", "EBV-CA IgG", "EBV-CA-Antikörper IgG",
+    "Anti-EBV-CA IgG", "EBV Capsid IgG", "EBV Capsid-Antikörper IgG", "Anti-EBV Capsid IgG", "Epstein-Barr-Virus VCA IgG",
+    "Epstein-Barr-Virus VCA-Antikörper IgG", "Anti-Epstein-Barr-Virus VCA IgG", "EBV (VCA) IgG", "EBV (VCA)-Antikörper IgG",
+    "Anti-EBV (VCA) IgG", "EBV-VCA p18 IgG", "EBV-VCA p18-Antikörper IgG", "Anti-EBV-VCA p18 IgG"
+   ],
+   "results": ["number", "words", "titer"],
+   "unit": "U/ml",
+   "units": ["U/ml", "IU/ml", "IU/l", "U/l", "AU/ml", "RE/ml", "VE/ml", "Ratio"],
+   "area": "other",
+   "judged": false
+  },
+  {
+   "id": "ebv_vca_igm",
+   "name": {"de": "EBV-VCA-Antikörper IgM", "en": "EBV VCA antibodies IgM"},
+   "spellings": [
+    "EBV-VCA IgM", "Anti-EBV-VCA IgM", "VCA IgM", "VCA-Antikörper IgM", "Anti-VCA IgM", "EBV-CA IgM", "EBV-CA-Antikörper IgM",
+    "Anti-EBV-CA IgM", "EBV Capsid IgM", "EBV Capsid-Antikörper IgM", "Anti-EBV Capsid IgM", "Epstein-Barr-Virus VCA IgM",
+    "Epstein-Barr-Virus VCA-Antikörper IgM", "Anti-Epstein-Barr-Virus VCA IgM", "EBV (VCA) IgM", "EBV (VCA)-Antikörper IgM",
+    "Anti-EBV (VCA) IgM", "EBV-VCA p18 IgM", "EBV-VCA p18-Antikörper IgM", "Anti-EBV-VCA p18 IgM"
+   ],
+   "results": ["number", "words", "titer"],
+   "unit": "U/ml",
+   "units": ["U/ml", "IU/ml", "IU/l", "U/l", "AU/ml", "RE/ml", "VE/ml", "Ratio"],
+   "area": "other",
+   "judged": false
+  },
+  {
+   "id": "ebv_ebna_igg",
+   "name": {"de": "EBV-EBNA-Antikörper IgG", "en": "EBV EBNA antibodies IgG"},
+   "spellings": [
+    "EBV-EBNA IgG", "Anti-EBV-EBNA IgG", "EBNA IgG", "EBNA-Antikörper IgG", "Anti-EBNA IgG", "EBNA-1 IgG", "EBNA-1-Antikörper IgG",
+    "Anti-EBNA-1 IgG", "EBV-EBNA-1 IgG", "EBV-EBNA-1-Antikörper IgG", "Anti-EBV-EBNA-1 IgG", "Epstein-Barr-Virus EBNA IgG",
+    "Epstein-Barr-Virus EBNA-Antikörper IgG", "Anti-Epstein-Barr-Virus EBNA IgG", "EBV-NA IgG", "EBV-NA-Antikörper IgG", "Anti-EBV-NA IgG"
+   ],
+   "results": ["number", "words", "titer"],
+   "unit": "U/ml",
+   "units": ["U/ml", "IU/ml", "IU/l", "U/l", "AU/ml", "RE/ml", "VE/ml", "Ratio"],
+   "area": "other",
+   "judged": false
+  },
+  {
+   "id": "cmv_igg",
+   "name": {"de": "CMV-Antikörper IgG", "en": "CMV antibodies IgG"},
+   "spellings": [
+    "CMV IgG", "Anti-CMV IgG", "Cytomegalie IgG", "Cytomegalie-Antikörper IgG", "Anti-Cytomegalie IgG", "Cytomegalievirus IgG",
+    "Cytomegalievirus-Antikörper IgG", "Anti-Cytomegalievirus IgG", "Zytomegalie IgG", "Zytomegalie-Antikörper IgG",
+    "Anti-Zytomegalie IgG", "Cytomegalovirus IgG", "Cytomegalovirus-Antikörper IgG", "Anti-Cytomegalovirus IgG", "CMV (Cytomegalie) IgG",
+    "CMV (Cytomegalie)-Antikörper IgG", "Anti-CMV (Cytomegalie) IgG"
+   ],
+   "results": ["number", "words", "titer"],
+   "unit": "U/ml",
+   "units": ["U/ml", "IU/ml", "IU/l", "U/l", "AU/ml", "RE/ml", "VE/ml", "Ratio"],
+   "area": "other",
+   "judged": false
+  },
+  {
+   "id": "cmv_igm",
+   "name": {"de": "CMV-Antikörper IgM", "en": "CMV antibodies IgM"},
+   "spellings": [
+    "CMV IgM", "Anti-CMV IgM", "Cytomegalie IgM", "Cytomegalie-Antikörper IgM", "Anti-Cytomegalie IgM", "Cytomegalievirus IgM",
+    "Cytomegalievirus-Antikörper IgM", "Anti-Cytomegalievirus IgM", "Zytomegalie IgM", "Zytomegalie-Antikörper IgM",
+    "Anti-Zytomegalie IgM", "Cytomegalovirus IgM", "Cytomegalovirus-Antikörper IgM", "Anti-Cytomegalovirus IgM", "CMV (Cytomegalie) IgM",
+    "CMV (Cytomegalie)-Antikörper IgM", "Anti-CMV (Cytomegalie) IgM"
+   ],
+   "results": ["number", "words", "titer"],
+   "unit": "U/ml",
+   "units": ["U/ml", "IU/ml", "IU/l", "U/l", "AU/ml", "RE/ml", "VE/ml", "Ratio"],
+   "area": "other",
+   "judged": false
+  },
+  {
+   "id": "toxoplasma_igg",
+   "name": {"de": "Toxoplasmose-Antikörper IgG", "en": "Toxoplasma antibodies IgG"},
+   "spellings": [
+    "Toxoplasma IgG", "Toxoplasma-Antikörper IgG", "Anti-Toxoplasma IgG", "Toxoplasmose IgG", "Anti-Toxoplasmose IgG",
+    "Toxoplasma gondii IgG", "Toxoplasma gondii-Antikörper IgG", "Anti-Toxoplasma gondii IgG"
+   ],
+   "results": ["number", "words", "titer"],
+   "unit": "U/ml",
+   "units": ["U/ml", "IU/ml", "IU/l", "U/l", "AU/ml", "RE/ml", "VE/ml", "Ratio"],
+   "area": "other",
+   "judged": false
+  },
+  {
+   "id": "toxoplasma_igm",
+   "name": {"de": "Toxoplasmose-Antikörper IgM", "en": "Toxoplasma antibodies IgM"},
+   "spellings": [
+    "Toxoplasma IgM", "Toxoplasma-Antikörper IgM", "Anti-Toxoplasma IgM", "Toxoplasmose IgM", "Anti-Toxoplasmose IgM",
+    "Toxoplasma gondii IgM", "Toxoplasma gondii-Antikörper IgM", "Anti-Toxoplasma gondii IgM"
+   ],
+   "results": ["number", "words", "titer"],
+   "unit": "U/ml",
+   "units": ["U/ml", "IU/ml", "IU/l", "U/l", "AU/ml", "RE/ml", "VE/ml", "Ratio"],
+   "area": "other",
+   "judged": false
+  },
+  {
+   "id": "rubella_igg",
+   "name": {"de": "Röteln-Antikörper IgG", "en": "Rubella antibodies IgG"},
+   "spellings": [
+    "Röteln IgG", "Anti-Röteln IgG", "Rubella IgG", "Rubella-Antikörper IgG", "Anti-Rubella IgG", "Rötelnvirus IgG",
+    "Rötelnvirus-Antikörper IgG", "Anti-Rötelnvirus IgG"
+   ],
+   "results": ["number", "words", "titer"],
+   "unit": "U/ml",
+   "units": ["U/ml", "IU/ml", "IU/l", "U/l", "AU/ml", "RE/ml", "VE/ml", "Ratio"],
+   "area": "other",
+   "judged": false
+  },
+  {
+   "id": "rubella_igm",
+   "name": {"de": "Röteln-Antikörper IgM", "en": "Rubella antibodies IgM"},
+   "spellings": [
+    "Röteln IgM", "Anti-Röteln IgM", "Rubella IgM", "Rubella-Antikörper IgM", "Anti-Rubella IgM", "Rötelnvirus IgM",
+    "Rötelnvirus-Antikörper IgM", "Anti-Rötelnvirus IgM"
+   ],
+   "results": ["number", "words", "titer"],
+   "unit": "U/ml",
+   "units": ["U/ml", "IU/ml", "IU/l", "U/l", "AU/ml", "RE/ml", "VE/ml", "Ratio"],
+   "area": "other",
+   "judged": false
+  },
+  {
+   "id": "measles_igg",
+   "name": {"de": "Masern-Antikörper IgG", "en": "Measles antibodies IgG"},
+   "spellings": [
+    "Masern IgG", "Anti-Masern IgG", "Masernvirus IgG", "Masernvirus-Antikörper IgG", "Anti-Masernvirus IgG", "Measles IgG",
+    "Measles-Antikörper IgG", "Anti-Measles IgG"
+   ],
+   "results": ["number", "words", "titer"],
+   "unit": "U/ml",
+   "units": ["U/ml", "IU/ml", "IU/l", "U/l", "AU/ml", "RE/ml", "VE/ml", "Ratio"],
+   "area": "other",
+   "judged": false
+  },
+  {
+   "id": "mumps_igg",
+   "name": {"de": "Mumps-Antikörper IgG", "en": "Mumps antibodies IgG"},
+   "spellings": ["Mumps IgG", "Anti-Mumps IgG", "Mumpsvirus IgG", "Mumpsvirus-Antikörper IgG", "Anti-Mumpsvirus IgG"],
+   "results": ["number", "words", "titer"],
+   "unit": "U/ml",
+   "units": ["U/ml", "IU/ml", "IU/l", "U/l", "AU/ml", "RE/ml", "VE/ml", "Ratio"],
+   "area": "other",
+   "judged": false
+  },
+  {
+   "id": "varicella_igg",
+   "name": {"de": "Varizellen-Antikörper IgG", "en": "Varicella zoster antibodies IgG"},
+   "spellings": [
+    "Varizella-Zoster IgG", "Varizella-Zoster-Antikörper IgG", "Anti-Varizella-Zoster IgG", "Varizellen IgG", "Anti-Varizellen IgG",
+    "VZV IgG", "VZV-Antikörper IgG", "Anti-VZV IgG", "Varicella-Zoster-Virus IgG", "Varicella-Zoster-Virus-Antikörper IgG",
+    "Anti-Varicella-Zoster-Virus IgG", "Varizella-Zoster-Virus IgG", "Varizella-Zoster-Virus-Antikörper IgG",
+    "Anti-Varizella-Zoster-Virus IgG", "Varicella IgG", "Varicella-Antikörper IgG", "Anti-Varicella IgG", "Windpocken IgG",
+    "Windpocken-Antikörper IgG", "Anti-Windpocken IgG"
+   ],
+   "results": ["number", "words", "titer"],
+   "unit": "U/ml",
+   "units": ["U/ml", "IU/ml", "IU/l", "U/l", "AU/ml", "RE/ml", "VE/ml", "Ratio"],
+   "area": "other",
+   "judged": false
+  },
+  {
+   "id": "tbe_igg",
+   "name": {"de": "FSME-Antikörper IgG", "en": "TBE antibodies IgG"},
+   "spellings": [
+    "FSME IgG", "Anti-FSME IgG", "FSME-Virus IgG", "FSME-Virus-Antikörper IgG", "Anti-FSME-Virus IgG", "TBE IgG", "TBE-Antikörper IgG",
+    "Anti-TBE IgG"
+   ],
+   "results": ["number", "words", "titer"],
+   "unit": "U/ml",
+   "units": ["U/ml", "IU/ml", "IU/l", "U/l", "AU/ml", "RE/ml", "VE/ml", "Ratio"],
+   "area": "other",
+   "judged": false
+  },
+  {
+   "id": "tbe_igm",
+   "name": {"de": "FSME-Antikörper IgM", "en": "TBE antibodies IgM"},
+   "spellings": [
+    "FSME IgM", "Anti-FSME IgM", "FSME-Virus IgM", "FSME-Virus-Antikörper IgM", "Anti-FSME-Virus IgM", "TBE IgM", "TBE-Antikörper IgM",
+    "Anti-TBE IgM"
+   ],
+   "results": ["number", "words", "titer"],
+   "unit": "U/ml",
+   "units": ["U/ml", "IU/ml", "IU/l", "U/l", "AU/ml", "RE/ml", "VE/ml", "Ratio"],
+   "area": "other",
+   "judged": false
+  },
+  {
+   "id": "tetanus_igg",
+   "name": {"de": "Tetanus-Antikörper IgG", "en": "Tetanus antibodies IgG"},
+   "spellings": [
+    "Tetanus IgG", "Anti-Tetanus IgG", "Tetanustoxin IgG", "Tetanustoxin-Antikörper IgG", "Anti-Tetanustoxin IgG", "Tetanus-Toxoid IgG",
+    "Tetanus-Toxoid-Antikörper IgG", "Anti-Tetanus-Toxoid IgG", "Tetanus-Antitoxin IgG", "Tetanus-Antitoxin-Antikörper IgG",
+    "Anti-Tetanus-Antitoxin IgG"
+   ],
+   "results": ["number", "words", "titer"],
+   "unit": "U/ml",
+   "units": ["U/ml", "IU/ml", "IU/l", "U/l", "AU/ml", "RE/ml", "VE/ml", "Ratio"],
+   "area": "other",
+   "judged": false
+  },
+  {
+   "id": "sars_cov_2_igg",
+   "name": {"de": "SARS-CoV-2-Antikörper IgG", "en": "SARS-CoV-2 antibodies IgG"},
+   "spellings": [
+    "SARS-CoV-2 IgG", "Anti-SARS-CoV-2 IgG", "SARS-CoV-2 Spike IgG", "SARS-CoV-2 Spike-Antikörper IgG", "Anti-SARS-CoV-2 Spike IgG",
+    "SARS-CoV-2 S1 IgG", "SARS-CoV-2 S1-Antikörper IgG", "Anti-SARS-CoV-2 S1 IgG", "Covid-19 IgG", "Covid-19-Antikörper IgG",
+    "Anti-Covid-19 IgG", "SARS-CoV-2 (Spike) IgG", "SARS-CoV-2 (Spike)-Antikörper IgG", "Anti-SARS-CoV-2 (Spike) IgG",
+    "SARS-CoV-2 RBD IgG", "SARS-CoV-2 RBD-Antikörper IgG", "Anti-SARS-CoV-2 RBD IgG"
+   ],
+   "results": ["number", "words", "titer"],
+   "unit": "BAU/ml",
+   "units": ["BAU/ml", "U/ml", "IU/ml", "IU/l", "U/l", "AU/ml", "RE/ml", "VE/ml", "Ratio"],
+   "area": "other",
+   "judged": false
+  },
+  {
+   "id": "helicobacter_igg",
+   "name": {"de": "Helicobacter-pylori-Antikörper IgG", "en": "Helicobacter pylori antibodies IgG"},
+   "spellings": [
+    "Helicobacter pylori IgG", "Anti-Helicobacter pylori IgG", "H. pylori IgG", "H. pylori-Antikörper IgG", "Anti-H. pylori IgG",
+    "Helicobacter IgG", "Helicobacter-Antikörper IgG", "Anti-Helicobacter IgG", "HP IgG", "HP-Antikörper IgG", "Anti-HP IgG"
+   ],
+   "results": ["number", "words", "titer"],
+   "unit": "U/ml",
+   "units": ["U/ml", "IU/ml", "IU/l", "U/l", "AU/ml", "RE/ml", "VE/ml", "Ratio"],
+   "area": "digestion",
+   "judged": false
+  },
+  {
+   "id": "urine_creatinine",
+   "name": {"de": "Kreatinin (Urin)", "en": "Creatinine (urine)"},
+   "spellings": ["Kreatinin", "Kreatinin im Urin", "Urin-Kreatinin", "U-Kreatinin", "Creatinine"],
+   "material": "urine",
+   "unit": "mg/dl",
+   "units": ["mg/dl", "g/l", "mg/l", "mmol/l", "µmol/l"],
+   "area": "urine",
+   "judged": false
+  },
+  {
+   "id": "psa_free",
+   "name": {"de": "PSA, frei", "en": "Free PSA"},
+   "spellings": ["fPSA", "freies PSA", "PSA frei"],
+   "unit": "ng/ml",
+   "units": ["ng/ml", "µg/l"],
+   "area": "other",
+   "judged": false
+  },
+  {
+   "id": "psa_ratio",
+   "name": {"de": "PSA-Quotient (frei/gesamt)", "en": "Free to total PSA"},
+   "spellings": ["PSA-Quotient", "PSA-Ratio", "freies PSA/Gesamt-PSA", "PSA frei/gesamt", "f/t-PSA"],
+   "unit": "%",
+   "units": ["%", "Ratio"],
+   "area": "other",
+   "judged": false
+  }
  ],
  "patterns": [
   {

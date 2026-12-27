@@ -13,8 +13,9 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, BeforeValidator, Field, ValidationError, model_validator
 
-from blutbild_buddy import llm, reading, records
+from blutbild_buddy import llm, meaning, reading, records
 from blutbild_buddy.assess import in_unit
+from blutbild_buddy.knowledge import names
 from blutbild_buddy.knowledge.lookup import Knowledge, name_key
 from blutbild_buddy.problems import Problem
 
@@ -22,7 +23,8 @@ ATTEMPTS = 3
 MAX_TOKENS = 16000
 
 SYSTEM = """\
-You copy a page of a medical laboratory report into JSON. You are a careful copyist: you never \
+You copy a page of a medical laboratory report into JSON. The report can be in any language and \
+script. The German words below are only examples. You are a careful copyist: you never \
 calculate, convert, translate, correct or guess. All texts are copied exactly as printed, with \
 the same decimal comma or point, the same signs and the same unit.
 
@@ -41,7 +43,9 @@ There is at most one "range" column. There can be several "result" columns, usua
 date. For these, copy the date into "date".
 
 STEP 2 - THE ROWS. One entry in "rows" for every test that has a result, in printed order:
-- "name": the test
+- "name": the test, with everything that is printed in brackets or below it
+- "heading": normally "". Only if the name does not say what was tested, such as "IgG", "IgM", \
+"Index" or "Titer", copy the heading above it, for example "Borrelien-Antikörper".
 - "material": "blood", "urine", "stool" or "other". Use the heading above the row, for example \
 "Urinstatus". Use "blood" for serum, plasma and whole blood. Use "unknown" if you cannot tell.
 - "values": one entry per result column that has a value in this row, with the index of the column \
@@ -62,7 +66,8 @@ Leave out greetings, addresses, methods, general notes and legal texts.
 
 STEP 4 - THE HEAD of the page. Copy the name of the patient, the date of birth, the date when \
 the sample was taken ("Entnahme", "Abnahme"), the date of the report and the name of the \
-laboratory. Use "" for everything that is not printed on this page.
+laboratory. Use "" for everything that is not printed on this page. "language" is the language \
+of the report as a code of two letters, for example "de", "en" or "fr".
 
 If the page has no results and no findings, return empty lists.
 
@@ -92,10 +97,16 @@ class Row(BaseModel):
     name: Annotated[_text(100), Field(min_length=1)]
     material: Annotated[str, BeforeValidator(
         lambda one: one if one in ("blood", "urine", "stool", "other") else "unknown")] = "unknown"
+    heading: _text(100) = ""
     values: Annotated[list[Cell], Field(max_length=20)]
     unit: _text(40) = ""
     range: _text(200) = ""
     unsure: bool = False
+
+    @model_validator(mode="after")
+    def _whole_name(self):
+        self.name = names.with_heading(self.name, self.heading)
+        return self
 
 
 class Sentence(BaseModel):
@@ -111,6 +122,7 @@ class Page(BaseModel):
     sample_date: _text(40) = ""
     report_date: _text(40) = ""
     laboratory: _text(120) = ""
+    language: _text(20) = ""
     columns: Annotated[list[Column], Field(max_length=30)]
     rows: Annotated[list[Row], Field(max_length=200)]
     findings: Annotated[list[Sentence], Field(max_length=60)]
@@ -151,12 +163,13 @@ def schema(areas: list[str]) -> dict:
     """Written by hand, because simple schemas work with more programs."""
     return _object(
         person=_STRING, birth_date=_STRING, sample_date=_STRING, report_date=_STRING,
-        laboratory=_STRING,
+        laboratory=_STRING, language=_STRING,
         columns=_list(_object(
             index=_NUMBER, header=_STRING,
             role=_choice("name", "result", "range", "unit", "flag", "other"), date=_STRING)),
         rows=_list(_object(
-            name=_STRING, material=_choice("blood", "urine", "stool", "other", "unknown"),
+            name=_STRING, heading=_STRING,
+            material=_choice("blood", "urine", "stool", "other", "unknown"),
             values=_list(_object(column=_NUMBER, text=_STRING)),
             unit=_STRING, range=_STRING, unsure=_FLAG)),
         findings=_list(_object(
@@ -199,46 +212,54 @@ class Known:
     printed_names: frozenset[str] = frozenset()  # names confirmed in earlier reports
 
 
-_WORDS_AROUND = re.compile(
-    r"\b(?:i\.?\s?s\.?|im serum|in serum|i\.?\s?u\.?|im urin|quant\.?|enzymat\.?|gesamt i\.?s\.?)"
-    r"(?=\s|$)|[*#°]+", re.IGNORECASE)
-
-
-def find_marker(knowledge: Knowledge, name: str, material: str) -> tuple[str | None, str | None]:
-    """(marker, question). Tries the name with and without what stands in brackets."""
-    plain = _WORDS_AROUND.sub(" ", name).strip(" .:;,")
-    outside = re.sub(r"\s*[(\[].*?[)\]]", "", plain).strip()
-    inside = re.findall(r"[(\[](.*?)[)\]]", plain)
-    tries = [name, plain, outside, *inside]
-    for one in tries:
-        if material in ("blood", "urine", "stool"):
-            found = knowledge.find_marker(one, material)
-            if found:
-                return found.id, None
-            continue
-        found = [entry for kind in ("blood", "urine", "stool")
-                 if (entry := knowledge.find_marker(one, kind))]
-        if material == "unknown" and len(found) == 1 and found[0].material == "blood":
-            return found[0].id, None
+def find_marker(knowledge: Knowledge, name: str, material: str,
+                unit: str = "") -> tuple[str | None, str | None]:
+    """(marker, question)"""
+    if material in ("blood", "urine", "stool"):
+        found, certain = knowledge.recognize(name, material)
         if found:
-            return found[0].id, "marker_unclear"
-    # The heading may have been overlooked: the name exists, but in another material.
-    for one in tries:
-        for kind in ("urine", "stool", "blood"):
-            found = knowledge.find_marker(one, kind)
-            if found:
-                return found.id, "marker_unclear"
-    return None, "marker_unknown"
+            return found.id, None if certain else "marker_unclear"
+    every = [(one, certain) for kind in ("blood", "urine", "stool") if kind != material
+             for one, certain in [knowledge.recognize(name, kind)]
+             if one and (certain or material not in ("blood", "urine", "stool"))]
+    if not every:
+        return None, "marker_unknown"
+    found, certain = every[0]
+    if len(every) == 1 and certain:
+        if material == "unknown" and found.material == "blood":
+            return found.id, None
+        # The heading was overlooked, but only one material has this name and this unit.
+        known = knowledge.find_unit(unit, found) if unit else None
+        if material == "blood" and known and known.dimension in {
+                knowledge.units[one].dimension for one in found.units}:
+            return found.id, None
+    return found.id, "marker_unclear"
+
+
+CLASS_TOTALS = ("igg", "iga", "igm", "ige_total")
+
+
+def fits_class(knowledge: Knowledge, marker_id: str | None, name: str, content: dict) -> bool:
+    """Rows named "IgG" are often antibodies against something, and the heading that says
+    against what was overlooked. The total amount is always a number in its own units."""
+    marker = knowledge.markers.get(marker_id or "")
+    if marker is None or marker_id not in CLASS_TOTALS:
+        return True
+    unit = knowledge.find_unit(content["unit"], marker) if content["unit"] else None
+    return names.asks_for_class_only(name) and reading.number(content["value"]) is not None and (
+        not content["unit"] or unit is not None and unit.dimension in {
+            knowledge.units[one].dimension for one in marker.units})
 
 
 def similar(knowledge: Knowledge, name: str) -> list[str]:
     """Up to three markers with a name like this one."""
-    names = {}
+    known = {}
     for marker in knowledge.package.markers:
-        for one in (marker.name.de, marker.name.en, *marker.spellings):
-            names.setdefault(name_key(one), marker.id)
-    found = difflib.get_close_matches(name_key(name), names, n=6, cutoff=0.75)
-    return list(dict.fromkeys(names[one] for one in found))[:3]
+        if marker.id not in CLASS_TOTALS:
+            for one in (marker.name.de, marker.name.en, *marker.spellings):
+                known.setdefault(name_key(one), marker.id)
+    found = difflib.get_close_matches(name_key(name), known, n=6, cutoff=0.75)
+    return list(dict.fromkeys(known[one] for one in found))[:3]
 
 
 def _question(code: str, **details) -> dict:
@@ -377,18 +398,70 @@ def _alike(left: tuple, right: tuple) -> bool:
     return [re.sub(r"\s", "", one) for one in left] == [re.sub(r"\s", "", one) for one in right]
 
 
+def _chosen(known: Known) -> dict[str, str]:
+    return {name_key(one.printed.get("name") or ""): one.marker_id
+            for one in known.results if one.marker_id}
+
+
+def _marker(knowledge: Knowledge, row: Row, text: str,
+            chosen: dict[str, str]) -> tuple[str | None, str | None]:
+    """(marker, question), also from what the person decided before."""
+    marker, doubt = find_marker(knowledge, row.name, row.material, row.unit)
+    if not fits_class(knowledge, marker, row.name, {"unit": row.unit, "value": text}):
+        marker, doubt = None, "marker_unknown"
+    before = knowledge.markers.get(chosen.get(name_key(row.name)) or "")
+    if doubt and before and not names.is_generic(row.name) and (
+            before.material == row.material or row.material in ("unknown", "other")
+            or marker in (None, before.id)) and (
+            before.id not in CLASS_TOTALS or names.asks_for_class_only(row.name)):
+        return before.id, None
+    return marker, doubt
+
+
+def to_ask(knowledge: Knowledge, pages: list[tuple[int, Page, Page | None, str]],
+           known: Known) -> tuple[list[Row], list[str]]:
+    """The rows and the results in words that the medical knowledge does not explain."""
+    chosen = _chosen(known)
+    rows = [row for _number, page, *_rest in pages for row in page.rows]
+    return ([row for row in rows if any(_marker(knowledge, row, cell.text, chosen)[1]
+                                        for cell in row.values)],
+            [text for row in rows for text in meaning.open_words(knowledge, row)])
+
+
+def month_first(pages, known: Known) -> bool | None:
+    """Whether 03/04/2026 is the 4th of March, as in the USA. `None`: nobody can tell."""
+    texts = [text for _number, page, *_rest in pages for text in (
+        page.birth_date, page.sample_date, page.report_date,
+        *(one.date or one.header for one in page.columns))]
+    orders = {order for text in texts if (order := reading.day_order(text))}
+    if len(orders) == 1 and "either" not in orders or orders == {"month", "either"}:
+        return orders != {"day"}
+    if "either" not in orders or "day" in orders:
+        return False
+    birth = known.birth_date
+    if birth and any(reading.day_order(page.birth_date) == "either"
+                     for _number, page, *_rest in pages):
+        both = {reading.day(page.birth_date, first): first for first in (True, False)
+                for _number, page, *_rest in pages if page.birth_date}
+        if birth in both:
+            return both[birth]
+    english = any(page.language.lower().startswith("en") for _number, page, *_rest in pages)
+    return None if english else False
+
+
 def entries(knowledge: Knowledge, pages: list[tuple[int, Page, Page | None, str]],
-            known: Known) -> tuple[dict, list[dict]]:
+            known: Known, meant: meaning.Meanings | None = None) -> tuple[dict, list[dict]]:
     """(what is known about the whole report, entries). Pages: number, reading,
     second reading if there was one, and the text inside the PDF."""
-    head = _head(pages, known)
+    meant = meant or meaning.Meanings()
+    american = month_first(pages, known)
+    head = _head(pages, known, american)
     report_day = date.fromisoformat(head["date"]) if head["date"] else None
-    names = {name_key(one.printed.get("name") or ""): one.marker_id
-             for one in known.results if one.marker_id}
+    chosen = _chosen(known)
     found = []
     page_day = None
     for number, page, second, text in pages:
-        page_day = reading.day(page.sample_date) or page_day
+        page_day = reading.day(page.sample_date, bool(american)) or page_day
         usable_text = len(re.findall(r"\d", text)) >= 20
         columns = {one.index: one for one in page.columns if one.role == "result"}
         other = _cells(second) if second else None
@@ -396,27 +469,35 @@ def entries(knowledge: Knowledge, pages: list[tuple[int, Page, Page | None, str]
         for row in page.rows:
             for cell in row.values:
                 column = columns.get(cell.column)
-                day = reading.day(column.date or column.header) if column else None
+                printed_day = column.date or column.header if column else ""
+                day = reading.day(printed_day, bool(american))
                 questions = []
-                if len(columns) > 1 and day is None:
+                if len(columns) > 1 and (day is None or american is None and
+                                         reading.day_order(printed_day) == "either"):
                     questions.append(_question("columns", header=column.header if column else ""))
                 day = day or page_day
-                marker, doubt = find_marker(knowledge, row.name, row.material)
-                if doubt and marker is None and name_key(row.name) in names:
-                    # The person decided this before.
-                    marker, doubt = names[name_key(row.name)], None
-                    if marker not in knowledge.markers:
-                        marker, doubt = None, "marker_unknown"
-                if doubt:
+                marker, doubt = _marker(knowledge, row, cell.text, chosen)
+                if doubt and (meaning_of := meant.marker(row)):
+                    marker = meaning_of
+                    questions.append(_question("marker_meant", marker=marker))
+                elif doubt:
                     questions.append(_question(doubt, similar=similar(knowledge, row.name)))
-                value_range = row.range
+                # "négatif" becomes "negative". What is printed is kept as well.
+                value, value_range = cell.text, row.range
+                as_word = {one: knowledge.words[word].name.en
+                           for one, text in (("value", value), ("range", value_range))
+                           if text in meaning.open_words(knowledge, row)
+                           and (word := meant.word(text)) in knowledge.words}
+                value, value_range = as_word.get("value", value), as_word.get("range", value_range)
+                if as_word:
+                    questions.append(_question("word_meant", **as_word))
                 if value_range and reading.number(cell.text) is not None and (
                         re.sub(r"\s", "", value_range) == re.sub(r"\s", "", cell.text)):
                     # One number in both places: the wrong column was copied.
                     value_range = ""
                     questions.append(_question("range_odd", same=True))
                 content = {
-                    "marker_id": marker, "name": row.name, "value": cell.text, "unit": row.unit,
+                    "marker_id": marker, "name": row.name, "value": value, "unit": row.unit,
                     "range": value_range, "note": "",
                     "date": day.isoformat() if day and day != report_day else None}
                 if other is not None:
@@ -434,11 +515,14 @@ def entries(knowledge: Knowledge, pages: list[tuple[int, Page, Page | None, str]
                     "page": number, "kind": "value", "content": content,
                     "printed": {"name": row.name, "value": cell.text, "unit": row.unit,
                                 "range": row.range, "material": row.material,
-                                "column": column.header if column else ""},
+                                "column": column.header if column else ""}
+                    | ({"meant": as_word} if as_word else {}),
                     "questions": _once(questions)})
         for (_name, _urine, _column, _count), (value, unit, value_range) in (other or {}).items():
             name = next(row.name for row in second.rows if name_key(row.name) == _name)
-            marker, _doubt = find_marker(knowledge, name, "urine" if _urine else "blood")
+            marker, _doubt = find_marker(knowledge, name, "urine" if _urine else "blood", unit)
+            if not fits_class(knowledge, marker, name, {"unit": unit, "value": value}):
+                marker = None
             found.append({
                 "page": number, "kind": "value",
                 "content": {"marker_id": marker, "name": name, "value": value, "unit": unit,
@@ -497,19 +581,22 @@ def same_name(left: str, right: str) -> bool:
     return bool(one) and one <= other
 
 
-def _head(pages, known: Known) -> dict:
+def _head(pages, known: Known, american: bool | None = False) -> dict:
+    def day_in(text):
+        return reading.day(text, bool(american))
+
     samples, reports = [], []
     head = {"person": "", "birth_date": None, "date": None, "date_source": "sample", "lab": ""}
     for _number, page, *_rest in pages:
         head["person"] = head["person"] or page.person
         head["lab"] = head["lab"] or page.laboratory
-        birth = reading.day(page.birth_date)
+        birth = day_in(page.birth_date)
         head["birth_date"] = head["birth_date"] or (birth and birth.isoformat())
-        samples += [day for day in [reading.day(page.sample_date)] if day]
-        reports += [day for day in [reading.day(page.report_date)] if day]
+        samples += [day for day in [day_in(page.sample_date)] if day]
+        reports += [day for day in [day_in(page.report_date)] if day]
     # Several dated columns: the newest one is the day of this report.
     dated = [day for _number, page, *_rest in pages for column in page.columns
-             if column.role == "result" and (day := reading.day(column.date or column.header))]
+             if column.role == "result" and (day := day_in(column.date or column.header))]
     day = samples[0] if samples else max(dated) if dated else reports[0] if reports else None
     if day and not samples and not dated:
         head["date_source"] = "report"
@@ -518,6 +605,8 @@ def _head(pages, known: Known) -> dict:
         questions.append(_question("date_missing"))
         day = None
     head["date"] = day.isoformat() if day else None
+    if day and american is None:
+        questions.append(_question("date_order", printed=day.isoformat()))
     if head["person"] and known.name and not same_name(head["person"], known.name) and (
             name_key(head["person"]) not in known.printed_names):
         questions.append(_question("name_differs", printed=head["person"]))

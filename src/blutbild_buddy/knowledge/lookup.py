@@ -4,6 +4,7 @@ import re
 import unicodedata
 from datetime import date
 
+from blutbild_buddy.knowledge import names
 from blutbild_buddy.knowledge.model import Conversion, Marker, Package, Range, Unit
 
 
@@ -12,10 +13,20 @@ def name_key(text: str) -> str:
     return re.sub(r"[\s\-‐‑–—._]", "", unicodedata.normalize("NFKC", text).casefold())
 
 
+_CYRILLIC = {"г": "g", "мг": "mg", "мкг": "ug", "нг": "ng", "пг": "pg", "л": "l", "дл": "dl",
+             "мл": "ml", "мкл": "ul", "фл": "fl", "моль": "mol", "ммоль": "mmol",
+             "мкмоль": "umol", "нмоль": "nmol", "пмоль": "pmol", "ед": "U", "ме": "IU",
+             "мме": "mIU", "мкме": "uIU", "мед": "mU", "ч": "h", "мм": "mm"}
+
+
 def unit_key(text: str) -> str:
     """Keeps capital letters: G/l are cells, g/l are grams."""
     plain = unicodedata.normalize("NFKC", text).replace("μ", "u").replace(",", ".")
-    return re.sub(r"[\s^*]|^[x×](?=10)", "", plain)
+    plain = re.sub(r"[а-яА-Я]+", lambda one: _CYRILLIC.get(one[0].lower(), one[0]), plain)
+    plain = re.sub(r"[\s^*]|^[x×·](?=\s*10)", "", plain)
+    plain = re.sub(r"^10[eE](?=\d)", "10", plain)
+    # French, Italian and Spanish: UI/l. Dutch, Polish and Scandinavian use IU as well.
+    return re.sub(r"(?<![A-Za-z])([mukM]?)UI(?=/|$)", r"\1IU", plain)
 
 
 def age_on(birth: date, day: date) -> float:
@@ -55,6 +66,14 @@ class Knowledge:
             for marker in package.markers
             for name in (marker.name.de, marker.name.en, *marker.spellings)
         }
+        # Other ways to write these names. `None`: the text would fit two markers.
+        self._loose: dict[tuple[str, str], Marker | None] = {}
+        for marker in package.markers:
+            for name in (marker.name.de, marker.name.en, *marker.spellings):
+                for key in names.keys(name):
+                    known = self._loose.setdefault((marker.material, key), marker)
+                    if known is not marker:
+                        self._loose[marker.material, key] = None
         self._words = {
             name_key(name): word.id
             for word in package.words
@@ -69,6 +88,40 @@ class Knowledge:
 
     def find_marker(self, name: str, material: str = "blood") -> Marker | None:
         return self._names.get((material, name_key(name)))
+
+    def _whole(self, name: str, material: str) -> Marker | None:
+        """The name as a whole, in any spelling. Nothing is left out that has a meaning."""
+        found = self.find_marker(name, material)
+        if found:
+            return found
+        for wanted in names.searches(name):
+            fitting = {one.id: one for key in wanted if (one := self._loose.get((material, key)))}
+            if len(fitting) == 1:
+                return next(iter(fitting.values()))
+        parts = [one for one in name.split("/") if len(one.strip()) > 1]
+        if 1 < len(parts) < 4:
+            both = [self._whole(one, material) for one in parts]
+            if both[0] and all(one is both[0] for one in both):
+                return both[0]  # GOT/AST
+        return None
+
+    def recognize(self, name: str, material: str = "blood") -> tuple[Marker | None, bool]:
+        """(marker, whether it is certain) for a name as it was printed."""
+        found = self._whole(name, material)
+        if found:
+            return found, True
+        outside = re.sub(r"\s*[(\[].*?[)\]]", " ", name).strip()
+        inside = re.findall(r"[(\[](.*?)[)\]]", name)
+        if not inside:
+            return None, False
+        if outside and (found := self._whole(outside, material)):
+            return found, all(names.says_nothing(one) or self._whole(one, material) is found
+                              for one in inside)
+        for one in inside:
+            # "Borrelien-Antikörper (IgG)" is not immunoglobulin G.
+            if not names.is_generic(one) and (found := self._whole(one, material)):
+                return found, False
+        return None, False
 
     def find_word(self, text: str) -> str | None:
         return self._words.get(name_key(text))

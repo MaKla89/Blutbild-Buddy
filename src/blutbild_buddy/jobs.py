@@ -1,10 +1,20 @@
 """What the background worker can do."""
 
-from dataclasses import replace
+from dataclasses import asdict, replace
 
 from sqlalchemy import select
 
-from blutbild_buddy import assistant, extract, files, llm, modeltest, review, settings, texts
+from blutbild_buddy import (
+    assistant,
+    extract,
+    files,
+    llm,
+    meaning,
+    modeltest,
+    review,
+    settings,
+    texts,
+)
 from blutbild_buddy.models import Conversation, Message, Person, Report, Task
 from blutbild_buddy.worker import Failed, Run
 
@@ -36,17 +46,37 @@ def read_report(run: Run) -> dict:
               extract.Page(**done[f"{number}b"]) if f"{number}b" in done else None,
               files.page_file(run.folder, run.report_id, number, "txt").read_text("utf-8"))
              for number in range(1, count + 1)]
+    meant = _meanings(run, client, pages, count)
     with run.database.write() as db:
         report = db.get(Report, run.report_id)
         if report is None:
             raise llm.Stopped
         person = db.get(Person, report.person_id)
         knowledge = run.store.knowledge(db)
-        head, found = extract.entries(knowledge, pages, review.known(db, person, report))
+        head, found = extract.entries(knowledge, pages, review.known(db, person, report),
+                                      meant)
         review.save_reading(db, report, head, found)
         db.commit()
     empty = [number for number, page, *_rest in pages if not page.rows and not page.findings]
     return {"entries": len(found), "empty_pages": empty}
+
+
+def _meanings(run: Run, client, pages: list, count: int) -> meaning.Meanings:
+    """Names in other languages. Only asks if the medical knowledge does not know them."""
+    if "meant" in run.payload:
+        return meaning.Meanings(**run.payload["meant"])
+    with run.database.read() as db:
+        report = db.get(Report, run.report_id)
+        if report is None:
+            raise llm.Stopped
+        knowledge = run.store.knowledge(db)
+        rows, words = extract.to_ask(
+            knowledge, pages, review.known(db, db.get(Person, report.person_id), report))
+    if not rows and not words:
+        return meaning.Meanings()
+    meant = meaning.ask(client, knowledge, rows, words, run.check)
+    run.progress(count, meant=asdict(meant))
+    return meant
 
 
 def _make_pages(run: Run, original, kind: str) -> int:

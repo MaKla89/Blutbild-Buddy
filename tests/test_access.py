@@ -39,6 +39,7 @@ EXAMPLES = {
     ("PUT", "/api/people/{person_id}/results/{result_id}/used"): {"used": False},
     ("PUT", "/api/people/{person_id}/ranges/{marker_id}"): {"range": "3-4", "unit": "mmol/l"},
     ("POST", "/api/people/{person_id}/findings"): FINDING,
+    ("POST", "/api/people/{person_id}/reports/{report_id}/meanings"): {"entries": ["none"]},
     ("PUT", "/api/people/{person_id}/risks/{key}/discussed"): {"date": "2026-01-02"},
     ("POST", "/api/people/{person_id}/check/accept"): {"key": "profile"},
     ("POST", "/api/people/{person_id}/check/dismiss"): {"key": "profile"},

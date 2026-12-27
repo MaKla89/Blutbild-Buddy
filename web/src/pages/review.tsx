@@ -3,7 +3,7 @@ import { useNavigate, useSearchParams } from 'react-router'
 import { post, put, remove, type Report } from '../api'
 import { useLoad, usePerson, useTasks } from '../data'
 import { reason, useWords } from '../i18n'
-import { useWriting } from '../texts'
+import { WriteTexts } from '../texts'
 import {
   Button, FormDialog, LinkButton, Message, Notice, onSubmit, PageTitle, SelectField,
   TextField, useAction,
@@ -31,6 +31,9 @@ type Question = {
   printed?: string
   confirmed?: boolean
   saved?: Printing
+  marker?: string
+  value?: string
+  range?: string
 }
 type Entry = {
   id: string
@@ -84,14 +87,12 @@ export function ReportPage(props: { report: Report }) {
 
 function Saved(props: { report: Detail }) {
   const { t, date } = useWords()
-  const { base, canEdit, reports, texts, to } = usePerson()
+  const { base, canEdit, reports, to } = usePerson()
   const { report } = props
   const next = reports.find((one) => one.state === 'review' && one.id !== report.id)
-  const writing = useWriting()
   const { busy, error, run } = useAction()
   const { refresh } = useTasks()
   const { reload } = usePerson()
-  const outdated = texts.missing.length
   return (
     <>
       <PageTitle>{t.reports.titleOf(reportName(report, date), Boolean(report.date))}</PageTitle>
@@ -107,13 +108,11 @@ function Saved(props: { report: Detail }) {
       <div className="mt-2 flex flex-wrap gap-x-6">
         {report.state === 'done' && <LinkButton to={to('overview')}>{t.reports.toOverview}</LinkButton>}
         {next && canEdit && <LinkButton to={to(`reports/${next.id}`)}>{t.reports.nextReport}</LinkButton>}
-        {report.state === 'done' && writing.canWrite && outdated > 0 && (
-          <Button look="link" disabled={writing.busy} onClick={() => writing.write(['interpretation', 'area', 'risk', 'overall'])}>
-            {t.texts.writeAll(outdated)}
-          </Button>
-        )}
       </div>
-      <Message text={writing.error ?? error} />
+      {report.state === 'done' && (
+        <WriteTexts kinds={['interpretation', 'area', 'risk', 'overall']} label={t.texts.writeEverything} />
+      )}
+      <Message text={error} />
       {report.state === 'failed' && canEdit && (
         <div className="mt-2 flex flex-wrap gap-2.5">
           <Button look="primary" disabled={busy} onClick={() => run(async () => { await post(`${base}/reports/${report.id}/read`); await Promise.all([refresh(), reload()]) })}>
@@ -319,9 +318,10 @@ function Review(props: { report: Detail; reload: () => Promise<void> }) {
           <p className="mt-2 break-words text-quiet">
             {t.reports.titleOf(reportName(report, date), Boolean(report.date))}, {t.review.for(person.name)}. {t.review.counts(report.items.length)}
           </p>
+          <p className="mt-1 text-[13px] text-quiet">{t.review.kept}</p>
         </div>
         <div className="flex flex-wrap items-center gap-2.5">
-          <LinkButton look="normal" to={to('reports')} onClick={() => skip([report.id])} title={t.review.kept}>{t.reports.skip}</LinkButton>
+          <LinkButton look="normal" to={to('reports')} onClick={() => skip([report.id])}>{t.reports.later}</LinkButton>
           <Button
             look="primary"
             disabled={busy || queue.length > 0 || report.items.length === 0}
@@ -332,6 +332,7 @@ function Review(props: { report: Detail; reload: () => Promise<void> }) {
         </div>
       </div>
       <Message text={error} />
+      <Meanings report={report} path={path} onPick={select} onDone={props.reload} />
       <div className="mt-5 flex flex-wrap items-start gap-x-10 gap-y-7">
         <Pages report={report} page={page} onPage={setPage} className="max-lg:order-last lg:sticky lg:top-4" />
         <div className="min-w-0 flex-[1_1_min(400px,100%)]">
@@ -362,6 +363,50 @@ function Review(props: { report: Detail; reload: () => Promise<void> }) {
   )
 }
 
+/** What the language model thinks unknown names mean, to be confirmed together. */
+function Meanings(props: { report: Detail; path: string; onPick: (id: string) => void; onDone: () => Promise<void> }) {
+  const { t } = useWords()
+  const nameOf = useEntryName()
+  const { busy, error, run } = useAction()
+  const open = props.report.items.filter(
+    (one) => isOpen(one) && one.questions.every((q) => q.code === 'marker_meant' || q.code === 'word_meant'),
+  )
+  if (open.length < 2) return null
+  return (
+    <section className="mt-5 rounded-lg border border-accent px-5 py-4">
+      <h2 className="font-semibold">{t.review.meanings.title(open.length)}</h2>
+      <p className="mt-1 max-w-[72ch] text-quiet">{t.review.meanings.text}</p>
+      <ul className="mt-3 gap-x-10 md:columns-2">
+        {open.map((one) => (
+          <li key={one.id} className="flex min-h-11 break-inside-avoid items-center justify-between gap-4 border-b border-line py-1">
+            <span className="min-w-0 break-words">
+              <span className="block text-[13px] text-quiet">
+                {one.printed.name}{one.printed.value && `, ${one.printed.value} ${one.printed.unit}`.trimEnd()}
+              </span>
+              <strong className="font-semibold">{nameOf(one)}</strong>
+              {one.questions.some((q) => q.code === 'word_meant') && 'value' in one.content && `: ${one.content.value}`}
+            </span>
+            <Button look="link" onClick={() => props.onPick(one.id)} aria-label={`${t.review.meanings.change}: ${one.printed.name ?? ''}`}>
+              {t.review.meanings.change}
+            </Button>
+          </li>
+        ))}
+      </ul>
+      <Message text={error} />
+      <Button
+        look="primary"
+        className="mt-3.5"
+        disabled={busy}
+        onClick={async () => {
+          if (await run(() => post(`${props.path}/meanings`, { entries: open.map((one) => one.id) }))) await props.onDone()
+        }}
+      >
+        {t.review.meanings.confirm(open.length)}
+      </Button>
+    </section>
+  )
+}
+
 const TITLE = 'mt-1 text-2xl leading-tight font-semibold tracking-tight break-words'
 
 function Head(props: { report: Detail; path: string; onDone: () => Promise<void> }) {
@@ -373,15 +418,16 @@ function Head(props: { report: Detail; path: string; onDone: () => Promise<void>
   const [lab, setLab] = useState(report.lab)
   const { busy, error, run } = useAction()
   const doubts = (report.head?.questions ?? []).filter((one) => one.code !== 'date_missing' && !one.confirmed)
+  const wrongPerson = doubts.some((one) => one.code !== 'date_order')
   return (
     <>
-      <h2 className={TITLE}>{doubts.length ? t.review.whose(person.name) : t.review.dateAndLab}</h2>
+      <h2 className={TITLE}>{wrongPerson ? t.review.whose(person.name) : t.review.dateAndLab}</h2>
       {doubts.map((one) => (
         <p key={one.code} className="mt-1.5 max-w-[60ch]">
-          {one.code === 'name_differs' ? t.review.nameDiffers(one.printed ?? '') : t.review.birthDiffers(one.printed ? date(one.printed) : '')}
+          {one.code === 'name_differs' ? t.review.nameDiffers(one.printed ?? '') : one.code === 'date_order' ? t.review.dateOrder : t.review.birthDiffers(one.printed ? date(one.printed) : '')}
         </p>
       ))}
-      {doubts.length > 0 && <p className="mt-1.5 max-w-[60ch] text-[13px] text-quiet">{t.review.wrongPerson}</p>}
+      {wrongPerson && <p className="mt-1.5 max-w-[60ch] text-[13px] text-quiet">{t.review.wrongPerson}</p>}
       {!report.date && <p className="mt-1.5 max-w-[60ch]">{t.review.noDate}</p>}
       <form
         className={FORM}
@@ -394,7 +440,7 @@ function Head(props: { report: Detail; path: string; onDone: () => Promise<void>
         <TextField className="col-span-full" label={t.review.lab} maxLength={120} value={lab} onChange={(event) => setLab(event.target.value)} />
         <div className="col-span-full grid justify-items-start gap-3">
           <Message text={error} />
-          <Button type="submit" look="primary" disabled={busy}>{doubts.length ? t.review.belongs(person.name) : t.common.save}</Button>
+          <Button type="submit" look="primary" disabled={busy}>{wrongPerson ? t.review.belongs(person.name) : t.common.save}</Button>
         </div>
       </form>
     </>
@@ -419,6 +465,11 @@ function useQuestionText() {
       case 'hard_to_read': return one.unreadable ? words.unreadable : words.hard
       case 'duplicate': return one.here ? words.twiceHere(pair(one.text, one.unit)) : one.same ? words.duplicateSame : words.duplicateOther(pair(one.text, one.unit))
       case 'differs_from_saved': return words.differs(pair(one.saved?.value, one.saved?.unit), one.saved?.range ?? '')
+      case 'marker_meant': return words.markerMeant(entry.printed.name ?? '', knowledge.marker(one.marker ?? null))
+      case 'word_meant': return words.wordMeant(
+        [one.value && entry.printed.value, one.range && entry.printed.range].filter(Boolean).join(', '),
+        [one.value, one.range].filter(Boolean).join(', '),
+      )
       case 'marker_unknown': return words.marker_unknown(knowledge.marker(null, entry.printed.name))
       default: return words[one.code as 'not_in_text'] ?? one.code
     }

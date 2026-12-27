@@ -1,10 +1,11 @@
-"""Reads values and ranges as they are printed or typed in, German or English.
+"""Reads values and ranges as they are printed or typed in, in the common languages.
 
 Nothing here guesses. What is not clearly a number, a word, a titer or a range
 comes back as "not readable", and the original text is always kept.
 """
 
 import re
+import unicodedata
 from dataclasses import dataclass
 from datetime import date
 from typing import Literal
@@ -68,10 +69,16 @@ def number(text: str, unit: str | None = None, thousands: bool = False) -> float
 
 
 _TITER = re.compile(r"1\s*:\s*(\d{1,3}(?:[.,]\d{3})+|\d{1,7})")
-_SIGN = re.compile(
-    r"^\s*(<=|>=|=<|=>|≤|≥|<|>|kleiner(?: als)?\b|größer(?: als)?\b|unter\b|über\b)\s*",
-    re.IGNORECASE)
-_LESS = ("<", "≤", "kl", "un")
+# German, English, French, Spanish, Italian, Portuguese, Dutch, Polish, Czech and Russian
+_LESS = (r"<=|=<|≤|<|(?:kleiner(?: als| dan)?|unter|weniger als|below|under|less than"
+         r"|inf[ée]rieure? à|moins de|menor (?:de|que|a)|inferior a|inferiore a|minore di|meno di"
+         r"|menos de|abaixo de|onder|lager dan|minder dan|poniżej|mniej niż|méně než|pod|менее"
+         r"|меньше|ниже)\b")
+_MORE = (r">=|=>|≥|>|(?:größer(?: als)?|über|mehr als|above|over|greater than|more than"
+         r"|sup[ée]rieure? à|plus de|mayor (?:de|que|a)|superior a|superiore a|maggiore di|più di"
+         r"|más de|maior que|mais de|acima de|boven|hoger dan|groter dan|meer dan|powyżej"
+         r"|więcej niż|více než|nad|более|больше|выше)\b")
+_SIGN = re.compile(rf"^\s*(?:(?P<less>{_LESS})|{_MORE})\s*", re.IGNORECASE)
 _GRADE = re.compile(r"\(?\s*(?:(\d)\s*(?:fach\s*)?\+|(\++))\s*\)?", re.IGNORECASE)
 _NUMBER = re.compile(
     r"([-+−–]?\s*(?:\d{1,3}(?:[ \u00a0\u202f]\d{3})+(?![\d^])(?:[.,]\d+)?|\d[\d.,]*))(.*)",
@@ -125,7 +132,7 @@ def value(text: str, knowledge: Knowledge, unit: str | None = None) -> Reading:
     sign, body = None, raw
     match = _SIGN.match(raw)
     if match:
-        sign = "<" if match[1].lower().startswith(_LESS) or match[1] == "=<" else ">"
+        sign = "<" if match["less"] else ">"
         body = raw[match.end():]
     titer = _titer(body)
     if titer:
@@ -158,25 +165,24 @@ class Expected:
 
 
 _TOKEN = r"[+\-−]?\s*\d[\d.,]*"  # noqa: S105
-_ONE = re.compile(rf"(<=|>=|=<|=>|≤|≥|<|>|bis|ab|unter|über|up to|from)\s*({_TOKEN})(.*)",
-                  re.IGNORECASE)
-_TWO = re.compile(rf"({_TOKEN})\s*(?:–|—|−|-|~|bis|to)\s*({_TOKEN})(.*)", re.IGNORECASE)
-_UPPER = ("<", "≤", "=<", "bis", "unter", "up")
+_UNTIL = r"(?:bis(?: zu)?|up to|jusqu['’]à|hasta|fino a|até|tot|do|до)\b"
+_SINCE = r"(?:ab|von|from|à partir de|de|desde|da|dal|vanaf|van|od|от|с)\b"
+_ONE = re.compile(rf"(?:(?P<upper>{_LESS}|{_UNTIL})|{_MORE}|{_SINCE})\s*"
+                  rf"(?P<bound>{_TOKEN})(?P<rest>.*)", re.IGNORECASE)
+_TWO = re.compile(
+    rf"(?:(?:zwischen|between|entre|tra|tussen)\s+|{_SINCE}\s*)?({_TOKEN})\s*"
+    rf"(?:–|—|−|-|~|÷|(?:bis|to|and|und|à|a|y|e|et|al|até|tot|en|do|до)\b)\s*({_TOKEN})(.*)",
+    re.IGNORECASE)
 
 
 def _tail_ok(rest: str) -> bool:
-    return not re.match(r"[.,+\-–—−~<>=≤≥\d]", rest.strip())
+    """Not another number, but a unit such as 10³/µl may follow."""
+    rest = rest.strip()
+    return bool(_POWER_UNIT.match(rest)) or not re.match(r"[.,+\-–—−~<>=≤≥\d]", rest)
 
 
 def _range(text: str, unit: str | None = None) -> tuple[float | None, float | None, str] | None:
     raw = text.strip().strip("[]()").strip()
-    match = _ONE.fullmatch(raw)
-    if match and _tail_ok(match[3]):
-        bound = number(match[2], unit or match[3].strip() or None)
-        if bound is None:
-            return None
-        upper = match[1].lower().startswith(_UPPER)
-        return (None, bound, match[3].strip()) if upper else (bound, None, match[3].strip())
     match = _TWO.fullmatch(raw)
     if match and _tail_ok(match[3]):
         context = unit or match[3].strip() or None
@@ -186,7 +192,17 @@ def _range(text: str, unit: str | None = None) -> tuple[float | None, float | No
         if low is None or high is None:
             return None
         return low, high, match[3].strip()
+    match = _ONE.fullmatch(raw)
+    if match and _tail_ok(match["rest"]):
+        rest = match["rest"].strip()
+        bound = number(match["bound"], unit or rest or None)
+        if bound is None:
+            return None
+        return (None, bound, rest) if match["upper"] else (bound, None, rest)
     return None
+
+
+_EITHER = re.compile(r"\s*(?:/|\b(?:oder|or|ou|of|o|lub|или)\b|,)\s*")
 
 
 def expected(text: str, knowledge: Knowledge, unit: str | None = None) -> Expected | None:
@@ -199,7 +215,7 @@ def expected(text: str, knowledge: Knowledge, unit: str | None = None) -> Expect
     if titer:
         # "<1:80" means that 1:80 is already too high. Titers double at each step.
         return Expected(titer=max(1, titer // 2) if match[1] == "<" else titer)
-    words = [_word(part, knowledge) for part in re.split(r"\s*(?:/|\boder\b|\bor\b|,)\s*", raw)]
+    words = [_word(part, knowledge) for part in _EITHER.split(raw)]
     if words and all(words):
         return Expected(words=tuple(dict.fromkeys(words)))
     found = _range(raw, unit)
@@ -222,33 +238,61 @@ def unit_of(text: str, knowledge: Knowledge, marker: Marker | None) -> str | Non
 
 
 _DAY = re.compile(r"(?<!\d)(\d{1,2})([./-])\s?(\d{1,2})\2\s?(\d{4}|\d{2})(?!\d)")
-_ISO = re.compile(r"(?<!\d)(\d{4})-(\d{1,2})-(\d{1,2})(?!\d)")
-_MONTHS = ("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec")
-_GERMAN = {"mär": "mar", "mrz": "mar", "mai": "may", "okt": "oct", "dez": "dec"}
-_NAMED = re.compile(r"(?<!\d)(\d{1,2})\.?\s+([a-zäöü]{3,9})\.?\s+(\d{4})(?!\d)", re.IGNORECASE)
+_ISO = re.compile(r"(?<!\d)(\d{4})([-./])\s?(\d{1,2})\2\s?(\d{1,2})(?!\d)")
+# The first letters of the months, without accents. Names that mean different months in
+# different languages are left out, such as "listopad". Then a person enters the date.
+_MONTHS = [set(one.split()) for one in (
+    "jan jän ene gen sty oca янв", "feb fev lut sub фев", "mar mrz maa mrt mär мар",
+    "apr avr abr kwi nis апр", "may mai mei mag maj мая май", "jun juin giu cze haz июн",
+    "jul juil lug lip tem июл", "aug aou ago sie agu ağu авг", "sep set wrz eyl сен",
+    "oct okt ott out paz eki окт", "nov kas ноя", "dec dez dic des gru ara дек")]
+_LETTERS = r"([^\W\d_]{3,12})"
+_NAMED = re.compile(
+    rf"(?<!\d)(\d{{1,2}})(?:\.|er|º|st|nd|rd|th)?[\s-]+(?:de\s+)?{_LETTERS}\.?,?[\s-]+"
+    r"(?:de\s+)?(\d{4})(?!\d)", re.IGNORECASE)
+_MONTH_NAME_FIRST = re.compile(
+    rf"(?<!\w){_LETTERS}\.?\s+(\d{{1,2}})(?:st|nd|rd|th)?,?\s+(\d{{4}})(?!\d)", re.IGNORECASE)
 
 
-def day(text: str) -> date | None:
+def _month(name: str) -> int | None:
+    plain = "".join(one for one in unicodedata.normalize("NFD", name.casefold())
+                    if not unicodedata.combining(one) or one == "\u0306")
+    plain = unicodedata.normalize("NFC", plain)
+    found = [number for number, starts in enumerate(_MONTHS, 1)
+             for start in starts if plain.startswith(start)]
+    return found[0] if len(set(found)) == 1 else None
+
+
+def day_order(text: str) -> Literal["day", "month", "either"] | None:
+    """What a date with slashes says about the order. Dots and hyphens: day first."""
+    match = _DAY.search(text)
+    if not match or match[2] != "/" or _ISO.search(text):
+        return None
+    first, second = int(match[1]), int(match[3])
+    if first == second:
+        return None
+    return "day" if first > 12 else "month" if second > 12 else "either"
+
+
+def day(text: str, month_first: bool = False) -> date | None:
     """A printed date, day before month. The time behind it does not matter."""
     match = _ISO.search(text)
     if match:
-        year, month, number = (int(one) for one in match.groups())
+        year, month, number = int(match[1]), int(match[3]), int(match[4])
     elif match := _DAY.search(text):
         number, month, year = int(match[1]), int(match[3]), int(match[4])
-        if match[2] == "/" and month > 12 >= number:
-            number, month = month, number  # can only be the American order
+        if match[2] == "/" and (month > 12 >= number or month_first and number <= 12):
+            number, month = month, number  # the American order
         if year < 100:
             year += 2000 if year <= date.today().year % 100 else 1900
     elif match := _NAMED.search(text):
-        name = match[2].lower()[:3]
-        name = _GERMAN.get(name, name)
-        if name not in _MONTHS:
-            return None
-        number, month, year = int(match[1]), _MONTHS.index(name) + 1, int(match[3])
+        number, month, year = int(match[1]), _month(match[2]), int(match[3])
+    elif match := _MONTH_NAME_FIRST.search(text):
+        number, month, year = int(match[2]), _month(match[1]), int(match[3])
     else:
         return None
     try:
-        found = date(year, month, number)
+        found = date(year, month, number) if month else None
     except ValueError:
         return None
-    return found if year >= 1880 else None
+    return found if found and year >= 1880 else None

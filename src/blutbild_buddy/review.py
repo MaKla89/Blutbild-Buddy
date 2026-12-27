@@ -53,8 +53,10 @@ def save_reading(db: Session, report: Report, head: dict, found: list[dict]) -> 
         questions = new["questions"]
         if before is not None:
             old.remove(before)
+            db.delete(before)  # the new entry takes its place
             entry.item_id = before.item_id
-            if _equal(before, new):
+            # Not decided yet: a newer version of the app may know more now.
+            if _equal(before, new) and (before.edited or before.decision or before.item_id):
                 entry.content, entry.edited = before.content, before.edited
                 entry.decision, questions = before.decision, before.questions
                 if entry.decision is None and before.item_id:
@@ -143,6 +145,12 @@ def import_report(db: Session, person: Person, report: Report, knowledge: Knowle
     report.state, report.imported_at, report.imported_by = "done", now(), by
     db.flush()
     return count
+
+
+def as_read(entry: Entry) -> dict:
+    """The texts as printed, or what the words of another language mean."""
+    return {one: entry.printed.get(one, "") for one in ("value", "unit", "range")} | (
+        entry.printed.get("meant") or {})
 
 
 def recheck(db: Session, person: Person, report: Report, entry: Entry,

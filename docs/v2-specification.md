@@ -26,7 +26,7 @@ A design mock shows how it should look and behave. It is not part of this reposi
 
 ## Decisions and open questions
 
-The design direction is settled. The medical content of version 1 was compared with published sources, corrected and extended from 94 to 167 markers. That was done by an AI. No doctor or lab specialist has checked it, and the app says so at every entry.
+The design direction is settled. The medical content of version 1 was compared with published sources, corrected and extended from 94 to 208 markers. The 41 newest, mostly antibodies and cell types, have no ranges of their own and use the printed range. That was done by an AI. No doctor or lab specialist has checked it, and the app says so at every entry.
 
 | Topic | Decision |
 | --- | --- |
@@ -35,7 +35,8 @@ The design direction is settled. The medical content of version 1 was compared w
 | Status and urgency | Set by fixed rules, never by the language model |
 | Open written finding | Moves its area to “Needs attention”, even if all lab values are fine |
 | Shared explanations | Any user can write a missing one; only admins can update an existing one |
-| Review | Can be skipped for now; unreviewed data never counts |
+| Review | Can be done later; unreviewed data never counts |
+| Languages | The interface is German and English; reports can be in any language |
 | Deployment | One container by default, light enough for a small NAS; the same app also runs without Docker |
 | Medical knowledge | Separate, versioned data with a review state per entry |
 | Reference device | Synology DS720+ with 2 GB of memory, running Docker |
@@ -315,10 +316,11 @@ Nothing from a report counts until the report was reviewed. The review can wait,
 
 1. **Upload.** One or more PDF files or photos for one person. The same file is accepted only once per person.
 2. **Reading.** The language model reads each page in the background. The user can leave the page or stop the task.
-3. **Automatic checks.** Fixed rules compare every reading with the page, the unit, the range and earlier results.
-4. **Notice.** “Ready to review”, with *Review now* and *Skip for now*. Several finished reports share one notice.
-5. **Review.** The report page and the questions are side by side. Entries without a question can be opened too.
-6. **Import.** Confirmed entries become results and findings. Status and risks are calculated again.
+3. **Unknown names.** The medical knowledge has German and English names. If a report uses others, the language model picks the marker from the list, and says what results in words mean. It is only sent names, units, headings and these words. Fixed rules refuse picks that do not fit the unit or the material.
+4. **Automatic checks.** Fixed rules compare every reading with the page, the unit, the range and earlier results.
+5. **Notice.** “Ready to review”, with *Review now* and *Review later*. Later only hides the notice: nothing is imported, and answers given so far stay saved. Several finished reports share one notice.
+6. **Review.** The report page and the questions are side by side. Entries without a question can be opened too.
+7. **Import.** Confirmed entries become results and findings. Status and risks are calculated again.
 
 **When the app asks a question**
 
@@ -330,6 +332,8 @@ Nothing from a report counts until the report was reviewed. The review can wait,
 | Unknown or unusual unit | Iron in µmol/l instead of µg/dl |
 | No range, or a range that makes no sense | Lower limit above the upper limit |
 | Marker unknown or unclear | Leukocytes in blood or in urine |
+| Name or word matched by the language model | “Kaliémie” is potassium. All of these can be confirmed together, and a confirmed name is not asked again for this person |
+| Day and month may be swapped | 03/04/2026 in an English report |
 | Result in words or titer | `Spur`, `1:320` |
 | Several result columns | Which column belongs to which date |
 | Name or date of birth differs | The report may belong to someone else |
@@ -342,6 +346,7 @@ Nothing from a report counts until the report was reviewed. The review can wait,
 - “Read every page twice” is a setting. Differences become questions.
 - Stopping a task leaves no half-imported report.
 - A report can be read again later. The new reading is compared with the old one, and only differences need a review.
+- An antibody against something, such as “Borrelia IgG”, is never saved as the total amount of IgG. If the report only says “IgG”, the heading above it, the unit and the kind of result decide, otherwise the app asks.
 - Results can also be entered by hand, without a report.
 
 **Data check.** After every import, and on request, the app looks for mixed units, duplicate names, unusual jumps and missing ranges in saved results. It suggests changes with a preview and never makes them by itself.

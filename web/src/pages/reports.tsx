@@ -40,12 +40,13 @@ function ReportList() {
               {ready.length === 1 ? t.reports.ready(reportName(next, date), Boolean(next.date)) : t.reports.readyMany(ready.length)}
             </h2>
             <p className="text-quiet">
-              {t.reports.found(ready.reduce((sum, one) => sum + one.entries, 0), ready.reduce((sum, one) => sum + one.open, 0))}
+              {t.reports.found(ready.reduce((sum, one) => sum + one.entries, 0), ready.reduce((sum, one) => sum + one.open, 0))}{' '}
+              {t.reports.nothingYet}
             </p>
           </div>
           <div className="flex flex-wrap gap-2.5">
             <LinkButton look="primary" to={to(`reports/${next.id}`)}>{t.reports.reviewNow}</LinkButton>
-            <Button onClick={() => { skip(ready.map((one) => one.id)); redraw((count) => count + 1) }}>{t.reports.skip}</Button>
+            <Button onClick={() => { skip(ready.map((one) => one.id)); redraw((count) => count + 1) }}>{t.reports.later}</Button>
           </div>
         </section>
       )}

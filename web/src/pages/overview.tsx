@@ -1,12 +1,12 @@
 import { useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router'
-import { type Area, type AreaState, isActive, type Result } from '../api'
+import { type Area, type AreaState, type Result } from '../api'
 import { type AreaId, BodyMap } from '../BodyMap'
 import { canDraw, Spark, TrendChart } from '../chart'
-import { usePerson, useTasks } from '../data'
+import { usePerson } from '../data'
 import { useWords } from '../i18n'
-import { Folded, ModelText, useWriting } from '../texts'
-import { Button, LinkButton, Message, PageTitle } from '../ui'
+import { Folded, ModelText, WriteTexts } from '../texts'
+import { Button, LinkButton, PageTitle } from '../ui'
 import { Dot, isOff, series, StateIcon, useValues } from '../values'
 import { FindingCard } from './finding-card'
 
@@ -48,8 +48,7 @@ export function Overview() {
 
 function Filled() {
   const { t, date } = useWords()
-  const { everything, reports, text, texts, to } = usePerson()
-  const { tasks } = useTasks()
+  const { everything, reports, text, to } = usePerson()
   const [search, setSearch] = useSearchParams()
   const [pointed, setPointed] = useState<string | null>(null)
   const [legend, setLegend] = useState(false)
@@ -75,9 +74,6 @@ function Filled() {
   const review = reports.filter((one) => one.state === 'review').length
   const reading = reports.filter((one) => one.task).length
   const overall = text('overall', '')
-  const missing = texts.missing.length
-  const writing = useWriting()
-  const batch = tasks.find((one) => one.kind === 'texts' && isActive(one) && (one.total ?? 0) > 1)
 
   const phone = open ? 'max-[72rem]:hidden' : ''
   return (
@@ -113,22 +109,7 @@ function Filled() {
               <ModelText kind="overall" textKey="" name={t.overview.summary} saved={undefined} />
             </>
           )}
-          {batch ? (
-            <p role="status" className="mt-1 text-[13px] text-quiet">
-              {t.texts.batch(batch.done, batch.total ?? 0)}
-            </p>
-          ) : (
-            writing.canWrite && missing > 1 && (
-              <Button
-                look="link"
-                disabled={writing.busy}
-                onClick={() => writing.write(['interpretation', 'area', 'risk', 'overall'])}
-              >
-                {t.texts.writeAll(missing)}
-              </Button>
-            )
-          )}
-          <Message text={writing.error} />
+          <WriteTexts kinds={['area', 'overall']} label={t.texts.writeOverview} />
         </section>
       </div>
 

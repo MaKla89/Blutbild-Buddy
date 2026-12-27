@@ -99,6 +99,31 @@ export function Paragraphs(props: { text: string; className?: string }) {
   )
 }
 
+/** Writes all missing or outdated texts of some kinds. Shows how far it is while they are written. */
+export function WriteTexts(props: { kinds: Kind[]; label: (count: number) => string; className?: string }) {
+  const { t } = useWords()
+  const { texts } = usePerson()
+  const { tasks } = useTasks()
+  const writing = useWriting()
+  const batch = tasks.find((one) => one.kind === 'texts' && isActive(one) && (one.total ?? 0) > 1)
+  const missing = texts.missing.filter((one) => props.kinds.some((kind) => kind === one.kind)).length
+  if (batch)
+    return (
+      <p role="status" className={`mt-1 text-[13px] text-quiet ${props.className ?? ''}`}>
+        {batch.state === 'no_model' ? t.texts.waits : t.texts.batch(batch.done, batch.total ?? 0)}
+      </p>
+    )
+  if (!writing.canWrite || missing < 2) return null
+  return (
+    <div className={props.className}>
+      <Button look="link" disabled={writing.busy} onClick={() => writing.write(props.kinds)}>
+        {props.label(missing)}
+      </Button>
+      <Message text={writing.error} />
+    </div>
+  )
+}
+
 /** Shows long text shortened on phones. */
 export function Folded(props: { children: React.ReactNode }) {
   const { t } = useWords()

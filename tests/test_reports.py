@@ -386,6 +386,7 @@ def test_reading_again_asks_only_about_differences(owner, base, home, model):
     found = get(owner, base, report)
     assert questions(found) == {"Kalium": ["differs_from_saved", "not_in_text"],
                                 "TSH": ["not_read_again"], "Ferritin": ["new_in_report"]}
+    assert len(found["items"]) == 15  # 14 from the first time, and one new
     answer_all(owner, base, report)
     ok(owner.post(f"{base}/reports/{report}/import"))
     after = {one["marker_id"]: one for one in ok(owner.get(f"{base}/results"))["results"]}
