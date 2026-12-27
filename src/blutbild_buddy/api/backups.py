@@ -36,7 +36,8 @@ def list_backups(me: Admin, request: Request):
             found.append(backup.describe(one))
         except FileNotFoundError:
             continue  # deleted in this moment
-    found.sort(key=lambda one: datetime.fromisoformat(one["created"]), reverse=True)
+    # Newest first. Within the same second, the name of the file knows better.
+    found.sort(key=lambda one: (datetime.fromisoformat(one["created"]), one["name"]), reverse=True)
     return {"backups": found, "job": request.app.state.maintenance.job}
 
 
