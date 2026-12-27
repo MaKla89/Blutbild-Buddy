@@ -2,6 +2,9 @@
 
 A private, self-hosted web app that turns lab and doctor’s reports into an understandable, long-term overview for a household. It works with a language model on your own computer.
 
+> [!WARNING]
+> **This app was mostly vibe-coded.** An AI wrote most of the code, the tests and this text. A person said what to build and tried it out. There are many automatic tests, and the AI reviewed its own work several times, but that does not replace an independent check of the code, its security or its medical knowledge. Mistakes are possible, so compare important values with your original reports. Enjoy with the [known risks](#good-to-know).
+
 ![The overview: a body map, the status of every health area, and the newest results of one area](docs/images/overview.webp)
 
 > **New in version 2.** The app was written from scratch. Data of [version 1](https://github.com/MaKla89/Blutbild-Buddy/releases/tag/v1.0.0) cannot be taken over. It has not been tested yet with many different reports, on a real NAS or with every language model program, so keep your original reports.
@@ -52,6 +55,16 @@ By default only this computer can open the app. Settings go into a file named `.
 
 For a Synology NAS there is a [separate guide](docs/nas.md).
 
+To update, get the new version and build it again. The data stays. Before an upgrade, the app saves a backup of the database:
+
+```bash
+git pull
+```
+
+```bash
+docker compose up -d --build
+```
+
 ## Start without Docker
 
 You need [uv](https://docs.astral.sh/uv/) and, until there is a finished package, Node.js 22.22 or newer.
@@ -74,7 +87,7 @@ The app needs a program that offers the common chat interface (`/v1/chat/complet
 | --- | --- | --- |
 | [Basalt](https://github.com/jesdga95/basalt) | 8080 | `--host 0.0.0.0`, `--api-key …`, `--vision dynamic` |
 | llama.cpp | 9931, in Docker and older versions 8080 | `--host 0.0.0.0`, `--api-key …`, `--mmproj …` for images |
-| Ollama | 11434 | `OLLAMA_HOST=0.0.0.0` and a larger `OLLAMA_CONTEXT_LENGTH` |
+| Ollama | 11434 | `OLLAMA_HOST=0.0.0.0` and an `OLLAMA_CONTEXT_LENGTH` of at least 16384 |
 | LM Studio | 1234 | “Serve on local network” |
 | vLLM | 8000 | `--api-key …` |
 
@@ -83,8 +96,9 @@ Then open Settings, Language model:
 1. Choose the program and enter the address of the PC, such as `http://192.168.1.20:8080`. Inside Docker, `localhost` is the container itself.
 2. Choose a model from the list and start the test. It says step by step what works and what to do if something does not.
 3. If you have several models, compare them with the invented sample reports.
+4. If the model makes many reading errors, switch on “Read every page twice”. It takes twice as long, and differences become questions in the review.
 
-A cloud service with the same interface works too. The app warns you first, because reports with names and values then leave your home.
+A cloud service with the same interface works too. The app asks you to confirm this first, because reports with names and values then leave your home. It also asks for some VPN addresses, such as those of Tailscale.
 
 ## Commands
 
@@ -131,7 +145,7 @@ docker compose start
 - **The database is not encrypted.** Use disk encryption if others can reach the disk.
 - **Data folder.** It must be on a local disk, not on a network share.
 - **Medical knowledge.** Admins can correct ranges, limits and spellings under Settings, Medical knowledge, without a new version of the app. The range printed in a report always comes first. The app’s own ranges are made for adults and may not fit during a pregnancy.
-- **Internet.** The app contacts only the language model that you set up.
+- **Internet.** The app contacts only the language model that you set up. It cannot see what that program does with the data: some, such as Ollama, also offer models that run in a cloud. Choose one that is stored on your own computer. Only installing and updating need the internet.
 
 ## Development
 
