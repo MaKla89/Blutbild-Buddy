@@ -2,11 +2,27 @@
 
 A private, self-hosted web app that turns lab and doctor’s reports into an understandable, long-term overview for a household. It works with a language model on your own computer.
 
-> **Early preview.** This is the development branch of version 2. You can create accounts, add people and share them. You cannot read or enter any results yet. For daily use, take [version 1.0.0](https://github.com/MaKla89/Blutbild-Buddy/releases/tag/v1.0.0). Before version 2.0.0 is released, a new preview may require you to start again with an empty data folder.
+![The overview: a body map, the status of every health area, and the newest results of one area](docs/images/overview.webp)
 
-> **Medical note.** The app helps you keep an overview of your own results. It does not make diagnoses and does not replace a doctor.
+> **Preview.** This is the development branch of version 2. It can do nearly everything that is planned, but it has not been tested yet with many real reports, on a real NAS or with every language model program. For daily use, take [version 1.0.0](https://github.com/MaKla89/Blutbild-Buddy/releases/tag/v1.0.0). Until version 2.0.0 is released, a new preview may require you to start again with an empty data folder.
 
-What is planned, and in which order, is in the [specification](docs/v2-specification.md).
+> **Medical note.** The app helps you keep an overview of your own results. It does not make diagnoses and does not replace a doctor. Its medical knowledge was compared with published sources by an AI. No doctor has checked it.
+
+## What it does
+
+- **Reads reports.** Upload a PDF or a photo. A language model reads it, fixed rules look for reading errors, and nothing counts before you have reviewed it.
+- **Shows where you stand.** A body map and a status for each of 13 health areas, with the reason for it. Missing data is never shown as “fine”.
+- **Finds what needs clearing up.** Values outside their range, trends, combinations of values, and findings that need a follow-up, sorted by urgency.
+- **Explains.** What a marker is and what your results mean, in plain words. An assistant answers questions and names the values behind each answer.
+- **Keeps people apart.** Every household member has an account and decides who may see or edit their results.
+
+Statuses and urgencies are always set by fixed rules, never by the language model. All results can be entered and corrected by hand, and exported to Excel.
+
+![The review: the report on the left, a question about a missing decimal point on the right](docs/images/review.webp)
+
+<p align="center"><img src="docs/images/phone.webp" width="720" alt="Overview, trend and risks on a phone, in the light theme"></p>
+
+All people and results in these pictures are invented.
 
 ## Start with Docker
 
@@ -47,6 +63,26 @@ blutbild-buddy serve
 
 The setup code appears in the terminal. `BLUTBILD_DATA`, `BLUTBILD_HOST` and `BLUTBILD_PORT` change the data folder, address and port. Everything else is set in the app.
 
+## Connect a language model
+
+The app needs a program that offers the common chat interface (`/v1/chat/completions`) and a model that can read images. It usually runs on a PC with a graphics card, not on the NAS. If the PC is off, tasks wait and continue later. Without a model, everything except reading and writing texts still works.
+
+| Program | Usual port | What to switch on |
+| --- | --- | --- |
+| [Basalt](https://github.com/jesdga95/basalt) | 8080 | `--host 0.0.0.0`, `--api-key …`, `--vision dynamic` |
+| llama.cpp | 9931, in Docker and older versions 8080 | `--host 0.0.0.0`, `--api-key …`, `--mmproj …` for images |
+| Ollama | 11434 | `OLLAMA_HOST=0.0.0.0` and a larger `OLLAMA_CONTEXT_LENGTH` |
+| LM Studio | 1234 | “Serve on local network” |
+| vLLM | 8000 | `--api-key …` |
+
+Then open Settings, Language model:
+
+1. Choose the program and enter the address of the PC, such as `http://192.168.1.20:8080`. Inside Docker, `localhost` is the container itself.
+2. Choose a model from the list and start the test. It says step by step what works and what to do if something does not.
+3. If you have several models, compare them with the invented sample reports.
+
+A cloud service with the same interface works too. The app warns you first, because reports with names and values then leave your home.
+
 ## Commands
 
 | Command | What it does |
@@ -79,7 +115,8 @@ docker compose start
 - **Backups.** A backup in the data folder does not protect against a broken disk. Copy it to another device. Backups are not encrypted.
 - **The database is not encrypted.** Use disk encryption if others can reach the disk.
 - **Data folder.** It must be on a local disk, not on a network share.
-- The app sends nothing to the internet.
+- **Medical knowledge.** Admins can correct ranges, limits and spellings under Settings, Medical knowledge, without a new version of the app. The range printed in a report always comes first. The app’s own ranges are made for adults and may not fit during a pregnancy.
+- **Internet.** The app contacts only the language model that you set up.
 
 ## Development
 
@@ -93,6 +130,12 @@ cd web && npm ci && npm run build
 
 ```bash
 uv run blutbild-buddy --data data serve
+```
+
+To look around without any real data, start the app with invented people and a pretend language model. The password is at the top of the file:
+
+```bash
+uv run python tests/demo.py --port 8501
 ```
 
 `npm run dev` in `web/` starts the interface with live updates beside a running server. The rules for changes are in [AGENTS.md](AGENTS.md). Version 1 is in `legacy/` until its useful parts have been carried over.

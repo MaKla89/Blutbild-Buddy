@@ -1,6 +1,6 @@
 # Blutbild-Buddy 2.0 specification
 
-Status: draft, 26 December 2026. Step 1 of the build order is built, but not yet tested on a DS720+. Everything else is still a plan.
+Status: 27 December 2026. Steps 1 to 6 of the build order are built and tested with invented data and a pretend language model. Not tested yet: a real DS720+, real language model programs and many different real reports. Step 7 is postponed. What was built differently from the plan is listed under [Changes while building](#changes-while-building).
 
 ## Purpose and scope
 
@@ -26,7 +26,7 @@ A design mock shows how it should look and behave. It is not part of this reposi
 
 ## Decisions and open questions
 
-The design direction is settled. The medical content is not: every range, unit and threshold in the current app counts as unchecked until someone qualified has reviewed it.
+The design direction is settled. The medical content of version 1 was compared with published sources, corrected and extended from 94 to 167 markers. That was done by an AI. No doctor or lab specialist has checked it, and the app says so at every entry.
 
 | Topic | Decision |
 | --- | --- |
@@ -45,11 +45,27 @@ Version 2 is built in the same repository, on the long-lived branch `v2`, which 
 
 **Open questions**
 
-- [ ] Who can check the medical content: a doctor, a lab specialist, or first only published guidelines?
-- [ ] Should new installations start in German or in English?
-- [ ] Should the app show a “contact a doctor today” notice for extreme values? This needs checked limits per marker first.
-- [ ] Is access only from the home network and VPN, or also directly from the internet?
-- [ ] Should children and pregnancy get their own ranges in the first release?
+- [ ] Who can check the medical content? So far it was only compared with published sources.
+- [x] New installations start in the language of the browser. Each account can change its own.
+- [x] The app shows “contact your doctor today” for values beyond a limit at which labs inform a doctor at once. Without such a limit it says that it cannot judge the urgency.
+- [x] Access is only meant from the home network and VPN. The internet would need a second sign-in step, which does not exist.
+- [ ] Should children and pregnancy get their own ranges? For now, nearly all ranges and all limits of the app apply only to adults; for children, the ranges printed in the report count. The app does not know about a pregnancy, so its own ranges may not fit then.
+
+### Changes while building
+
+| Topic | Built like this |
+| --- | --- |
+| Requests to the model | Always one at a time. There is no setting for more |
+| Suggested patterns by the model | Left out. Fixed rules already compare all listed connections |
+| Texts about a person | Written by everyone who can edit. People with view access can read them and ask the assistant |
+| Conversations with the assistant | Only visible to the account that asked |
+| Limits for “Notable” | Not used while a value is still inside the personal or printed range. “Act soon” always counts |
+| Close to the limit | Less than 10% from the limit, but never more than a quarter of the width of the range |
+| Same value, same day | Already saved values are left out of an import by themselves |
+| Reading a report again | Nothing is deleted. Differences, new and missing entries become questions |
+| Printed names | A name that a person has assigned to a marker is remembered for that person |
+| No language model | Reports can be uploaded and typed in by hand beside the page |
+| Backups | Contain the report files, but not the key that protects the access key of the model. Copies before an upgrade contain only the database |
 
 ## Architecture and local deployment
 
@@ -603,6 +619,8 @@ All planned parts allow free commercial use. The licences below are those listed
 ## Build order and acceptance
 
 Version 2 is built in seven steps. Each one can be started and tried out before the next begins.
+
+Steps 1 to 6 are built. Open from them: the test on a DS720+ (step 1), and the test with Basalt and at least one other real program (step 6).
 
 | Step | Content | Finished when |
 | --- | --- | --- |

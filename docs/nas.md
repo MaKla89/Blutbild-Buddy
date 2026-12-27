@@ -74,6 +74,10 @@ To try the app without HTTPS first, write `"8421:8421"` under `ports`. Everyone 
 - Save a backup: container, *Terminal*, `blutbild-buddy backup`. Copy the file from `data/backups` to another device, for example with Hyper Backup.
 - Update: import the new image, then stop and build the project again. The database is upgraded at the start, after a backup was saved.
 
-## 7. Check the limits
+## 7. Connect the language model
 
-While nobody uses the app, Container Manager should show less than 150 MB of memory and less than 1% processor load.
+The model runs on another computer, not on the NAS. Its program must accept connections from the network, and the firewall of that computer must allow the port. In the app, use the IP address of that computer, not `localhost`. The [README](../README.md#connect-a-language-model) lists the programs and their ports.
+
+## 8. Check the limits
+
+While nobody uses the app, Container Manager should show less than 150 MB of memory and less than 1% processor load. While reports are read, a second process starts and needs more memory for a short time. It ends by itself afterwards.
