@@ -12,7 +12,6 @@ from pathlib import Path
 
 from blutbild_buddy.config import Folder
 
-TYPES = {"pdf": "application/pdf", "jpg": "image/jpeg", "png": "image/png", "webp": "image/webp"}
 _ID = re.compile(r"[0-9a-f]{16}")
 
 

@@ -16,7 +16,6 @@ src/blutbild_buddy/web/
 data/
 *.db
 *.db-*
-reports_input/*
 .env
 
 .vscode/

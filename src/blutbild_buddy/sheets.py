@@ -20,7 +20,6 @@ MOST_ROWS = 30_000
 MOST_COLUMNS = 60
 MOST_UNPACKED = 200 * 1024 * 1024
 SECONDS = 90
-CODES = ("sheet_unknown", "sheet_old", "sheet_broken", "sheet_no_text", "sheet_too_long")
 
 
 class SheetProblem(Exception):

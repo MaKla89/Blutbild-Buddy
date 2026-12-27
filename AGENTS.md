@@ -1,6 +1,6 @@
 # Rules for changes
 
-`docs/v2-specification.md` says what the app should do. `legacy/` is version 1: do not change it, only carry parts over.
+`docs/specification.md` says what the app does and which rules it follows. Change it together with the code.
 
 ## Where things are
 
@@ -54,10 +54,4 @@ To look around with invented people and a pretend language model, for example fo
 
 ```bash
 uv run python tests/demo.py --port 8501
-```
-
-Version 1, in an environment with `legacy/requirements.txt`:
-
-```bash
-cd legacy && python -m pytest -q
 ```

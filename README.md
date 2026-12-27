@@ -1,10 +1,10 @@
-# Blutbild-Buddy 2
+# Blutbild-Buddy
 
 A private, self-hosted web app that turns lab and doctor’s reports into an understandable, long-term overview for a household. It works with a language model on your own computer.
 
 ![The overview: a body map, the status of every health area, and the newest results of one area](docs/images/overview.webp)
 
-> **Preview.** This is the development branch of version 2. It can do nearly everything that is planned, but it has not been tested yet with many real reports, on a real NAS or with every language model program. For daily use, take [version 1.0.0](https://github.com/MaKla89/Blutbild-Buddy/releases/tag/v1.0.0). Until version 2.0.0 is released, a new preview may require you to start again with an empty data folder.
+> **New in version 2.** The app was written from scratch. Data of [version 1](https://github.com/MaKla89/Blutbild-Buddy/releases/tag/v1.0.0) cannot be taken over. It has not been tested yet with many different reports, on a real NAS or with every language model program, so keep your original reports.
 
 > **Medical note.** The app helps you keep an overview of your own results. It does not make diagnoses and does not replace a doctor. Its medical knowledge was compared with published sources by an AI. No doctor has checked it.
 
@@ -14,7 +14,7 @@ A private, self-hosted web app that turns lab and doctor’s reports into an und
 - **Takes in blood pressure and pulse.** Import the CSV or PDF export of an Omron device, an Excel file or another table. Averages from the last days up to several years count for the heart area, the risks and the assistant.
 - **Sorts out names.** The same test has many names. The language model suggests which unknown names belong together, and ranges that look wrong are pointed out. You decide.
 - **Prepares the appointment.** A short report for your doctor with the main points first, in German or English, to print or save as PDF.
-- **Shows where you stand.** A body map and a status for each of 13 health areas, with the reason for it. Missing data is never shown as “fine”.
+- **Shows where you stand.** A body map and a status for each of 14 health areas, with the reason for it. Missing data is never shown as “fine”.
 - **Finds what needs clearing up.** Values outside their range, trends, combinations of values, and findings that need a follow-up, sorted by urgency.
 - **Explains.** What a marker is and what your results mean, in plain words. An assistant answers questions and names the values behind each answer.
 - **Keeps people apart.** Every household member has an account and decides who may see or edit their results.
@@ -141,7 +141,7 @@ To look around without any real data, start the app with invented people and a p
 uv run python tests/demo.py --port 8501
 ```
 
-`npm run dev` in `web/` starts the interface with live updates beside a running server. The rules for changes are in [AGENTS.md](AGENTS.md). Version 1 is in `legacy/` until its useful parts have been carried over.
+`npm run dev` in `web/` starts the interface with live updates beside a running server. The rules for changes are in [AGENTS.md](AGENTS.md). What the app does in detail is in the [specification](docs/specification.md).
 
 ## Licence and credits
 

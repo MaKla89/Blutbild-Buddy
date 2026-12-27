@@ -1,16 +1,13 @@
-# Blutbild-Buddy 2.0 specification
+# What Blutbild-Buddy does
 
-Status: 27 December 2026. Steps 1 to 6 of the build order are built and tested with invented data and a pretend language model. Not tested yet: a real DS720+, real language model programs and many different real reports. Step 7 is postponed. What was built differently from the plan is listed under [Changes while building](#changes-while-building).
+This document describes how the app behaves and which rules it follows. Version 1 is in the [release v1.0.0](https://github.com/MaKla89/Blutbild-Buddy/releases/tag/v1.0.0) and has nothing in common with this code.
 
 ## Purpose and scope
 
-Blutbild-Buddy 2.0 is a private, self-hosted web app that turns lab and doctor’s reports into an understandable, long-term overview for a household. It replaces the current Streamlit app with a new interface, real accounts and strict separation between people.
-
-A design mock shows how it should look and behave. It is not part of this repository. Where the mock and this specification differ, the specification counts.
+Blutbild-Buddy is a private, self-hosted web app that turns lab and doctor’s reports into an understandable, long-term overview for a household.
 
 **Goals**
 
-- Keep every function of the current app, unless this document says otherwise.
 - Each account sees only the people it owns or was given access to.
 - Reports, values and texts stay on the user’s own hardware. A local language model is the main case.
 - One command starts the app with Docker, also on a small NAS. It also runs without Docker.
@@ -24,52 +21,28 @@ A design mock shows how it should look and behave. It is not part of this reposi
 - No connection to doctors, labs or health insurers.
 - No phone app from an app store. The website works on phones instead.
 
-## Decisions and open questions
-
-The design direction is settled. The medical content of version 1 was compared with published sources, corrected and extended from 94 to 215 markers. The 48 newest, mostly antibodies, cell types and blood gases, have no ranges of their own and use the printed range. That was done by an AI. No doctor or lab specialist has checked it, and the app says so at every entry.
+**Basic decisions**
 
 | Topic | Decision |
 | --- | --- |
 | Audience | Private use in a household, invited accounts only |
-| Look | As in the mock, orange accent, credit to Basalt under Settings, About and in the README |
 | Status and urgency | Set by fixed rules, never by the language model |
-| Open written finding | Moves its area to “Needs attention”, even if all lab values are fine |
-| Shared explanations | Any user can write a missing one; only admins can update an existing one |
 | Review | Can be done later; unreviewed data never counts |
 | Languages | The interface is German and English; reports can be in any language |
-| Deployment | One container by default, light enough for a small NAS; the same app also runs without Docker |
-| Medical knowledge | Separate, versioned data with a review state per entry |
 | Reference device | Synology DS720+ with 2 GB of memory, running Docker |
 | Language model | A local model on another computer is the main case; cloud services are an extra |
 
-Version 2 is built in the same repository, on the long-lived branch `v2`, which starts from the release `v1.0.0`. The current app stays on `main` until version 2 replaces it.
+**Not built**
 
-**Open questions**
+- A second step when signing in. The app is therefore only meant for the home network and VPN.
+- Automatic backups at night, encrypted backups, and an export of everything in one file.
+- Ready-made images, and an import of the data of version 1.
+- Joining two people to one.
+- Own ranges for children and during a pregnancy. For children, the ranges printed in the report count. The app does not know about a pregnancy, so its own ranges may not fit then.
 
-- [ ] Who can check the medical content? So far it was only compared with published sources.
-- [x] New installations start in the language of the browser. Each account can change its own.
-- [x] The app shows “contact your doctor today” for values beyond a limit at which labs inform a doctor at once. Without such a limit it says that it cannot judge the urgency.
-- [x] Access is only meant from the home network and VPN. The internet would need a second sign-in step, which does not exist.
-- [ ] Should children and pregnancy get their own ranges? For now, nearly all ranges and all limits of the app apply only to adults; for children, the ranges printed in the report count. The app does not know about a pregnancy, so its own ranges may not fit then.
+**Not tested yet:** a real DS720+, many different real reports, real exports of blood pressure devices, and every program for language models.
 
-### Changes while building
-
-| Topic | Built like this |
-| --- | --- |
-| Requests to the model | Always one at a time. There is no setting for more |
-| Suggested patterns by the model | Left out. Fixed rules already compare all listed connections |
-| Texts about a person | Written by everyone who can edit. People with view access can read them and ask the assistant |
-| Conversations with the assistant | Only visible to the account that asked |
-| Limits for “Notable” | Not used while a value is still inside the personal or printed range. “Act soon” always counts |
-| Close to the limit | Less than 10% from the limit, but never more than a quarter of the width of the range |
-| Same value, same day | Already saved values are left out of an import by themselves |
-| Reading a report again | Nothing is deleted. Differences, new and missing entries become questions |
-| Printed names | A name that a person has assigned to a marker is remembered for that person |
-| No language model | Reports can be uploaded and typed in by hand beside the page |
-| Blood pressure and pulse | Added after the first tests, see “Blood pressure and pulse” |
-| Report for the doctor | Added after the first tests, see “Report for the doctor” |
-| Unknown marker names | Added after the first tests, see “Names the app does not know” |
-| Backups | Contain the report files, but not the key that protects the access key of the model. Copies before an upgrade contain only the database |
+**Not checked by a doctor:** the medical content was compared with published sources by an AI. The app says so at every entry.
 
 ## Architecture and local deployment
 
@@ -100,17 +73,15 @@ This works because a household creates little load, and the language model handl
 **With Docker**
 
 - `docker compose up -d` starts everything. The compose file has exactly one service.
-- Ready-made images exist for standard PCs (amd64) and for ARM devices such as many NAS systems.
+- The image is built from this repository, for standard PCs (amd64) and for ARM devices. It needs no special functions of Docker.
 - The app runs as a normal user, not as root, with a read-only file system apart from the data folder.
 - It listens only on the same computer by default. Opening it to the home network is one documented setting.
-- An optional second compose file adds a proxy for HTTPS. It is not part of the default.
 
 **Without Docker**
 
-- The release is a single Python package that already contains the finished interface. Node.js is only needed for development.
-- Installation: `uv tool install blutbild-buddy` or `pipx install blutbild-buddy`. Start: `blutbild-buddy serve`.
-- Linux, macOS and Windows are supported. The documentation includes a systemd example for Linux.
-- The same commands work in both cases: `serve`, `backup`, `restore`, `import-v1`, `reset-password` and `doctor`, which checks the setup.
+- The app is a single Python package that contains the finished interface. Installing it from the repository needs Node.js once.
+- Installation: `uv tool install`, see the README. Start: `blutbild-buddy serve`.
+- The same commands work in both cases: `serve`, `backup`, `restore`, `reset-password` and `doctor`, which checks the setup.
 
 **Settings**
 
@@ -141,7 +112,7 @@ The DS720+ has an [Intel Celeron J4125 with four cores and 2 GB of memory](https
 | Unpacked Docker image | 300 MB |
 | Opening a screen, with 20,000 stored results | Below 1 second |
 
-These limits look realistic. In a first measurement on a test computer, a minimal web server needed about 75 MB and a worker at most 160 MB while preparing scanned pages. The current app needed about 280 MB with one open page and an empty database. The limits still have to be confirmed on a real NAS.
+They still have to be confirmed on a real NAS.
 
 **How the app stays small**
 
@@ -149,24 +120,16 @@ These limits look realistic. In a first measurement on a test computer, a minima
 - Pages of a report are prepared one at a time, never the whole file at once.
 - Charts, the body map and tables are drawn in the browser, not on the NAS.
 - Large data libraries such as pandas are not used. A small connection to the language model replaces the OpenAI package.
-- Status and risks are calculated only when results or rules change, not each time a screen opens.
+- Status and risks are calculated when a page is loaded and never saved, so they are always up to date.
 - Checking a password uses about 19 MB, and only one check runs at a time.
 - While nobody uses it, the app writes nothing to the disk, so it does not keep the drives awake. Docker or other services still can.
-- Report files are stored once and are not copied into every nightly backup.
+- After a crash, background work is tried again after a pause that grows from 5 seconds to 5 minutes.
 
-**Installation on a Synology**
-
-- Ready-made images only. Nothing is built on the NAS.
-- The compose file avoids new Docker features, so that Container Manager can use it as a project without changes.
-- User and group number can be set, so that the shared folder has the right permissions.
-- The guide covers folder, port, HTTPS through the DSM reverse proxy, updates and backup to another device.
-- The image is tested on a real DS720+ before each release, because its Linux kernel is much older than that of a normal PC.
+The installation on a Synology is described in [nas.md](nas.md).
 
 ## Medical knowledge as data
 
 Everything medical lives in one versioned knowledge package, separate from the program. A correction to a range or threshold must never need a code change.
-
-**Why the current register needs an upgrade.** It holds 94 markers, each with one adult range that has no source, sex or age. For total testosterone, 280 to 800 ng/dl is stored for everyone, so typical values of women would count as too low. The risk rules use one margin of 20% for all markers, although a deviation that is harmless for one marker can be dangerous for potassium.
 
 **What an entry contains**
 
@@ -190,12 +153,12 @@ The package also holds the areas, the risk rules, the list of checked medical co
 
 **Review state.** Every range, factor, limit and rule is either *unchecked*, *checked* or *rejected*.
 
-- Everything taken over from the current app starts as *unchecked*.
+- New entries start as *unchecked*.
 - An unchecked default range is shown as such and never leads to “Notable” or “Act soon”.
 - An unchecked limit for “Notable” or “Act soon” is not used. The general rules under *Status and risk rules* apply instead.
 - Unit conversions must be checked before use. Until then, the app keeps units apart and says so. Different spellings of the same unit, such as 10³/µl and G/l, are not conversions and work from the start.
 
-This way the app is useful before the medical review is finished, because the ranges printed in the reports always come first.
+The app is useful even without checked entries, because the ranges printed in the reports always come first.
 
 **Updates**
 
@@ -206,19 +169,6 @@ This way the app is useful before the medical review is finished, because the ra
 - Texts written with an older version of the entry are marked as outdated, not deleted.
 
 **Automatic checks for every package:** no overlapping ranges, no lower limit above an upper limit, no spelling that belongs to two markers, conversions that work in both directions, and no *checked* entry without source, reviewer and date.
-
-**Candidates for the extended list**, to be confirmed in the medical review:
-
-| Area | Markers |
-| --- | --- |
-| Kidneys and urine | Albumin/creatinine ratio in urine, blood in urine |
-| Blood lipids | Non-HDL cholesterol, ApoB |
-| Blood count and iron | Reticulocytes, RDW, soluble transferrin receptor |
-| Blood clotting | INR/Quick, aPTT |
-| Digestion | Lipase, amylase, tTG-IgA |
-| Inflammation and immunity | Procalcitonin, IgG, IgA, IgM, anti-CCP |
-| Vitamins and bones | PTH, zinc, selenium, holotranscobalamin |
-| Hormones | DHEA-S, AMH, IGF-1 |
 
 ## Accounts, people and access
 
@@ -234,12 +184,12 @@ Every person has exactly one owner. The owner can share the person with other ac
 | Create or update interpretations and risk texts | Yes | Yes | No | No |
 | Ask the assistant about this person | Yes | Yes | Yes | No |
 | Change the profile | Yes | Yes | No | No |
-| Share, transfer, merge or delete the person | Yes | No | No | No |
+| Share, transfer or delete the person | Yes | No | No | No |
 
 **What only admins can do**
 
 - Invite, block and delete accounts, and hand out the admin role. The last admin cannot be removed.
-- Change the language model, the medical knowledge and the backup settings.
+- Change the language model and the medical knowledge.
 - Update existing shared explanations, one by one or all at once.
 - See background tasks without file names, values or texts, and see the activity log.
 
@@ -250,14 +200,12 @@ Every person has exactly one owner. The owner can share the person with other ac
 - Conversations with the assistant belong to the account that wrote them. Even the person’s owner cannot read them.
 - If sharing ends, access ends at once, including open pages and running tasks started by that account.
 - An account that owns people can only be deleted after they were transferred or deleted.
-- To merge two people, the same account must own both. The app shows a preview and makes a backup copy first.
 
 **Signing in**
 
 - At first launch the app prints a one-time setup code in its log. Only someone with this code can create the first admin.
 - New accounts are created through an invitation link that works once and expires after seven days.
 - Passwords have at least 12 characters and are stored as Argon2id hashes. Repeated wrong attempts are slowed down.
-- A second step with an authenticator app is optional. It is recommended as soon as the app can be reached from the internet.
 - Users see their signed-in devices and can sign them out.
 
 **Known limit:** whoever runs the server can read the database, and an admin could misuse a password reset to get into an account. The app therefore logs every reset and tells the user at the next sign-in. It cannot prevent it.
@@ -348,7 +296,8 @@ Nothing from a report counts until the report was reviewed. The review can wait,
 - A page without results is shown as such, so that missing pages are noticed.
 - “Read every page twice” is a setting. Differences become questions.
 - Stopping a task leaves no half-imported report.
-- A report can be read again later. The new reading is compared with the old one, and only differences need a review.
+- A report can be read again later. The new reading is compared with the old one, and only differences need a review. What was deleted or corrected after the import stays that way.
+- The same value of the same day is saved only once. This is checked again at the moment of the import, because another report may have been imported in the meantime. If the values differ, a person decides.
 - An antibody against something, such as “Borrelia IgG”, is never saved as the total amount of IgG. If the report only says “IgG”, the heading above it, the unit and the kind of result decide, otherwise the app asks.
 - Results can also be entered by hand, without a report.
 
@@ -379,7 +328,7 @@ Clear venous samples need no question. pH, pCO₂ and bicarbonate are judged as 
 
 ## Status and risk rules
 
-Fixed rules decide every status and every urgency. All numbers in this section are placeholders until the medical review, and all of them are stored in the knowledge package.
+Fixed rules decide every status and every urgency. The numbers in this section are stored in the knowledge package.
 
 **Status of a single result**
 
@@ -403,6 +352,8 @@ Fixed rules decide every status and every urgency. All numbers in this section a
 | 7 | Fine so far | At least one current value is within range and nothing stands out, but core markers are missing, outdated or not assessed, or the area has no core markers. The app names what is missing. Green with its own sign |
 | 8 | Not enough data | Everything else: no results at all, or none that can be assessed |
 
+- “Breathing and blood gases” has no core markers, because nobody needs them for a check-up. It holds pH, bicarbonate, base excess, oxygen, carbon dioxide and lactate.
+- Tumour markers, drug levels and LDH belong to “Other”: they say little about one organ.
 - Antibodies against infections and vaccinations belong to “Inflammation and immunity”, like the autoimmune ones that concern no single organ. Antibodies against one organ stay there, such as TPO at the thyroid. They say little without a doctor, so the ones about infections are not judged.
 - Names that the app does not know belong to “Other”, antibodies among them to “Inflammation and immunity”. They do not change a status. If one is outside its printed range, the area says so.
 - For antibodies, laboratories often print the borderline zone. A result inside or below such numbers is “Not judged”.
@@ -435,9 +386,7 @@ Fixed rules decide every status and every urgency. All numbers in this section a
 - A risk stays visible even if the language model has not written a text.
 - Several results with the same cause are grouped. Nothing is hidden because a maximum number is reached.
 - A risk disappears only when its rule no longer applies. A user can mark it as “discussed”, with a date and a note.
-- **If a marker has no checked limit for “Act soon”, the risk says that the app cannot judge the urgency.** It must not say “not urgent”. The text in the mock needs this correction.
-
-The medical review should start with markers where small deviations can matter quickly, such as potassium, sodium, calcium, hemoglobin and troponin.
+- **If a marker has no checked limit for “Act soon”, the risk says that the app cannot judge the urgency.** It must not say “not urgent”.
 
 ### Names the app does not know
 
@@ -514,7 +463,6 @@ The language model reads reports and writes explanations. It never decides a sta
 | Summary of an area | Results, findings and status of the area | Short text | No |
 | Overall summary | Status, risks and area summaries | Short text for the overview | No |
 | Risk text | One risk with its results | Meaning, possible consequences, what to do | No |
-| Suggested pattern | Current results and the list of checked connections | Reference to one listed connection | No |
 | Assistant | Question, selected results | Answer with the results behind it | No |
 
 **Rules for all texts**
@@ -526,16 +474,15 @@ The language model reads reports and writes explanations. It never decides a sta
 - Every number in a text must match a result, range or calculated value that the model was given. If not, the text is written again, and after a second failure it is not shown.
 - Only reviewed, active results are used.
 - A shared explanation is created without any personal data.
-- Suggested patterns can at most be listed as “Discuss at your next appointment”, and are labelled as a suggestion.
 - Text inside a report is treated as content, never as an instruction to the model. The model has no access to files, the network or other people’s data.
 
 **Updating many texts at once**
 
 - “Update all” and “Only those that need it” exist for explanations and interpretations.
 - The batch runs in the background, shows its progress, can be stopped, and keeps finished texts.
-- Users can write missing explanations. Only admins can update existing ones. The mock does not show this limit yet.
+- Users can write missing explanations. Only admins can update existing ones.
 
-**Order of work.** Questions to the assistant and single texts come before batches. One request runs at a time by default; admins can allow more.
+**Order of work.** Questions to the assistant and single texts come before batches. One request runs at a time.
 
 ## Connecting to a local language model
 
@@ -592,11 +539,11 @@ The app remembers what the server can do and uses only that.
 
 **Comparing models.** Admins can run a set of invented sample reports and see how many values, units and ranges a model read correctly, and how long it took. This helps to choose a local model before real reports are read.
 
-**Cloud services** work if they offer the same chat interface. There is no separate code for single providers, and no function depends on them. Before the first use, the app warns that health data leaves the home, and an admin must confirm.
+**Cloud services** work if they offer the same chat interface. There is no separate code for single providers, and no function depends on them. Before the first use, the app warns that health data leaves the home, and an admin must confirm. An address outside the home without `http://` or `https://` gets `https://`.
 
 ## Screens
 
-The mock is the reference for layout and wording. This table lists what each screen must do.
+This table lists what each screen must do.
 
 | Screen | Must do |
 | --- | --- |
@@ -611,19 +558,11 @@ The mock is the reference for layout and wording. This table lists what each scr
 | Review | Page beside questions, suggestion, correct as read, don’t import, skip for now |
 | Assistant | Conversations, choice of results, answers with the results behind them |
 | Settings, everyone | Account, people and sharing, about |
-| Settings, admins | Users, language model, medical knowledge, background tasks, backup, activity |
-
-**Not in the mock yet**
-
-- Sign-in, invitation and first launch
-- Empty overview for a person without results
-- Knowledge package: review state, sources, update with preview
-- “Less than” values and personal ranges in the correction form
-- Import from the current app
+| Settings, admins | Users, language model, medical knowledge, background tasks, activity |
 
 **Body map**
 
-- It has 13 areas: blood lipids, blood sugar, thyroid, liver, kidneys and electrolytes, blood count and iron, inflammation and immunity, urine, heart and muscles, vitamins and bones, hormones, blood clotting, and digestion. Everything else goes to “Other”.
+- It has 14 areas: blood lipids, blood sugar, thyroid, liver, kidneys and electrolytes, blood count and iron, inflammation and immunity, urine, heart and muscles, breathing and blood gases, vitamins and bones, hormones, blood clotting, and digestion. Everything else goes to “Other”.
 - Pointing at an area highlights it in the list and on the body, and the other way round. A click opens the detail.
 - The area list does the same without a mouse, so the map is never the only way.
 
@@ -636,35 +575,6 @@ The mock is the reference for layout and wording. This table lists what each scr
 - Fully usable with a keyboard and a screen reader, following WCAG 2.2 level AA.
 - The person whose results are shown is always visible. Changing the person closes all details.
 
-## Moving data from the current app
-
-An admin imports the old database and report files once, with a trial run first. The old files are only read, never changed.
-
-| Data in the current app | In version 2 |
-| --- | --- |
-| Patients | People, owned by the importing admin, who can transfer them |
-| Profile, context, height, weight, favourites | Taken over |
-| Reports and PDF files | Taken over. Missing files are listed |
-| Active values | Results. Those marked as corrected keep that mark |
-| Disabled values | Kept as “not used” |
-| Values and entries waiting for review | Still waiting for review |
-| Written notes from reports | Findings that need confirmation before they count |
-| Own markers and changed registry entries | Local changes to the knowledge package, unchecked |
-| Shared explanations | Taken over, marked as outdated |
-| Conversations | Taken over into the importing admin’s account |
-| Summaries, interpretations, risks | Not taken over. They are created again under the new rules |
-| Tasks and language model settings | Not taken over |
-
-**Rules**
-
-- The trial run reports how many records of each kind match, need a decision or cannot be imported, and why.
-- Marker names are matched to the fixed IDs. Unclear matches are decided by the admin before the import.
-- Titers and “less than” values are read again from the original text, because the current app may have stored them wrongly.
-- Afterwards the app compares the number of people, reports and values with the old database and shows differences.
-- A failed import leaves version 2 as it was before.
-
-The import supports the database of the final 1.x release, which is `v1.0.0` at the time of writing.
-
 ## Security, privacy and backup
 
 The app sends nothing to the internet by itself. The only outgoing connection is to the language model that the admin has set.
@@ -674,77 +584,31 @@ The app sends nothing to the internet by itself. The only outgoing connection is
 - Requests that change something are protected against being triggered by other websites.
 - Uploads are checked for type, size and page count. Original files are served only after an access check.
 - The access key of the language model is stored encrypted and never shown again.
-- Logs never contain names, values, file names, questions or model answers.
+- Logs never contain names, values, file names, questions or model answers. Of an unexpected error, only its kind and the place in the code are logged.
 - The database itself is not encrypted. The documentation recommends disk encryption.
 
-**HTTPS.** On the same computer, plain HTTP is fine. In the home network the app recommends HTTPS and shows a notice to admins while it is missing. From the internet, HTTPS and the second sign-in step are required by the documentation.
+**HTTPS.** On the same computer, plain HTTP is fine. In the home network the documentation recommends a proxy with HTTPS.
 
 **Backup**
 
-- Every night by default. Copies of the database and settings are kept for 30 days. Report files never change, so each one is stored only once.
-- A complete backup can be downloaded as one file. Backups can be encrypted with a recovery password. Each one is tested by opening it after it was written.
+- `blutbild-buddy backup` saves one file with the database and the reports, also while the app is running, and checks it. It does not contain the key that protects the access key of the model.
+- Before an upgrade of the database, a copy of it is saved by itself.
 - Restoring saves the current state first.
 - The documentation says clearly that a backup in the same data folder does not protect against a broken disk.
 
 **Deleting and exporting**
 
 - Deleting a person removes results, files, texts and all conversations about them. The app asks for the name first and says that older backups still contain the data.
-- “Export everything” creates a ZIP file with the original reports, an Excel file and a machine-readable file.
+- Deleting a report removes its file, results and findings, and also what the history of changes says about them.
+- All results, findings and blood pressure readings can be saved as an Excel file.
 
 ## Licences and credits
 
-All planned parts allow free commercial use. The licences below are those listed on PyPI and npm on 26 December 2026.
+All parts allow free commercial use. Their licences and texts are listed in the app under Settings, About.
 
-| Part | Licence |
-| --- | --- |
-| [FastAPI](https://pypi.org/project/fastapi/), [SQLAlchemy](https://pypi.org/project/SQLAlchemy/), [Alembic](https://pypi.org/project/alembic/), [Pydantic](https://pypi.org/project/pydantic/), [openpyxl](https://pypi.org/project/openpyxl/), [argon2-cffi](https://pypi.org/project/argon2-cffi/), [pyotp](https://pypi.org/project/pyotp/) | MIT |
-| [Uvicorn](https://pypi.org/project/uvicorn/) | BSD-3-Clause |
-| [httpx](https://pypi.org/project/httpx/), connects to the language model | BSD-3-Clause |
-| [pypdfium2](https://pypi.org/project/pypdfium2/), reads PDF pages | BSD-3-Clause and Apache-2.0, plus notices of its parts |
-| [cryptography](https://pypi.org/project/cryptography/) | Apache-2.0 or BSD-3-Clause |
-| [Pillow](https://pypi.org/project/Pillow/) | MIT-CMU |
-| [React](https://www.npmjs.com/package/react), [Tailwind](https://www.npmjs.com/package/tailwindcss), [Base UI](https://www.npmjs.com/package/@base-ui/react), [Vite](https://www.npmjs.com/package/vite) | MIT |
-| [TypeScript](https://www.npmjs.com/package/typescript) | Apache-2.0 |
-| [Geist](https://www.npmjs.com/package/geist) typefaces | OFL-1.1 |
-
-- No part under GPL or AGPL may be added. An automatic check stops the build if the licence of a new part is not on the allowed list.
-- The current app uses [fpdf2](https://pypi.org/project/fpdf2/) (LGPL-3.0) to create demo reports and in its tests. Version 2 uses it only for development, or replaces it.
-- The release contains a list of all parts with their licence texts, shown under Settings, About.
-- Blutbild-Buddy itself stays under the MIT License.
-- Sources for medical content are checked separately. Ranges may be cited from guidelines, but tables and texts must not be copied without permission.
+- No part under GPL, LGPL or AGPL may be added. A test fails if the licence of a new part is not on the allowed list.
+- Blutbild-Buddy itself is under the MIT License.
+- Ranges may be cited from guidelines, but tables and texts must not be copied without permission.
 - The licence of the language model is the choice of whoever runs it and is not part of the app.
 
 **Credit in the README and under Settings, About:** “The look of this app is inspired by the web interface of [Basalt](https://github.com/jesdga95/basalt) by Jesús Gulfo, available under the MIT License. Blutbild-Buddy is a separate project and is not connected with Basalt.” No code, graphics or logo are taken from Basalt.
-
-## Build order and acceptance
-
-Version 2 is built in seven steps. Each one can be started and tried out before the next begins.
-
-Steps 1 to 6 are built. Open from them: the test on a DS720+ (step 1), and the test with Basalt and at least one other real program (step 6).
-
-| Step | Content | Finished when |
-| --- | --- | --- |
-| 1. Base | Container and package, sign-in, accounts, people, sharing, empty screens | The app starts with one command, with Docker, without Docker and on a DS720+, and the access tests pass |
-| 2. Knowledge | Format, checks, current register taken over as *unchecked* | A range can be corrected and loaded without a new app version |
-| 3. Results | Entry by hand, all result types, corrections, table, trend chart | Every example under *Types of results* is stored and shown correctly |
-| 4. Reports | Upload, reading, questions, review, findings | Invented sample reports are read, reviewed and imported completely |
-| 5. Assessment | Status, body map, overview, risks, data check | Every rule has a test for “applies”, “does not apply” and “not enough data” |
-| 6. Texts | Explanations, interpretations, summaries, risk texts, assistant, batches | Texts work with local models on Basalt and on at least one other program |
-| 7. Release | Import from 1.x, backup, documentation, licences | A trial import of a copy of the real database shows no unexplained difference |
-
-The medical review runs beside these steps and does not block them. Until it is done, the app works with printed ranges and shows defaults as unchecked.
-
-**Checks that must pass before release**
-
-- [ ] An account without access gets no result, file, text, task or hint for another person, tested for every address of the server
-- [ ] A report in review changes no status, chart, risk, text or answer
-- [ ] “<0.5”, “1:320”, “trace”, “(+)” and “not detected” can be read, entered by hand, corrected and shown
-- [ ] No area is “Unremarkable” if a core marker is missing, outdated or not assessed
-- [ ] An open finding moves its area to “Needs attention” while all lab values are fine
-- [ ] Stopping or restarting the app during any task loses no confirmed data, and a backup can be restored on another computer
-- [ ] With the language model switched off, all screens still work, and waiting tasks continue by themselves once it is back
-- [ ] On a real DS720+ with 2 GB, all limits under Running on a small NAS are met
-- [ ] All main tasks work on a real phone, in both themes and with a keyboard only
-- [ ] Tests, samples and screenshots contain only invented people
-
-**What is reused from the current app.** Reading numbers, ranges and units, preparing PDF pages, the instructions for the language model and the test cases for them are carried over piece by piece. The interface, database code and task handling are written new. Known faults from the code review become test cases first.

@@ -1,4 +1,4 @@
-"""What is printed in reports. Several of these were read wrongly by version 1."""
+"""What is printed in reports. Several of these are easy to read wrongly."""
 
 import pytest
 
