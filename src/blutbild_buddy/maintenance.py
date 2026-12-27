@@ -5,6 +5,8 @@ import threading
 import time
 from pathlib import Path
 
+from sqlalchemy.exc import SQLAlchemyError
+
 from blutbild_buddy import activity, backup
 from blutbild_buddy.problems import Problem, log_failure
 
@@ -93,7 +95,7 @@ class Maintenance:
 
     def _save(self, actor: str) -> None:
         backup.create(self.folder)
-        self.note("backup_saved", actor)
+        self.note_done("backup_saved", actor)
 
     def restore(self, file: Path, actor: str) -> None:
         self._start("restore", self._restore, file, actor)
@@ -111,9 +113,16 @@ class Maintenance:
                 state.database.close()
                 self.begin()
                 state.worker.start()
-            self.note("backup_restored", actor)
+            self.note_done("backup_restored", actor)
         finally:
             self.door.open()
+
+    def note_done(self, action: str, actor: str) -> None:
+        """For what has happened already: without the entry, it is not a failure."""
+        try:
+            self.note(action, actor)
+        except SQLAlchemyError as error:
+            log_failure(error)
 
     def note(self, action: str, actor: str) -> None:
         with self.app.state.database.write() as db:

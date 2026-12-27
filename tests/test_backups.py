@@ -10,6 +10,7 @@ import zipfile
 import pytest
 from alembic import command
 from conftest import PASSWORD, Home, ok, refused
+from sqlalchemy.exc import OperationalError
 
 from blutbild_buddy import backup, db, samples
 from blutbild_buddy.config import Folder
@@ -295,3 +296,57 @@ def test_a_backup_tells_nothing_about_its_contents(home, admin):
     person(admin)
     saved(home, admin)
     assert "Sample" not in json.dumps(ok(admin.get(BASE)))
+
+
+def test_an_unreadable_file_does_not_hide_the_others(home, admin):
+    good = saved(home, admin)["name"]
+    data = (home.folder.backups / good).read_bytes()
+    with zipfile.ZipFile(home.folder.backups / good) as archive:
+        entry = archive.getinfo(backup.MANIFEST)
+    # The mark for "encrypted", in the entry itself and in the list at the end.
+    locked = bytearray(data)
+    locked[entry.header_offset + 6] |= 1
+    locked[data.rindex(b"PK\x01\x02") + 8] |= 1
+    # And a kind of compression that nobody knows.
+    odd = bytearray(data)
+    for place in (entry.header_offset + 8, data.rindex(b"PK\x01\x02") + 10):
+        odd[place] = 77
+    for name, content in (("locked.zip", locked), ("odd.zip", odd)):
+        (home.folder.backups / name).write_bytes(content)
+        refused(admin.post(f"{BASE}/upload", content=bytes(content)), 422, "backup_unknown")
+    (home.folder.backups / os.fsdecode(b"gr\xfc\xdfe.zip")).write_bytes(data)
+    shown = {one["name"]: one["usable"] for one in ok(admin.get(BASE))["backups"]}
+    assert shown == {good: True, "locked.zip": False, "odd.zip": False}
+    ok(admin.post(f"{BASE}/locked.zip/restore", json=MINE))
+    assert finish(home)["error"] == "backup_broken"
+    ok(admin.delete(f"{BASE}/locked.zip"))
+
+
+def test_what_is_done_is_not_called_failed(home, admin, monkeypatch, caplog):
+    def fails(*_args, **_more):
+        raise OperationalError("INSERT", {}, sqlite3.OperationalError("database is locked"))
+
+    monkeypatch.setattr("blutbild_buddy.maintenance.activity", type("Log", (), {"record": fails}))
+    # Adding a person writes to the log as well, so only the entries of the backups fail.
+    name = saved(home, admin)["name"]
+    # Reading everybody's results is only possible with an entry in the log.
+    refused(admin.post(f"{BASE}/{name}/download", json=MINE), 503, "busy")
+    data = (home.folder.backups / name).read_bytes()
+    added = ok(admin.post(f"{BASE}/upload", content=data))["name"]
+    ok(admin.delete(f"{BASE}/{added}"))
+    person(admin)
+    ok(admin.post(f"{BASE}/{name}/restore", json=MINE))
+    assert finish(home) == {"kind": "restore", "state": "done", "error": None}
+    assert names(home.sign_in("Admin")) == set()
+    assert "OperationalError" in caplog.text
+
+
+def test_leftovers_never_stop_the_start(folder, monkeypatch):
+    (folder.root / ".restore-old").write_bytes(b"x")
+    os.utime(folder.root / ".restore-old", (0, 0))
+
+    def fails(*_args, **_more):
+        raise PermissionError(13, "invented")
+
+    monkeypatch.setattr(backup.Path, "unlink", fails)
+    backup.tidy(folder)

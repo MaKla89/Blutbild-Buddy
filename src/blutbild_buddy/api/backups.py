@@ -56,7 +56,7 @@ def upload(me: Admin, request: Request, db: Db):
         file = backup.take_in(request.app.state.database.folder, request.state.upload)
     except backup.BackupError as error:
         raise Problem(507 if error.code == "disk_full" else 422, error.code) from error
-    request.app.state.maintenance.note("backup_uploaded", actor)
+    request.app.state.maintenance.note_done("backup_uploaded", actor)
     return {"name": file.name}
 
 
@@ -92,5 +92,5 @@ def delete(name: str, me: Admin, request: Request, db: Db):
     actor = me.account.name
     db.rollback()
     _find(request, name).unlink(missing_ok=True)
-    request.app.state.maintenance.note("backup_deleted", actor)
+    request.app.state.maintenance.note_done("backup_deleted", actor)
     return {"ok": True}

@@ -19,6 +19,7 @@ from pathlib import Path
 
 from blutbild_buddy import __version__
 from blutbild_buddy.config import ConfigError, Folder
+from blutbild_buddy.problems import log_failure
 
 DATABASE = "blutbild.db"
 MANIFEST = "backup.json"
@@ -26,6 +27,10 @@ REPORTS = "reports"
 _REPORT_FILE = re.compile(
     r"reports/[0-9a-f]{16}/(original\.(pdf|jpg|png|webp)|\d+\.(jpg|txt)|pages\.json)")
 _KIND = re.compile(r"-(backup|before-restore|before-upgrade|uploaded)\.zip")
+# All the ways in which a file can be no backup. RuntimeError: it has a password, or a
+# kind of compression that Python does not know.
+_UNREADABLE = (zipfile.BadZipFile, zlib.error, EOFError, RuntimeError, KeyError, ValueError,
+               TypeError, AttributeError, OverflowError)
 _FORGOTTEN = 24 * 3600  # seconds after which an unfinished file is surely not in use
 
 
@@ -100,7 +105,8 @@ def create(folder: Folder, target: Path | None = None, label: str = "backup",
         raise BackupError(f"The folder {target.parent} does not exist.")
     unfinished = target.with_name(target.name + ".part")
     try:
-        with tempfile.TemporaryDirectory(dir=folder.root, prefix=".backup-") as work:
+        with tempfile.TemporaryDirectory(
+                dir=folder.root, prefix=".backup-", ignore_cleanup_errors=True) as work:
             copy = Path(work) / DATABASE
             _copy_database(folder.database, copy)
             files = {}
@@ -141,7 +147,15 @@ def _manifest(archive: zipfile.ZipFile) -> dict:
 def saved(folder: Folder) -> list[Path]:
     """All files in the folder for backups, also those that somebody copied there."""
     return [one for one in folder.backups.glob("*.zip")
-            if one.is_file() and not one.is_symlink()]
+            if one.is_file() and not one.is_symlink() and _can_be_sent(one.name)]
+
+
+def _can_be_sent(name: str) -> bool:
+    try:
+        name.encode()
+    except UnicodeEncodeError:  # the name is not in UTF-8
+        return False
+    return True
 
 
 def describe(file: Path) -> dict:
@@ -155,7 +169,7 @@ def describe(file: Path) -> dict:
         with zipfile.ZipFile(file) as archive:
             manifest = _manifest(archive)
         created = datetime.fromisoformat(manifest["created"]).astimezone().isoformat()
-    except (OSError, zipfile.BadZipFile, KeyError, ValueError, TypeError):
+    except (OSError, *_UNREADABLE):
         return about
     return about | {"created": created, "reports": bool(manifest.get("reports")), "usable": True}
 
@@ -165,7 +179,7 @@ def take_in(folder: Folder, stream) -> Path:
     try:
         with zipfile.ZipFile(stream) as archive:
             _manifest(archive)
-    except (zipfile.BadZipFile, KeyError, ValueError) as error:
+    except _UNREADABLE as error:
         raise BackupError("This is not a backup of Blutbild-Buddy.", "backup_unknown") from error
     target = _new_file(folder, "uploaded")
     unfinished = target.with_name(target.name + ".part")
@@ -189,12 +203,15 @@ def tidy(folder: Folder) -> None:
     left = [*folder.root.glob(".backup-*"), *folder.root.glob(".restore-*"),
             *folder.backups.glob("*.zip.part")]
     for one in left:
-        if time.time() - one.lstat().st_mtime < _FORGOTTEN:
-            continue  # perhaps a command that is still running
-        if one.is_dir() and not one.is_symlink():
-            shutil.rmtree(one, ignore_errors=True)
-        else:
-            one.unlink(missing_ok=True)
+        try:
+            if time.time() - one.lstat().st_mtime < _FORGOTTEN:
+                continue  # perhaps a command that is still running
+            if one.is_dir() and not one.is_symlink():
+                shutil.rmtree(one, ignore_errors=True)
+            else:
+                one.unlink(missing_ok=True)
+        except OSError as error:  # the app must start all the same
+            log_failure(error)
 
 
 def _unpack(file: Path, into: Path, keep_files: bool = True) -> tuple[Path, bool]:
@@ -216,8 +233,7 @@ def _unpack(file: Path, into: Path, keep_files: bool = True) -> tuple[Path, bool
                     raise damaged
                 if _take_out(archive, name, into / name if keep_files else None) != checksum:
                     raise damaged
-    except (zipfile.BadZipFile, zlib.error, EOFError, KeyError, ValueError,
-            AttributeError) as error:
+    except _UNREADABLE as error:
         raise BackupError(f"{file} is damaged or not a backup of Blutbild-Buddy.",
                           "backup_broken") from error
     _check_database(database)
@@ -277,7 +293,8 @@ def restore(folder: Folder, file: Path) -> Path | None:
     if not file.is_file():
         raise BackupError(f"{file} does not exist.", "not_found")
     try:
-        with tempfile.TemporaryDirectory(dir=folder.root, prefix=".restore-") as work:
+        with tempfile.TemporaryDirectory(
+                dir=folder.root, prefix=".restore-", ignore_cleanup_errors=True) as work:
             database, with_reports = _unpack(file, Path(work) / "new")
             known = known_revisions()
             revision = current_revision(database)
