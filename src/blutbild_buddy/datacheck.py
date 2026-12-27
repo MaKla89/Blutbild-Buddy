@@ -1,20 +1,21 @@
 """Looks for mistakes in saved results. Suggests changes and never makes them itself."""
 
 import hashlib
+import itertools
 from collections import defaultdict
 from dataclasses import dataclass, field
 
-from blutbild_buddy import extract, unknown
+from blutbild_buddy import extract, reading, unknown
 from blutbild_buddy.assess import Assessment, Profile, in_unit
 from blutbild_buddy.knowledge import names
-from blutbild_buddy.knowledge.lookup import Knowledge
+from blutbild_buddy.knowledge.lookup import Knowledge, name_key
 
 
 @dataclass
 class Suggestion:
     key: str
-    # duplicate, jump, units, unit_unknown, marker_known, same_name, range_far, range_missing,
-    # profile
+    # duplicate, copied, jump, units, unit_unknown, marker_known, same_name, range_far,
+    # range_missing, profile
     kind: str
     results: list[str]
     marker: str | None = None
@@ -27,11 +28,15 @@ class Suggestion:
 
 
 def look(knowledge: Knowledge, results: list, assessment: Assessment, profile: Profile,
-         answers: dict[str, dict] | None = None) -> list[Suggestion]:
-    """`answers` is what the language model said about unknown names."""
+         answers: dict[str, dict] | None = None,
+         columns: tuple[dict[str, tuple], set[tuple]] = ({}, frozenset())) -> list[Suggestion]:
+    """`answers` is what the language model said about unknown names. `columns` says on which
+    page and in which sample a result was, for pages with several samples, and on which pages
+    a person confirmed that the samples have the same values."""
     found: list[Suggestion] = []
     used = [one for one in results if one.used]
-    by_marker = defaultdict(list)
+    by_marker, by_name = defaultdict(list), defaultdict(list)
+    places, confirmed = columns
     for one in used:
         printed = one.printed.get("name") or one.name
         if one.marker_id in extract.CLASS_TOTALS and not names.asks_for_class_only(printed):
@@ -42,11 +47,17 @@ def look(knowledge: Knowledge, results: list, assessment: Assessment, profile: P
                                         {"marker_id": marker}))
         if one.marker_id in knowledge.markers:
             by_marker[one.marker_id].append(one)
+        else:
+            by_name[name_key(one.name)].append(one)
+    found += _copied(used, places, confirmed)
     found += _names(knowledge, used, answers or {})
     for marker_id, line in by_marker.items():
-        found += _duplicates(knowledge, marker_id, line)
+        found += _duplicates(knowledge, marker_id, line, places)
         found += _jumps(knowledge, marker_id, line)
         found += _units(knowledge, marker_id, line)
+    for line in by_name.values():
+        # Such a name can stand for several tests, so only equal values are a duplicate.
+        found += [one for one in _duplicates(knowledge, None, line, places) if one.change]
 
     # Averages of the blood pressure have no result that could be corrected.
     current = {marker_id: seen for marker_id, seen in assessment.current.items()
@@ -106,25 +117,79 @@ def _range_far(knowledge: Knowledge, seen, profile: Profile) -> Suggestion | Non
     return Suggestion(key, "range_far", [one.id], seen.marker.id, range=(usual.low, usual.high))
 
 
-def _duplicates(knowledge, marker_id: str, line: list) -> list[Suggestion]:
+def _copied(used: list, places: dict[str, tuple], confirmed: set[tuple]) -> list[Suggestion]:
+    """Two samples of a page with the same numbers: the model often wrote one down twice.
+
+    Then the values of the other sample are missing.
+    """
+    pages = defaultdict(lambda: defaultdict(dict))
+    for one in used:
+        if one.id in places and one.kind == "number" and not one.sign:
+            page, sample = places[one.id]
+            pages[page][sample][one.marker_id or name_key(one.name), one.unit] = one
+    found = []
+    for (report, _reading, number), samples in pages.items():
+        if (report, number) in confirmed:
+            continue
+        for (left, first), (right, later) in itertools.combinations(samples.items(), 2):
+            both = first.keys() & later.keys()
+            same = [later[one].id for one in later if one in both
+                    and first[one].value == later[one].value]
+            if len(both) >= 3 and len(same) >= 0.8 * len(both):
+                found.append(Suggestion(
+                    f"copied:{report}:{number}:{_short(left + '|' + right)}", "copied", same))
+    return found
+
+
+def _duplicates(knowledge, marker_id: str | None, line: list,
+                places: dict[str, tuple]) -> list[Suggestion]:
+    """The same sample saved twice. Two samples of one page are never merged."""
     days = defaultdict(list)
     for one in line:
         days[one.date].append(one)
-    found = []
-    marker = knowledge.markers[marker_id]
+    found, marker = [], knowledge.markers.get(marker_id)
+
+    def comparable(left, right) -> bool:
+        if extract.other_sample(left.time, right.time):
+            return False
+        (page, sample), (other_page, other) = (
+            places.get(one.id, (None, "")) for one in (left, right))
+        if page and page == other_page and sample != other:
+            return False
+        # "%" and absolute numbers of the same cells are no duplicate.
+        return left.unit == right.unit or _value(knowledge, marker, right, left.unit) is not None
+
     for same_day in days.values():
-        for later in same_day[1:]:
-            first = same_day[0]
-            if first.report_id and first.report_id == later.report_id or (
-                    first.time and later.time and first.time != later.time):
-                continue  # asked in the review already, or two samples
-            if (first.unit, later.unit) != (first.unit, first.unit) and _value(
-                    knowledge, marker, later, first.unit) is None:
-                continue  # "%" and absolute numbers of the same cells
-            same = extract.same_value(knowledge, marker, first, later)
-            found.append(Suggestion(
-                f"duplicate:{first.id}:{later.id}", "duplicate", [later.id, first.id], marker_id,
-                {"used": False} if same else {}))
+        groups: list[list] = []
+        for one in same_day:
+            group = next((group for group in groups if all(
+                comparable(other, one) and extract.same_value(knowledge, marker, other, one)
+                for other in group)), None)
+            if group is None:
+                groups.append([one])
+            else:
+                group.append(one)
+        stay = []
+        for group in groups:
+            # The one that says the most stays. If they say the same, the first one.
+            stays = max(group, key=lambda one: (
+                any(getattr(one, name) is not None
+                    for name in ("low", "high", "expected", "highest_titer")),
+                reading.sample_time(one.time) is not None))
+            stay.append(stays)
+            for one in group:
+                if one is not stays:
+                    first, later = sorted((stays, one), key=group.index)
+                    found.append(Suggestion(f"duplicate:{first.id}:{later.id}", "duplicate",
+                                            [one.id, stays.id], marker_id, {"used": False}))
+        first = stay[0]
+        for later in stay[1:]:
+            # Different values in one report are different samples. The review asked about them.
+            if comparable(first, later) and not (
+                    first.report_id and first.report_id == later.report_id) and (
+                    not extract.same_value(knowledge, marker, first, later)):
+                found.append(Suggestion(f"duplicate:{first.id}:{later.id}", "duplicate",
+                                        [later.id, first.id], marker_id))
     return found
 
 

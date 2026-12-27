@@ -10,7 +10,7 @@ import { type Names, UnknownNames, useBounds } from './names'
 export type Suggestion = {
   key: string
   kind:
-    | 'duplicate' | 'jump' | 'units' | 'unit_unknown' | 'marker_known' | 'same_name' | 'range_far'
+    | 'duplicate' | 'copied' | 'jump' | 'units' | 'unit_unknown' | 'marker_known' | 'same_name' | 'range_far'
     | 'range_missing' | 'profile'
   results: string[]
   marker: string | null
@@ -50,7 +50,7 @@ export function useCheck() {
 
 export function DataCheck(props: { check: ReturnType<typeof useCheck> }) {
   const { t } = useWords()
-  const { base, reload } = usePerson()
+  const { base, reload, canEdit } = usePerson()
   const { check } = props
   const [showHidden, setShowHidden] = useState(false)
   const { data: changes, reload: reloadChanges } = useLoad<Change[]>(`${base}/changes`)
@@ -62,6 +62,7 @@ export function DataCheck(props: { check: ReturnType<typeof useCheck> }) {
     })
   const shown = showHidden ? check.all : check.open
   const names = useLoad<Names>(`${base}/names`)
+  const copies = check.open.filter((one) => one.kind === 'duplicate' && one.change.used === false)
   const about = check.open.filter((one) => one.kind === 'marker_known' && one.every || one.kind === 'same_name')
   // A new answer of the model, or other results: the list of names may be another one.
   const seen = useRef(check.all)
@@ -85,6 +86,14 @@ export function DataCheck(props: { check: ReturnType<typeof useCheck> }) {
           onAll={() => change(async () => { for (const one of about) await post(`${base}/check/accept`, { key: one.key }) })}
         />
         <Message text={error} />
+        {canEdit && copies.length > 1 && (
+          <div className="mt-4 mb-5">
+            <p className="mb-2 max-w-[68ch]">{t.check.copiesText}</p>
+            <Button look="primary" disabled={busy} onClick={() => change(() => post(`${base}/check/leave_out_copies`))}>
+              {t.check.leaveOutCopies(copies.length)}
+            </Button>
+          </div>
+        )}
         {shown.map((one) => (
           <Item key={one.key} suggestion={one} busy={busy} onDo={(action) => change(() => post(`${base}/check/${action}`, { key: one.key }))} />
         ))}
@@ -123,11 +132,13 @@ function Item(props: {
   const acts = Object.keys(change).length > 0
   const title =
     kind === 'profile' ? t.check.profile
+    : kind === 'copied' ? t.check.copied(values.when(first!))
     : kind === 'marker_known' ? t.check.marker_known(first!.name, name)
     : kind === 'same_name' ? t.check.same_name(first!.name, change.name ?? '')
     : t.check[kind](name)
   const why =
     kind === 'duplicate' ? (acts ? t.check.duplicateSame : t.check.duplicateOther)
+    : kind === 'copied' ? t.check.copiedWhy(results.length)
     : kind === 'jump' ? t.check.jumpWhy(usual === null ? '' : `${number(usual)} ${first!.unit ?? ''}`)
     : kind === 'units' ? t.check.unitsWhy(list([...new Set(results.map((one) => one.unit ?? '–'))]))
     : kind === 'range_far' ? t.check.rangeFarWhy(bounds(props.suggestion.range?.[0] ?? null, props.suggestion.range?.[1] ?? null, first!.unit) ?? '')
@@ -138,7 +149,7 @@ function Item(props: {
       <p className="max-w-[68ch]">
         {why} {props.suggestion.every && results.length > 1 && t.check.all(results.length)} {props.suggestion.by_model && t.check.byModel}
       </p>
-      {first && kind !== 'profile' && (
+      {first && kind !== 'profile' && kind !== 'copied' && (
         <div className="mt-3 flex flex-wrap items-center gap-x-8 gap-y-2 rounded-lg bg-surface px-4 py-3">
           <span>
             <span className="block text-[13px] text-quiet">{values.when(first)}</span>
@@ -175,6 +186,8 @@ function Item(props: {
         )}
         {kind === 'profile'
           ? <LinkButton to={`/settings/people/${person.id}`}>{t.check.toProfile}</LinkButton>
+          : kind === 'copied' && first!.report_id
+          ? <LinkButton to={to(`reports/${first!.report_id}`)}>{t.check.toReport}</LinkButton>
           : <LinkButton to={to(`results?value=${first!.id}`)}>{t.check.open}</LinkButton>}
       </div>
     </section>

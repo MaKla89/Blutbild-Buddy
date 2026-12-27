@@ -304,7 +304,8 @@ Nothing from a report counts until the report was reviewed. The review can wait,
 - A page without results is shown as such, so that missing pages are noticed.
 - “Read every page twice” is a setting. The second time, the picture has another size and position, so that a mistake is less likely to be repeated. Differences become questions.
 - Stopping a task leaves no half-imported report.
-- A report can be read again later. The new reading is compared with the old one, and only differences need a review. What was deleted or corrected after the import stays that way.
+- A report can be read again later. The new reading is compared with the old one, and only differences need a review. What was deleted or corrected after the import stays that way. A value is recognised even if the heading of its column, its name or its time is read differently the next time: the same marker, day, value and unit in the same report is the same value, unless both times are known and different.
+- “00:00” is no time. Laboratories and models write it if they know none.
 - The same value of the same day is saved only once. This is checked again at the moment of the import, because another report may have been imported in the meantime. If the values differ, a person decides.
 - An antibody against something, such as “Borrelia IgG”, is never saved as the total amount of IgG. If the report only says “IgG”, the heading above it, the unit and the kind of result decide, otherwise the app asks.
 - Results can also be entered by hand, without a report.
@@ -336,6 +337,12 @@ Counts such as “0-5” in urine and “<0.35” in allergy tests can be real r
 Clear venous samples need no question. pH, pCO₂ and bicarbonate are judged as printed in every case.
 
 **Data check.** After every import, and on request, the app looks for mixed units, duplicate names, unusual jumps and missing ranges in saved results. It suggests changes with a preview and never makes them by itself.
+
+It also looks for values that are saved more than once for the same day, within one report as well, unless both times are known and different:
+
+- Same value: one stays, preferably one with a range and a time. The copies can be left out one by one or all at once, which can be undone. The table of results then hides them, except under “Corrected or left out”.
+- Different values from different reports: a person has a look.
+- Two samples of one page are never merged, even if they agree in a value. If they agree in nearly all values (the rule of “Samples with the same values”), the values of one sample are probably missing. Then the app suggests reading the report again, unless a person confirmed the values in the review.
 
 ## Status and risk rules
 

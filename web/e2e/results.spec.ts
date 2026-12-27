@@ -207,6 +207,36 @@ demo('correct a value, undo it, and answer the data check', async ({ open }) => 
   await expect(page.getByRole('link', { name: /^TSH above the range/ })).toBeVisible()
 })
 
+demo('leave out values that are saved twice, all at once', async ({ open }) => {
+  const page = await open()
+  const base = await signIn(page)
+  await page.goto(`${base}/results?add=1`)
+  for (const [name, value, unit] of [['Ferritin', '81', 'µg/l'], ['Ferritin', '81', 'µg/l'], ['Natrium', '139', 'mmol/l'], ['Natrium', '139', 'mmol/l']]) {
+    await page.getByLabel('Date of the sample').fill('2026-01-05')
+    await page.getByLabel('Name of the marker').fill(name!)
+    await expect(page.getByText(/^The app knows this as/)).toBeVisible()
+    await page.getByLabel('Value', { exact: true }).fill(value!)
+    await page.getByLabel('Unit', { exact: true }).fill(unit!)
+    await page.getByRole('button', { name: 'Save', exact: true }).click()
+    await expect(page.getByText('Saved. You can add the next one.')).toBeVisible()
+  }
+  await page.goto(`${base}/results`)
+  const copies = page.getByRole('button', { name: /^Ferritin, 5 Jan.* 81 / })
+  await expect(copies).toHaveCount(2)
+  await page.getByRole('link', { name: /^Data check/ }).click()
+  await expect(page.getByRole('heading', { name: 'Ferritin is saved twice for the same day' })).toBeVisible()
+  await checkPage(page)
+  await page.getByRole('button', { name: 'Leave out all 2 copies' }).click()
+  await expect(page.getByRole('heading', { name: /is saved twice/ })).toHaveCount(0)
+  await page.getByRole('link', { name: 'All values' }).click()
+  await expect(copies).toHaveCount(1)
+  await page.getByRole('button', { name: /^Corrected or left out/ }).click()
+  await expect(copies).toHaveCount(2)
+  await page.getByRole('link', { name: /^Data check/ }).click()
+  await page.getByRole('button', { name: 'Undo: left out, 2 values' }).click()
+  await expect(page.getByRole('button', { name: 'Leave out all 2 copies' })).toBeVisible()
+})
+
 demo('names the app does not know: compare, put together, add as a marker', async ({ open }) => {
   const page = await open()
   const base = await signIn(page)

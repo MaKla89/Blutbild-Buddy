@@ -318,3 +318,9 @@ def clock(text: str) -> str | None:
             return None
         hour = hour % 12 + (12 if match[3].lower() == "p" else 0)
     return f"{hour:02}:{minute:02}" if hour < 24 and minute < 60 else None
+
+
+def sample_time(text: str | None) -> str | None:
+    """The time of a blood sample. Laboratories and models write "00:00" if they know none."""
+    found = clock(text or "")
+    return None if found == "00:00" else found

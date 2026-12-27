@@ -33,12 +33,14 @@ const renamed = ({ before, after }: Pick<Change, 'before' | 'after'>) =>
   before !== null && after !== null && printed(before) === printed(after) &&
   (before.marker_id !== after.marker_id || before.name !== after.name)
 
-/** All values of a name were assigned at once, so they are one line and can be undone at once. */
+/** All values of a name were assigned at once, or all copies left out: one line, and undone at once. */
 function together(changes: Change[]): Change[][] {
   const about = (one: Change) =>
     one.kind === 'result' && renamed(one)
       ? [one.by, one.at.slice(0, 16), one.before!.marker_id, one.before!.name, one.after!.marker_id, one.after!.name].join('|')
-      : `${one.id}`
+      : one.kind === 'result' && one.before?.used && one.after?.used === false
+        ? ['out', one.by, one.at.slice(0, 16)].join('|')
+        : `${one.id}`
   const groups: Change[][] = []
   for (const one of changes) {
     const last = groups.at(-1)

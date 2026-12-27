@@ -76,6 +76,27 @@ def test_duplicates(owner, base):
             "nothing_to_change")
 
 
+def test_which_duplicate_stays(owner, base):
+    """The one with a range and a real time. "00:00" is no time."""
+    def value(name="", marker="tsh", **more):
+        return ok(owner.post(f"{base}/results", json={
+            "marker_id": marker, "name": name, "value": "2", "unit": "mU/l", "range": "",
+            "date": "2026-11-02"} | more))["id"]
+
+    first, second = value(time="00:00"), value()
+    third, last = value(time="08:10", range="0,4-4,0"), value(time="14:30")
+    found = [one for one in ok(owner.get(f"{base}/check")) if one["kind"] == "duplicate"]
+    assert {tuple(one["results"]) for one in found} == {(first, third), (second, third)}
+    assert ok(owner.post(f"{base}/check/leave_out_copies")) == {"count": 2}
+    assert not one(owner, base, first)["used"] and one(owner, base, last)["used"]
+    # A name that the app does not know can stand for several tests: only if they are the same.
+    value("Invented enzyme", None)
+    value("Invented enzyme", None, value="7")
+    assert "duplicate" not in check(owner, base)
+    value("Invented enzyme", None)
+    assert check(owner, base)["duplicate"]["change"] == {"used": False}
+
+
 def test_units_that_do_not_fit_together(owner, base):
     add(owner, base, "ck_mb", "3", "µg/l", day="2026-01-02")
     add(owner, base, "ck_mb", "20", "U/l")

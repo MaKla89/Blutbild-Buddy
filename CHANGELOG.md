@@ -3,7 +3,32 @@
 All notable changes to Blutbild-Buddy are documented here.
 This project adheres to [Semantic Versioning](https://semver.org/).
 
-## [v2.0.3] — unreleased
+## [v2.0.4] — 2026-12-27
+
+*Values that were saved twice: the app no longer creates them, and removes existing ones with one click.*
+
+### Please read before updating
+
+- **Clean up values that are saved twice.** Open *Results*, *Data check* and choose *Leave out all copies*. One of each stays, preferably the one with a time. This can be undone.
+- **Reports with two samples of one day that were imported before v2.0.3** may hold the values of one sample twice. The data check points this out if nearly all values are the same. For a clean start, open the report, download the original, choose *Delete report* and upload the file again. Deleting removes all values of this report, also those that you corrected.
+
+### Changed
+
+- The data check now also finds values that are saved twice within one report, also under a name that the app does not know. One button leaves out all copies. Two samples of one page are never merged.
+- If two samples of a report have the same values, the data check suggests reading the report again, because the values of the other sample are probably missing.
+- The table of results no longer shows copies that were left out. The filter *Corrected or left out* still does.
+- *Undo* takes back all values that were left out together.
+
+### Fixed
+
+- *Read again* could save the values of a report a second time, if the model named a column differently or gave a time only once. Now the app recognises them. If the time was not known before, it is added.
+- “00:00” is no longer taken for the time of a sample. Laboratories and language models write it if they know none.
+
+### Tests
+
+- 680 server tests and 38 tests in a real browser, 0 failures.
+
+## [v2.0.3] — 2026-12-27
 
 *Reports with several samples: the same values for both are no longer accepted without a question.*
 
@@ -180,6 +205,7 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 
 The changes up to v1.0.0 are in the [changelog of version 1](https://github.com/MaKla89/Blutbild-Buddy/blob/v1.0.0/CHANGELOG.md).
 
+[v2.0.4]: https://github.com/MaKla89/Blutbild-Buddy/compare/v2.0.3...v2.0.4
 [v2.0.3]: https://github.com/MaKla89/Blutbild-Buddy/compare/v2.0.2...v2.0.3
 [v2.0.2]: https://github.com/MaKla89/Blutbild-Buddy/compare/v2.0.1...v2.0.2
 [v2.0.1]: https://github.com/MaKla89/Blutbild-Buddy/compare/v2.0.0...v2.0.1

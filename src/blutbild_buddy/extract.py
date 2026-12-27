@@ -466,12 +466,18 @@ def check_value(knowledge: Knowledge, content: dict, day: date | None, known: Kn
         if doubt:
             questions.append(doubt)
     for one in saved:
-        if one.date == day and not (one.time and content.get("time") not in (None, one.time)):
+        if one.date == day and not other_sample(one.time, content.get("time")):
             same = same_value(knowledge, marker, one, fields)
             questions.append(_question("duplicate", same=same, text=one.printed["value"],
                                        unit=one.unit))
             break
     return questions
+
+
+def other_sample(left: str | None, right: str | None) -> bool:
+    """Two samples of one day, because both times are known and different."""
+    left, right = reading.sample_time(left), reading.sample_time(right)
+    return bool(left and right and left != right)
 
 
 def same_value(knowledge: Knowledge, marker, left, right) -> bool:
@@ -605,7 +611,7 @@ def entries(knowledge: Knowledge, pages: list[tuple[int, Page, Page | None, str]
     unclear: dict[str, dict] = {}  # samples of one day that nobody can tell apart
     for number, page, second, text in pages:
         if day := reading.day(page.sample_date, bool(american)):
-            clock = reading.clock(page.sample_date)
+            clock = reading.sample_time(page.sample_date)
             page_day, page_time = day, clock or (page_time if day == page_day else None)
         missing, count = _not_in_text(page, text)
         if len(missing) > max(3, count * 0.2):
@@ -756,8 +762,8 @@ def _samples(page: Page, columns: dict[int, Column], page_day: date | None,
         one = columns[index]
         # On the next page, the same heading is the same sample.
         headers[one.header] += 1
-        time = reading.clock(one.time) or reading.clock(one.date) or (
-            reading.clock(one.header) if ":" in one.header else None)
+        time = reading.sample_time(one.time) or reading.sample_time(one.date) or (
+            reading.sample_time(one.header) if ":" in one.header else None)
         found[index] = _Sample(
             f"{headers[one.header]} {one.header}" if len(used) > 1 else "", one.header,
             reading.day(one.date or one.header, month_first) or (page_day if time else None),

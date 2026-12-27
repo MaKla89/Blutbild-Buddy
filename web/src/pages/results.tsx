@@ -115,6 +115,10 @@ function AllValues(props: { asked: Set<string> }) {
     (row) => (!area || row.area === area) && row.words.includes(query.trim().toLowerCase()),
   )
   const shown = inArea.filter(fits[filter])
+  // A copy that was left out only repeats the value beside it. The filter still shows it.
+  const isCopy = (one: Result, row: (typeof rows)[number]) =>
+    !one.used && filter !== 'corrected' && row.all.some((other) =>
+      other.used && samples.place(other) === samples.place(one) && other.unit === one.unit && values.value(other) === values.value(one))
   const chosen = results.find((one) => one.id === search.get('value'))
   const adding = canEdit && search.get('add') !== null
   const open = Boolean(chosen) || adding
@@ -226,7 +230,7 @@ function AllValues(props: { asked: Set<string> }) {
                     </th>
                     {samples.all.map((one) => (
                       <td key={one} className="border-b border-line p-0 text-right">
-                        {row.all.filter((result) => samples.place(result) === one).map((result) => {
+                        {row.all.filter((result) => samples.place(result) === one && !isCopy(result, row)).map((result) => {
                           const asked = props.asked.has(result.id)
                           const sign = result.used ? statusSign(result.status) : ''
                           const marks = [

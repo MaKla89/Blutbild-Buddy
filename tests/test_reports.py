@@ -10,9 +10,10 @@ import pytest
 from conftest import ok, refused
 from fake_model import Cut, copied
 from PIL import Image
+from sqlalchemy import select
 
 from blutbild_buddy import samples, tasks
-from blutbild_buddy.models import Task, now
+from blutbild_buddy.models import Report, Result, Task, now
 from blutbild_buddy.settings import load_model, save_model
 
 
@@ -378,6 +379,96 @@ def test_two_samples_that_stay_the_same_are_a_question(owner, base, home, model)
     home.work()
     assert [one["code"] for one in get(owner, base, report)["head"]["questions"]
             if not one.get("confirmed")] == ["same_values"]
+
+
+def one_sample(header: str, clock: str = "") -> dict:
+    page = two_samples(same=False)
+    page["columns"][1] |= {"header": header, "time": clock}
+    for row in page["rows"]:
+        row["values"] = row["values"][:1]
+    return page
+
+
+@pytest.mark.parametrize(("header", "clock", "saved"), [
+    ("09.06.2026 00:00", "00:00", None),  # printed or written by the model without knowing it
+    ("Ergebnis 09.06.2026", "", None),
+    ("09.06.2026 08:10", "08:10", "08:10"),  # not known the first time
+])
+def test_a_column_that_is_called_differently_the_next_time(owner, base, home, model, header,
+                                                           clock, saved):
+    """The values are the same, so they must not be saved a second time."""
+    model.otherwise = one_sample("09.06.2026")
+    report = upload(owner, base, LARGE)
+    home.work()
+    ok(owner.post(f"{base}/reports/{report}/import"))
+    before = [one["id"] for one in ok(owner.get(f"{base}/results"))["results"]]
+    model.otherwise = one_sample(header, clock)
+    ok(owner.post(f"{base}/reports/{report}/read"))
+    home.work()
+    found = get(owner, base, report)
+    assert not questions(found) and found["open"] == 0 and found["entries"] == len(before)
+    ok(owner.post(f"{base}/reports/{report}/import"))
+    after = ok(owner.get(f"{base}/results"))["results"]
+    assert [one["id"] for one in after] == before and {one["time"] for one in after} == {saved}
+
+
+def test_the_data_check_looks_inside_a_report(owner, base, home, model):
+    # Two samples of one day without times that agree in some values: both stay.
+    page = two_samples(same=False)
+    for column in page["columns"][1:3]:
+        column |= {"header": "09.06.2026", "time": ""}
+    page["rows"][0]["values"][1]["text"] = page["rows"][0]["values"][0]["text"]
+    model.otherwise = page
+    report = upload(owner, base, LARGE)
+    home.work()
+    ok(owner.put(f"{base}/reports/{report}", json={"date": "2026-06-09", "confirmed": True}))
+    ok(owner.post(f"{base}/reports/{report}/import"))
+    assert ok(owner.get(f"{base}/check")) == []
+
+    # One sample that an older version saved again, without the time.
+    model.otherwise = one_sample("08.06.2026 08:10", "08:10")
+    model.otherwise["columns"][1]["date"] = "08.06.2026"
+    report = upload(owner, base, LARGE, samples.SHORT, name="other.pdf")
+    home.work()
+    ok(owner.put(f"{base}/reports/{report}", json={"date": "2026-06-08", "confirmed": True}))
+    for one in get(owner, base, report)["items"]:
+        ok(owner.put(f"{base}/reports/{report}/entries/{one['id']}", json={
+            "decision": "use" if one["page"] == 1 else "skip"}))
+    ok(owner.post(f"{base}/reports/{report}/import"))
+    with home.app.state.database.write() as db:
+        copied_ids = []
+        for row in list(db.scalars(select(Result).where(Result.report_id == report))):
+            values = {one.name: getattr(row, one.name) for one in Result.__table__.columns
+                      if one.name != "id"}
+            db.add(again := Result(**values | {"time": None}))
+            db.flush()
+            copied_ids.append(again.id)
+        db.commit()
+    found = ok(owner.get(f"{base}/check"))
+    assert {one["kind"] for one in found} == {"duplicate"}
+    assert {one["results"][0] for one in found} == set(copied_ids)
+    keep = found[0]
+    ok(owner.post(f"{base}/check/dismiss", json={"key": keep["key"]}))
+    assert ok(owner.post(f"{base}/check/leave_out_copies")) == {"count": len(copied_ids) - 1}
+    unused = {one["id"] for one in ok(owner.get(f"{base}/results"))["results"] if not one["used"]}
+    assert unused == set(copied_ids) - {keep["results"][0]}
+
+
+def test_the_data_check_finds_samples_that_were_copied(owner, base, home, model):
+    model.otherwise = two_samples(same=True)
+    report = upload(owner, base, LARGE)
+    home.work()
+    ok(owner.put(f"{base}/reports/{report}", json={"date": "2026-06-09", "confirmed": True}))
+    ok(owner.post(f"{base}/reports/{report}/import"))
+    assert ok(owner.get(f"{base}/check")) == []  # a person said that it is right
+    # Imported by a version that did not ask about it.
+    with home.app.state.database.write() as db:
+        row = db.get(Report, report)
+        row.printed = row.printed | {"questions": []}
+        db.commit()
+    [found] = ok(owner.get(f"{base}/check"))
+    assert (found["kind"], len(found["results"]), found["change"]) == ("copied", 3, {})
+    assert ok(owner.post(f"{base}/check/leave_out_copies")) == {"count": 0}
 
 
 def test_a_second_answer_that_cannot_be_used(owner, base, home, model):

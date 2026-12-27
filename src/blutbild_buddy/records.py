@@ -10,7 +10,16 @@ from sqlalchemy.orm import Session
 from blutbild_buddy import pressure, reading
 from blutbild_buddy.assess import Assessment, Profile, assess, in_unit, judge
 from blutbild_buddy.knowledge.lookup import Knowledge
-from blutbild_buddy.models import BloodPressure, Change, Finding, Person, PersonalRange, Result
+from blutbild_buddy.models import (
+    BloodPressure,
+    Change,
+    Entry,
+    Finding,
+    Person,
+    PersonalRange,
+    Report,
+    Result,
+)
 from blutbild_buddy.problems import Problem, not_found
 
 __all__ = ("judge", "reading")  # used through this module by the addresses
@@ -177,6 +186,25 @@ def forget(db: Session, person: Person, report_id: str) -> None:
         if any(one and one.get("report_id") == report_id for one in (change.before, change.after)):
             db.delete(change)
     db.flush()
+
+
+def columns(db: Session, person: Person) -> tuple[dict[str, tuple], set[tuple]]:
+    """For results from pages with several samples: the page as it was read, and the sample.
+    Also the pages where a person confirmed that the samples have the same values."""
+    sample = Entry.printed["sample"].as_string()
+    confirmed = {
+        (report_id, one["page"]) for report_id, printed in db.execute(
+            select(Report.id, Report.printed).where(Report.person_id == person.id))
+        for one in (printed or {}).get("questions", ())
+        if one["code"] == "same_values" and one.get("confirmed")}
+    places = {
+        item_id: ((report_id, reading, page), name)
+        for item_id, report_id, reading, page, name in db.execute(
+            select(Entry.item_id, Entry.report_id, Entry.reading, Entry.page, sample)
+            .join(Report, Report.id == Entry.report_id)
+            .where(Report.person_id == person.id, Entry.kind == "value",
+                   Entry.item_id.is_not(None), sample != ""))}
+    return places, confirmed
 
 
 def profile(person: Person) -> Profile:

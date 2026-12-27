@@ -5,7 +5,7 @@ from datetime import date
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from blutbild_buddy import extract, records
+from blutbild_buddy import extract, reading, records
 from blutbild_buddy.assess import Profile
 from blutbild_buddy.knowledge.lookup import Knowledge, name_key
 from blutbild_buddy.models import Entry, Finding, Person, Report, Result, now
@@ -40,6 +40,37 @@ def _equal(entry: Entry, new: dict) -> bool:
         str(new["printed"].get(one, "")).split()) for one in ("value", "unit", "range"))
 
 
+def _again(entry: Entry, new: dict, day: date | None) -> bool:
+    """The same value, although the heading of its column or the name was read differently.
+    Without this, it would be saved a second time."""
+    if entry.kind != "value" or new["kind"] != "value":
+        return False
+    then, now_read = entry.content, new["content"]
+    if any("".join(str(entry.printed.get(one, "")).split()) != "".join(
+            str(new["printed"].get(one, "")).split()) for one in ("value", "unit")):
+        return False
+    same_marker = then["marker_id"] and then["marker_id"] == now_read["marker_id"]
+    return bool(
+        (same_marker or name_key(entry.printed.get("name", "")) == name_key(
+            new["printed"].get("name", "")))
+        and (then["date"] or day and day.isoformat()) == (
+            now_read["date"] or day and day.isoformat())
+        and not extract.other_sample(then.get("time"), now_read.get("time")))
+
+
+def _matches(old: list[Entry], found: list[dict], day: date | None) -> list[Entry | None]:
+    """For every new entry the older one that it replaces. The clearest ones first."""
+    left, matches = list(old), [None] * len(found)
+    for fits in (_same, lambda one, new: one.page == new["page"] and _again(one, new, day),
+                 lambda one, new: _again(one, new, day)):
+        for place, new in enumerate(found):
+            if matches[place] is None and (
+                    before := next((one for one in left if fits(one, new)), None)):
+                matches[place] = before
+                left.remove(before)
+    return matches
+
+
 def save_reading(db: Session, report: Report, head: dict, found: list[dict]) -> None:
     """Replace the entries. What was decided before stays, if it was read the same way."""
     old = list(db.scalars(select(Entry).where(Entry.report_id == report.id)
@@ -55,8 +86,8 @@ def save_reading(db: Session, report: Report, head: dict, found: list[dict]) -> 
             *(one for one in (report.printed or {}).get("questions", ())
               if one["code"] != "same_values"),
             *(one for one in head["questions"] if one["code"] == "same_values")]}
-    for position, new in enumerate(found):
-        before = next((one for one in old if _same(one, new)), None)
+    matches = _matches(old, found, report.date)
+    for position, (new, before) in enumerate(zip(found, matches, strict=True)):
         entry = Entry(report_id=report.id, reading=report.reading, position=position, **new)
         questions = new["questions"]
         if before is not None:
@@ -67,6 +98,8 @@ def save_reading(db: Session, report: Report, head: dict, found: list[dict]) -> 
             if _equal(before, new) and (before.edited or before.decision or before.item_id):
                 # What was decided before the app knew times gets the one that is printed.
                 entry.content = {"time": new["content"].get("time")} | before.content
+                if not reading.sample_time(entry.content["time"]) and new["content"].get("time"):
+                    entry.content = entry.content | {"time": new["content"]["time"]}
                 entry.edited = before.edited
                 entry.decision, questions = before.decision, before.questions
                 if entry.decision is None and before.item_id:
@@ -189,6 +222,8 @@ def import_report(db: Session, person: Person, report: Report, knowledge: Knowle
             # Done. Another import must not replace what is changed later.
             entry.questions = [one for one in entry.questions if one["code"] not in REPLACES]
             count += 1
+        elif kind == "result" and entry.content.get("time") and not reading.sample_time(saved.time):
+            records.write(db, person, kind, saved.id, {"time": entry.content["time"]}, by)
     report.state, report.imported_at, report.imported_by = "done", now(), by
     db.flush()
     return count
