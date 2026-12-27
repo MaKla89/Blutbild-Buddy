@@ -40,7 +40,7 @@ Blutbild-Buddy is a private, self-hosted web app that turns lab and doctor’s r
 - Joining two people to one.
 - Own ranges for children and during a pregnancy. For children, the ranges printed in the report count. The app does not know about a pregnancy, so its own ranges may not fit then.
 
-**Not tested yet:** a real DS720+, many different real reports, real exports of blood pressure devices, and every program for language models.
+**Not tested yet:** a real DS720+, many different real reports, exports of blood pressure devices other than Omron, and every program for language models.
 
 **Not checked by a doctor:** the medical content was compared with published sources by an AI. The app says so at every entry.
 
