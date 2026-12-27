@@ -1,5 +1,7 @@
 import pytest
-from conftest import ok, refused
+from conftest import my_id, ok, refused
+
+from blutbild_buddy.models import Report, Task
 
 
 def test_profile(family):
@@ -71,3 +73,58 @@ def test_transfer(family, keep, expected):
         assert ok(family["owner"].get(path))["role"] == expected
     else:
         refused(family["owner"].get(path), 404, "not_found")
+
+
+def reading(home, family, who, state):
+    """A report that this account is having read right now."""
+    with home.app.state.database.write() as db:
+        report = Report(person_id=family["person"], file_name="a.pdf", kind="pdf", size=1,
+                        sha256=state, created_by="Emil",
+                        state="reading" if state == "running" else "waiting")
+        db.add(report)
+        db.flush()
+        task = Task(kind="report", account_id=my_id(family[who]), person_id=family["person"],
+                    report_id=report.id, payload={}, state=state)
+        db.add(task)
+        db.commit()
+        return report.id, task.id
+
+
+def task_of(home, task_id):
+    with home.app.state.database.read() as db:
+        task = db.get(Task, task_id)
+        return task.state, task.stop
+
+
+@pytest.mark.parametrize("end", ["owner", "leave", "transfer"])
+def test_tasks_stop_when_access_ends(home, family, end):
+    path = f"/api/people/{family['person']}"
+    gone, stays = ("owner", "editor") if end == "transfer" else ("editor", "owner")
+    waiting, running, kept = (reading(home, family, *one)[1] for one in (
+        (gone, "waiting"), (gone, "running"), (stays, "no_model")))
+    if end == "owner":
+        ok(family["owner"].delete(f"{path}/shares/{my_id(family['editor'])}"))
+    elif end == "leave":
+        ok(family["editor"].post(f"{path}/leave"))
+    else:
+        ok(family["owner"].post(f"{path}/transfer", json={"name": "Vera"}))
+    assert task_of(home, waiting) == ("stopped", False)
+    assert task_of(home, running) == ("running", True)  # the worker sees this
+    assert task_of(home, kept) == ("no_model", False)
+
+
+def test_tasks_go_on_for_an_owner_who_keeps_access(home, family):
+    task = reading(home, family, "owner", "waiting")[1]
+    ok(family["owner"].post(f"/api/people/{family['person']}/transfer",
+                            json={"name": "Vera", "keep": "edit"}))
+    assert task_of(home, task) == ("waiting", False)
+
+
+@pytest.mark.parametrize("state", ["waiting", "running", "no_model"])
+def test_a_deleted_account_leaves_no_report_half_read(home, family, state):
+    report = reading(home, family, "editor", state)[0]
+    ok(family["admin"].delete(f"/api/admin/accounts/{my_id(family['editor'])}"))
+    path = f"/api/people/{family['person']}/reports/{report}"
+    seen = ok(family["owner"].get(path))
+    assert (seen["state"], seen["error"]) == ("failed", "stopped")
+    ok(family["owner"].post(f"{path}/read"))

@@ -7,7 +7,7 @@ from pydantic import BaseModel
 from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
-from blutbild_buddy import activity
+from blutbild_buddy import activity, tasks
 from blutbild_buddy.access import Admin, Db
 from blutbild_buddy.api.session import Name, new_link
 from blutbild_buddy.models import Account, Activity, Link, Person, SignIn, now
@@ -132,6 +132,7 @@ def delete_account(account_id: str, me: Admin, db: Db):
     if db.scalar(select(Person.id).where(Person.owner_id == account.id).limit(1)):
         raise Problem(400, "owns_people")
     name = account.name
+    tasks.end_all(db, account.id)
     db.delete(account)
     _keep_one_admin(db)
     activity.record(db, "account_deleted", actor=me.account.name, target=name)

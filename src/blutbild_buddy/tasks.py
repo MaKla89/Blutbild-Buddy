@@ -58,6 +58,21 @@ def stop(db: Session, task: Task) -> None:
         finish(db, task, "stopped")
 
 
+def stop_for(db: Session, account_id: str, person_id: str) -> None:
+    """This account has no access to the person any more."""
+    for task in db.scalars(select(Task).where(Task.account_id == account_id,
+                                              Task.person_id == person_id,
+                                              Task.state.in_(ACTIVE))):
+        stop(db, task)
+
+
+def end_all(db: Session, account_id: str) -> None:
+    """Before an account is deleted, and its tasks with it. The worker sees that they are gone."""
+    for task in db.scalars(select(Task).where(Task.account_id == account_id,
+                                              Task.state.in_(ACTIVE))):
+        finish(db, task, "stopped")
+
+
 def try_now(db: Session) -> None:
     db.execute(update(Task).where(Task.state == "no_model")
                .values(state="waiting", next_try_at=None))

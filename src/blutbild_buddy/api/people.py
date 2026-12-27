@@ -8,7 +8,7 @@ from pydantic import BaseModel, Field, StringConstraints
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session, joinedload, selectinload
 
-from blutbild_buddy import activity, files
+from blutbild_buddy import activity, files, tasks
 from blutbild_buddy.access import CurrentMe, Db, Editor, Owner, Viewer, role_for
 from blutbild_buddy.api.session import PRINTABLE
 from blutbild_buddy.models import Account, Person, Report, Share
@@ -155,6 +155,7 @@ def end_share(account_id: str, access: Owner, db: Db):
     found = find_share(access, account_id)
     target = found.account.name
     db.delete(found)
+    tasks.stop_for(db, account_id, access.person.id)
     activity.record(db, "share_ended", actor=access.me.account.name, target=target)
     db.commit()
     return {"ok": True}
@@ -166,6 +167,7 @@ def leave(access: Viewer, db: Db):
     if access.role == "owner":
         raise Problem(400, "owner_cannot_leave")
     db.delete(find_share(access, access.me.account.id))
+    tasks.stop_for(db, access.me.account.id, access.person.id)
     activity.record(db, "share_ended", actor=access.me.account.name, target=access.me.account.name)
     db.commit()
     return {"ok": True}
@@ -187,6 +189,8 @@ def transfer(body: TransferIn, access: Owner, db: Db):
     person.owner_id = account.id
     if body.keep:
         db.add(Share(person_id=person.id, account_id=access.me.account.id, role=body.keep))
+    else:
+        tasks.stop_for(db, access.me.account.id, person.id)
     activity.record(db, "transferred", actor=access.me.account.name, target=account.name)
     db.commit()
     return {"ok": True}
