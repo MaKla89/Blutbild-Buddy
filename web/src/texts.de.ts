@@ -170,6 +170,7 @@ export const de: Texts = {
       `Verlauf von ${name}: ${count} Werte vom ${from} bis ${to}. Neuester Wert ${last}. Mit den Pfeiltasten gehst du durch die Werte.`,
     limit: (value) => `Obergrenze ${value}`,
     minimum: (value) => `Untergrenze ${value}`,
+    units: 'Diese Einheiten lassen sich nicht ineinander umrechnen. Deshalb hat jede ein eigenes Diagramm.',
   },
   overview: {
     emptyTitle: (name) => `Noch keine Ergebnisse für ${name}`,
@@ -534,7 +535,7 @@ export const de: Texts = {
     jump: (marker) => `${marker} weicht stark von den anderen Werten ab`,
     jumpWhy: (usual) => `Sonst liegt der Wert ${usual ? `bei etwa ${usual}` : 'ganz woanders'}. Vielleicht ging das Komma verloren.`,
     units: (marker) => `${marker} hat Einheiten, die sich nicht vergleichen lassen`,
-    unitsWhy: (units) => `Gespeichert mit ${units}. Die App rechnet sie nicht um, deshalb gibt es keinen gemeinsamen Verlauf.`,
+    unitsWhy: (units) => `Gespeichert mit ${units}. Die App rechnet sie nicht um, deshalb hat jede Einheit ein eigenes Diagramm.`,
     unit_unknown: (marker) => `${marker} hat eine unbekannte Einheit`,
     marker_known: (printed, marker) => `Ist „${printed}“ der Marker ${marker}?`,
     same_name: (one, other) => `Ist „${one}“ dasselbe wie „${other}“?`,

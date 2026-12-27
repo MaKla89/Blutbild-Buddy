@@ -1,16 +1,19 @@
 import { useEffect, useRef, useState } from 'react'
 import type { PressureChart as Points, Result } from './api'
 import { useWords } from './i18n'
-import { statusColor, useValues } from './values'
+import { chartUnit, statusColor, useValues } from './values'
 
 /** One point per result, in the unit of the newest one. */
 function points(line: Result[]) {
-  const unit = line.at(-1)?.unit
-  return line.flatMap((one) => {
-    if (one.kind !== 'number' || one.value === null) return []
-    const value = one.same ? one.same.value : one.unit === unit ? one.value : null
-    return value === null ? [] : [{ one, value, time: Date.parse(`${one.date}T${one.time ?? '00:00'}Z`) }]
+  const unit = line.length ? chartUnit(line.at(-1)!) : null
+  const all = line.flatMap((one) => {
+    if (one.kind !== 'number' || one.value === null || chartUnit(one) !== unit) return []
+    return [{ one, value: one.same?.value ?? one.value, time: Date.parse(`${one.date}T${one.time ?? '00:00'}Z`) }]
   })
+  // Laboratories often print one result in two units. That is one point.
+  return all.filter(({ one, value, time }) => !one.same || !all.some((other) =>
+    !other.one.same && other.time === time && other.one.sign === one.sign &&
+    Math.abs(other.value - value) <= Math.abs(value) * 0.03))
 }
 
 export const canDraw = (line: Result[]) =>
@@ -40,7 +43,10 @@ export function TrendChart(props: { line: Result[]; name: string; height?: numbe
   const newest = props.line.at(-1)!
   const height = props.height ?? 200
   const [top, bottom, left, right] = [30, height - 36, 28, width - 108]
-  const range = newest.range && newest.range.unit === newest.unit ? newest.range : null
+  const unit = chartUnit(newest)
+  // If the newest value was converted, an older one has the range in the unit of the chart.
+  const printed = newest.same ? props.line.findLast((one) => !one.same)?.range : newest.range
+  const range = printed?.unit === unit ? printed : null
   const [low, high] = [range?.low ?? null, range?.high ?? null]
   const wanted = [...all.map((one) => one.value), low, high].filter((one) => one !== null)
   const [least, most] = [Math.min(...wanted), Math.max(...wanted)]
@@ -81,7 +87,7 @@ export function TrendChart(props: { line: Result[]; name: string; height?: numbe
         tabIndex={0}
         aria-label={t.chart.label(
           props.name, all.length, date(all[0]!.one.date), date(all.at(-1)!.one.date),
-          [show(all.at(-1)!.value), newest.unit].filter(Boolean).join(' '),
+          [show(all.at(-1)!.value), unit].filter(Boolean).join(' '),
         )}
         className="block rounded-md outline-offset-4 focus-visible:outline-2 focus-visible:outline-accent"
         onPointerMove={(event) => pick(event.clientX)}

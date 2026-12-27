@@ -5,7 +5,7 @@ import { NamesInLanguage, useLoad, usePerson } from '../data'
 import { InLanguage, type Language, useWords } from '../i18n'
 import { age } from '../Shell'
 import { Button, Field, LinkButton, PageTitle, SelectField } from '../ui'
-import { isOff, rowKey, series, StateIcon, statusSign, URGENCY_STATE, useValues } from '../values'
+import { byUnit, isOff, rowKey, series, StateIcon, statusSign, URGENCY_STATE, useValues } from '../values'
 import { Check } from './model'
 import { today, useRiskWords } from './risks'
 
@@ -281,7 +281,9 @@ function Point(props: { risk: Risk; lines: Result[][]; known: Set<string> }) {
       </div>
       <div className="min-w-0 break-words">
         {finding && <p><q>{finding.quote || finding.title}</q> <span className="text-quiet">({date(finding.date)})</span></p>}
-        {lines.map((line) => <Values key={rowKey(line[0]!)} line={line} short={props.known.has(rowKey(line[0]!))} />)}
+        {lines.flatMap((line) => byUnit(line).map((part, index) => (
+          <Values key={`${rowKey(line[0]!)} ${index}`} line={part} short={props.known.has(rowKey(line[0]!))} />
+        )))}
       </div>
     </li>
   )
@@ -304,7 +306,7 @@ function Values(props: { line: Result[]; short: boolean }) {
       {before.length > 0 && !props.short && (
         <p className="text-quiet">
           {t.doctor.before(before.map((other) => {
-            const same = other.same ? values.plain(Number(other.same.value.toPrecision(4))) : null
+            const same = other.same?.unit === one.unit ? values.plain(Number(other.same!.value.toPrecision(4))) : null
             const shown = same ?? (other.unit === one.unit ? values.value(other) : values.withUnit(other))
             return `${shown} (${month(other.date)})`
           }).join(', '))}

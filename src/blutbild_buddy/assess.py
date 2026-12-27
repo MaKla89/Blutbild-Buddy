@@ -91,6 +91,23 @@ def in_unit(knowledge: Knowledge, marker: Marker | None, value: float,
     return knowledge.convert(marker, value, source, to)
 
 
+def comparable(knowledge: Knowledge, marker: Marker | None, line: list, of=lambda one: one) -> list:
+    """The numbers of one marker, split where units cannot be converted.
+
+    Every part keeps the order. The part with the newest number comes first, and the unit of
+    a part is the one of its newest number. `of` finds the result in an entry of the line.
+    """
+    parts: dict[str | None, list] = {}
+    for one in reversed(line):
+        result = of(one)
+        if result.kind != "number":
+            continue
+        unit = next((unit for unit in parts if in_unit(
+            knowledge, marker, result.value, result.unit, unit) is not None), result.unit)
+        parts.setdefault(unit, []).append(one)
+    return [part[::-1] for part in parts.values()]
+
+
 def _bound(knowledge, marker, bound: float | None, source, to) -> float | None:
     return None if bound is None else in_unit(knowledge, marker, bound, source, to)
 
@@ -339,13 +356,8 @@ def assess(knowledge: Knowledge, profile: Profile, results: Iterable, findings: 
     findings = list(findings)
 
     current, outdated = {}, {}
-    for marker_id, line in series.items():
-        # The newest sample decides. Without times, the worst result of a day does.
-        unclear = {one.result.date for one in line if not one.result.time}
-        line.sort(key=lambda one: (one.result.date,
-                                   "" if one.result.date in unclear else one.result.time,
-                                   -_WORST[one.judged.status],
-                                   one.judged.notable, one.judged.act_soon, one.result.id))
+    for marker_id, line in list(series.items()):
+        line = series[marker_id] = in_order(line)
         newest = line[-1]
         limit = months_before(today, newest.marker.current_months)
         (current if newest.result.date >= limit else outdated)[marker_id] = newest
@@ -355,6 +367,15 @@ def assess(knowledge: Knowledge, profile: Profile, results: Iterable, findings: 
                    [one for one in risks if one.area == area.id])
              for area in knowledge.package.areas]
     return Assessment(judged, current, areas, risks)
+
+
+def in_order(line: list[Seen]) -> list[Seen]:
+    """Oldest first. The newest sample decides. Without times, the worst result of a day does."""
+    unclear = {one.result.date for one in line if not one.result.time}
+    return sorted(line, key=lambda one: (
+        one.result.date, "" if one.result.date in unclear else one.result.time,
+        -_WORST[one.judged.status], one.judged.notable, one.judged.act_soon,
+        one.marker is not None and one.result.unit == one.marker.unit, one.result.id))
 
 
 def matters(seen: Seen) -> bool:
@@ -367,7 +388,7 @@ def matters(seen: Seen) -> bool:
 
 
 def _numbers(knowledge: Knowledge, line: list[Seen]) -> list[tuple[date, float, Seen]]:
-    """One value per day in the unit of the newest one. Stops where units do not fit."""
+    """One value per day in the unit of the newest one, for results that can be compared."""
     newest = line[-1]
     days: dict[date, tuple[date, float, Seen]] = {}
     for one in line:
@@ -423,6 +444,31 @@ def _change(knowledge: Knowledge, line: list[Seen]) -> str | None:
     return "rise" if after[1] > before[1] else "fall"
 
 
+def _moves(knowledge: Knowledge, seen: Seen, line: list[Seen]) -> list[Risk]:
+    """Trends and clear changes, for every unit of the newest day on its own.
+
+    The same movement in two units, such as "%" and the number of cells, is one point.
+    """
+    moves: dict[tuple[str, str], list[str]] = defaultdict(list)
+    for part in comparable(knowledge, seen.marker, line, lambda one: one.result):
+        if part[-1].result.date != seen.result.date:
+            continue  # an old unit says nothing about today
+        for kind, reason, count in (
+                ("trend", _trend(knowledge, part), int(knowledge.rules["trend_reports"])),
+                ("change", _change(knowledge, part), 2)):
+            if reason and reason != seen.judged.status:  # "above" in one unit already says more
+                moves[kind, reason] += [
+                    one.result.id for *_rest, one in _numbers(knowledge, part)[-count:]]
+    found: dict[str, Risk] = {}
+    for (kind, reason), results in sorted(moves.items()):
+        key = f"{kind}:{seen.marker.id}"
+        if key in found:
+            key += f":{reason}"  # the units move in different directions
+        found[key] = Risk(key, kind, "watch", seen.area, reason, [seen.marker.id], results,
+                          newest=seen.result.date)
+    return list(found.values())
+
+
 def _risks(knowledge, series, current, outdated, findings, today) -> list[Risk]:
     found: list[Risk] = []
     covered: set[str] = set()
@@ -466,19 +512,7 @@ def _risks(knowledge, series, current, outdated, findings, today) -> list[Risk]:
                     f"outside:{marker_id}", "outside", urgency, seen.area, reason, [marker_id],
                     [one.result.id for one in (last if again else [seen])],
                     urgency_known=seen.judged.urgency_known, newest=seen.result.date))
-        side = _trend(knowledge, line)
-        if side:
-            count = int(knowledge.rules["trend_reports"])
-            values = _numbers(knowledge, line)[-count:]
-            found.append(Risk(f"trend:{marker_id}", "trend", "watch", seen.area, side,
-                              [marker_id], [one.result.id for *_rest, one in values],
-                              newest=seen.result.date))
-        change = _change(knowledge, line)
-        if change:
-            values = _numbers(knowledge, line)[-2:]
-            found.append(Risk(f"change:{marker_id}", "change", "watch", seen.area, change,
-                              [marker_id], [one.result.id for *_rest, one in values],
-                              newest=seen.result.date))
+        found += _moves(knowledge, seen, line)
 
     # One entry per area, or old markers would bury everything else.
     late = defaultdict(list)
@@ -567,7 +601,8 @@ def _area(area, series, current, outdated, findings, risks) -> AreaStatus:
     if readings:
         reason, one = next(iter(readings.items()))
         return is_("watch", reason, one.markers)
-    moving = [name for one in risks if one.kind == "trend" for name in one.markers if name in now]
+    moving = list(dict.fromkeys(
+        name for one in risks if one.kind == "trend" for name in one.markers if name in now))
     if moving:
         return is_("watch", "trend", moving)
     if not mine:

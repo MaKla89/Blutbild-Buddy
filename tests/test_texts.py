@@ -303,3 +303,15 @@ def test_settings_from_the_environment(home, monkeypatch):
     with home.app.state.database.read() as db:
         found = load_model(db)
     assert found.ready and dataclasses.asdict(found)["url"] == "http://gaming-pc:8080/v1"
+
+
+def test_units_that_cannot_be_converted_are_compared_on_their_own(owner, base, home, model):
+    for day, percent, cells in (("2025-11-02", "50", "4"), ("2026-11-02", "60", "4")):
+        add(owner, base, "neutrophils", percent, "%", "42-77", day=day)
+        add(owner, base, "neutrophils", cells, "10³/µl", "1,5-7,7", day=day)
+    model.otherwise = "Alles ist im Bereich."
+    ok(write(owner, base, "interpretation", key="neutrophils"))
+    home.work()
+    facts = str(model.requests[-1]["messages"])
+    assert "The newest result in % is 20% higher than the one before." in facts
+    assert "The newest result in 10³/µl is the same as the one before." in facts

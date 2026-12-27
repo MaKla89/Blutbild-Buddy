@@ -139,6 +139,7 @@ export type Result = {
   /** An average of blood pressure readings, not a printed value. */
   average: { first: string; days: number; readings: number } | null
   /** The value in the unit of the newest one, if that is another unit. */
+  /** The number in the unit of its chart, if that is another one. */
   same?: { value: number; unit: string | null }
 }
 export type FollowUp = 'needed' | 'planned' | 'none'

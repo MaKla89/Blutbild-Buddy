@@ -12,7 +12,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from blutbild_buddy import llm, numbers, pressure, records
-from blutbild_buddy.assess import Assessment, in_unit
+from blutbild_buddy.assess import Assessment, comparable, in_unit
 from blutbild_buddy.knowledge.lookup import Knowledge
 from blutbild_buddy.models import Person, WrittenText
 
@@ -179,19 +179,31 @@ class Facts:
         what = ("averages of 30 days each" if line and isinstance(line[0], pressure.Average)
                 else "results")
         head = f"{self.marker_name(marker_id)} ({len(line)} {what}, newest last):"
-        lines = [f"- {self.line(one)}" for one in line[-most:]]
+        known = self.knowledge.markers[marker_id]
+        parts = comparable(self.knowledge, known, line)
+        if len(parts) < 2:
+            return [head, *(f"- {self.line(one)}" for one in line[-most:]),
+                    *self._difference(known, line)]
+        # Units that cannot be converted, such as "%" and the number of cells.
+        shown = {one.id for part in (line, *parts) for one in part[-most:]}
+        lines = [f"- {self.line(one)}" for one in line if one.id in shown]
+        for part in parts:
+            lines += self._difference(known, part, f" in {part[-1].unit or 'no unit'}")
+        return [head, *lines]
+
+    def _difference(self, marker, line: list, unit: str = "") -> list[str]:
+        lines = []
         if len(line) >= 2:
             before, after = line[-2], line[-1]
             if before.kind == after.kind == "number" and not before.sign and not after.sign:
-                start = in_unit(self.knowledge, self.knowledge.markers[marker_id], before.value,
-                                before.unit, after.unit)
+                start = in_unit(self.knowledge, marker, before.value, before.unit, after.unit)
                 if start:
                     percent = (after.value - start) / abs(start) * 100
                     way = "higher" if percent > 0 else "lower"
-                    lines.append(f"- The newest result is {abs(percent):.0f}% {way} than the one "
-                                 "before." if round(percent) else
-                                 "- The newest result is the same as the one before.")
-        return [head, *lines]
+                    lines.append(f"- The newest result{unit} is {abs(percent):.0f}% {way} than the "
+                                 "one before." if round(percent) else
+                                 f"- The newest result{unit} is the same as the one before.")
+        return lines
 
     def pressure(self, markers=None) -> list[str]:
         """Blood pressure at home, from the last days to the long view."""

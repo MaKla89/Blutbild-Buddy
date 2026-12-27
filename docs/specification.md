@@ -249,7 +249,8 @@ The app always keeps what the report printed. Everything else, such as a cleaned
 - “Not detected” and “negative” are treated as the same result.
 - Two results of the same marker in one report, for example before and after a load test, stay separate.
 - The date of a result is the date of the sample. If only the report date is known, the app says so.
-- Values in different units never share one line in a chart unless a checked conversion exists.
+- Values in different units never share one line in a chart unless a checked conversion exists. A marker with units that cannot be converted, such as lipoprotein (a) in mg/dl and nmol/l or neutrophils in % and as a number of cells, stays one marker. Each of its units has its own chart with its own range, below the newest value in that unit.
+- If a report prints the same result in two units that can be converted, such as HbA1c in % and mmol/mol, both are saved, and the chart shows one point.
 
 **Corrections**
 
@@ -362,6 +363,7 @@ Fixed rules decide every status and every urgency. The numbers in this section a
 - An area with a notable result and an open finding shows “Notable” and also names the finding.
 - An area is never “Unremarkable” while data is missing, only “Fine so far”.
 - There is no score and no overall grade for a person.
+- If one sample has a marker in two units, the worse status counts. If both are the same, the main unit of the marker counts.
 - Every status comes with one sentence that names its reason, written by a rule.
 
 **Risks**
@@ -374,6 +376,8 @@ Fixed rules decide every status and every urgency. The numbers in this section a
 | Pattern | Several results match a checked medical connection |
 | Missing check | A marker was measured before, but not within its allowed time |
 | Written finding | A follow-up is needed, due or overdue |
+
+Trends and clear changes are looked for in each unit on its own if units cannot be converted. Only units of the newest sample count, because an old unit says nothing about today. The same movement in two units is one point.
 
 | Urgency | Rule |
 | --- | --- |

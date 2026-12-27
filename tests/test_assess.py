@@ -309,6 +309,43 @@ def test_risk_trend():
     assert risks(trend("142", "143", "144", marker="sodium", unit="mmol/l"))
 
 
+def test_each_unit_has_its_own_trend():
+    percent = trend("71", "73", "75", marker="neutrophils", unit="%")
+    cells = trend("4,1", "4,3", "4,0", marker="neutrophils", unit="10³/µl")
+    found = risks([*percent, *cells])
+    assert list(found) == ["trend:neutrophils"]
+    assert found["trend:neutrophils"].results == [one.id for one in percent]
+    # It does not matter which of the two units decides about the status.
+    rising = trend("7,1", "7,3", "7,5", marker="neutrophils", unit="10³/µl")
+    quiet = trend("60", "61", "62", marker="neutrophils", unit="%")
+    assert list(risks([*quiet, *rising])) == ["trend:neutrophils"]
+    # The same movement in both units is one point, two different ones are two.
+    both = risks([*percent, *rising])
+    assert list(both) == ["trend:neutrophils"]
+    assert set(both["trend:neutrophils"].results) == {one.id for one in [*percent, *rising]}
+    falling = trend("1,9", "1,7", "1,6", marker="neutrophils", unit="10³/µl")
+    assert {key: one.reason for key, one in risks([*percent, *falling]).items()} == {
+        "trend:neutrophils": "above", "trend:neutrophils:below": "below"}
+    # Values of two units are never one line.
+    assert risks([*percent[:2], *trend("7,5", marker="neutrophils", unit="10³/µl")]) == {}
+
+
+def test_the_trend_of_an_old_unit_is_over():
+    old = [result("lipoprotein_a", value, "nmol/l", days=days)
+           for value, days in (("96", 300), ("99", 200), ("102", 100))]
+    assert list(risks(old)) == ["trend:lipoprotein_a"]
+    assert risks([*old, result("lipoprotein_a", "10", "mg/dl")]) == {}
+
+
+def test_the_main_unit_decides_between_equal_results():
+    for first, second in (("%", "10³/µl"), ("10³/µl", "%")):
+        value = {"%": "60", "10³/µl": "4,1"}
+        seen = look([result("neutrophils", value[one], one) for one in (first, second)])
+        assert seen.current["neutrophils"].result.unit == "%"
+    worse = look([result("neutrophils", "60", "%"), result("neutrophils", "9", "10³/µl")])
+    assert worse.current["neutrophils"].result.unit == "10³/µl"
+
+
 def test_risk_clear_change():
     def of(*values):
         return risks(trend(*values, marker="creatinine", unit="mg/dl"))

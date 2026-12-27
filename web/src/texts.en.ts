@@ -167,6 +167,7 @@ export const en = {
       `Chart of ${name}: ${count} values from ${from} to ${to}. Newest value ${last}. Use the arrow keys to go through the values.`,
     limit: (value: string) => `Upper limit ${value}`,
     minimum: (value: string) => `Lower limit ${value}`,
+    units: 'These units cannot be converted into each other, so each one has its own chart.',
   },
   overview: {
     emptyTitle: (name: string) => `No results for ${name} yet`,
@@ -532,7 +533,7 @@ export const en = {
     jump: (marker: string) => `${marker} is far away from the other values`,
     jumpWhy: (usual: string) => `Usually the value is ${usual ? `around ${usual}` : 'quite different'}. The decimal point may have been lost.`,
     units: (marker: string) => `${marker} has units that cannot be compared`,
-    unitsWhy: (units: string) => `Saved with ${units}. The app does not convert between them, so there is no common trend.`,
+    unitsWhy: (units: string) => `Saved with ${units}. The app does not convert between them, so each unit has its own chart.`,
     unit_unknown: (marker: string) => `${marker} has an unknown unit`,
     marker_known: (printed: string, marker: string) => `Is “${printed}” the marker ${marker}?`,
     same_name: (one: string, other: string) => `Is “${one}” the same as “${other}”?`,

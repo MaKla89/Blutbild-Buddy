@@ -7,7 +7,7 @@ import { usePerson } from '../data'
 import { useWords } from '../i18n'
 import { Folded, ModelText, WriteTexts } from '../texts'
 import { Button, LinkButton, PageTitle } from '../ui'
-import { Dot, isOff, series, StateIcon, useValues } from '../values'
+import { byUnit, chartUnit, Dot, isOff, series, StateIcon, useValues } from '../values'
 import { FindingCard } from './finding-card'
 
 const GROUPS: [name: 'attention' | 'fine' | 'unclear', states: AreaState[]][] = [
@@ -273,8 +273,7 @@ function AreaDetail(props: { area: Area }) {
 
       {now && (
         <div className="mt-4 border-t border-line pt-4">
-          <Current line={line} />
-          {canDraw(line) && <TrendChart key={marker} line={line} name={values.name(now)} height={190} />}
+          <Courses key={marker} line={line} height={190} />
           <div className="mt-3.5 border-t border-line">
             {shown.map(([id, one]) => {
               const last = one.at(-1)!
@@ -337,7 +336,25 @@ function AreaDetail(props: { area: Area }) {
 }
 
 /** The newest value in large letters. */
-export function Current(props: { line: Result[] }) {
+/** The newest value and the chart, for every unit that cannot be converted into another. */
+export function Courses(props: { line: Result[]; height: number }) {
+  const { t } = useWords()
+  const values = useValues()
+  const parts = byUnit(props.line)
+  return (
+    <>
+      {parts.map((part, index) => (
+        <div key={chartUnit(part.at(-1)!)} className={index ? 'mt-3 border-t border-line pt-4' : undefined}>
+          <Current line={part} />
+          {canDraw(part) && <TrendChart line={part} name={values.name(part[0]!)} height={props.height} />}
+        </div>
+      ))}
+      {parts.length > 1 && <p className="mt-1.5 text-[13px] text-quiet">{t.chart.units}</p>}
+    </>
+  )
+}
+
+function Current(props: { line: Result[] }) {
   const { t } = useWords()
   const values = useValues()
   const now = props.line.at(-1)!

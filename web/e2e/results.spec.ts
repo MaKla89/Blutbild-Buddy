@@ -238,6 +238,38 @@ demo('names the app does not know: compare, put together, add as a marker', asyn
   await expect(page.getByText('All 3 values as a table')).toBeVisible()
 })
 
+demo('every unit that cannot be converted has its own chart', async ({ open }) => {
+  const page = await open()
+  const base = await signIn(page)
+  const add = async (marker_id: string, value: string, unit: string, range: string, date: string) =>
+    expect((await page.request.post(`/api/people/${base.split('/')[2]}/results`, {
+      headers: { 'x-blutbild-buddy': '1' }, data: { marker_id, value, unit, range, date },
+    })).ok()).toBe(true)
+  // The laboratory changed the unit.
+  await add('lipoprotein_a', '38', 'mg/dl', '<30', '2024-02-01')
+  await add('lipoprotein_a', '41', 'mg/dl', '<30', '2025-02-01')
+  await add('lipoprotein_a', '92', 'nmol/l', '<75', '2026-02-01')
+  // One result, printed in two units.
+  await add('hba1c', '5.9', '%', '4-5.6', '2026-12-20')
+  await add('hba1c', '41', 'mmol/mol', '20-38', '2026-12-20')
+
+  await page.goto(`${base}/results/trends/lipoprotein_a`)
+  const charts = page.getByRole('img', { name: /^Chart of Lipoprotein \(a\)/ })
+  await expect(charts).toHaveCount(2)
+  await expect(charts.first()).toHaveAccessibleName(/: 1 values .* Newest value 92 nmol\/l/)
+  await expect(charts.last()).toHaveAccessibleName(/: 2 values .* Newest value 41 mg\/dl/)
+  await expect(charts.last()).toContainText('Upper limit 30')
+  await expect(page.getByText('These units cannot be converted into each other')).toBeVisible()
+  await checkPage(page)
+
+  await page.goto(`${base}/results/trends/hba1c`)
+  const one = page.getByRole('img', { name: /^Chart of HbA1c/ })
+  await expect(one).toHaveCount(1)
+  await expect(one).toHaveAccessibleName(/: 5 values .* Newest value 5.9 %/)
+  await expect(page.getByText('All 6 values as a table')).toBeVisible()
+  await expect(page.getByText('These units cannot be converted into each other')).toBeHidden()
+})
+
 demo('a report for the doctor', async ({ open }) => {
   const page = await open()
   await signIn(page)

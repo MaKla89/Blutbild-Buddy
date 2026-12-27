@@ -2,14 +2,14 @@ import { useMemo, useState } from 'react'
 import { Link } from 'react-router'
 import { isActive, type Result, type SavedText } from '../api'
 import type { AreaId } from '../BodyMap'
-import { canDraw, TrendChart } from '../chart'
+import { canDraw } from '../chart'
 import { useLoad, usePerson, useTasks } from '../data'
 import { useWords } from '../i18n'
 import { useSignedIn } from '../session'
 import { BatchState, ModelText, useWriting } from '../texts'
 import { Button, LinkButton, Message, SelectField } from '../ui'
 import { Dot, isOff, series, useValues } from '../values'
-import { Current } from './overview'
+import { Courses } from './overview'
 
 export function Trends(props: { marker?: string }) {
   const { t, language } = useWords()
@@ -159,8 +159,7 @@ function MarkerDetail(props: { marker: string; line: Result[]; explanation?: Sav
           <SelectField className="w-[210px]" label={t.trends.time} value={time} onPick={setTime} options={[['all', t.trends.all], ['two', t.trends.two]]} />
         )}
       </div>
-      <Current line={line} />
-      {canDraw(shown) && <TrendChart line={shown} name={name} height={230} />}
+      <Courses line={shown} height={230} />
       <details className="mt-2" open={!canDraw(shown)}>
         <summary className="min-h-11 cursor-pointer content-center font-medium text-accent">{t.trends.table(shown.length)}</summary>
         <table className="w-full text-left">

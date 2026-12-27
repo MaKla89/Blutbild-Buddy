@@ -1,5 +1,6 @@
 """Results, findings and personal ranges of one person."""
 
+from collections import defaultdict
 from dataclasses import asdict
 from datetime import date
 from typing import Annotated, Literal
@@ -10,7 +11,7 @@ from sqlalchemy import select
 
 from blutbild_buddy import pressure, records
 from blutbild_buddy.access import Db, Editor, Viewer
-from blutbild_buddy.assess import Judged, area_of
+from blutbild_buddy.assess import Judged, Seen, area_of, comparable, in_order, in_unit
 from blutbild_buddy.models import Change, Report, Result, RiskMark
 from blutbild_buddy.problems import Problem
 
@@ -72,8 +73,12 @@ def list_results(access: Viewer, request: Request, db: Db):
     """Everything for the overview, the risks and the results at once."""
     knowledge = request.app.state.knowledge.knowledge(db)
     everything = records.assessment(db, access.person, knowledge, date.today())
-    found, results = everything.assessment, everything.results
-    series = _in_one_unit(knowledge, results)
+    found = everything.assessment
+    # Of two units of one sample, the main unit of the marker is last, as for the status.
+    results = sorted(everything.results, key=lambda one: (
+        one.date, one.time or "",
+        one.marker_id in knowledge.markers and one.unit == knowledge.markers[one.marker_id].unit))
+    series = _in_one_unit(knowledge, results, found.seen)
     marks = {one.key: {"date": one.date, "note": one.note, "by": one.by} for one in db.scalars(
         select(RiskMark).where(RiskMark.person_id == access.person.id))}
     return {
@@ -87,21 +92,25 @@ def list_results(access: Viewer, request: Request, db: Db):
     }
 
 
-def _in_one_unit(knowledge, results) -> dict[str, dict]:
-    """Every number also in the unit of the newest one, for the chart."""
-    newest = {}
+def _in_one_unit(knowledge, results, judged) -> dict[str, dict]:
+    """For the charts: numbers also in the newest unit into which they can be converted.
+
+    Results with the same unit then belong into one chart. All others need one of their own.
+    """
+    lines, converted = defaultdict(list), {}
     for one in results:
-        if one.used and one.kind == "number" and one.marker_id:
-            newest[one.marker_id] = one.unit
-    converted = {}
-    for one in results:
-        unit = newest.get(one.marker_id)
-        if one.kind != "number" or one.marker_id not in knowledge.markers or unit == one.unit:
-            continue
-        value = records.in_unit(knowledge, knowledge.markers[one.marker_id], one.value, one.unit,
-                                unit)
-        if value is not None:
-            converted[one.id] = {"same": {"value": value, "unit": unit}}
+        if one.used:
+            marker = knowledge.markers.get(one.marker_id)
+            lines[one.marker_id or f":{one.name.strip().lower()}"].append(
+                Seen(one, judged[one.id], marker))
+    for line in lines.values():
+        for part in comparable(knowledge, line[0].marker, in_order(line), lambda one: one.result):
+            unit = part[-1].result.unit
+            for seen in part:
+                one = seen.result
+                if one.unit != unit:
+                    value = in_unit(knowledge, seen.marker, one.value, one.unit, unit)
+                    converted[one.id] = {"same": {"value": value, "unit": unit}}
     return converted
 
 

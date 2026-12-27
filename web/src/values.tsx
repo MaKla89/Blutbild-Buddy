@@ -96,6 +96,20 @@ export const rowKey = (one: Result) => one.marker_id ?? `:${one.name.trim().toLo
 const RANK: Record<Status, number> = {
   within: 0, expected: 0, unknown: 1, above: 2, below: 2, unexpected: 2,
 }
+/** The unit of the chart to which a number belongs. */
+export const chartUnit = (one: Result) => (one.same ? one.same.unit : one.unit)
+/** A line, split where units cannot be converted. The part with the newest value comes first. */
+export function byUnit(line: Result[]): Result[][] {
+  const newest = line.at(-1)
+  if (newest?.kind !== 'number') return [line]
+  const parts = new Map<string | null, Result[]>()
+  for (const one of [...line].reverse()) {
+    const unit = chartUnit(one.kind === 'number' ? one : newest)
+    parts.set(unit, [one, ...(parts.get(unit) ?? [])])
+  }
+  return [...parts.values()]
+}
+
 /** Used results by marker, oldest first. Without times, the worst one of a day is last, as on the server. */
 export function series(results: Result[]): Map<string, Result[]> {
   const found = new Map<string, Result[]>()

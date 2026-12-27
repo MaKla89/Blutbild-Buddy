@@ -131,6 +131,20 @@ def test_units_are_only_joined_with_a_checked_conversion(owner, base):
     assert "same" not in results["ck_mbµg/l"]
 
 
+def test_a_unit_that_cannot_be_converted_has_its_own_chart(owner, base):
+    for value, unit, day in (("400", "mg/l", "2024-01-02"), ("41", "mg/dl", "2025-01-02"),
+                             ("88", "nmol/l", "2026-01-02")):
+        add(owner, base, "lipoprotein_a", value, unit, day=day)
+    # The app does not know this name, but it knows the units.
+    add(owner, base, None, "2", "g/l", day="2025-01-02", name="Invented protein")
+    add(owner, base, None, "150", "mg/dl", day="2026-01-02", name="Invented protein")
+    found = {(entry["marker_id"], entry["unit"]): entry.get("same")
+             for entry in ok(owner.get(f"{base}/results"))["results"]}
+    assert found["lipoprotein_a", "mg/l"] == {"value": 40, "unit": "mg/dl"}  # not the newest unit
+    assert found["lipoprotein_a", "mg/dl"] is found["lipoprotein_a", "nmol/l"] is None
+    assert found[None, "g/l"] == {"value": 200, "unit": "mg/dl"}
+
+
 def test_findings(owner, base):
     body = {"date": "2026-10-01", "title": "Invented spot", "quote": "“Spot, 9 mm.”",
             "area": "liver", "follow_up": "needed", "due": "2027-02-01"}
