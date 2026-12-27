@@ -153,7 +153,7 @@ def test_pdf_with_the_date_above_several_readings():
 @pytest.mark.parametrize(("content", "code"), [
     (pdf((40, 800, "x")), "sheet_no_text"), (b"\x89PNG\r\n", "sheet_unknown"),
     (b"PK\x03\x04 broken", "sheet_broken"), (b"%PDF- broken", "sheet_broken"),
-    (b"hello", "sheet_unknown"), (b"", "sheet_unknown"),
+    (b"hello", "sheet_unknown"), (b"\xd0\xcf\x11\xe0 old", "sheet_old"), (b"", "sheet_unknown"),
 ])
 def test_files_that_cannot_be_read(content, code):
     with pytest.raises(sheets.SheetProblem) as caught:

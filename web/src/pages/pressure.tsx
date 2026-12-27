@@ -4,7 +4,7 @@ import {
   type ReadingsPreview, remove,
 } from '../api'
 import { PressureChart } from '../chart'
-import { useLoad, usePerson, useTasks } from '../data'
+import { useLoad, usePerson, useTasks, useUploads } from '../data'
 import { reason, useWords } from '../i18n'
 import {
   Button, FormDialog, Message, Row, Section, SelectField, useAction,
@@ -12,7 +12,6 @@ import {
 import { Dot, useValues } from '../values'
 import { PersonalRangeForm } from './result-form'
 
-const FILES = '.csv,.xlsx,.pdf,.txt,text/csv,application/pdf'
 const ROLES: ColumnRole[] = [
   '', 'date', 'time', 'systolic', 'diastolic', 'both', 'pulse', 'irregular', 'note',
 ]
@@ -186,7 +185,8 @@ function Figures(props: { data: PressureSummary }) {
 
 function Import(props: { first: boolean; onImport: (work: () => Promise<unknown>) => Promise<void> }) {
   const { t, date } = useWords()
-  const { base } = usePerson()
+  const { base, person } = usePerson()
+  const { tables, dropTable } = useUploads()
   const { model, refresh, tasks } = useTasks()
   const { busy, error, run, setError } = useAction()
   const input = useRef<HTMLInputElement>(null)
@@ -218,6 +218,15 @@ function Import(props: { first: boolean; onImport: (work: () => Promise<unknown>
       setAsked((await post<{ task: string }>(`${base}/readings/columns`, picked)).task)
       await refresh()
     })
+  // Chosen with "Upload report". Several files come one after the other.
+  const next = tables.find((one) => one.personId === person.id)
+  const box = useRef<HTMLElement>(null)
+  useEffect(() => {
+    if (!next || file || busy) return
+    dropTable(next.id)
+    box.current?.scrollIntoView({ block: 'start' })
+    void choose(next.file)
+  }, [next, file, busy])
   const task = tasks.find((one) => one.id === asked)
   const working = asked !== null && (!task || isActive(task))
   const answer = task?.state === 'done' ? (task.outcome?.columns as ColumnRole[] | undefined) : undefined
@@ -245,7 +254,7 @@ function Import(props: { first: boolean; onImport: (work: () => Promise<unknown>
     })
   const width = Math.max(seen?.headings.length ?? 0, ...(seen?.rows.map((one) => one.length) ?? []))
   return (
-    <section aria-label={t.pressure.import} className="mt-7 rounded-lg border border-edge px-5 py-4.5">
+    <section ref={box} aria-label={t.pressure.import} className="mt-7 rounded-lg border border-edge px-5 py-4.5">
       <h2 className="text-[17px] font-semibold">{props.first ? t.pressure.importFirst : t.pressure.import}</h2>
       <p className="mt-0.5 max-w-[72ch] text-quiet">{t.pressure.importText}</p>
       <div className="mt-3 flex flex-wrap items-center gap-x-5 gap-y-2">
@@ -255,9 +264,9 @@ function Import(props: { first: boolean; onImport: (work: () => Promise<unknown>
         {file && <span className="min-w-0 break-words text-quiet">{file.name}</span>}
         <input
           ref={input}
+          // No `accept`: some systems would gray out CSV files. The server looks at the content.
           type="file"
           hidden
-          accept={FILES}
           data-testid="readings"
           onChange={(event) => {
             const picked = event.target.files?.[0]

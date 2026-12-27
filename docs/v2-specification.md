@@ -421,6 +421,7 @@ Series with several readings a day are no lab results. They have their own table
 **Import**
 
 - CSV, Excel (.xlsx) and PDF with text. Omron files and other tables with clear headings are read by fixed rules alone.
+- “Upload report” and the drop area take these tables as well and open the import with them. A PDF chosen there is read as a report, so PDF exports of a device are chosen on the blood pressure page.
 - If headings are unknown, the language model gets the headings and a few sample rows and says what each column holds. It never reads the numbers for the user. A person sees the result and can change every column.
 - Nothing is saved before a person has seen the preview. Readings that are saved already are left out. A whole import can be removed again.
 - If day and month cannot be told apart in the whole file, the app asks.

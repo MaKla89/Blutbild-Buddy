@@ -20,7 +20,7 @@ MOST_ROWS = 30_000
 MOST_COLUMNS = 60
 MOST_UNPACKED = 200 * 1024 * 1024
 SECONDS = 90
-CODES = ("sheet_unknown", "sheet_broken", "sheet_no_text", "sheet_too_long")
+CODES = ("sheet_unknown", "sheet_old", "sheet_broken", "sheet_no_text", "sheet_too_long")
 
 
 class SheetProblem(Exception):
@@ -154,8 +154,10 @@ def read(content: bytes) -> dict:
         return {"kind": "pdf", "sheets": _pdf(content)}
     if content.startswith(b"PK\x03\x04"):
         return {"kind": "xlsx", "sheets": _excel(content)}
-    if content.startswith((b"\xd0\xcf\x11\xe0", b"\xff\xd8", b"\x89PNG", b"RIFF")):
-        raise SheetProblem("sheet_unknown")  # an old .xls file or a picture
+    if content.startswith(b"\xd0\xcf\x11\xe0"):
+        raise SheetProblem("sheet_old")  # .xls, or .xlsx with a password
+    if content.startswith((b"\xff\xd8", b"\x89PNG", b"RIFF")):
+        raise SheetProblem("sheet_unknown")  # a picture
     return {"kind": "csv", "sheets": _csv(content)}
 
 

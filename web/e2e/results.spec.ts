@@ -299,6 +299,20 @@ demo('blood pressure: import, unknown headings, averages, removal', async ({ ope
   await page.getByText('All single readings (456)').click()
   await expect(page.getByRole('button', { name: /^Delete: / }).first()).toBeVisible()
 
+  // "Upload report" takes tables as well, and opens them here one after the other.
+  await page.goto(`${base}/overview`)
+  await expect(page.getByTestId('upload')).toHaveAttribute('accept', /\.csv.*\.xlsx/)
+  await page.getByTestId('upload').setInputFiles([
+    // Windows calls CSV files like this if Excel is installed.
+    { ...file('one.csv', 'Date,Time,Systolic,Diastolic,Pulse\n02 Feb 2023,07:10,121,81,64\n'), mimeType: 'application/vnd.ms-excel' },
+    file('two.csv', 'Date,Time,Systolic,Diastolic,Pulse\n03 Feb 2023,07:10,122,82,64\n')])
+  await expect(page).toHaveURL(/results\/pressure$/)
+  await expect(page.getByText(/Average: 121\/81/)).toBeVisible()
+  await page.getByRole('button', { name: 'Save 1 reading' }).click()
+  await expect(page.getByText(/Average: 122\/82/)).toBeVisible()
+  await page.getByRole('button', { name: 'Cancel' }).click()
+  await expect(page.getByText('All single readings (457)')).toBeVisible()
+
   // The averages belong to the heart.
   await page.goto(`${base}/overview?area=heart`)
   await page.getByRole('link', { name: 'Open blood pressure and pulse' }).click()

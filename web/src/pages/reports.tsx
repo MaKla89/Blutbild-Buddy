@@ -3,7 +3,7 @@ import { useParams } from 'react-router'
 import { isActive, post, type Report } from '../api'
 import { usePerson, useTasks, useUploads } from '../data'
 import { reason, useWords } from '../i18n'
-import { REPORT_FILES } from '../Shell'
+import { UPLOAD_FILES, useSendFiles } from '../Shell'
 import { Button, LinkButton, Message, Notice, PageTitle, useAction } from '../ui'
 import { ReportPage } from './review'
 
@@ -88,7 +88,7 @@ function ReportList() {
 function DropZone() {
   const { t } = useWords()
   const { person } = usePerson()
-  const { send } = useUploads()
+  const send = useSendFiles(person.id)
   const { model } = useTasks()
   const input = useRef<HTMLInputElement>(null)
   const [over, setOver] = useState(false)
@@ -103,7 +103,7 @@ function DropZone() {
       onDrop={(event) => {
         event.preventDefault()
         setOver(false)
-        send(person.id, [...event.dataTransfer.files])
+        send([...event.dataTransfer.files])
       }}
       className={`min-w-0 flex-[1_1_320px] rounded-lg border border-dashed px-5 py-4.5 ${over ? 'border-accent bg-surface' : 'border-edge'}`}
     >
@@ -116,9 +116,9 @@ function DropZone() {
         type="file"
         multiple
         hidden
-        accept={REPORT_FILES}
+        accept={UPLOAD_FILES}
         onChange={(event) => {
-          send(person.id, [...(event.target.files ?? [])])
+          send([...(event.target.files ?? [])])
           event.target.value = ''
         }}
       />

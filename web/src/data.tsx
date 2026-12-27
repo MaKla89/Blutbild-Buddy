@@ -103,7 +103,12 @@ type Uploads = {
   uploads: Upload[]
   send: (personId: string, files: Iterable<File>) => void
   forget: (id: number) => void
+  // Tables with blood pressure readings. They wait for the import, where a person checks them.
+  tables: Table[]
+  addTables: (personId: string, files: File[]) => void
+  dropTable: (id: number) => void
 }
+type Table = { id: number; personId: string; file: File }
 const UploadsContext = createContext<Uploads | null>(null)
 let nextUpload = 1
 
@@ -136,7 +141,20 @@ export function UploadsProvider(props: { children: ReactNode }) {
     (id: number) => setUploads((all) => all.filter((one) => one.id !== id)),
     [],
   )
-  const value = useMemo(() => ({ uploads, send, forget }), [uploads, send, forget])
+  const [tables, setTables] = useState<Table[]>([])
+  const addTables = useCallback(
+    (personId: string, files: File[]) =>
+      setTables((all) => [...all, ...files.map((file) => ({ id: nextUpload++, personId, file }))]),
+    [],
+  )
+  const dropTable = useCallback(
+    (id: number) => setTables((all) => all.filter((one) => one.id !== id)),
+    [],
+  )
+  const value = useMemo(
+    () => ({ uploads, send, forget, tables, addTables, dropTable }),
+    [uploads, send, forget, tables, addTables, dropTable],
+  )
   return <UploadsContext value={value}>{props.children}</UploadsContext>
 }
 

@@ -151,12 +151,31 @@ export function Shell(props: { children: ReactNode }) {
   )
 }
 
-export const REPORT_FILES = 'application/pdf,image/jpeg,image/png,image/webp,.pdf'
+const TABLE = /\.(csv|tsv|txt|xls|xlsx|xlsm)$/i
+/** Reports, and tables with blood pressure. Systems have several names for the type of a CSV file. */
+export const UPLOAD_FILES = [
+  'application/pdf', 'image/jpeg', 'image/png', 'image/webp', '.pdf',
+  '.csv', '.tsv', '.txt', '.xls', '.xlsx', '.xlsm',
+  'text/csv', 'text/comma-separated-values', 'application/csv', 'text/plain', 'application/vnd.ms-excel',
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+].join(',')
+
+/** Reports are read right away. Tables open the import of blood pressure. */
+export function useSendFiles(personId: string) {
+  const { send, addTables } = useUploads()
+  const navigate = useNavigate()
+  return (files: File[]) => {
+    const isTable = (one: File) => TABLE.test(one.name) || /csv|excel|spreadsheet|comma-separated/.test(one.type)
+    const tables = files.filter(isTable)
+    send(personId, files.filter((one) => !isTable(one)))
+    if (tables.length) addTables(personId, tables)
+    if (files.length) navigate(`/p/${personId}/${tables.length ? 'results/pressure' : 'reports'}`)
+  }
+}
 
 function UploadButton(props: { person: Person }) {
   const { t } = useWords()
-  const { send } = useUploads()
-  const navigate = useNavigate()
+  const send = useSendFiles(props.person.id)
   const input = useRef<HTMLInputElement>(null)
   return (
     <>
@@ -176,13 +195,12 @@ function UploadButton(props: { person: Person }) {
         ref={input}
         type="file"
         multiple
-        accept={REPORT_FILES}
+        accept={UPLOAD_FILES}
         hidden
         data-testid="upload"
         onChange={(event) => {
-          send(props.person.id, [...(event.target.files ?? [])])
+          send([...(event.target.files ?? [])])
           event.target.value = ''
-          navigate(`/p/${props.person.id}/reports`)
         }}
       />
     </>
