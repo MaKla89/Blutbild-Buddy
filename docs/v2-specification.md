@@ -328,7 +328,7 @@ Nothing from a report counts until the report was reviewed. The review can wait,
 | --- | --- |
 | Decimal point | 94 instead of 0.94, about 100 times the earlier values |
 | Hard to read, or two readings differ | 4.3 or 4.8 |
-| Number not in the text of the PDF | The PDF contains text, but not this number |
+| Number not in the text of the PDF | The PDF contains text, but not this number. Not asked for scans, whose text is only guessed by the scanner. If many numbers differ, there is one question for the whole page |
 | Unknown or unusual unit | Iron in µmol/l instead of µg/dl |
 | No range, or a range that makes no sense | Lower limit above the upper limit |
 | Marker unknown or unclear | Leukocytes in blood or in urine |

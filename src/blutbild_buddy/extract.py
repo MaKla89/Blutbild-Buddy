@@ -324,6 +324,18 @@ def _in_text(value: str, page_text: str) -> bool:
                for one in (page_text, joined))
 
 
+def _not_in_text(page: Page, page_text: str) -> tuple[set[str], int]:
+    """(values that the text of the PDF does not have, number of all values).
+
+    Nothing if the text cannot hold the table, for example if it is only a stamp.
+    """
+    values = [cell.text for row in page.rows for cell in row.values if re.search(r"\d", cell.text)]
+    numbers = re.findall(r"\d+(?:[.,:]\d+)*", page_text)
+    if len(numbers) < len(values) or sum(map(len, numbers)) < 20:
+        return set(), 0
+    return {one for one in values if not _in_text(one, page_text)}, len(values)
+
+
 def check_value(knowledge: Knowledge, content: dict, day: date | None, known: Known,
                 item_id: str | None = None) -> list[dict]:
     """Questions about one value, from what it would be saved as."""
@@ -483,7 +495,11 @@ def entries(knowledge: Knowledge, pages: list[tuple[int, Page, Page | None, str]
     page_day = None
     for number, page, second, text in pages:
         page_day = reading.day(page.sample_date, bool(american)) or page_day
-        usable_text = len(re.findall(r"\d", text)) >= 20
+        missing, count = _not_in_text(page, text)
+        if len(missing) > max(3, count * 0.2):
+            # Not that many mistakes, but a text that does not fit. One question is enough.
+            head["questions"].append(_question("text_differs", page=number, count=len(missing)))
+            missing = set()
         columns = {one.index: one for one in page.columns if one.role == "result"}
         other = _cells(second) if second else None
         seen = Counter()
@@ -536,7 +552,7 @@ def entries(knowledge: Knowledge, pages: list[tuple[int, Page, Page | None, str]
                         questions.append(_question("readings_differ", other=again))
                 if row.unsure:
                     questions.append(_question("hard_to_read"))
-                if usable_text and not _in_text(cell.text, text):
+                if cell.text in missing:
                     questions.append(_question("not_in_text"))
                 questions += check_value(knowledge, content, day or report_day, known)
                 found.append({

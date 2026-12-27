@@ -66,6 +66,17 @@ def _scale(page) -> float:
     return min(scale, LONGEST / longest)
 
 
+def _is_scan(page) -> bool:
+    """Pictures cover most of the page. A text in it was then guessed by the scanner."""
+    width, height = page.get_size()
+    covered = 0
+    for picture in page.get_objects(filter=[raw.FPDF_PAGEOBJ_IMAGE], max_depth=4):
+        left, bottom, right, top = picture.get_bounds()
+        covered += (max(0, min(right, width) - max(left, 0))
+                    * max(0, min(top, height) - max(bottom, 0)))
+    return covered > width * height * 0.6
+
+
 def read(file: Path, kind: str) -> Iterator[tuple[int, int, bytes, str]]:
     """(page, number of pages, picture, text), one page after the other."""
     if kind == "pdf":
@@ -100,9 +111,12 @@ def _pdf(file: Path) -> Iterator[tuple[int, int, bytes, str]]:
                 bitmap = page.render(scale=_scale(page))
                 picture = _jpeg(bitmap.to_pil())
                 bitmap.close()
-                text = page.get_textpage()
-                yield number + 1, count, picture, text.get_text_bounded()
-                text.close()
+                content = ""
+                if not _is_scan(page):
+                    text = page.get_textpage()
+                    content = text.get_text_bounded()
+                    text.close()
+                yield number + 1, count, picture, content
             except pdfium.PdfiumError as error:
                 raise FileProblem("file_damaged") from error
             finally:

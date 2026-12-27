@@ -30,6 +30,8 @@ type Question = {
   unreadable?: boolean
   printed?: string
   confirmed?: boolean
+  page?: number
+  count?: number
   saved?: Printing
   marker?: string
   value?: string
@@ -418,13 +420,14 @@ function Head(props: { report: Detail; path: string; onDone: () => Promise<void>
   const [lab, setLab] = useState(report.lab)
   const { busy, error, run } = useAction()
   const doubts = (report.head?.questions ?? []).filter((one) => one.code !== 'date_missing' && !one.confirmed)
-  const wrongPerson = doubts.some((one) => one.code !== 'date_order')
+  const wrongPerson = doubts.some((one) => one.code !== 'date_order' && one.code !== 'text_differs')
+  const compare = !wrongPerson && doubts.some((one) => one.code === 'text_differs')
   return (
     <>
-      <h2 className={TITLE}>{wrongPerson ? t.review.whose(person.name) : t.review.dateAndLab}</h2>
+      <h2 className={TITLE}>{wrongPerson ? t.review.whose(person.name) : compare ? t.review.compare : t.review.dateAndLab}</h2>
       {doubts.map((one) => (
-        <p key={one.code} className="mt-1.5 max-w-[60ch]">
-          {one.code === 'name_differs' ? t.review.nameDiffers(one.printed ?? '') : one.code === 'date_order' ? t.review.dateOrder : t.review.birthDiffers(one.printed ? date(one.printed) : '')}
+        <p key={`${one.code}${one.page ?? ''}`} className="mt-1.5 max-w-[60ch]">
+          {one.code === 'name_differs' ? t.review.nameDiffers(one.printed ?? '') : one.code === 'date_order' ? t.review.dateOrder : one.code === 'text_differs' ? t.review.textDiffers(one.page ?? 1, one.count ?? 0) : t.review.birthDiffers(one.printed ? date(one.printed) : '')}
         </p>
       ))}
       {wrongPerson && <p className="mt-1.5 max-w-[60ch] text-[13px] text-quiet">{t.review.wrongPerson}</p>}
@@ -440,7 +443,7 @@ function Head(props: { report: Detail; path: string; onDone: () => Promise<void>
         <TextField className="col-span-full" label={t.review.lab} maxLength={120} value={lab} onChange={(event) => setLab(event.target.value)} />
         <div className="col-span-full grid justify-items-start gap-3">
           <Message text={error} />
-          <Button type="submit" look="primary" disabled={busy}>{wrongPerson ? t.review.belongs(person.name) : t.common.save}</Button>
+          <Button type="submit" look="primary" disabled={busy}>{wrongPerson ? t.review.belongs(person.name) : compare ? t.review.compared : t.common.save}</Button>
         </div>
       </form>
     </>

@@ -116,6 +116,52 @@ def test_photo_without_the_place_where_it_was_taken(owner, base, home, model):
     assert page.size == (1800, 2400) and not page.getexif()
 
 
+def scanned(*, picture, text):
+    """A PDF page with a picture in this share of its height, and a text."""
+    height = int(842 * picture)
+    body = (f"q 595 0 0 {height} 0 0 cm /Im Do Q BT /F 9 Tf 20 800 Td 3 Tr ({text}) Tj ET").encode()
+    parts = [b"<</Type/Catalog/Pages 2 0 R>>", b"<</Type/Pages/Kids[3 0 R]/Count 1>>",
+             b"<</Type/Page/Parent 2 0 R/MediaBox[0 0 595 842]/Contents 4 0 R/Resources"
+             b"<</Font<</F 5 0 R>>/XObject<</Im 6 0 R>>>>>>",
+             b"<</Length %d>>stream\n%s\nendstream" % (len(body), body),
+             b"<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>",
+             b"<</Type/XObject/Subtype/Image/Width 1/Height 1/ColorSpace/DeviceGray"
+             b"/BitsPerComponent 8/Length 1>>stream\n\xff\nendstream"]
+    out, places = b"%PDF-1.4\n", []
+    for number, part in enumerate(parts, 1):
+        places.append(len(out))
+        out += b"%d 0 obj%s\nendobj\n" % (number, part)
+    return out + b"xref\n0 7\n0000000000 65535 f \n%strailer<</Size 7/Root 1 0 R>>\n" % b"".join(
+        b"%010d 00000 n \n" % one for one in places) + b"startxref\n%d\n%%%%EOF" % len(out)
+
+
+GUESSED = " ".join(f"{one},7" for one in range(900, 930))
+
+
+def test_the_text_of_a_scan_is_not_trusted(owner, base, home, model):
+    report = ok(send(owner, base, scanned(picture=1, text=GUESSED)))["id"]
+    home.work()
+    found = get(owner, base, report)
+    assert (found["entries"], found["open"]) == (14, 0)
+
+
+def test_a_stamp_is_not_the_text_of_the_table(owner, base, home, model):
+    stamp = "Tel. 0000 1234567, Fax 0000 1234568, 02.05.2024 10:15"
+    report = ok(send(owner, base, scanned(picture=0.3, text=stamp)))["id"]
+    home.work()
+    assert get(owner, base, report)["open"] == 0
+
+
+def test_one_question_if_the_whole_text_does_not_fit(owner, base, home, model):
+    report = ok(send(owner, base, scanned(picture=0.3, text=GUESSED)))["id"]
+    home.work()
+    found = get(owner, base, report)
+    assert questions(found) == {} and found["open"] == 1
+    assert found["head"]["questions"] == [{"code": "text_differs", "page": 1, "count": 14}]
+    ok(owner.put(f"{base}/reports/{report}", json={"date": "2024-05-02", "confirmed": True}))
+    ok(owner.post(f"{base}/reports/{report}/import"))
+
+
 def test_huge_pictures_need_little_memory(tmp_path):
     from blutbild_buddy import pages  # noqa: PLC0415
 
