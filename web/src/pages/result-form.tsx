@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { post, put, remove, type PersonalRange, type Result } from '../api'
 import type { AreaId } from '../BodyMap'
 import { useLoad, usePerson } from '../data'
@@ -76,6 +76,8 @@ export function ResultFields(props: {
   const { knowledge } = usePerson()
   const { text } = props
   const set = (part: Partial<ResultText>) => props.onChange({ ...text, ...part })
+  // The unit that came with the marker and not from a person. It goes with the marker again.
+  const filled = useRef('')
   const units = text.marker_id ? (knowledge.markers.get(text.marker_id)?.units ?? []) : []
   return (
     <>
@@ -83,8 +85,10 @@ export function ResultFields(props: {
         value={text.marker_id}
         help={props.markerHelp}
         onPick={(id) => {
-          const usual = id ? knowledge.markers.get(id)?.unit : null
-          set({ marker_id: id, name: id ? knowledge.marker(id) : text.name, unit: text.unit || (usual ?? '') })
+          const usual = (id ? knowledge.markers.get(id)?.unit : null) ?? ''
+          const keep = text.unit !== '' && text.unit !== filled.current
+          filled.current = keep ? '' : usual
+          set({ marker_id: id, name: id ? knowledge.marker(id) : text.name, unit: keep ? text.unit : usual })
         }}
       />
       {!text.marker_id && (
@@ -113,7 +117,10 @@ export function ResultFields(props: {
         autoComplete="off"
         list="units"
         value={text.unit}
-        onChange={(event) => set({ unit: event.target.value })}
+        onChange={(event) => {
+          filled.current = ''
+          set({ unit: event.target.value })
+        }}
       />
       <datalist id="units">
         {units.map((one) => (

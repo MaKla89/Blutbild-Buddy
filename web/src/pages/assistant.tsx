@@ -4,7 +4,7 @@ import { post, remove, type TaskState } from '../api'
 import type { AreaId } from '../BodyMap'
 import { useLoad, usePerson, useTasks } from '../data'
 import { reason, useWords } from '../i18n'
-import { Button, LinkButton, Message, Notice, onSubmit, PageTitle, useAction } from '../ui'
+import { Button, FormDialog, LinkButton, Message, Notice, onSubmit, PageTitle, useAction } from '../ui'
 import { Dot, useValues } from '../values'
 
 type Conversation = { id: string; title: string; areas: string[]; updated_at: string }
@@ -71,7 +71,8 @@ function Talk(props: { opened: Opened | null; locked: boolean; onChange: () => P
   const { opened } = props
   const [text, setText] = useState('')
   const [area, setArea] = useState('')
-  const { busy, error, run } = useAction()
+  const { busy, error, setError, run } = useAction()
+  const [deleting, setDeleting] = useState(false)
   const end = useRef<HTMLDivElement>(null)
   const messages = opened?.messages ?? []
   const last = messages.at(-1)
@@ -99,11 +100,24 @@ function Talk(props: { opened: Opened | null; locked: boolean; onChange: () => P
       <div className="flex flex-wrap items-start justify-between gap-x-6">
         <PageTitle>{opened?.title ?? t.assistant.title}</PageTitle>
         {opened && (
-          <Button look="link" disabled={busy} onClick={() => run(async () => { await remove(`${base}/conversations/${opened.id}`); navigate(to('assistant'), { replace: true }); await props.onChange() })}>
+          <Button look="link" disabled={busy} onClick={() => { setError(null); setDeleting(true) }}>
             {t.assistant.delete}
           </Button>
         )}
       </div>
+      {deleting && opened && (
+        <FormDialog
+          open
+          danger
+          onClose={() => setDeleting(false)}
+          title={t.assistant.deleteTitle}
+          text={t.assistant.deleteText}
+          button={t.assistant.delete}
+          busy={busy}
+          error={error}
+          onSubmit={() => run(async () => { await remove(`${base}/conversations/${opened.id}`); navigate(to('assistant'), { replace: true }); await props.onChange() })}
+        />
+      )}
       <Notice className="mt-3.5 flex flex-wrap items-center justify-between gap-x-6 gap-y-2">
         <p className="min-w-0 flex-[1_1_260px]">
           {opened ? t.assistant.uses(opened.areas.length ? list(opened.areas.map(areaName)) : t.assistant.everything, person.name) : t.assistant.scope(person.name)}{' '}
@@ -171,7 +185,7 @@ function Talk(props: { opened: Opened | null; locked: boolean; onChange: () => P
           />
           <Button type="submit" look="primary" disabled={busy || writing || props.locked || !text.trim()}>{t.assistant.ask}</Button>
         </div>
-        <Message text={error} />
+        <Message text={deleting ? null : error} />
         <p className="mt-2 text-[13px] text-quiet">{t.assistant.warning}</p>
       </form>
     </>

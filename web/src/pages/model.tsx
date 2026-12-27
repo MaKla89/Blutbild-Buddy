@@ -52,6 +52,7 @@ export function ModelPage() {
   const { t } = useWords()
   const { data, reload, error } = useLoad<Settings>('/admin/model')
   const { problem } = useWords()
+  const [unsaved, setUnsaved] = useState(false)
   const running = [data?.test, data?.comparison].some((one) => one && isActive(one))
   useEffect(() => {
     if (!running) return
@@ -62,9 +63,10 @@ export function ModelPage() {
     <>
       <SettingsTitle title={t.settings.model} intro={t.model.intro} />
       {error ? <Message text={problem(error)} /> : null}
-      {data && <ModelForm key={`${data.url}${data.has_key}`} now={data} onSaved={reload} />}
+      {data && <ModelForm now={data} onSaved={reload} onUnsaved={setUnsaved} />}
       {data?.url && data.model && (
         <>
+          {unsaved && <Notice className="mt-7">{t.model.unsaved}</Notice>}
           <Test now={data} onChange={reload} />
           <Compare now={data} onChange={reload} />
         </>
@@ -73,9 +75,13 @@ export function ModelPage() {
   )
 }
 
-function ModelForm(props: { now: Settings; onSaved: () => Promise<void> }) {
+function ModelForm(props: {
+  now: Settings
+  onSaved: () => Promise<void>
+  onUnsaved: (unsaved: boolean) => void
+}) {
   const { t } = useWords()
-  const { now } = props
+  const { now, onUnsaved } = props
   const { refresh } = useTasks()
   const [program, setProgram] = useState(now.program)
   const [url, setUrl] = useState(now.url)
@@ -92,23 +98,39 @@ function ModelForm(props: { now: Settings; onSaved: () => Promise<void> }) {
   const { busy, error, setError, run } = useAction()
   const local = /^(https?:\/\/)?(localhost|127\.)/.test(url.trim())
 
-  const save = () =>
-    put('/admin/model', {
-      program, url, model, text_model: textModel, silence_minutes: Number(silence) || 10,
-      read_twice: twice, cloud_confirmed: cloud, key: dropKey ? '' : key || null,
-    })
+  const minutes = Number(silence) || 10
+  const unsaved = program !== now.program || url.trim() !== now.url || model.trim() !== now.model ||
+    textModel.trim() !== now.text_model || minutes !== now.silence_minutes || twice !== now.read_twice ||
+    key !== '' || dropKey
+  useEffect(() => onUnsaved(unsaved), [onUnsaved, unsaved])
+
+  /** The confirmation and the list of models only count for the address they were given for. */
+  const type = (address: string) => {
+    const same = address.trim() === now.url
+    setUrl(address)
+    setCloud(same && now.cloud)
+    setAskCloud(same && now.cloud)
+    setOffered(null)
+  }
+  const save = async () => {
+    try {
+      await put('/admin/model', {
+        program, url, model, text_model: textModel, silence_minutes: minutes,
+        read_twice: twice, cloud_confirmed: cloud, key: dropKey ? '' : key || null,
+      })
+    } catch (caught) {
+      if ((caught as { code?: string }).code === 'cloud_unconfirmed') setAskCloud(true)
+      throw caught
+    }
+    // The server completes an address, and never sends the key back.
+    setUrl((await get<Settings>('/admin/model')).url)
+    setKey('')
+    setDropKey(false)
+    await Promise.all([props.onSaved(), refresh()])
+  }
   const send = async () => {
     setSaved(false)
-    const ok = await run(async () => {
-      try {
-        await save()
-      } catch (caught) {
-        if ((caught as { code?: string }).code === 'cloud_unconfirmed') setAskCloud(true)
-        throw caught
-      }
-      await Promise.all([props.onSaved(), refresh()])
-    })
-    setSaved(ok)
+    setSaved(await run(save))
   }
   /** The list belongs to the saved address, so save it first. */
   const list = () =>
@@ -122,7 +144,7 @@ function ModelForm(props: { now: Settings; onSaved: () => Promise<void> }) {
     <form onSubmit={onSubmit(send)} className="grid gap-4" onChange={() => { setSaved(false); setError(null) }}>
       <div className="grid gap-4 sm:grid-cols-2">
         <SelectField label={t.model.program} value={program} onPick={setProgram} options={PROGRAMS.map((one) => [one, t.model.programs[one]] as const)} />
-        <TextField label={t.model.address} help={t.model.addressHelp(PORTS[program])} placeholder={`http://192.168.1.20:${PORTS[program]}`} autoComplete="off" spellCheck={false} inputMode="url" value={url} onChange={(event) => setUrl(event.target.value)} />
+        <TextField label={t.model.address} help={t.model.addressHelp(PORTS[program])} placeholder={`http://192.168.1.20:${PORTS[program]}`} autoComplete="off" spellCheck={false} inputMode="url" value={url} onChange={(event) => type(event.target.value)} />
       </div>
       <Notice>
         <p>{t.model.hints[program]}</p>

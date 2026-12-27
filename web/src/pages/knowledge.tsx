@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState } from 'react'
-import { Link, useParams } from 'react-router'
+import { Link, useNavigate, useParams } from 'react-router'
 import { type Name, post, put, Refusal, remove } from '../api'
 import type { AreaId } from '../BodyMap'
 import { useLoad } from '../data'
@@ -271,12 +271,18 @@ function Entry(props: { kind: Kind; id: string }) {
   const { kind, id } = props
   const path = `/admin/knowledge/${kind}/${id}`
   const { data, reload, error: missing } = useLoad<EntryData>(path)
-  const { busy, error, run } = useAction()
+  const { busy, error, setError, run } = useAction()
+  const navigate = useNavigate()
+  const [deleting, setDeleting] = useState(false)
   const faults = useFaults()
   const [saved, setSaved] = useState(false)
   const k = t.knowledge
   const change = (action: () => Promise<unknown>) =>
     run(async () => { setSaved(false); await faults.watch(action); await reload(); setSaved(true) })
+  // Entries that only exist here are gone then.
+  const reset = () =>
+    data?.package ? change(() => remove(path))
+      : run(async () => { await remove(path); navigate('/settings/knowledge', { replace: true }) })
   const save = (content: object) => change(() => put(path, { content, seen: data?.changed_at ?? null }))
   if (!data) return <p className="text-quiet">{missing ? problem(missing) : t.common.loading}</p>
   const name = data.content.name as Name | undefined
@@ -291,7 +297,7 @@ function Entry(props: { kind: Kind; id: string }) {
           <p>{k.conflictText}</p>
           <div className="flex flex-wrap gap-x-6">
             <Button look="link" disabled={busy} onClick={() => change(() => post(`${path}/keep`))}>{k.keep}</Button>
-            <Button look="link" disabled={busy} onClick={() => change(() => remove(path))}>{k.reset}</Button>
+            <Button look="link" disabled={busy} onClick={reset}>{k.reset}</Button>
           </div>
         </Notice>
       )}
@@ -299,13 +305,29 @@ function Entry(props: { kind: Kind; id: string }) {
       {kind === 'rules' && <RuleForm key={data.changed_at ?? 'package'} content={data.content as { value: number }} busy={busy} onSave={save} />}
       {kind === 'patterns' && <Source review={{ ...UNCHECKED, ...(data.content.review as Partial<Review>) }} />}
       <div className="mt-3 grid gap-2">
-        <Message text={error} />
+        <Message text={deleting ? null : error} />
         {faults.list}
         <Message good text={saved ? t.common.saved : null} />
         {data.changed_by && data.package && (
-          <div><Button disabled={busy} onClick={() => change(() => remove(path))}>{k.reset}</Button></div>
+          <div><Button disabled={busy} onClick={reset}>{k.reset}</Button></div>
+        )}
+        {kind === 'markers' && data.changed_by && !data.package && !data.conflict && (
+          <div><Button look="danger" disabled={busy} onClick={() => { setError(null); setDeleting(true) }}>{k.deleteOwn}</Button></div>
         )}
       </div>
+      {deleting && (
+        <FormDialog
+          open
+          danger
+          onClose={() => setDeleting(false)}
+          title={k.deleteOwnTitle(title)}
+          text={k.deleteOwnText}
+          button={k.deleteOwn}
+          busy={busy}
+          error={error}
+          onSubmit={reset}
+        />
+      )}
       <Raw key={`${data.changed_at}raw`} content={data.content} busy={busy} onSave={save} open={kind === 'areas'} />
     </>
   )

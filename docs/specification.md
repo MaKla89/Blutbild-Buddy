@@ -403,6 +403,7 @@ Reports print the same test under different names. A name that no marker has is 
 - Every answer is a suggestion with one decision per name. Agreeing changes all values of the name in one step that can be undone. What was printed stays saved.
 - A name that was confirmed once is not asked about again in later reports.
 - Administrators can add an unknown name as a marker of their own, with area, unit and range. Such a range is “not checked”: it judges values without a printed range, and never makes them “notable”.
+- Administrators can delete such a marker again. Its results stay, under the name that was saved with them, and count as unknown names again.
 
 ## Report for the doctor
 
@@ -480,7 +481,8 @@ The language model reads reports and writes explanations. It never decides a sta
 **Updating many texts at once**
 
 - “Update all” and “Only those that need it” exist for explanations and interpretations.
-- The batch runs in the background, shows its progress, can be stopped, and keeps finished texts.
+- The batch runs in the background, shows its progress, can be stopped wherever its progress is shown, and keeps finished texts.
+- If a text could not be written, the reason stands beside it until a newer attempt works.
 - Users can write missing explanations. Only admins can update existing ones.
 
 **Order of work.** Questions to the assistant and single texts come before batches. One request runs at a time.
@@ -557,7 +559,7 @@ This table lists what each screen must do.
 | Results: Data check | Suggestions with preview, names the app does not know, recent changes with undo |
 | Reports | Upload, progress, waiting reviews, list of all reports, open the original file |
 | Review | Page beside questions, suggestion, correct as read, don’t import, skip for now |
-| Assistant | Conversations, choice of results, answers with the results behind them |
+| Assistant | Conversations, choice of results, answers with the results behind them, deleting a conversation after a question |
 | Settings, everyone | Account, people and sharing, about |
 | Settings, admins | Users, language model, medical knowledge, background tasks, backup, activity |
 

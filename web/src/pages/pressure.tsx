@@ -46,7 +46,7 @@ export function PressurePage() {
         <>
           <Targets onSaved={reload} />
           <Files data={data} onRemove={changed} />
-          <Readings key={data.count} count={data.count} onRemove={changed} />
+          <Readings key={data.files.map((one) => one.id).join()} count={data.count} onRemove={changed} />
         </>
       )}
     </div>
@@ -402,7 +402,7 @@ function Targets(props: { onSaved: () => Promise<unknown> }) {
 function Files(props: { data: PressureSummary; onRemove: (work: () => Promise<unknown>) => Promise<void> }) {
   const { t, day, dateTime } = useWords()
   const { base, canEdit } = usePerson()
-  const { busy, error, run } = useAction()
+  const { busy, error, setError, run } = useAction()
   const [going, setGoing] = useState<PressureSummary['files'][number] | null>(null)
   return (
     <Section title={t.pressure.files}>
@@ -416,7 +416,7 @@ function Files(props: { data: PressureSummary; onRemove: (work: () => Promise<un
               t.pressure.importedBy(dateTime(one.at), one.by),
             ].join(' · ')}
           >
-            {canEdit && <Button look="link" aria-label={`${t.common.remove}: ${one.name}`} onClick={() => setGoing(one)}>{t.common.remove}</Button>}
+            {canEdit && <Button look="link" aria-label={`${t.common.remove}: ${one.name}`} onClick={() => { setError(null); setGoing(one) }}>{t.common.remove}</Button>}
           </Row>
         ))}
       </ul>
@@ -465,7 +465,11 @@ function Readings(props: { count: number; onRemove: (work: () => Promise<unknown
             ].filter(Boolean).join(' · ')}
           >
             {canEdit && (
-              <Button look="link" disabled={busy} aria-label={`${t.results.delete}: ${pair(one)}, ${day(one.day)} ${one.time ?? ''}`} onClick={() => run(() => props.onRemove(() => remove(`${base}/readings/${one.id}`)))}>
+              <Button look="link" disabled={busy} aria-label={`${t.results.delete}: ${pair(one)}, ${day(one.day)} ${one.time ?? ''}`} onClick={() => run(async () => {
+                await props.onRemove(() => remove(`${base}/readings/${one.id}`))
+                // The list stays open, so that the next one can be deleted as well.
+                setRows((now) => now.filter((other) => other.id !== one.id))
+              })}>
                 {t.results.delete}
               </Button>
             )}

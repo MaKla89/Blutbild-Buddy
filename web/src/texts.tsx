@@ -1,15 +1,15 @@
 /** Texts by the language model: showing them, and asking for new ones. */
 import { useState } from 'react'
-import { isActive, post, type SavedText } from './api'
+import { isActive, post, type SavedText, type Task } from './api'
 import { usePerson, useTasks } from './data'
-import { useWords } from './i18n'
+import { reason, useWords } from './i18n'
 import { Button, Message, useAction } from './ui'
 
 type Kind = Exclude<SavedText['kind'], 'explanation'>
 
 export function useWriting() {
-  const { language } = useWords()
-  const { base, canEdit } = usePerson()
+  const { t, language } = useWords()
+  const { base, canEdit, person } = usePerson()
   const { model, tasks, refresh } = useTasks()
   const action = useAction()
   const start = (path: string, body: object) =>
@@ -17,6 +17,9 @@ export function useWriting() {
       await post(path, { language, ...body })
       await refresh()
     })
+  // The same kind and key also exist for other people. Explanations belong to nobody.
+  const about = (one: Task, kind: SavedText['kind']) =>
+    one.kind === 'texts' && one.person_id === (kind === 'explanation' ? null : person.id)
   return {
     ...action,
     model,
@@ -27,8 +30,20 @@ export function useWriting() {
       start('/explanations', { markers, only_needed: !all }),
     task: (kind: SavedText['kind'], key: string) =>
       tasks.find(
-        (one) => isActive(one) && one.items?.some(([k, name]) => k === kind && name === key),
+        (one) => isActive(one) && about(one, kind) && one.items?.some(([k, name]) => k === kind && name === key),
       ),
+    /** Why the last attempt failed, unless a newer text is there. */
+    failure: (kind: SavedText['kind'], key: string, saved: SavedText | undefined) => {
+      for (const one of tasks) {
+        if (isActive(one) || !about(one, kind)) continue
+        const failed = (one.outcome?.failed ?? []) as [string, string, string][]
+        const found = failed.find(([k, name]) => k === kind && name === key)
+        if (found)
+          return saved && saved.created_at > (one.finished_at ?? '') ? null
+            : `${t.texts.failed} ${reason(t, found[2])}`
+      }
+      return null
+    },
   }
 }
 
@@ -84,7 +99,7 @@ export function ModelText(props: {
           </Button>
         )}
       </div>
-      <Message text={writing.error} />
+      <Message text={writing.error ?? (task ? null : writing.failure(kind, textKey, saved))} />
     </div>
   )
 }
@@ -99,20 +114,37 @@ export function Paragraphs(props: { text: string; className?: string }) {
   )
 }
 
+/** How far a batch is, and the button that stops it. Finished texts are kept. */
+export function BatchState(props: { batch: Task; className?: string }) {
+  const { t } = useWords()
+  const { refresh } = useTasks()
+  const { busy, error, run } = useAction()
+  const { batch } = props
+  return (
+    <div className={props.className}>
+      <div className="flex flex-wrap items-center gap-x-5">
+        <p role="status">{batch.state === 'no_model' ? t.texts.waits : t.texts.batch(batch.done, batch.total ?? 0)}</p>
+        <Button
+          look="link"
+          disabled={busy || batch.stop}
+          onClick={() => run(async () => { await post(`/tasks/${batch.id}/stop`); await refresh() })}
+        >
+          {batch.stop ? t.tasks.stopping : t.tasks.stop}
+        </Button>
+      </div>
+      <Message text={error} />
+    </div>
+  )
+}
+
 /** Writes all missing or outdated texts of some kinds. Shows how far it is while they are written. */
 export function WriteTexts(props: { kinds: Kind[]; label: (count: number) => string; className?: string }) {
-  const { t } = useWords()
-  const { texts } = usePerson()
+  const { person, texts } = usePerson()
   const { tasks } = useTasks()
   const writing = useWriting()
-  const batch = tasks.find((one) => one.kind === 'texts' && isActive(one) && (one.total ?? 0) > 1)
+  const batch = tasks.find((one) => one.kind === 'texts' && one.person_id === person.id && isActive(one) && (one.total ?? 0) > 1)
   const missing = texts.missing.filter((one) => props.kinds.some((kind) => kind === one.kind)).length
-  if (batch)
-    return (
-      <p role="status" className={`mt-1 text-[13px] text-quiet ${props.className ?? ''}`}>
-        {batch.state === 'no_model' ? t.texts.waits : t.texts.batch(batch.done, batch.total ?? 0)}
-      </p>
-    )
+  if (batch) return <BatchState batch={batch} className={`mt-1 text-[13px] text-quiet ${props.className ?? ''}`} />
   if (!writing.canWrite || missing < 2) return null
   return (
     <div className={props.className}>

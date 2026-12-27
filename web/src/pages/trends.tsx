@@ -1,12 +1,12 @@
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router'
-import { isActive, post, type Result, type SavedText } from '../api'
+import { isActive, type Result, type SavedText } from '../api'
 import type { AreaId } from '../BodyMap'
 import { canDraw, TrendChart } from '../chart'
 import { useLoad, usePerson, useTasks } from '../data'
 import { useWords } from '../i18n'
 import { useSignedIn } from '../session'
-import { ModelText, useWriting } from '../texts'
+import { BatchState, ModelText, useWriting } from '../texts'
 import { Button, LinkButton, Message, SelectField } from '../ui'
 import { Dot, isOff, series, useValues } from '../values'
 import { Current } from './overview'
@@ -14,8 +14,8 @@ import { Current } from './overview'
 export function Trends(props: { marker?: string }) {
   const { t, language } = useWords()
   const { me } = useSignedIn()
-  const { everything, knowledge, person, texts, to } = usePerson()
-  const { ended, tasks, refresh } = useTasks()
+  const { canEdit, everything, knowledge, person, texts, to } = usePerson()
+  const { ended, tasks } = useTasks()
   const values = useValues()
   const writing = useWriting()
   const [query, setQuery] = useState('')
@@ -38,7 +38,7 @@ export function Trends(props: { marker?: string }) {
   const needed = me.is_admin ? [...noExplanation, ...oldExplanation] : noExplanation
   const own = texts.texts.filter((one) => one.kind === 'interpretation')
   const missing = texts.missing.filter((one) => one.kind === 'interpretation').length
-  const batch = tasks.find((one) => isActive(one) && one.kind === 'texts' && (one.total ?? 0) > 1)
+  const batch = tasks.find((one) => isActive(one) && one.kind === 'texts' && [null, person.id].includes(one.person_id) && (one.total ?? 0) > 1)
   const word = query.trim().toLowerCase()
   const groups = [...knowledge.catalog.areas.map((one) => one.id)].map((area) => ({
     area,
@@ -67,20 +67,13 @@ export function Trends(props: { marker?: string }) {
         <Batch
           title={t.trends.interpretations(person.name)}
           state={t.trends.interpreted(own.length, ids.length, own.filter((one) => one.outdated).length)}
-          needed={missing}
-          all={own.length > 0}
+          needed={canEdit ? missing : 0}
+          all={canEdit && own.length > 0}
           locked={!writing.canWrite || Boolean(batch)}
           busy={writing.busy}
           onStart={(all) => writing.write(['interpretation'], undefined, all)}
         />
-        {batch && (
-          <div role="status" className="flex flex-[1_1_100%] flex-wrap items-center gap-x-5">
-            <span className="flex-[1_1_300px]">
-              {batch.state === 'no_model' ? t.texts.waits : t.texts.batch(batch.done, batch.total ?? 0)}
-            </span>
-            <Button look="link" onClick={() => post(`/tasks/${batch.id}/stop`).then(refresh, () => {})}>{t.tasks.stop}</Button>
-          </div>
-        )}
+        {batch && <BatchState batch={batch} className="flex-[1_1_100%]" />}
         {!writing.model && <p className="flex-[1_1_100%] text-[13px] text-quiet">{t.texts.noModel}</p>}
         <Message text={writing.error} />
       </div>

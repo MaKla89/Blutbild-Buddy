@@ -322,6 +322,152 @@ demo('texts, assistant and the test of the model', async ({ open }) => {
   await expect(page.getByText('This address is outside your home network')).toBeVisible()
 })
 
+demo('texts: why one was not written, and only about this person', async ({ open }) => {
+  const page = await open()
+  const base = await signIn(page)
+  await page.goto('/settings/model')
+  await page.getByLabel(/^Other model for texts|^Model for texts/).fill('missing-model')
+  await expect(page.getByText('Something above is not saved yet.')).toBeVisible()
+  await page.getByRole('button', { name: 'Save', exact: true }).click()
+  await expect(page.getByText('Saved', { exact: true })).toBeVisible()
+  await expect(page.getByText('Something above is not saved yet.')).toBeHidden()
+
+  await page.goto(`${base}/overview`)
+  const summary = page.getByRole('region', { name: 'Summary' })
+  await summary.getByRole('button', { name: 'Update: Summary' }).click()
+  await expect(summary.getByRole('alert').filter({ hasText: 'The last attempt did not work. The server does not know this model.' })).toBeVisible()
+  await page.goto('/settings/model')
+  await page.getByLabel(/^Other model for texts|^Model for texts/).fill('')
+  await page.getByRole('button', { name: 'Save', exact: true }).click()
+  await expect(page.getByText('Saved', { exact: true })).toBeVisible()
+  await page.goto(`${base}/overview`)
+  await expect(summary.getByText('The last attempt did not work.')).toBeVisible()
+  await summary.getByRole('button', { name: 'Update: Summary' }).click()
+  await expect(summary.getByText('The last attempt did not work.')).toBeHidden()
+  await expect(summary.getByRole('button', { name: 'Update: Summary' })).toBeVisible()
+
+  // Another person has areas and summaries with the same names.
+  const robin = await pagesOf(page, 'Robin Sample')
+  await page.route('**/api/tasks', async (route) => {
+    const answer = await route.fetch()
+    const found = await answer.json()
+    const like = found.tasks.find((one: { kind: string }) => one.kind === 'texts')
+    found.tasks.unshift({ ...like, id: 'invented', state: 'running', person_id: base.replace('/p/', ''),
+      done: 1, total: 3, finished_at: null, outcome: null, items: [['overall', ''], ['area', 'blood']] })
+    await route.fulfill({ response: answer, json: found })
+  })
+  await page.goto(`${base}/overview`)
+  await expect(summary.getByText('Being written…')).toBeVisible()
+  await expect(page.getByText(/^Writing texts, 1 of 3 done/)).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Stop', exact: true })).toBeEnabled()
+  await page.goto(`${robin}/reports`)
+  await page.getByRole('link', { name: 'Review now' }).click()
+  await page.getByRole('button', { name: 'All 8 are right' }).click()
+  await page.getByRole('button', { name: 'Import 8 entries' }).click()
+  await page.getByRole('link', { name: 'Go to the overview' }).click()
+  await expect(summary.getByRole('button', { name: 'Write text: Summary' })).toBeVisible()
+  await expect(page.getByText(/^Writing texts/)).toBeHidden()
+})
+
+demo('settings of the model: saved is shown, and a cloud has to be confirmed', async ({ open }) => {
+  const page = await open()
+  await signIn(page)
+  await page.goto('/settings/model')
+  const address = page.getByLabel('Address')
+  const local = await address.inputValue()
+  const save = page.getByRole('button', { name: 'Save', exact: true })
+  // The box for the confirmation also appears if the models are asked for first.
+  await address.fill('https://api.example.com')
+  await page.getByRole('button', { name: 'Save and show models of this server' }).click()
+  await expect(page.getByText('This address is outside your home network')).toBeVisible()
+  await page.getByLabel(/^I agree/).check()
+  // The confirmation is for one address only.
+  await address.fill('https://other.example.com')
+  await expect(page.getByText('This address is outside your home network')).toBeHidden()
+  // Another address: the page says that it was saved, and shows what the server made of it.
+  await address.fill('127.0.0.2:9')
+  await save.click()
+  await expect(page.getByText('Saved', { exact: true })).toBeVisible()
+  await expect(address).toHaveValue('http://127.0.0.2:9/v1')
+  await address.fill(local)
+  await page.getByRole('button', { name: 'Save and show models of this server' }).click()
+  await page.getByRole('button', { name: 'demo-model-small' }).click()
+  await expect(page.getByText('Something above is not saved yet.')).toBeVisible()
+  await save.click()
+  await expect(page.getByText('Something above is not saved yet.')).toBeHidden()
+  await expect(page.getByRole('button', { name: 'demo-model-small' })).toHaveAttribute('aria-pressed', 'true')
+})
+
+demo('units, single readings, own markers and conversations', async ({ open }) => {
+  const page = await open()
+  const base = await signIn(page)
+  // With the keyboard, the menu can be skipped.
+  await page.goto(`${base}/overview`)
+  await expect(page.getByRole('heading', { level: 1 })).toContainText('areas are notable')
+  await page.getByRole('link', { name: 'Skip to content' }).focus()
+  await page.keyboard.press('Enter')
+  await expect(page.getByRole('main')).toBeFocused()
+
+  // The unit belongs to the marker, unless a person typed another one.
+  await page.goto(`${base}/results?add=1`)
+  const marker = page.getByLabel('Marker', { exact: true })
+  const unit = page.getByLabel('Unit', { exact: true })
+  await marker.selectOption({ label: 'Potassium' })
+  await expect(unit).toHaveValue('mmol/l')
+  await marker.selectOption({ label: 'Hemoglobin' })
+  await expect(unit).toHaveValue('g/dl')
+  await unit.fill('g/l')
+  await marker.selectOption({ label: 'Potassium' })
+  await expect(unit).toHaveValue('g/l')
+
+  // Several readings can be deleted one after the other.
+  await page.goto(`${base}/results/pressure`)
+  await page.getByText('All single readings (455)').click()
+  const readings = page.getByRole('button', { name: /^Delete: / })
+  await expect(readings).toHaveCount(100)
+  await readings.nth(1).click()
+  await expect(page.getByText('All single readings (454)')).toBeVisible()
+  await expect(readings).toHaveCount(99)
+  await readings.nth(1).click()
+  await expect(readings).toHaveCount(98)
+  await page.getByRole('button', { name: 'Show more' }).click()
+  await expect(readings).toHaveCount(198)
+
+  // A marker that was added here can be deleted again. Its values stay.
+  await page.evaluate(async (path) => {
+    const send = (method: string, url: string, body: object) => fetch(`/api${url}`, {
+      method, headers: { 'Content-Type': 'application/json', 'X-Blutbild-Buddy': '1' }, body: JSON.stringify(body),
+    }).then(async (one) => { if (!one.ok) throw new Error(await one.text()) })
+    await send('PUT', '/admin/knowledge/markers/own_invented', { content: {
+      id: 'own_invented', name: { de: 'Erfunden', en: 'Invented' }, area: 'other', results: ['number'] } })
+    await send('POST', `${path}/results`, {
+      marker_id: 'own_invented', name: '', value: '4', unit: '', range: '1-9', date: '2026-01-05' })
+  }, base.replace('/p/', '/people/'))
+  await page.goto('/settings/knowledge/markers/own_invented')
+  await page.getByRole('button', { name: 'Delete marker' }).click()
+  await checkPage(page)
+  await page.getByRole('dialog').getByRole('button', { name: 'Delete marker' }).click()
+  await expect(page).toHaveURL(/\/settings\/knowledge$/)
+  await page.goto('/settings/knowledge/markers/potassium')
+  await expect(page.getByLabel('Counts as current for months')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Delete marker' })).toHaveCount(0)
+  await page.goto(`${base}/results/check`)
+  await expect(page.getByRole('heading', { name: '1 marker the app does not know' })).toBeVisible()
+
+  // A conversation is not deleted by one wrong tap.
+  await page.goto(`${base}/assistant`)
+  await page.getByRole('button', { name: 'What should I ask at my next appointment?' }).click()
+  await page.getByRole('button', { name: 'Ask', exact: true }).click()
+  await expect(page.getByText('Values behind this answer (2)')).toBeVisible()
+  await page.getByRole('button', { name: 'Delete conversation' }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click()
+  await expect(page.getByText('Values behind this answer (2)')).toBeVisible()
+  await page.getByRole('button', { name: 'Delete conversation' }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Delete conversation' }).click()
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('What would you like to know?')
+  await expect(page.getByRole('navigation', { name: 'Earlier conversations' }).getByRole('listitem')).toHaveCount(0)
+})
+
 demo('admins change the medical knowledge', async ({ open }) => {
   const page = await open()
   const base = await signIn(page)

@@ -76,6 +76,19 @@ def test_a_text_with_an_invented_number_is_never_shown(owner, base, home, model)
     assert ("area", "lipids") not in texts(owner, base)
     task = ok(owner.get("/api/tasks"))["tasks"]
     assert ("failed", "numbers_wrong") in {(one["state"], one["error"]) for one in task}
+    # The page says beside the text why it is missing.
+    assert ["area", "lipids", "numbers_wrong"] in task[0]["outcome"]["failed"]
+
+
+def test_a_batch_that_cannot_go_on_names_all_texts_that_are_missing(owner, base, home, model):
+    model.answers = ["Erster Text."]
+    model.otherwise = (404, "model not found")
+    ok(write(owner, base, "interpretation", "area", "overall"))
+    home.work()
+    task = ok(owner.get("/api/tasks"))["tasks"][0]
+    assert (task["state"], task["error"]) == ("failed", "model_unknown")
+    assert task["outcome"]["failed"] == [["area", "lipids", "model_unknown"],
+                                         ["overall", "", "model_unknown"]]
 
 
 def test_risk_text(owner, base, home, model):

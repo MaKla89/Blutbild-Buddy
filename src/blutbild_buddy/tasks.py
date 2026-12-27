@@ -42,6 +42,10 @@ def add(db: Session, kind: str, account_id: str, person_id: str | None = None,
 
 def finish(db: Session, task: Task, state: str, error: str | None = None,
            outcome: dict | None = None) -> None:
+    if state == "failed" and task.kind == "texts":
+        # The page shows the reason beside each of them.
+        outcome = {"failed": [*task.payload.get("failed", ()),
+                              *([*one, error] for one in task.payload.get("items", ()))]}
     task.state, task.error, task.outcome = state, error, outcome
     task.payload, task.finished_at, task.next_try_at = {}, now(), None
     report = db.get(Report, task.report_id) if task.report_id else None

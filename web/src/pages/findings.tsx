@@ -84,7 +84,7 @@ function FindingForm(props: { finding?: Finding }) {
   const [day, setDay] = useState(finding?.date ?? today())
   const [saved, setSaved] = useState(false)
   const [deleting, setDeleting] = useState(false)
-  const { busy, error, run } = useAction()
+  const { busy, error, setError, run } = useAction()
   const followUp = useFollowUp()
   const send = () =>
     run(async () => {
@@ -122,7 +122,7 @@ function FindingForm(props: { finding?: Finding }) {
             <Message good text={saved ? t.common.saved : null} />
             <div className="flex flex-wrap gap-2.5">
               <Button type="submit" look="primary" disabled={busy}>{t.common.save}</Button>
-              {finding && <Button look="danger" onClick={() => setDeleting(true)}>{t.findings.delete}</Button>}
+              {finding && <Button look="danger" onClick={() => { setError(null); setDeleting(true) }}>{t.findings.delete}</Button>}
             </div>
           </div>
         </form>
