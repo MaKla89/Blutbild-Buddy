@@ -109,7 +109,8 @@ def test_stopping_closes_the_request(server):
     ("http://localhost:11434/v1", False), ("http://gaming-pc:8080/v1", False),
     ("http://pc.local/v1", False), ("http://pc.fritz.box/v1", False),
     ("http://[fd00::1]:8080/v1", False), ("https://api.example.com/v1", True),
-    ("http://8.8.8.8/v1", True), ("", False),
+    ("http://8.8.8.8/v1", True), ("", False), ("http://fritz.box/v1", False),
+    ("http://somebody.box/v1", True), ("http://notfritz.box/v1", True),
 ])
 def test_cloud_or_home(url, cloud):
     assert settings.is_cloud(url) is cloud
@@ -123,6 +124,11 @@ def test_address_with_and_without_ending(typed):
     found = settings.with_url(settings.ModelSettings(), typed)
     assert found.url == "http://192.168.1.20:8080/v1"
     assert not found.ready  # no model yet
+
+
+def test_nothing_goes_unencrypted_to_the_internet_by_mistake():
+    found = settings.with_url(settings.ModelSettings(), "api.example.com/v1")
+    assert found.url == "https://api.example.com/v1"
 
 
 def test_key_is_encrypted_with_a_file_outside_the_database(folder):

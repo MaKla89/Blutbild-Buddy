@@ -9,17 +9,21 @@ import contextlib
 import subprocess
 import sys
 import threading
+import time
 from datetime import datetime, timedelta
 
 from sqlalchemy import delete, func, or_, select, update
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
 from blutbild_buddy.db import Database
 from blutbild_buddy.models import Report, Task, now
+from blutbild_buddy.problems import log_failure
 
 ACTIVE = ("waiting", "running", "no_model")
 SOON, LATER = 1, 5
 CRASHES = 3
+SHORTEST_PAUSE, LONGEST_PAUSE = 5, 300  # seconds, after a crash
 KEEP_DAYS = 30
 
 
@@ -81,6 +85,8 @@ class Worker:
         self._process: subprocess.Popen | None = None
         self._timer: threading.Timer | None = None
         self._closed = False
+        self._crashes = 0  # one after the other
+        self._not_before = 0.0  # after a crash the process gets a pause
 
     def start(self) -> None:
         """At the start of the server: what was interrupted goes on."""
@@ -102,15 +108,31 @@ class Worker:
             wait = self._seconds_to_wait()
             if wait is None:
                 return
+            wait = max(wait, self._not_before - time.monotonic())
             if wait > 0:
-                self._timer = threading.Timer(wait, self._again)
-                self._timer.daemon = True
-                self._timer.start()
+                self._set_timer(wait)
                 return
-            self._process = subprocess.Popen(  # noqa: S603
-                [sys.executable, "-m", "blutbild_buddy.worker", str(self.database.folder.root)],
-                stdin=subprocess.DEVNULL)
+            try:
+                self._process = subprocess.Popen(  # noqa: S603
+                    [sys.executable, "-m", "blutbild_buddy.worker",
+                     str(self.database.folder.root)], stdin=subprocess.DEVNULL)
+            except OSError as error:  # no memory
+                log_failure(error)
+                self._pause()
+                self._set_timer(self._not_before - time.monotonic())
+                return
             threading.Thread(target=self._watch, args=(self._process,), daemon=True).start()
+
+    def _set_timer(self, seconds: float) -> None:
+        self._timer = threading.Timer(seconds, self._again)
+        self._timer.daemon = True
+        self._timer.start()
+
+    def _pause(self) -> None:
+        """The same trouble probably comes again. Trying without a pause would load the server."""
+        self._crashes += 1
+        self._not_before = time.monotonic() + min(
+            SHORTEST_PAUSE * 2 ** (self._crashes - 1), LONGEST_PAUSE)
 
     def _seconds_to_wait(self) -> float | None:
         with self.database.read() as db:
@@ -118,24 +140,39 @@ class Worker:
                 return 0
             next_try: datetime | None = db.scalar(
                 select(func.min(Task.next_try_at)).where(Task.state == "no_model"))
-        return None if next_try is None else max(0.0, (next_try - now()).total_seconds())
+        # Never 0: the process only takes what is "waiting", and `_again` changes it to that.
+        return None if next_try is None else max(1.0, (next_try - now()).total_seconds())
 
     def _again(self) -> None:
         with self._lock:
             self._timer = None
-        with self.database.write() as db:
-            db.execute(update(Task).where(Task.state == "no_model", Task.next_try_at <= now())
-                       .values(state="waiting"))
-            db.commit()
+        try:
+            with self.database.write() as db:
+                db.execute(update(Task).where(
+                    Task.state == "no_model", Task.next_try_at <= now()).values(state="waiting"))
+                db.commit()
+        except OperationalError as error:  # the database is in use: `wake` sets a new timer
+            log_failure(error)
         self.wake()
 
     def _watch(self, process: subprocess.Popen) -> None:
-        process.wait()
+        code = process.wait()
+        # First tidy up, then allow a new process: it must not lose its own first task.
+        while not self._closed:
+            try:
+                self._clean_up()
+                break
+            except OperationalError as error:
+                log_failure(error)
+                time.sleep(SHORTEST_PAUSE)
         with self._lock:
             self._process = None
             if self._closed:
                 return
-        self._clean_up()
+            if code:
+                self._pause()
+            else:
+                self._crashes, self._not_before = 0, 0.0
         self.wake()
 
     def _clean_up(self) -> None:

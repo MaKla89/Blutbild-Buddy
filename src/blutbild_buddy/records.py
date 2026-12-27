@@ -170,6 +170,15 @@ def undo(db: Session, person: Person, change_id: int, by: str) -> None:
     change.undone = last.undone = True
 
 
+def forget(db: Session, person: Person, report_id: str) -> None:
+    """Before a report is deleted: its values also leave the history of changes."""
+    for change in db.scalars(select(Change).where(
+            Change.person_id == person.id, Change.kind != "range")):
+        if any(one and one.get("report_id") == report_id for one in (change.before, change.after)):
+            db.delete(change)
+    db.flush()
+
+
 def profile(person: Person) -> Profile:
     return Profile(person.birth_date, person.sex)
 

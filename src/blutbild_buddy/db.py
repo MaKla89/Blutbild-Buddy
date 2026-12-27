@@ -17,6 +17,7 @@ def make_engine(database: Path) -> Engine:
         connect_args={"check_same_thread": False, "timeout": 10},
         pool_size=4,
         max_overflow=8,
+        hide_parameters=True,  # an error in the log must not contain health data
     )
 
     @event.listens_for(engine, "connect")

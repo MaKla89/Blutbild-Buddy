@@ -354,7 +354,17 @@ function Review(props: { report: Detail; reload: () => Promise<void> }) {
           <Button
             look="primary"
             disabled={busy || queue.length > 0 || report.items.length === 0}
-            onClick={() => run(async () => { await update(() => post(`${path}/import`)); answers.current = false; await props.reload(); scrollTo(0, 0) })}
+            onClick={() => run(async () => {
+              try {
+                await update(() => post(`${path}/import`))
+              } catch (caught) {
+                await again()  // there may be new questions
+                throw caught
+              }
+              answers.current = false
+              await props.reload()
+              scrollTo(0, 0)
+            })}
           >
             {t.review.finish(used)}
           </Button>

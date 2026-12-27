@@ -12,6 +12,8 @@ from blutbild_buddy.models import Entry, Finding, Person, Report, Result, now
 from blutbild_buddy.problems import Problem
 
 SAVED = {"value": Result, "finding": Finding}
+# The import changes a result that was saved before: read differently, or corrected in the review.
+REPLACES = ("differs_from_saved", "correction")
 
 
 def known(db: Session, person: Person, report: Report) -> extract.Known:
@@ -79,7 +81,43 @@ def save_reading(db: Session, report: Report, head: dict, found: list[dict]) -> 
         entry.position += len(found)
         if entry.item_id and entry.decision != "skip" and entry.reading:
             entry.decision, entry.questions = None, [{"code": "not_read_again"}]
+    db.flush()
+    leave_out_deleted(db, report)
     report.state, report.error = "review", None
+
+
+def leave_out_deleted(db: Session, report: Report) -> None:
+    """What somebody deleted after the import does not come back by itself."""
+    for entry in db.scalars(select(Entry).where(
+            Entry.report_id == report.id, Entry.item_id.is_not(None))):
+        if db.get(SAVED[entry.kind], entry.item_id) is None:
+            entry.item_id, entry.decision = None, "skip"
+
+
+def saved_meanwhile(db: Session, person: Person, report: Report, knowledge: Knowledge) -> bool:
+    """Two reports with the same values can be read before one of them is imported.
+    True if somebody has to look at a value again."""
+    around, asks = known(db, person, report), False
+    quotes = {(one.date, name_key(one.quote)) for one in db.scalars(select(Finding).where(
+        Finding.person_id == person.id, Finding.report_id != report.id)) if one.quote}
+    for entry in db.scalars(select(Entry).where(
+            Entry.report_id == report.id, Entry.item_id.is_(None))):
+        if entry.decision == "skip" or any(
+                one["code"] == "duplicate" and not one.get("here") for one in entry.questions):
+            continue
+        day = day_of(report, entry.content)
+        if entry.kind == "finding":
+            if (day, name_key(entry.content["quote"])) in quotes:
+                entry.questions = [*entry.questions, {"code": "duplicate", "same": True}]
+                entry.decision = "skip"
+            continue
+        found = [one for one in extract.check_value(knowledge, entry.content, day, around)
+                 if one["code"] == "duplicate"]
+        if found:
+            entry.questions = [*entry.questions, *found]
+            entry.decision = "skip" if found[0]["same"] else None
+            asks = asks or entry.decision is None
+    return asks
 
 
 def _already_there(questions: list[dict]) -> bool:
@@ -140,9 +178,10 @@ def import_report(db: Session, person: Person, report: Report, knowledge: Knowle
             db.flush()
             entry.item_id = saved.id
             count += 1
-        elif entry.reading == report.reading and any(
-                one["code"] == "differs_from_saved" for one in entry.questions):
+        elif any(one["code"] in REPLACES for one in entry.questions):
             records.write(db, person, kind, saved.id, fields, by)
+            # Done. Another import must not replace what is changed later.
+            entry.questions = [one for one in entry.questions if one["code"] not in REPLACES]
             count += 1
     report.state, report.imported_at, report.imported_by = "done", now(), by
     db.flush()

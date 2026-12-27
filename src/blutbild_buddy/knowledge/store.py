@@ -11,6 +11,7 @@ from functools import cache
 from importlib.resources import files
 from threading import Lock
 
+from pydantic import ValidationError
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -61,28 +62,25 @@ def with_entry(package: Package, kind: str, entry: Part) -> Package:
     return package.model_copy(update={kind: new})
 
 
-def without_entry(package: Package, kind: str, entry_id: str) -> Package:
-    rest = [one for one in getattr(package, kind) if one.id != entry_id]
-    return package.model_copy(update={kind: rest})
-
-
 def combine(package: Package, changes: list[KnowledgeChange]) -> InUse:
     """Use every change that fits. One that does not must not stop the others."""
     result, unusable, local = package, set(), set()
-
-    def parsed(change):
-        return KINDS[change.kind].model_validate(change.content)
-
-    everything = package
+    entries = {}
     for change in changes:
-        everything = with_entry(everything, change.kind, parsed(change))
-    if changes and not checks.check(everything):
+        key = (change.kind, change.entry_id)
+        try:
+            entries[key] = KINDS[change.kind].model_validate(change.content)
+        except (KeyError, ValidationError):  # saved by another version of the app
+            unusable.add(key)
+    everything = package
+    for (kind, _id), entry in entries.items():
+        everything = with_entry(everything, kind, entry)
+    if entries and not checks.check(everything):
         result = everything
-        local = {(change.kind, change.entry_id) for change in changes}
+        local = set(entries)
     else:
-        for change in changes:
-            trial = with_entry(result, change.kind, parsed(change))
-            key = (change.kind, change.entry_id)
+        for key, entry in entries.items():
+            trial = with_entry(result, key[0], entry)
             if checks.check(trial):
                 unusable.add(key)
             else:

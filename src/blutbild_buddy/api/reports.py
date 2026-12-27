@@ -218,7 +218,7 @@ def change_head(report_id: str, body: HeadIn, access: Editor, request: Request, 
 # Questions about the page itself. Another date does not answer them.
 KEPT = ("readings_differ", "not_in_text", "columns", "marker_unknown", "marker_unclear",
         "marker_meant", "marker_likely", "word_meant",
-        "differs_from_saved", "new_in_report", "not_read_again", "hard_to_read")
+        "differs_from_saved", "correction", "new_in_report", "not_read_again", "hard_to_read")
 
 
 def _iso(value: date | None) -> str | None:
@@ -281,6 +281,9 @@ def decide(report_id: str, entry_id: str, body: EntryIn, access: Editor, request
         # A chosen marker or area is an answer, not a correction of the text.
         entry.edited = entry.kind == "value" and any(
             content[one] != text for one, text in review.as_read(entry).items())
+        if entry.item_id and not any(
+                one["code"] in review.REPLACES for one in entry.questions):
+            entry.questions = [*entry.questions, {"code": "correction"}]
     if body.decision == "use":
         if review.day_of(report, entry.content) is None:
             raise Problem(422, "date_missing_first")
@@ -290,6 +293,8 @@ def decide(report_id: str, entry_id: str, body: EntryIn, access: Editor, request
         # Taken back: as it was read. A chosen marker stays.
         entry.content = entry.content | review.as_read(entry)
         entry.edited = False
+    if body.decision is None:
+        entry.questions = [one for one in entry.questions if one["code"] != "correction"]
     entry.decision = body.decision
     db.commit()
     return _entry(entry)
@@ -360,9 +365,12 @@ def remove_entry(report_id: str, entry_id: str, access: Editor, db: Db):
 @router.post("/{report_id}/import")
 def take_over(report_id: str, access: Editor, request: Request, db: Db):
     report = find(db, access.person, report_id)
-    count = review.import_report(db, access.person, report,
-                                 request.app.state.knowledge.knowledge(db),
-                                 access.me.account.name)
+    in_review(report)
+    knowledge = request.app.state.knowledge.knowledge(db)
+    if review.saved_meanwhile(db, access.person, report, knowledge):
+        db.commit()  # keeps the new questions
+        raise Problem(409, "questions_new")
+    count = review.import_report(db, access.person, report, knowledge, access.me.account.name)
     db.commit()
     return {"count": count}
 
@@ -387,6 +395,7 @@ def by_hand(report_id: str, access: Editor, db: Db):
     for task in db.scalars(select(Task).where(Task.report_id == report.id,
                                               Task.state.in_(tasks.ACTIVE))):
         tasks.stop(db, task)
+    review.leave_out_deleted(db, report)
     report.state, report.error = "review", None
     report.printed = report.printed or {"person": "", "birth_date": None, "questions": []}
     db.commit()
@@ -407,6 +416,7 @@ def stop_reading(report_id: str, access: Editor, db: Db):
 def delete_report(report_id: str, access: Editor, request: Request, db: Db):
     """With its results and findings. The interface says how many."""
     report = find(db, access.person, report_id)
+    records.forget(db, access.person, report.id)
     db.execute(delete(Report).where(Report.id == report.id))
     db.commit()
     files.remove(request.app.state.database.folder, report.id)

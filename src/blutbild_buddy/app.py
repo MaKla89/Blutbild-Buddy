@@ -1,5 +1,6 @@
 """Puts the server together."""
 
+import contextlib
 import re
 import tempfile
 from contextlib import asynccontextmanager
@@ -8,6 +9,7 @@ import anyio.to_thread
 from fastapi import FastAPI
 from fastapi.exceptions import RequestValidationError
 from sqlalchemy import select, update
+from sqlalchemy.exc import OperationalError
 from starlette.exceptions import HTTPException
 from starlette.requests import cookie_parser as http_cookies
 from starlette.responses import JSONResponse
@@ -32,7 +34,7 @@ from blutbild_buddy.config import Folder
 from blutbild_buddy.db import Database
 from blutbild_buddy.knowledge.store import Store
 from blutbild_buddy.models import Report, SignIn, now
-from blutbild_buddy.problems import Problem, not_found
+from blutbild_buddy.problems import Problem, log_failure, not_found
 from blutbild_buddy.security import Busy, PasswordCheck, TooManyAttempts, new_setup_code
 from blutbild_buddy.tasks import Worker
 
@@ -141,9 +143,26 @@ class Gate:
             delivered = True
             return {"type": "http.request", "body": b"".join(body), "more_body": False}
 
-        await self.app(scope, receive_body, send)
+        started = False
+
+        async def send_and_remember(message):
+            nonlocal started
+            started = True
+            await send(message)
+
+        try:
+            await self.app(scope, receive_body, send_and_remember)
+        except Exception as error:
+            log_failure(error)
+            if started:
+                raise ConnectionError("The answer could not be finished.") from None
+            locked = isinstance(error, OperationalError) and "locked" in str(error.orig)
+            refused = _answer(Problem(503, "busy") if locked else Problem(500, "failed"))
+            return await refused(scope, receive, send)
         if "touch" in state:
-            await anyio.to_thread.run_sync(_touch, self.database, state["touch"])
+            # Only the time shown in the list of devices. The next request saves it.
+            with contextlib.suppress(OperationalError):
+                await anyio.to_thread.run_sync(_touch, self.database, state["touch"])
 
 
 def create_app(folder: Folder, announce=print, work: bool = True) -> FastAPI:

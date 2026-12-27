@@ -8,6 +8,7 @@ from typing import Annotated, Literal
 from fastapi import APIRouter, Query, Request
 from pydantic import StringConstraints
 from sqlalchemy import func, insert, select
+from sqlalchemy.orm import Session
 
 from blutbild_buddy import pressure, pressure_file, records, settings, sheets, tasks
 from blutbild_buddy.access import Db, Editor, Viewer
@@ -33,7 +34,9 @@ def _roles(columns: str | None) -> list[str] | None:
     return roles
 
 
-def _understand(request: Request, columns: str | None, first: str | None) -> tuple[dict, object]:
+def _understand(request: Request, db: Session, columns: str | None,
+                first: str | None) -> tuple[dict, object]:
+    db.commit()  # nothing was changed. Others can save while this large file is read.
     try:
         content = sheets.read_apart(request.state.upload)
     except sheets.SheetProblem as error:
@@ -49,7 +52,7 @@ def _understand(request: Request, columns: str | None, first: str | None) -> tup
 def preview(access: Editor, request: Request, db: Db, columns: Columns = None,
             first: First = None):
     """What would be imported. Saves nothing."""
-    content, found = _understand(request, columns, first)
+    content, found = _understand(request, db, columns, first)
     fresh = pressure_file.only_new(found.readings, records.readings(db, access.person))
     head = found.layout.header
     return {
@@ -72,7 +75,7 @@ def ask_model(access: Editor, request: Request, db: Db):
     """The language model works out what an unknown table contains."""
     if not settings.load_model(db).ready:
         raise Problem(409, "not_configured")
-    _content, found = _understand(request, None, None)
+    _content, found = _understand(request, db, None, None)
     task = tasks.add(db, "columns", access.me.account.id, access.person.id,
                      payload={"rows": pressure_file.sample(found)}, priority=tasks.SOON)
     db.commit()
@@ -83,7 +86,7 @@ def ask_model(access: Editor, request: Request, db: Db):
 @router.post("")
 def import_file(access: Editor, request: Request, db: Db, columns: Columns = None,
                 first: First = None, name: Annotated[str, Query(max_length=400)] = ""):
-    _content, found = _understand(request, columns, first)
+    _content, found = _understand(request, db, columns, first)
     fresh = pressure_file.only_new(found.readings, records.readings(db, access.person))
     if not found.readings:
         raise Problem(422, "sheet_nothing")

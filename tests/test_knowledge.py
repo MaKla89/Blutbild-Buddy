@@ -8,6 +8,7 @@ from conftest import ok, refused
 from blutbild_buddy.knowledge import checks, store
 from blutbild_buddy.knowledge.lookup import Knowledge, age_on
 from blutbild_buddy.knowledge.model import RULES, dump
+from blutbild_buddy.models import KnowledgeChange
 
 SHIPPED = dump(store.shipped())
 
@@ -260,6 +261,20 @@ def test_a_change_that_no_longer_fits_does_not_stop_the_rest(admin):
     assert ok(admin.get("/api/admin/knowledge"))["unusable"] == ["own"]
     assert not in_use(admin, "own")["used"]
     assert in_use(admin)["content"]["ranges"][0]["high"] == 5.2
+
+
+def test_a_change_that_cannot_be_read_does_not_stop_the_rest(home, admin):
+    """For example after going back to an older version of the app."""
+    ok(new_range(admin, 3.6, 5.2))
+    with home.app.state.database.write() as db:
+        for kind, content in (("markers", {"id": "odd", "new_field": 1}), ("new_kind", {})):
+            db.add(KnowledgeChange(kind=kind, entry_id="odd", content=content, base=None,
+                                   changed_by="Admin"))
+        db.commit()
+    with home.app.state.database.read() as db:
+        found = home.app.state.knowledge.in_use(db)
+    assert found.unusable == {("markers", "odd"), ("new_kind", "odd")}
+    assert found.knowledge.markers["potassium"].ranges[0].high == 5.2
 
 
 def test_bad_files(admin):

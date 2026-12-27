@@ -9,6 +9,8 @@ WEB = Path(__file__).parent / "web"
 
 def serve(path: str, folder: Path = WEB) -> Response:
     """The file, or the start page for every address of the interface."""
+    if "\0" in path:
+        return PlainTextResponse("Not found", 404)
     root = folder.resolve()
     wanted = (root / path).resolve()
     if path and wanted.is_relative_to(root) and wanted.is_file():

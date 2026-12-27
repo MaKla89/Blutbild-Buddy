@@ -39,15 +39,16 @@ def is_cloud(url: str) -> bool:
         address = ipaddress.ip_address(host)
     except ValueError:
         # A name without a dot can only be a computer in the same network.
-        return "." in host and not host.endswith(
-            (".local", ".lan", ".home", ".home.arpa", ".internal", ".fritz.box", ".box"))
+        # Only fritz.box itself: everybody can buy other names that end with .box.
+        return "." in host and host != "fritz.box" and not host.endswith(
+            (".local", ".lan", ".home", ".home.arpa", ".internal", ".fritz.box"))
     return not (address.is_private or address.is_loopback or address.is_link_local)
 
 
 def load_model(db: Session) -> ModelSettings:
     row = db.get(Setting, LLM)
     if row is None:
-        # Starting values for the first launch, as in version 1.
+        # Starting values for the first launch.
         return ModelSettings(url=_base(os.environ.get("LLM_BASE_URL", "")),
                              model=os.environ.get("LLM_MODEL", ""))
     known = {name: value for name, value in row.value.items()
@@ -69,7 +70,8 @@ def _base(url: str) -> str:
     for ending in ("/chat/completions", "/models"):
         plain = plain.removesuffix(ending)
     if plain and "://" not in plain:
-        plain = "http://" + plain
+        # Programs at home rarely know HTTPS. Over the internet nothing else is safe.
+        plain = ("https://" if is_cloud("//" + plain) else "http://") + plain
     parts = urlsplit(plain)
     if plain and not parts.path.strip("/"):
         plain += "/v1"

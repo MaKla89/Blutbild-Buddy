@@ -154,6 +154,7 @@ function ModelForm(props: { now: Settings; onSaved: () => Promise<void> }) {
         <Notice className="border border-bad">
           <p className="font-semibold">{t.model.cloudTitle}</p>
           <p className="mt-1">{t.model.cloudText}</p>
+          {/^http:\/\//i.test(url.trim()) && <p className="mt-1 font-semibold">{t.model.cloudPlain}</p>}
           <Check label={t.model.cloudConfirm} checked={cloud} onChange={setCloud} />
         </Notice>
       )}

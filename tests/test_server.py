@@ -1,4 +1,5 @@
 import json
+import sqlite3
 import subprocess
 import sys
 import zipfile
@@ -6,7 +7,9 @@ import zipfile
 import pytest
 from alembic.autogenerate import compare_metadata
 from alembic.migration import MigrationContext
-from conftest import PASSWORD, Home, ok
+from conftest import PASSWORD, Home, ok, refused
+from sqlalchemy import text
+from sqlalchemy.exc import OperationalError
 
 from blutbild_buddy import (
     backup,
@@ -55,6 +58,27 @@ def test_security_headers(home):
     assert home.browser().get("/api/start").headers["cache-control"] == "no-store"
 
 
+def test_errors_are_logged_without_data(home, monkeypatch, caplog):
+    def fails(*_args):
+        raise ValueError("Alex Sample 5.4 mmol/l")
+
+    monkeypatch.setattr("blutbild_buddy.api.session.has_accounts", fails)
+    refused(home.browser().get("/api/start"), 500, "failed")
+    assert "ValueError in test_server.py" in caplog.text and "Alex" not in caplog.text
+
+
+def test_a_locked_database_is_a_refusal(home, monkeypatch, caplog):
+    def fails(*_args):
+        raise OperationalError("INSERT", {"name": "Alex Sample"},
+                               sqlite3.OperationalError("database is locked"))
+
+    monkeypatch.setattr("blutbild_buddy.api.session.has_accounts", fails)
+    refused(home.browser().get("/api/start"), 503, "busy")
+    with home.app.state.database.read() as db, pytest.raises(OperationalError) as error:
+        db.execute(text("SELECT * FROM none WHERE name = :name"), {"name": "Alex Sample"})
+    assert "Alex" not in str(error.value)
+
+
 def test_large_requests_are_refused(home):
     answer = home.browser().post("/api/sign-in", content=b"x" * (MAX_BODY + 1))
     assert answer.status_code == 413
@@ -69,7 +93,7 @@ def test_interface_files(tmp_path):
     assert "immutable" in web_files.serve("assets/app-1.js", web).headers["cache-control"]
     for path in ("", "p/1/overview", "settings/account"):
         assert str(web_files.serve(path, web).path).endswith("index.html")
-    for path in ("../secret.txt", "assets/none.js", "/etc/passwd.txt", "%2e%2e/secret.txt"):
+    for path in ("../secret.txt", "assets/none.js", "/etc/passwd.txt", "%2e%2e/secret.txt", "a\0b"):
         assert web_files.serve(path, web).status_code == 404
 
 

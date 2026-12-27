@@ -87,7 +87,8 @@ Finally compare every row with the page once more. Answer with the JSON only."""
 def _text(limit: int):
     # Some models write null or a bare number where a text was asked for.
     return Annotated[str, BeforeValidator(
-        lambda one: "" if one is None else re.sub(r"\s+", " ", str(one)).strip()[:limit]
+        lambda one: "" if one is None
+        else re.sub(r"[\s\x00-\x1f\x7f]+", " ", str(one)).strip()[:limit]
         if isinstance(one, (str, int, float)) else one)]
 
 
@@ -389,8 +390,10 @@ def check_value(knowledge: Knowledge, content: dict, day: date | None, known: Kn
         if unit and knowledge.default_range(marker, "number", unit, known.sex, age) is None:
             questions.append(_question("range_missing"))
 
-    saved = [one for one in known.results if marker and one.marker_id == marker.id
-             and one.used and one.id != item_id]
+    # Without a marker, the same name of the same day is the same value.
+    saved = [one for one in known.results if one.used and one.id != item_id and (
+        one.marker_id == marker.id if marker
+        else one.marker_id is None and name_key(one.name) == name_key(content["name"]))]
     if number:
         doubt = decimal_point(knowledge, marker, fields, [one for one in saved
                                                            if one.date != day])

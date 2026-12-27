@@ -2,6 +2,7 @@ import dataclasses
 import io
 import threading
 import time
+from datetime import timedelta
 
 import pytest
 from conftest import ok, refused
@@ -9,7 +10,7 @@ from fake_model import copied
 from PIL import Image
 
 from blutbild_buddy import samples, tasks
-from blutbild_buddy.models import Task
+from blutbild_buddy.models import Task, now
 from blutbild_buddy.settings import load_model, save_model
 
 
@@ -401,6 +402,30 @@ def test_what_is_saved_already_is_not_saved_twice(owner, base, home, model):
     assert len(ok(owner.get(f"{base}/results"))["results"]) == 14
 
 
+def test_two_reports_that_were_read_before_the_first_import(owner, base, home, model):
+    """Neither of them could know the values of the other one while it was read."""
+    first = upload(owner, base)
+    home.work()
+    page = changed(samples.BLOOD, Kalium=(["4,8"], "3,5 - 5,1", "mmol/l"))
+    page = dataclasses.replace(page, rows=[*page.rows, ("Zauberwert", ["7"], "1 - 9", "U/l")])
+    model.otherwise = copied(page)
+    second = upload(owner, base, page)
+    third = upload(owner, base, dataclasses.replace(page, laboratory="Copy"))
+    home.work()
+    ok(owner.post(f"{base}/reports/{first}/import"))
+    refused(owner.post(f"{base}/reports/{second}/import"), 409, "questions_new")
+    assert questions(get(owner, base, second))["Kalium"] == ["duplicate"]
+    answer_all(owner, base, second, Kalium={"decision": "skip"})
+    assert ok(owner.post(f"{base}/reports/{second}/import"))["count"] == 1
+    # A name without a marker is not saved twice either.
+    refused(owner.post(f"{base}/reports/{third}/import"), 409, "questions_new")
+    answer_all(owner, base, third, Kalium={"decision": "use"})
+    assert ok(owner.post(f"{base}/reports/{third}/import"))["count"] == 1
+    values = [one["value"] for one in ok(owner.get(f"{base}/results"))["results"]
+              if one["marker_id"] == "potassium"]
+    assert len(ok(owner.get(f"{base}/results"))["results"]) == 16 and 4.8 in values
+
+
 def test_jump_by_a_factor_of_ten_compared_with_earlier_values(owner, base, home, model):
     ok(owner.post(f"{base}/results", json={
         "marker_id": "ferritin", "date": "2023-01-01", "value": "45", "unit": "µg/l"}))
@@ -543,6 +568,64 @@ def test_corrections_survive_reading_again(owner, base, home, model):
     assert ok(owner.get(f"{base}/results/{result['id']}"))["value"] == 4.4
 
 
+def test_a_correction_in_the_second_review_counts(owner, base, home, model):
+    report = upload(owner, base)
+    home.work()
+    ok(owner.post(f"{base}/reports/{report}/import"))
+    ok(owner.post(f"{base}/reports/{report}/read"))
+    home.work()
+    entry = next(one for one in get(owner, base, report)["items"]
+                 if one["content"]["name"] == "Kalium")
+    ok(owner.put(f"{base}/reports/{report}/entries/{entry['id']}", json={
+        "decision": "use", "value": entry["content"] | {"value": "4,6"}}))
+    assert ok(owner.post(f"{base}/reports/{report}/import"))["count"] == 1
+
+    def potassium():
+        return next(one for one in ok(owner.get(f"{base}/results"))["results"]
+                    if one["marker_id"] == "potassium")
+
+    assert (potassium()["value"], potassium()["corrected"]) == (4.6, True)
+    # What is changed afterwards survives the next import.
+    ok(owner.put(f"{base}/results/{potassium()['id']}", json={
+        "marker_id": "potassium", "date": "2024-05-02", "value": "4,4", "unit": "mmol/l"}))
+    ok(owner.post(f"{base}/reports/{report}/read"))
+    home.work()
+    ok(owner.post(f"{base}/reports/{report}/import"))
+    assert potassium()["value"] == 4.4
+
+
+def test_a_deleted_finding_does_not_come_back(owner, base, home, model):
+    model.otherwise = copied(samples.URINE)
+    report = upload(owner, base, samples.URINE)
+    home.work()
+    answer_all(owner, base, report)
+    ok(owner.post(f"{base}/reports/{report}/import"))
+    finding = ok(owner.get(f"{base}/results"))["findings"][0]["id"]
+    ok(owner.delete(f"{base}/findings/{finding}"))
+    for way in ("read", "by_hand"):
+        ok(owner.post(f"{base}/reports/{report}/{way}"))
+        home.work()
+        answer_all(owner, base, report)
+        ok(owner.post(f"{base}/reports/{report}/import"))
+        assert len(ok(owner.get(f"{base}/results"))["findings"]) == 1  # there were two
+
+
+def test_nothing_of_a_deleted_report_stays_in_the_changes(owner, base, home, model):
+    model.otherwise = copied(samples.URINE)
+    report = upload(owner, base, samples.URINE)
+    home.work()
+    answer_all(owner, base, report)
+    ok(owner.post(f"{base}/reports/{report}/import"))
+    everything = ok(owner.get(f"{base}/results"))
+    ok(owner.put(f"{base}/results/{everything['results'][0]['id']}/used", json={"used": False}))
+    ok(owner.delete(f"{base}/findings/{everything['findings'][0]['id']}"))
+    own = ok(owner.post(f"{base}/results", json={
+        "marker_id": "potassium", "date": "2024-05-02", "value": "4,4", "unit": "mmol/l"}))["id"]
+    assert len(ok(owner.get(f"{base}/changes"))) == 3
+    ok(owner.delete(f"{base}/reports/{report}"))
+    assert [one["item_id"] for one in ok(owner.get(f"{base}/changes"))] == [own]
+
+
 def test_deleting_takes_everything_along(owner, base, home, model):
     report = upload(owner, base)
     home.work()
@@ -574,3 +657,54 @@ def test_the_real_process(folder, owner, base, home, model):
         time.sleep(0.05)
     assert worker._process is None
     worker.close()
+
+
+def test_a_task_that_waited_for_the_model_starts_one_process(home, admin, monkeypatch):
+    """Not one after the other, which would keep the server busy for ever."""
+    started = []
+
+    class Process:
+        def __init__(self, *_args, **_options):
+            started.append(time.monotonic())
+
+        def wait(self):
+            home.work()
+            return 0
+
+    monkeypatch.setattr(tasks.subprocess, "Popen", Process)
+    with home.app.state.database.write() as db:
+        task = tasks.add(db, "texts", ok(admin.get("/api/me"))["id"],
+                         payload={"items": [], "language": "en"})
+        task.state, task.next_try_at = "no_model", now() - timedelta(minutes=5)
+        db.commit()
+    worker = tasks.Worker(home.app.state.database)
+    worker.start()
+    time.sleep(2.5)
+    worker.close()
+    assert len(started) == 1
+    with home.app.state.database.read() as db:
+        assert db.query(Task).one().state == "done"
+
+
+def test_a_process_that_crashes_gets_a_pause(home, admin, monkeypatch):
+    started = []
+
+    class Process:
+        def __init__(self, *_args, **_options):
+            started.append(1)
+            if len(started) == 1:
+                raise OSError("no memory")
+
+        def wait(self):
+            return 1
+
+    monkeypatch.setattr(tasks.subprocess, "Popen", Process)
+    monkeypatch.setattr(tasks, "SHORTEST_PAUSE", 0.2)
+    with home.app.state.database.write() as db:
+        tasks.add(db, "texts", ok(admin.get("/api/me"))["id"])
+        db.commit()
+    worker = tasks.Worker(home.app.state.database)
+    worker.start()
+    time.sleep(1)
+    worker.close()
+    assert len(started) == 3  # at 0, 0.2 and 0.6 seconds

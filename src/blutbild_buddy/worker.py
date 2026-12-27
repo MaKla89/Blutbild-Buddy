@@ -16,6 +16,7 @@ from blutbild_buddy.config import Folder
 from blutbild_buddy.db import Database
 from blutbild_buddy.knowledge.store import Store
 from blutbild_buddy.models import Report, Task, now
+from blutbild_buddy.problems import log_failure
 
 STOP_CHECK_SECONDS = 2
 # Waiting for a model: every minute at first, later every 15 minutes.
@@ -150,14 +151,7 @@ class TaskWorker:
         except (llm.ModelError, Failed) as error:
             self._finish(run, "failed", error.code)
         except Exception as error:
-            # Only the kind and place: the message could contain health data.
-            place = error.__traceback__
-            while place and place.tb_next:
-                place = place.tb_next
-            logging.getLogger("blutbild_buddy").error(
-                "%s in %s, line %s", type(error).__name__,
-                Path(place.tb_frame.f_code.co_filename).name if place else "?",
-                place.tb_lineno if place else "?")
+            log_failure(error)
             self._finish(run, "failed", "failed")
         else:
             self._finish(run, "done", outcome=outcome)
