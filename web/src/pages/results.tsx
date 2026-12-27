@@ -108,15 +108,31 @@ function AllValues(props: { asked: Set<string> }) {
   const chosen = results.find((one) => one.id === search.get('value'))
   const adding = canEdit && search.get('add') !== null
   const open = Boolean(chosen) || adding
-  const close = () => setSearch({}, { replace: true, preventScrollReset: true })
+  const last = useRef<string | null>(null)
+  const close = () => {
+    last.current = chosen?.id ?? null
+    setSearch({}, { replace: true, preventScrollReset: true })
+  }
+  useEffect(() => {
+    // The keyboard goes on where it was.
+    if (!open && last.current) document.getElementById(`value-${last.current}`)?.focus({ preventScroll: true })
+    last.current = null
+  }, [open])
   const pick = (id: string) => {
+    if (id === chosen?.id) return close()
     setSearch({ value: id }, { replace: open, preventScrollReset: true })
     if (!matchMedia('(min-width: 64rem)').matches) scrollTo(0, 0)
   }
   const areas = [...new Set(rows.map((row) => row.area))]
 
   return (
-    <div className="mt-5 flex flex-wrap items-start gap-x-9 gap-y-7">
+    <div
+      className="mt-5 flex flex-wrap items-start gap-x-9 gap-y-7"
+      onKeyDown={(event) => {
+        // In a field Escape belongs to the field, so that nothing typed is lost.
+        if (event.key === 'Escape' && open && !(event.target as HTMLElement).matches('input, select, textarea')) close()
+      }}
+    >
       <div className={`min-w-0 flex-[999_1_min(620px,100%)] ${open ? 'max-lg:hidden' : ''}`}>
         <div className="flex flex-wrap items-center gap-2.5">
           <input
@@ -209,6 +225,7 @@ function AllValues(props: { asked: Set<string> }) {
                           return (
                             <button
                               key={result.id}
+                              id={`value-${result.id}`}
                               type="button"
                               onClick={() => pick(result.id)}
                               aria-pressed={result === chosen}
@@ -238,6 +255,9 @@ function AllValues(props: { asked: Set<string> }) {
       {open && (
         <section aria-label={t.results.selected} className="min-w-0 flex-[1_1_340px]">
           <Button look="link" className="lg:hidden" onClick={close}>{t.results.back}</Button>
+          <div className="flex justify-end max-lg:hidden">
+            <Button onClick={close}>{t.common.close}<span aria-hidden="true" className="ml-2">✕</span></Button>
+          </div>
           {adding ? <AddResult key="new" onDone={close} /> : <CorrectResult key={chosen!.id} result={chosen!} onClose={close} />}
         </section>
       )}

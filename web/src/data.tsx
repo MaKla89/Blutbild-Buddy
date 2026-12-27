@@ -6,7 +6,7 @@ import {
   type Report, type SavedText, type Task, type TextSet,
 } from './api'
 import { useWords } from './i18n'
-import { Button } from './ui'
+import { Button, Notice } from './ui'
 
 /** Loads an address and again on request. The newest answer wins. */
 export function useLoad<T>(path: string | null) {
@@ -187,7 +187,13 @@ type PersonData = {
   texts: TextSet
   text: (kind: SavedText['kind'], key: string) => SavedText | undefined
   reload: () => Promise<void>
+  /** Saves something and loads everything again. Until then the pages show that they are old. */
+  update: (work: () => Promise<unknown>) => Promise<void>
+  /** Loads again if somebody else may have changed something in the meantime. */
+  refresh: () => void
+  updating: boolean
 }
+const OLD = 30_000
 const PersonContext = createContext<PersonData | null>(null)
 
 export function PersonProvider(props: { person: Person; children: ReactNode }) {
@@ -201,10 +207,31 @@ export function PersonProvider(props: { person: Person; children: ReactNode }) {
   const reports = useLoad<Report[]>(`${base}/reports`)
   const texts = useLoad<TextSet>(`${base}/texts?language=${language}`)
   const knowledge = useKnowledge(catalog.data)
-  const reload = useCallback(
-    async () => void (await Promise.all([everything.reload(), reports.reload(), texts.reload()])),
+  const [running, setRunning] = useState(0)
+  const loaded = useRef(Date.now())
+  const update = useCallback(
+    async (work?: () => Promise<unknown>) => {
+      setRunning((count) => count + 1)
+      try {
+        await work?.()
+        loaded.current = Date.now()
+        await Promise.all([everything.reload(), reports.reload(), texts.reload()])
+      } finally {
+        setRunning((count) => count - 1)
+      }
+    },
     [everything.reload, reports.reload, texts.reload],
   )
+  const reload = useCallback(() => update(), [update])
+  const refresh = useCallback(() => {
+    if (Date.now() - loaded.current > OLD) void reload()
+  }, [reload])
+  // Back on this tab: another device or person may have imported something.
+  useEffect(() => {
+    const look = () => document.visibilityState === 'visible' && refresh()
+    document.addEventListener('visibilitychange', look)
+    return () => document.removeEventListener('visibilitychange', look)
+  }, [refresh])
   // Another date of birth or sex can change every status.
   const sent = uploads.filter((one) => one.state === 'done').length
   const trigger = `${ended} ${sent} ${person.birth_date} ${person.sex}`
@@ -219,16 +246,27 @@ export function PersonProvider(props: { person: Person; children: ReactNode }) {
     () =>
       knowledge && everything.data && reports.data && texts.data
         ? {
-            person, base, knowledge, reload, everything: everything.data, reports: reports.data,
+            person, base, knowledge, reload, update, refresh, updating: running > 0, everything: everything.data, reports: reports.data,
             texts: texts.data, to: (page) => `/p/${person.id}/${page}`, canEdit: person.role !== 'view',
             text: (kind, key) =>
               texts.data?.texts.find((one) => one.kind === kind && one.key === key),
           }
         : null,
-    [person, base, knowledge, reload, everything.data, reports.data, texts.data],
+    [person, base, knowledge, reload, update, refresh, running, everything.data, reports.data, texts.data],
   )
   const error = catalog.error ?? everything.error ?? reports.error ?? texts.error
-  if (value) return <PersonContext value={value}>{props.children}</PersonContext>
+  if (value)
+    return (
+      <PersonContext value={value}>
+        {error !== null && (
+          <Notice className="mb-5 flex flex-wrap items-center justify-between gap-x-6">
+            <p role="alert">{t.common.old} {problem(error)}</p>
+            <Button look="link" disabled={running > 0} onClick={() => void reload()}>{t.common.retry}</Button>
+          </Notice>
+        )}
+        {props.children}
+      </PersonContext>
+    )
   if (error)
     return (
       <div className="grid justify-items-start gap-4">

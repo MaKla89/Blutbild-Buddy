@@ -1,6 +1,6 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router'
-import { type Area, type AreaState, type Result } from '../api'
+import { type Area, type AreaState, type Report, type Result } from '../api'
 import { type AreaId, BodyMap } from '../BodyMap'
 import { canDraw, Spark, TrendChart } from '../chart'
 import { usePerson } from '../data'
@@ -21,7 +21,8 @@ const STATES: AreaState[] = [
 
 export function Overview() {
   const { t } = useWords()
-  const { person, everything, reports, canEdit, to } = usePerson()
+  const { person, everything, reports, canEdit, refresh, to } = usePerson()
+  useEffect(refresh, [refresh])
   const { results, findings } = everything
   if (results.length || findings.length) return <Filled />
   const waiting = reports.length > 0
@@ -47,8 +48,8 @@ export function Overview() {
 }
 
 function Filled() {
-  const { t, date } = useWords()
-  const { everything, reports, text, to } = usePerson()
+  const { t, date, dateTime } = useWords()
+  const { everything, reports, text, to, updating } = usePerson()
   const [search, setSearch] = useSearchParams()
   const [pointed, setPointed] = useState<string | null>(null)
   const [legend, setLegend] = useState(false)
@@ -71,7 +72,10 @@ function Filled() {
   const count = (...states: AreaState[]) => listed.filter((one) => states.includes(one.status)).length
   const newest = everything.results.reduce((day, one) => (one.date > day ? one.date : day), '')
   const act = everything.risks.filter((one) => one.urgency === 'act').length
-  const review = reports.filter((one) => one.state === 'review').length
+  const review = reports.filter((one) => one.state === 'review' && one.open > 0).length
+  const finished = reports.filter((one) => one.state === 'review' && one.open === 0)
+  const last = reports.reduce<Report | null>(
+    (found, one) => (one.imported_at && one.imported_at > (found?.imported_at ?? '') ? one : found), null)
   const reading = reports.filter((one) => one.task).length
   const overall = text('overall', '')
 
@@ -88,7 +92,16 @@ function Filled() {
           <p className="mt-2.5 text-quiet text-balance">
             {newest && t.overview.latest(date(newest))} {t.overview.notHealth}
           </p>
+          <p role="status" className="mt-1 text-[13px] text-quiet">
+            {updating ? t.overview.updating
+              : `${t.overview.included(everything.results.filter((one) => one.used).length, everything.results.length)} ${last?.imported_at ? t.overview.lastImport(dateTime(last.imported_at), last.results) : ''}`}
+          </p>
           <div className="flex flex-wrap gap-x-6">
+            {finished.length > 0 && (
+              <LinkButton to={to(finished.length === 1 ? `reports/${finished[0]!.id}` : 'reports')}>
+                {t.overview.notImported(finished.length)}
+              </LinkButton>
+            )}
             <LinkButton to={to('risks')}>{t.overview.risks(everything.risks.length, act)}</LinkButton>
             {review > 0 && (
               <LinkButton to={to('reports')}>{t.overview.review(review)}</LinkButton>

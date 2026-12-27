@@ -2,6 +2,7 @@ import type { Texts } from './texts.en'
 
 export const de: Texts = {
   common: {
+    old: 'Die neuesten Daten konnten nicht geladen werden, du siehst vielleicht ältere Werte.',
     save: 'Speichern',
     saved: 'Gespeichert',
     cancel: 'Abbrechen',
@@ -176,6 +177,10 @@ export const de: Texts = {
       : fine ? 'Gerade fällt nichts auf'
       : 'Es gibt zu wenige aktuelle Daten',
     latest: (date) => `Neuestes Ergebnis vom ${date}.`,
+    updating: 'Wird mit den neuesten Werten aktualisiert …',
+    included: (used, count) => used < count ? `${used} von ${count} gespeicherten Werten sind berücksichtigt, die anderen sind ausgelassen.` : `${count === 1 ? 'Der eine gespeicherte Wert ist' : `Alle ${count} gespeicherten Werte sind`} berücksichtigt.`,
+    lastImport: (time, count) => `Zuletzt übernommen: ${time}, ${count === 1 ? '1 Eintrag' : `${count} Einträge`}.`,
+    notImported: (count) => (count === 1 ? '1 geprüfter Bericht ist noch nicht übernommen' : `${count} geprüfte Berichte sind noch nicht übernommen`),
     notHealth: 'Das zeigt Laborwerte, nicht deine Gesundheit insgesamt.',
     risks: (count, act) =>
       count === 0 ? 'Keine offenen Risiken' : `${count === 1 ? '1 Risiko' : `${count} Risiken`} zum Ansehen${act ? `, ${act} bald zu klären` : ''}`,

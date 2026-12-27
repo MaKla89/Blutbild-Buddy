@@ -70,6 +70,89 @@ demo('a report in another language, and many texts at once', async ({ open }) =>
   await expect(page.getByRole('button', { name: /^Write the summary/ })).toBeHidden()
 })
 
+demo('the overview says what is included', async ({ open }) => {
+  const page = await open()
+  const robin = (await signIn(page), await pagesOf(page, 'Robin Sample'))
+  await page.goto(`${robin}/reports`)
+  await page.getByRole('link', { name: 'Review now' }).click()
+  await page.getByRole('button', { name: 'All 8 are right' }).click()
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Ready to import')
+
+  const base = await page.evaluate(() => location.pathname)
+  // To the overview at once, while a slow server is still saving.
+  await page.route('**/import', async (route) => {
+    await new Promise((done) => setTimeout(done, 1500))
+    await route.continue()
+  })
+  await page.goto(base)
+  await page.getByRole('button', { name: 'Import 8 entries' }).click()
+  await page.getByRole('link', { name: 'Overview', exact: true }).click()
+  await expect(page.getByText(/^All 8 saved values are included\. Last import: .*, 8 entries\.$/)).toBeVisible()
+
+  // Somebody else changes something: shown when the overview is opened again later.
+  await page.clock.install()
+  await page.goto(`${robin}/overview`)
+  const path = robin.replace('/p/', '/api/people/')
+  const add = (day: string) => page.evaluate(([url, date]) => fetch(`${url}/results`, {
+    method: 'POST', headers: { 'content-type': 'application/json', 'x-blutbild-buddy': '1' },
+    body: JSON.stringify({ marker_id: 'crp', date, value: '1', unit: 'mg/l' }),
+  }).then((one) => one.status), [path, day])
+  expect(await add('2026-01-02')).toBe(200)
+  await page.clock.fastForward(31_000)
+  await page.getByRole('link', { name: 'Risks', exact: true }).click()
+  await page.getByRole('link', { name: 'Overview', exact: true }).click()
+  await expect(page.getByText(/^All 9 saved values are included/)).toBeVisible()
+
+  // Nothing pretends to be new if the server cannot be reached.
+  await page.route('**/results', (route) => route.fulfill({ status: 503, json: { error: 'failed' } }))
+  await page.clock.fastForward(31_000)
+  await page.getByRole('link', { name: 'Risks', exact: true }).click()
+  await page.getByRole('link', { name: 'Overview', exact: true }).click()
+  await expect(page.getByText('you may see older values')).toBeVisible()
+  await page.unroute('**/results')
+  await page.getByRole('button', { name: 'Try again' }).click()
+  await expect(page.getByText('you may see older values')).toBeHidden()
+})
+
+demo('close the details of a value', async ({ open }) => {
+  const page = await open({ viewport: { width: 1280, height: 900 } })
+  const base = await signIn(page)
+  await page.goto(`${base}/results`)
+  const value = page.getByRole('button', { name: /^TSH,/ }).last()
+  const details = page.getByRole('region', { name: 'Selected value' })
+  const table = page.getByRole('region', { name: 'All values by date' })
+  const width = async () => (await table.boundingBox())!.width
+  const full = await width()
+  await value.click()
+  await expect(details.getByRole('heading', { name: 'TSH' })).toBeVisible()
+  expect(await width()).toBeLessThan(full)
+  await details.getByRole('button', { name: 'Close' }).click()
+  await expect(details).toBeHidden()
+  expect(await width()).toBe(full)
+  await expect(value).toBeFocused()
+  await page.keyboard.press('Enter')
+  await expect(details).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(details).toBeHidden()
+  await value.click()
+  await value.click()
+  await expect(details).toBeHidden()
+})
+
+demo('confirmed but not imported', async ({ open }) => {
+  const page = await open()
+  const base = await signIn(page)
+  await expect(page.getByRole('link', { name: '1 report to review' })).toBeVisible()
+  await page.goto(`${base}/reports`)
+  await page.getByRole('link', { name: 'Review now' }).click()
+  await page.getByRole('button', { name: 'Use the suggestion' }).click()
+  await page.getByRole('button', { name: 'Don’t import' }).click()
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Ready to import')
+  await page.getByRole('link', { name: 'Overview', exact: true }).click()
+  await page.getByRole('link', { name: '1 reviewed report is not imported yet' }).click()
+  await expect(page.getByRole('button', { name: /^Import \d+ entries/ })).toBeEnabled()
+})
+
 demo('correct a value, undo it, and answer the data check', async ({ open }) => {
   const page = await open()
   const base = await signIn(page)

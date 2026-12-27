@@ -508,7 +508,7 @@ The mock is the reference for layout and wording. This table lists what each scr
 | --- | --- |
 | Overview | Summary and links to risks and waiting reviews, then a dividing line, area list, body map and area detail |
 | Risks | List by urgency, detail with rule, meaning, consequences, next step and links to the results |
-| Results: All values | Table by marker and date, search, filters, correction beside the table, Excel export |
+| Results: All values | Table by marker and date, search, filters, correction beside the table (closed with a button, Escape or the same value again), Excel export |
 | Results: Trends | Choose a marker, chart with range, explanation, interpretation, both batch updates |
 | Results: Findings | Quotes, area, follow-up, due date, add by hand |
 | Results: Data check | Suggestions with preview, recent changes with undo |

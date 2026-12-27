@@ -1,5 +1,6 @@
 export const en = {
   common: {
+    old: 'The newest data could not be loaded, so you may see older values.',
     save: 'Save',
     saved: 'Saved',
     cancel: 'Cancel',
@@ -173,6 +174,10 @@ export const en = {
       : fine ? 'Nothing stands out right now'
       : 'There is not enough recent data',
     latest: (date: string) => `Newest result from ${date}.`,
+    updating: 'Updating with the newest values…',
+    included: (used: number, count: number) => used < count ? `${used} of ${count} saved values are included, the others are left out.` : `${count === 1 ? 'The 1 saved value is' : `All ${count} saved values are`} included.`,
+    lastImport: (time: string, count: number) => `Last import: ${time}, ${count === 1 ? '1 entry' : `${count} entries`}.`,
+    notImported: (count: number) => (count === 1 ? '1 reviewed report is not imported yet' : `${count} reviewed reports are not imported yet`),
     notHealth: 'This shows lab results, not your health as a whole.',
     risks: (count: number, act: number) =>
       count === 0 ? 'No open risks' : `${count === 1 ? '1 risk' : `${count} risks`} to look at${act ? `, ${act} to clear up soon` : ''}`,

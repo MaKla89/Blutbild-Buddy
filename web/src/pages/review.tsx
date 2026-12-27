@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router'
 import { post, put, remove, type Report } from '../api'
 import { useLoad, usePerson, useTasks } from '../data'
@@ -274,7 +274,16 @@ const NEW = { value: 'new-value', finding: 'new-finding' }
 
 function Review(props: { report: Detail; reload: () => Promise<void> }) {
   const { t, date } = useWords()
-  const { base, person, reload: reloadPerson, to } = usePerson()
+  const { base, person, reload, update, to } = usePerson()
+  // Answers change what the other pages say about this report. They learn it when this one is left.
+  const answers = useRef(false)
+  const again = async () => {
+    answers.current = true
+    await props.reload()
+  }
+  useEffect(() => () => {
+    if (answers.current) void reload()
+  }, [reload])
   const { report } = props
   const queue = useMemo(
     () => [...(openHead(report) ? [HEAD] : []), ...report.items.filter(isOpen).map((one) => one.id)],
@@ -299,7 +308,7 @@ function Review(props: { report: Detail; reload: () => Promise<void> }) {
   }
   /** After an answer: to the next open question, else stay. */
   async function answered() {
-    await props.reload()
+    await again()
     const rest = queue.filter((one) => one !== selected)
     const after = order.slice(order.indexOf(selected) + 1).find((one) => rest.includes(one)) ?? rest[0]
     if (after) select(after)
@@ -327,14 +336,14 @@ function Review(props: { report: Detail; reload: () => Promise<void> }) {
           <Button
             look="primary"
             disabled={busy || queue.length > 0 || report.items.length === 0}
-            onClick={() => run(async () => { await post(`${path}/import`); await Promise.all([reloadPerson(), props.reload()]); scrollTo(0, 0) })}
+            onClick={() => run(async () => { await update(() => post(`${path}/import`)); answers.current = false; await props.reload(); scrollTo(0, 0) })}
           >
             {t.review.finish(used)}
           </Button>
         </div>
       </div>
       <Message text={error} />
-      <Meanings report={report} path={path} onPick={select} onDone={props.reload} />
+      <Meanings report={report} path={path} onPick={select} onDone={again} />
       <div className="mt-5 flex flex-wrap items-start gap-x-10 gap-y-7">
         <Pages report={report} page={page} onPage={setPage} className="max-lg:order-last lg:sticky lg:top-4" />
         <div className="min-w-0 flex-[1_1_min(400px,100%)]">
@@ -350,8 +359,8 @@ function Review(props: { report: Detail; reload: () => Promise<void> }) {
             )}
           </div>
           {selected === HEAD ? <Head key={HEAD} report={report} path={path} onDone={answered} />
-            : entry ? <EntryPanel key={`${entry.id}${entry.decision}`} entry={entry} report={report} path={path} onDone={answered} onKept={props.reload} />
-            : <NewEntry key={selected} kind={selected === NEW.finding ? 'finding' : 'value'} page={page} path={path} onDone={props.reload} />}
+            : entry ? <EntryPanel key={`${entry.id}${entry.decision}`} entry={entry} report={report} path={path} onDone={answered} onKept={again} />
+            : <NewEntry key={selected} kind={selected === NEW.finding ? 'finding' : 'value'} page={page} path={path} onDone={again} />}
           <div className="mt-5 flex flex-wrap gap-x-6">
             <Button look="link" onClick={() => setSelected(NEW.value)}>{t.review.addValue}</Button>
             <Button look="link" onClick={() => setSelected(NEW.finding)}>{t.review.addFinding}</Button>
