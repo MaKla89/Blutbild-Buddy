@@ -412,8 +412,8 @@ def write(client: llm.Client, kind: str, name: str, language: str, facts: str,
     question = f"{task}\n\nFACTS\n{facts}"
     history: list[dict] = []
     for attempt in range(2):
-        answer = client.chat(system, question, RISK_SCHEMA if kind == "risk" else None, 4000,
-                             history=history)
+        answer = client.write(system, question, RISK_SCHEMA if kind == "risk" else None,
+                              history)
         try:
             content = _content(kind, answer)
         except llm.ModelError:

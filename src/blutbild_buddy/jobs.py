@@ -43,6 +43,10 @@ def read_report(run: Run) -> dict:
                 continue
             run.check()
             jpeg = files.page_file(run.folder, run.report_id, number).read_bytes()
+            if again:
+                from blutbild_buddy import pages as pictures
+
+                jpeg = pictures.second_look(jpeg)
             done[key] = extract.read_page(client, jpeg, areas).model_dump()
             run.progress(number if again or not twice else number - 1, pages=done)
     pages = [(number, columns.check(extract.Page(**done[str(number)])),

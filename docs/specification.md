@@ -293,9 +293,9 @@ Nothing from a report counts until the report was reviewed. The review can wait,
 
 **Rules**
 
-- If the model’s answer is not complete and valid, the page is read again. After three attempts the task fails and says why.
+- If the model’s answer is not valid, the page is read again, and the model is told what was wrong. After three attempts the task fails and says why. An answer that was cut off is not asked for again, because it would be cut off again: the task fails at once and says what helps.
 - A page without results is shown as such, so that missing pages are noticed.
-- “Read every page twice” is a setting. Differences become questions.
+- “Read every page twice” is a setting. The second time, the picture has another size and position, so that a mistake is less likely to be repeated. Differences become questions.
 - Stopping a task leaves no half-imported report.
 - A report can be read again later. The new reading is compared with the old one, and only differences need a review. What was deleted or corrected after the import stays that way.
 - The same value of the same day is saved only once. This is checked again at the moment of the import, because another report may have been imported in the meantime. If the values differ, a person decides.
@@ -520,7 +520,7 @@ The app remembers what the server can do and uses only that.
 - Only the common chat interface is required. Tool calls, embeddings or special functions of one program are never needed.
 - For structured answers the app uses a JSON schema if possible, then plain JSON mode, then normal text. The answer is always checked by the app itself.
 - Images are sent inside the request. The model server never has to fetch anything from the NAS.
-- Thinking parts of an answer are recognized and never shown or saved. For reading pages, thinking is switched off if the model allows it.
+- Thinking parts of an answer are recognized and never shown or saved. For reading pages, thinking is switched off if the model allows it. For texts and the assistant the model may think. If that leaves no room for the text, it is asked once more without thinking.
 - Long inputs are divided to fit the context size. Nothing is cut off silently.
 - One model can read pages and another can write texts. By default, one model does both.
 

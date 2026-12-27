@@ -22,6 +22,11 @@ from blutbild_buddy.problems import Problem
 ATTEMPTS = 3
 MAX_TOKENS = 16000
 
+AGAIN = """\
+Earlier answers for this page could not be used:
+{faults}
+Copy the whole page again from the picture and avoid these mistakes. Answer with JSON only."""
+
 SYSTEM = """\
 You copy a page of a medical laboratory report into JSON. The report can be in any language and \
 script. The German words below are only examples. You are a careful copyist: you never \
@@ -201,22 +206,41 @@ def parse(text: str) -> Page:
     try:
         return Page.model_validate(llm.find_json(text))
     except ValidationError as error:
-        raise llm.ModelError("answer_invalid") from error
+        raise llm.ModelError("answer_invalid", details=_faults(error)) from error
+
+
+def _faults(error: ValidationError) -> str:
+    """What is wrong with an answer, for the model itself."""
+    found = []
+    for one in error.errors(include_url=False, include_input=False)[:5]:
+        place = ".".join(str(part) for part in one["loc"])
+        found.append((f"{place}: " if place else "") + one["msg"].removeprefix("Value error, "))
+    return "; ".join(found)[:600]
 
 
 def read_page(client: llm.Client, jpeg: bytes, areas: list[str], on_text=None) -> Page:
-    """Asks again if the answer is not complete and valid. After three times it fails."""
+    """Asks again if the answer is not valid, and says why. After three times it fails.
+
+    An answer that was cut off would only be cut off again.
+    """
     system = SYSTEM.replace("{areas}", ", ".join(f'"{one}"' for one in areas))
     content = [{"type": "text", "text": "Copy this page."}, llm.Image(jpeg).part()]
-    for attempt in range(1, ATTEMPTS + 1):
+    faults: list[str] = []
+    while True:
+        # After the picture, so that the program does not have to look at it once more.
+        told = [{"type": "text", "text": AGAIN.replace("{faults}", "\n".join(
+            f"{number}. {one}" for number, one in enumerate(faults, 1)))}] if faults else []
         try:
-            return parse(client.chat(system, content, schema(areas), MAX_TOKENS, thinking=False,
-                                     on_text=on_text))
+            return parse(client.chat(system, content + told, schema(areas), MAX_TOKENS,
+                                     thinking=False, on_text=on_text))
         except llm.ModelError as error:
-            if attempt == ATTEMPTS or error.code not in (
-                    "answer_invalid", "answer_cut", "answer_empty"):
+            if error.code not in ("answer_invalid", "answer_empty"):
                 raise
-    raise AssertionError
+            faults.append(error.details or (
+                "The answer was empty." if error.code == "answer_empty"
+                else "The answer was not one complete JSON object."))
+            if len(faults) == ATTEMPTS:
+                raise
 
 
 # From the copied text to entries with questions

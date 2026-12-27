@@ -53,6 +53,21 @@ def _jpeg(image: Image.Image) -> bytes:
     return stream.getvalue()
 
 
+def second_look(jpeg: bytes) -> bytes:
+    """The same page in another size and place, for the second of two readings.
+
+    A model sees a picture in small squares. If they fall on other parts of the digits, a
+    misread one is less likely to be misread in the same way again.
+    """
+    with Image.open(io.BytesIO(jpeg)) as image:
+        scale = 0.85 if max(image.size) > 1800 else 1.2  # small ones must stay readable
+        width, height = (round(side * scale) for side in image.size)
+        paper = Image.new("RGB", (width + width // 25, height + height // 40), "white")
+        paper.paste(image.resize((width, height), Image.Resampling.LANCZOS),
+                    (width // 25, height // 40))
+    return _jpeg(paper)
+
+
 def _scale(page) -> float:
     """Normally 200 DPI. Some scanners write tiny pages around large pictures."""
     longest = max(page.get_size()) or 1

@@ -71,7 +71,7 @@ def answer(client: llm.Client, about: Facts, areas: list[str], history: list[tup
     given = "\n".join([known, question, *(text for _role, text in history)])
     asked = question
     for _attempt in range(2):
-        text = texts.plain(client.chat(system, asked, None, 4000, history=before))
+        text = texts.plain(client.write(system, asked, history=before))
         strange = numbers.strange(_REFERENCES.sub(" ", text), given, about.names())
         unknown = [name for group in _REFERENCES.findall(text)
                    for name in re.findall(r"R\d+", group) if name not in refs]

@@ -1,12 +1,14 @@
+import base64
 import dataclasses
 import io
+import json
 import threading
 import time
 from datetime import timedelta
 
 import pytest
 from conftest import ok, refused
-from fake_model import copied
+from fake_model import Cut, copied
 from PIL import Image
 
 from blutbild_buddy import samples, tasks
@@ -449,7 +451,13 @@ def test_reading_twice(owner, base, home, model):
     home.work()
     found = get(owner, base, report)
     assert questions(found) == {"Kalium": ["readings_differ"], "Ferritin": ["readings_differ"]}
-    assert len(model.requests) == 2
+    # The second time, the model sees the page in another size.
+    sizes = []
+    for body in model.requests:
+        data = body["messages"][1]["content"][1]["image_url"]["url"].split(",")[1]
+        with Image.open(io.BytesIO(base64.b64decode(data))) as picture:
+            sizes.append(max(picture.size))
+    assert len(sizes) == 2 and 1500 < sizes[1] < sizes[0] <= 2400
 
 
 def test_incomplete_answers_are_asked_again_three_times(owner, base, home, model):
@@ -459,11 +467,26 @@ def test_incomplete_answers_are_asked_again_three_times(owner, base, home, model
     report = upload(owner, base)
     home.work()
     assert get(owner, base, report)["state"] == "review" and len(model.requests) == 3
+    # The model is told what was wrong, after the picture.
+    first, second, third = (body["messages"][1]["content"] for body in model.requests)
+    assert first == second[:2] == third[:2] and len(first) == 2
+    name = wrong["rows"][0]["name"]
+    assert f'1. "{name}" has a value from a column without results' in second[2]["text"]
+    assert f'1. "{name}"' in third[2]["text"] and "2. The answer was not" in third[2]["text"]
     model.answers = ["nothing"] * 3
     other = upload(owner, base, samples.SHORT)
     home.work()
     found = get(owner, base, other)
     assert (found["state"], found["error"]) == ("failed", "answer_invalid")
+
+
+def test_an_answer_that_was_cut_off_is_not_asked_for_again(owner, base, home, model):
+    model.answers = [Cut(json.dumps(copied(samples.BLOOD))[:500])]
+    report = upload(owner, base)
+    home.work()
+    found = get(owner, base, report)
+    assert (found["state"], found["error"]) == ("failed", "answer_cut")
+    assert len(model.requests) == 1
 
 
 def test_waiting_for_the_model_and_going_on(owner, base, home, model):

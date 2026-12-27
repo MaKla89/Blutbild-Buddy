@@ -37,6 +37,10 @@ def copied(one: samples.Sample, **head) -> dict:
             "rows": rows, "findings": findings} | head
 
 
+class Cut(str):
+    """An answer that ends in the middle, because there is no more room."""
+
+
 class FakeModel:
     def __init__(self):
         self.answers: list = []  # used one after the other: text, dict or (status, text)
@@ -120,8 +124,10 @@ class FakeModel:
                         self.wfile.write(b"data: " + json.dumps(piece).encode() + b"\n\n")
                         self.wfile.flush()
                         time.sleep(outer.delay)
-                    self.wfile.write(b'data: {"choices":[{"delta":{},"finish_reason":"stop"}]}\n\n'
-                                     b"data: [DONE]\n\n")
+                    reason = "length" if isinstance(text, Cut) else "stop"
+                    end = {"choices": [{"delta": {}, "finish_reason": reason}]}
+                    self.wfile.write(b"data: " + json.dumps(end).encode()
+                                     + b"\n\ndata: [DONE]\n\n")
                 except OSError:
                     outer.broken.set()
 

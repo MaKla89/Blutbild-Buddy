@@ -4,7 +4,7 @@ import threading
 import time
 
 import pytest
-from fake_model import FakeModel
+from fake_model import Cut, FakeModel
 
 from blutbild_buddy import llm, settings
 
@@ -52,6 +52,25 @@ def test_what_the_server_does_not_know_is_left_out(server):
     server.refuse = ("response_format", "chat_template_kwargs")
     one.chat("s", "q", {"type": "object"}, thinking=False)
     assert one.answers == "text"
+
+
+def test_a_text_without_room_is_written_without_thinking(server):
+    one = client(server)
+    server.answers = [Cut("<think>Well, first of all"), "A text.", "Another."]
+    assert [one.write("s", "q"), one.write("s", "q")] == ["A text.", "Another."]
+    assert ["chat_template_kwargs" in body for body in server.requests] == [False, True, True]
+    assert server.requests[0]["max_tokens"] > server.requests[1]["max_tokens"]
+    # Only thoughts, or a program that refuses because so much room does not fit.
+    for first in ("<think>Only thoughts</think>", (400, "maximum context length exceeded")):
+        server.answers = [first, "A text."]
+        assert client(server).write("s", "q") == "A text."
+    # It is asked once more, not for ever, and not at all for other reasons.
+    before = len(server.requests)
+    server.answers = [Cut("a"), Cut("b")]
+    assert failing(lambda: client(server).write("s", "q")) == "answer_cut"
+    server.answers = [(401, "no")]
+    assert failing(lambda: client(server).write("s", "q")) == "key_wrong"
+    assert len(server.requests) == before + 3
 
 
 @pytest.mark.parametrize("text", [

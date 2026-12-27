@@ -17,15 +17,18 @@ from dataclasses import dataclass
 from urllib.parse import urlsplit
 
 CONNECT_SECONDS = 10
+# For one text. Many models think before they write, and both have to fit.
+TEXT_TOKENS, TEXT_TOKENS_WITHOUT_THINKING = 8000, 4000
 
 
 class ModelError(Exception):
     """`code` is translated by the interface."""
 
-    def __init__(self, code: str, status: int | None = None):
+    def __init__(self, code: str, status: int | None = None, details: str = ""):
         super().__init__(code)
         self.code = code
         self.status = status
+        self.details = details  # only for the model: they can contain parts of a report
 
 
 class Unreachable(ModelError):
@@ -78,6 +81,7 @@ class Client:
         self.answers = answers  # gets simpler when the server refuses it
         self.silence = silence
         self._extras = True  # asks the model not to think before it reads a page
+        self._thinks = True  # before it writes a text
         self._socket: socket.socket | None = None
         self._stopped = threading.Event()
 
@@ -196,6 +200,20 @@ class Client:
                     self.answers = "json" if self.answers == "schema" else "text"
                 else:
                     raise
+
+    def write(self, system: str, question: str, schema: dict | None = None,
+              history: list | None = None) -> str:
+        """A text. The model may think first, unless that leaves no room for the text."""
+        if self._thinks:
+            try:
+                return self.chat(system, question, schema, TEXT_TOKENS, history=history)
+            except ModelError as error:
+                # "too_long": some programs refuse if the room for the answer does not fit.
+                if error.code not in ("answer_cut", "answer_empty", "too_long"):
+                    raise
+                self._thinks = False
+        return self.chat(system, question, schema, TEXT_TOKENS_WITHOUT_THINKING, thinking=False,
+                         history=history)
 
     def _stream(self, body: dict, on_text) -> str:
         connection, response = self._send("POST", "/chat/completions", body)
