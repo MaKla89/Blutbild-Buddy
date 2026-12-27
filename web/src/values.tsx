@@ -8,6 +8,8 @@ const ICONS: Record<AreaState, [color: string, path: string]> = {
   finding: ['var(--watch)', 'M5 18V2.500M5 3h10.500l-2.500 4 2.500 4H5'],
   watch: ['var(--watch)', 'M10 2.500L18.500 17H1.500ZM10 8v4M10 14.400v.1'],
   fine: ['var(--ok)', 'M10 2a8 8 0 1 0 0 16a8 8 0 1 0 0-16M6.500 10.200l2.500 2.400 4.500-5'],
+  // An open circle: something is still missing.
+  partial: ['var(--ok)', 'M10 2a8 8 0 0 1 8 8M10 18a8 8 0 0 1-8-8M6.500 10.200l2.500 2.400 4.500-5'],
   nothing_open: ['var(--none)', 'M5 18V2.500M5 3h10.500l-2.500 4 2.500 4H5'],
   outdated: ['var(--none)', 'M10 2a8 8 0 1 0 0 16a8 8 0 1 0 0-16M10 5.500V10l3 2'],
   no_data: ['var(--none)', 'M10 2a8 8 0 1 0 0 16a8 8 0 1 0 0-16M6.500 10h7'],

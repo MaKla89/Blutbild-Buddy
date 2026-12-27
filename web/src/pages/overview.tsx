@@ -12,11 +12,11 @@ import { FindingCard } from './finding-card'
 
 const GROUPS: [name: 'attention' | 'fine' | 'unclear', states: AreaState[]][] = [
   ['attention', ['notable', 'finding', 'watch']],
-  ['fine', ['fine']],
+  ['fine', ['fine', 'partial']],
   ['unclear', ['outdated', 'nothing_open', 'no_data']],
 ]
 const STATES: AreaState[] = [
-  'notable', 'finding', 'watch', 'fine', 'nothing_open', 'outdated', 'no_data',
+  'notable', 'finding', 'watch', 'fine', 'partial', 'nothing_open', 'outdated', 'no_data',
 ]
 
 export function Overview() {
@@ -87,7 +87,7 @@ function Filled() {
       <div className={`flex flex-wrap items-start gap-x-10 gap-y-4 ${phone}`}>
         <div className="min-w-0 flex-[1_1_min(420px,100%)]">
           <PageTitle>
-            {t.overview.headline(count('notable'), count('watch', 'finding'), count('fine'))}
+            {t.overview.headline(count('notable'), count('watch', 'finding'), count('fine', 'partial'))}
           </PageTitle>
           <p className="mt-2.5 text-quiet text-balance">
             {newest && t.overview.latest(date(newest))} {t.overview.notHealth}
@@ -237,6 +237,7 @@ function AreaDetail(props: { area: Area }) {
         </span>
       </div>
       <p className="mt-1.5 max-w-[60ch]">
+        {area.status === 'partial' && `${t.overview.soFar} `}
         {t.overview.reasons[area.reason](list(area.markers.map((id) => knowledge.marker(id))))}
       </p>
       {area.newest && (

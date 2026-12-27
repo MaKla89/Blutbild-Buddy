@@ -148,10 +148,10 @@ export type Finding = {
   page: number | null
 }
 export type AreaState =
-  | 'notable' | 'finding' | 'watch' | 'outdated' | 'nothing_open' | 'fine' | 'no_data'
+  | 'notable' | 'finding' | 'watch' | 'outdated' | 'nothing_open' | 'fine' | 'partial' | 'no_data'
 export type AreaReason =
   | 'notable' | 'finding' | 'outside' | 'trend' | 'nothing_open' | 'nothing' | 'outdated'
-  | 'no_core' | 'core_missing' | 'core_unclear' | 'fine'
+  | 'was_outside' | 'no_core' | 'core_missing' | 'core_unclear' | 'fine'
 export type Area = {
   id: string
   status: AreaState

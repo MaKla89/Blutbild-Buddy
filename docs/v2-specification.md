@@ -371,13 +371,14 @@ Fixed rules decide every status and every urgency. All numbers in this section a
 | 1 | Notable | A current result is beyond its checked limit for “Notable”. Without a checked limit: more than 30% beyond a printed or personal range |
 | 2 | Open finding | A finding needs a follow-up |
 | 3 | Worth watching | A current result is outside its range or not as expected. Or it is within range, less than 10% from the limit, and has moved towards it in three reports in a row |
-| 4 | Outdated | There are results, but the core markers are older than allowed |
+| 4 | Outdated | All results are older than allowed. Or something is missing for “Unremarkable”, and an old value was outside its range |
 | 5 | Nothing open | No lab results, but findings without an open follow-up |
 | 6 | Unremarkable | All core markers are current and within range, and nothing else is open |
-| 7 | Not enough data | Everything else: no results at all, none that can be assessed, or core markers missing |
+| 7 | Fine so far | At least one current value is within range and nothing stands out, but core markers are missing, outdated or not assessed, or the area has no core markers. The app names what is missing. Green with its own sign |
+| 8 | Not enough data | Everything else: no results at all, or none that can be assessed |
 
 - An area with a notable result and an open finding shows “Notable” and also names the finding.
-- An area is never green because data is missing.
+- An area is never “Unremarkable” while data is missing, only “Fine so far”.
 - There is no score and no overall grade for a person.
 - Every status comes with one sentence that names its reason, written by a rule.
 

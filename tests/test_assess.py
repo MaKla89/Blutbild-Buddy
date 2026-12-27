@@ -139,17 +139,26 @@ LIVER = [result("alt", "20", "U/l"), result("ggt", "20", "U/l")]
 
 def test_area_unremarkable():
     assert area("liver", LIVER) == ("fine", "fine")
-    assert area("liver", LIVER[:1]) == ("no_data", "core_missing")
+    assert area("liver", LIVER[:1]) == ("partial", "core_missing")
     assert area("liver") == ("no_data", "nothing")
-    # Green never because something is unclear or not used.
+    # Never complete if something is unclear or not used.
     unclear = [LIVER[0], result("ggt", "s. Kommentar", "U/l")]
-    assert area("liver", unclear) == ("no_data", "core_unclear")
+    assert area("liver", unclear) == ("partial", "core_unclear")
     unused = [LIVER[0], result("ggt", "20", "U/l", used=False)]
-    assert area("liver", unused) == ("no_data", "core_missing")
+    assert area("liver", unused) == ("partial", "core_missing")
+    assert area("liver", unclear[1:]) == ("no_data", "core_missing")
 
 
-def test_area_without_core_markers_is_never_green():
-    assert area("heart", [result("ck", "100", "U/l")]) == ("no_data", "no_core")
+def test_area_without_core_markers_is_fine_so_far():
+    assert area("heart", [result("ck", "100", "U/l")]) == ("partial", "no_core")
+    assert area("heart", [result("ck", "s. Kommentar", "U/l")]) == ("no_data", "core_unclear")
+
+
+def test_old_values_in_an_area_with_new_ones():
+    good, bad = (result("ggt", value, "U/l", days=4000) for value in ("20", "300"))
+    assert area("liver", [LIVER[0], good]) == ("partial", "core_missing")
+    assert area("liver", [LIVER[0], bad]) == ("outdated", "was_outside")
+    assert area("liver", [good]) == ("outdated", "outdated")
 
 
 def test_area_notable():
@@ -176,7 +185,7 @@ def test_area_worth_watching():
 
 def test_area_outdated():
     assert area("liver", [LIVER[0], result("ggt", "20", "U/l", days=400)]) == (
-        "outdated", "outdated")
+        "partial", "core_missing")
     assert area("liver", [result("ggt", "200", "U/l", days=400)]) == ("outdated", "outdated")
     assert area("heart", [result("ck", "100", "U/l", days=400)]) == ("outdated", "outdated")
 

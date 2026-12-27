@@ -277,7 +277,7 @@ class Risk:
 @dataclass
 class AreaStatus:
     id: str
-    status: str  # notable, finding, watch, outdated, nothing_open, fine, no_data
+    status: str  # notable, finding, watch, outdated, nothing_open, fine, partial, no_data
     reason: str
     markers: list[str] = field(default_factory=list)
     findings: list[str] = field(default_factory=list)
@@ -512,16 +512,20 @@ def _area(area, series, current, outdated, findings, trends) -> AreaStatus:
         if own:
             return is_("nothing_open", "nothing_open", [], own)
         return is_("no_data", "nothing")
-    old = [name for name in area.core if name in outdated]
-    if old or not now:
-        return is_("outdated", "outdated", old or list(mine))
-    if not area.core:
-        return is_("no_data", "no_core", list(now))
+    if not now:
+        return is_("outdated", "outdated", list(mine))
     missing = [name for name in area.core if name not in now]
+    unclear = [name for name in area.core or now if name in now and not now[name].judged.fine
+               and not now[name].judged.off]
+    if area.core and not missing and not unclear:
+        return is_("fine", "fine", area.core)
+    # Nothing is wrong, but something is missing. A bad value does not become good with time.
+    bad = [name for name in mine if name in outdated and matters(outdated[name])]
+    if bad:
+        return is_("outdated", "was_outside", bad)
+    status = "partial" if any(seen.judged.fine for seen in now.values()) else "no_data"
     if missing:
-        return is_("no_data", "core_missing", missing)
-    unclear = [name for name in area.core if not now[name].judged.fine and not
-               now[name].judged.off]
-    if unclear:
-        return is_("no_data", "core_unclear", unclear)
-    return is_("fine", "fine", area.core)
+        return is_(status, "core_missing", missing)
+    if unclear and (area.core or status == "no_data"):
+        return is_(status, "core_unclear", unclear)
+    return is_(status, "no_core")

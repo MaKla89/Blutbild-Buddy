@@ -76,6 +76,7 @@ AREA = {
     "notable": "notable", "finding": "open written finding", "watch": "worth watching",
     "outdated": "outdated: the last results are too old", "nothing_open": "nothing open",
     "fine": "unremarkable", "no_data": "not enough data",
+    "partial": "nothing stands out so far, but the picture is not complete",
 }
 URGENCY = {"act": "act soon", "discuss": "discuss at the next appointment",
            "watch": "keep an eye on it"}
@@ -221,10 +222,11 @@ class Facts:
     def _area(self, status) -> list[str]:
         area = self.knowledge.areas[status.id]
         text = f"{self.name(area)}: {AREA[status.status]}"
-        if status.markers and status.status in ("notable", "watch", "outdated", "no_data"):
+        if status.markers and status.status not in ("fine", "nothing_open"):
             text += " because of " + ", ".join(self.marker_name(one) for one in status.markers)
-            if status.reason in ("core_missing", "outdated"):
-                text += " (no current result)"
+            text += {"core_missing": " (no current result)", "outdated": " (no current result)",
+                     "was_outside": " (outside the range last time, no current result)",
+                     "core_unclear": " (cannot be judged)"}.get(status.reason, "")
         return [text]
 
     def area(self, area_id: str) -> str | None:

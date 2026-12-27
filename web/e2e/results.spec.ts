@@ -143,6 +143,9 @@ demo('confirmed but not imported', async ({ open }) => {
   const page = await open()
   const base = await signIn(page)
   await expect(page.getByRole('link', { name: '1 report to review' })).toBeVisible()
+  // What is missing is named, and what is there counts.
+  await page.goto(`${base}/overview?area=urine`)
+  await expect(page.getByText(/^Nothing stands out in the current values\. For a full picture, current values are missing for: /)).toBeVisible()
   await page.goto(`${base}/reports`)
   await page.getByRole('link', { name: 'Review now' }).click()
   await page.getByRole('button', { name: 'Use the suggestion' }).click()

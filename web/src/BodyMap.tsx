@@ -30,6 +30,7 @@ export function BodyMap(props: {
       area === active ? 1
       : area === 'clotting' ? 0
       : LARGE.includes(area) ? 0.2
+      : state(area) === 'partial' ? 0.35
       : color(area) === 'var(--none)' ? 0.45 : 0.6,
     onClick: () => onPick?.(area),
     onMouseEnter: () => onPoint?.(area),
