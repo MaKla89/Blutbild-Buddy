@@ -456,6 +456,7 @@ Series with several readings a day are no lab results. They have their own table
 | Last days | The last 7 days with readings. The first day of a new series is left out | European Society of Hypertension, 2021 |
 | Long view | 3 months, 12 months, everything, each compared with the same time before. Up to 36 averages of 30 days | Own rule |
 | High at home | From 135 or 85 on | European Society of Hypertension, 2021 |
+| Clearly high at home: the area is “Notable” | Average of 30 days from 150 or 95 on | NICE guideline NG136, stage 2 |
 | Low | Below 90 or 60. Shown, but no risk by itself | NHLBI |
 | Resting pulse | 60 to 100 | MSD Manual |
 | Trend | Only if the average has moved by at least 5% of the limit | Own rule against noise, not a medical limit |
@@ -466,6 +467,7 @@ Series with several readings a day are no lab results. They have their own table
 | --- | --- |
 | Beyond 180/120 in the last 30 days, several times or in the newest reading | Act soon |
 | Beyond 180/120 once, later readings lower | Discuss at your next appointment |
+| Average of 30 days from 150/95 on | Discuss at your next appointment |
 | Average of 30 days above the limit, two times in a row | Discuss at your next appointment |
 | Average of 30 days above the limit, or only the last days above it | Keep an eye on |
 | High together with a high LDL cholesterol, a high HbA1c or a low kidney function | Discuss at your next appointment |

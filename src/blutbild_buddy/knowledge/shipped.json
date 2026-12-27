@@ -1,6 +1,6 @@
 {
  "format": 1,
- "version": "2026.12.7",
+ "version": "2026.12.8",
  "date": "2026-12-27",
  "notes": {
   "de": "Bereiche, Grenzen und Umrechnungen mit veröffentlichten Quellen verglichen, aber nicht ärztlich geprüft.",
@@ -6995,6 +6995,18 @@
       "reviewer": "source-check",
       "date": "2026-12-27"
      }
+    },
+    {
+     "level": "notable",
+     "side": "above",
+     "value": 149.0,
+     "unit": "mmHg",
+     "review": {
+      "state": "checked",
+      "source": "NICE guideline NG136, Hypertension in adults: stage 2 from an average of 150/95 at home",
+      "reviewer": "source-check",
+      "date": "2026-12-27"
+     }
     }
    ],
    "direction": "high",
@@ -7031,6 +7043,18 @@
      "review": {
       "state": "checked",
       "source": "gesundheit.gv.at, Hypertonie: Was ist das? (25.05.2023); MSD Manual, Hypertensive Emergencies",
+      "reviewer": "source-check",
+      "date": "2026-12-27"
+     }
+    },
+    {
+     "level": "notable",
+     "side": "above",
+     "value": 94.0,
+     "unit": "mmHg",
+     "review": {
+      "state": "checked",
+      "source": "NICE guideline NG136, Hypertension in adults: stage 2 from an average of 150/95 at home",
       "reviewer": "source-check",
       "date": "2026-12-27"
      }

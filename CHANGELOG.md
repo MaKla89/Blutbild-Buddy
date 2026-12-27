@@ -3,6 +3,19 @@
 All notable changes to Blutbild-Buddy are documented here.
 This project adheres to [Semantic Versioning](https://semver.org/).
 
+## [v2.0.5] — 2026-12-27
+
+*Clearly high blood pressure is no longer shown too mildly.*
+
+### Changed
+
+- If the average blood pressure of 30 days is 150/95 or higher, “Heart and muscles” is now *Notable*, and the risks say *Discuss at your next appointment* right away. Before, this only happened from about 175/110 on. The limit is for averages at home and comes from the [NICE guideline NG136](https://www.nice.org.uk/guidance/ng136), where stage 2 starts. A personal target still counts first.
+- The status can change without new readings, because the medical knowledge is updated with the app. Texts about it are then marked as outdated.
+
+### Tests
+
+- 684 server tests and 38 tests in a real browser, 0 failures.
+
 ## [v2.0.4] — 2026-12-27
 
 *Values that were saved twice: the app no longer creates them, and removes existing ones with one click.*
@@ -205,6 +218,7 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 
 The changes up to v1.0.0 are in the [changelog of version 1](https://github.com/MaKla89/Blutbild-Buddy/blob/v1.0.0/CHANGELOG.md).
 
+[v2.0.5]: https://github.com/MaKla89/Blutbild-Buddy/compare/v2.0.4...v2.0.5
 [v2.0.4]: https://github.com/MaKla89/Blutbild-Buddy/compare/v2.0.3...v2.0.4
 [v2.0.3]: https://github.com/MaKla89/Blutbild-Buddy/compare/v2.0.2...v2.0.3
 [v2.0.2]: https://github.com/MaKla89/Blutbild-Buddy/compare/v2.0.1...v2.0.2

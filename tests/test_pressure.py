@@ -339,6 +339,23 @@ def test_high_once_and_for_a_long_time(person):
     assert heart(owner, base)[1] == {"outside:systolic": ("discuss", "again", BOTH)}
 
 
+@pytest.mark.parametrize(("systolic", "diastolic", "status", "urgency", "reason"), [
+    (149, 94, "watch", "watch", "once"),
+    (150, 80, "notable", "discuss", "notable"),
+    (130, 95, "notable", "discuss", "notable"),
+    (162, 99, "notable", "discuss", "notable"),
+])
+def test_clearly_high_averages_are_notable(person, systolic, diastolic, status, urgency, reason):
+    owner, base, send = person
+    send((30, systolic, diastolic))
+    area, risks = heart(owner, base)
+    assert area[0] == status and [one[:2] for one in risks.values()] == [(urgency, reason)]
+    # A target that a doctor set counts first.
+    ok(owner.put(f"{base}/ranges/systolic", json={"range": "< 170", "unit": "mmHg"}))
+    ok(owner.put(f"{base}/ranges/diastolic", json={"range": "< 110", "unit": "mmHg"}))
+    assert heart(owner, base) == (("fine", "fine"), {})
+
+
 def test_slow_rise_over_months(person):
     owner, base, send = person
     send((30, 122, 76), (30, 126, 76), (30, 131, 76))
