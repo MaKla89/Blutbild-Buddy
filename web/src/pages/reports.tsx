@@ -37,7 +37,7 @@ function ReportList() {
         <section className="mt-4.5 flex flex-wrap items-center justify-between gap-x-6 gap-y-3 rounded-lg border border-accent px-5 py-4">
           <div className="min-w-0 flex-[1_1_300px]">
             <h2 className="text-[17px] font-semibold break-words">
-              {ready.length === 1 ? t.reports.ready(reportName(next, date)) : t.reports.readyMany(ready.length)}
+              {ready.length === 1 ? t.reports.ready(reportName(next, date), Boolean(next.date)) : t.reports.readyMany(ready.length)}
             </h2>
             <p className="text-quiet">
               {t.reports.found(ready.reduce((sum, one) => sum + one.entries, 0), ready.reduce((sum, one) => sum + one.open, 0))}
@@ -71,7 +71,7 @@ function ReportList() {
                     : one.state === 'failed' && one.error ? reason(t, one.error) : ''}
                 </span>
               </span>
-              <LinkButton to={to(`reports/${one.id}`)} aria-label={`${one.state === 'review' && canEdit ? t.reports.review : t.reports.openIt}: ${reportName(one, date)}`}>
+              <LinkButton className="min-w-16" to={to(`reports/${one.id}`)} aria-label={`${one.state === 'review' && canEdit ? t.reports.review : t.reports.openIt}: ${reportName(one, date)}`}>
                 {one.state === 'review' && canEdit ? t.reports.review : t.reports.openIt}
               </LinkButton>
             </li>

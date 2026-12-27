@@ -70,7 +70,7 @@ export function ReportPage(props: { report: Report }) {
         : !shown ? <p className="text-quiet">{t.common.loading}</p>
         : report.task ? (
           <>
-            <PageTitle>{t.reports.titleOf(reportName(report, date))}</PageTitle>
+            <PageTitle>{t.reports.titleOf(reportName(report, date), Boolean(report.date))}</PageTitle>
             <div className="mt-5 max-w-[640px]"><Progress report={report} /></div>
           </>
         )
@@ -94,7 +94,7 @@ function Saved(props: { report: Detail }) {
   const outdated = texts.missing.length
   return (
     <>
-      <PageTitle>{t.reports.titleOf(reportName(report, date))}</PageTitle>
+      <PageTitle>{t.reports.titleOf(reportName(report, date), Boolean(report.date))}</PageTitle>
       <p className="mt-2 text-quiet">
         {[report.lab, report.date && report.file_name].filter(Boolean).join(', ')}
       </p>
@@ -163,7 +163,7 @@ function Manage(props: { report: Detail }) {
           open
           danger
           onClose={() => setDeleting(false)}
-          title={t.reports.deleteTitle(reportName(report, date))}
+          title={t.reports.deleteTitle(reportName(report, date), Boolean(report.date))}
           text={t.reports.deleteText(report.results)}
           button={t.reports.delete}
           busy={busy}
@@ -192,7 +192,7 @@ function Pages(props: { report: Detail; page?: number; onPage?: (page: number) =
       <div tabIndex={0} role="region" aria-label={t.review.pageOf(page, pages)} className={`rounded bg-white outline-offset-2 focus-visible:outline-2 focus-visible:outline-accent ${large ? 'max-h-[85dvh] overflow-auto' : ''}`}>
         <img
           src={`/api${base}/reports/${report.id}/pages/${page}`}
-          alt={t.review.pageAlt(page, reportName(report, date))}
+          alt={t.review.pageAlt(page, reportName(report, date), Boolean(report.date))}
           className={`block h-auto rounded ${large ? 'w-[200%] max-w-none' : 'w-full'}`}
         />
       </div>
@@ -317,7 +317,7 @@ function Review(props: { report: Detail; reload: () => Promise<void> }) {
         <div className="min-w-0 flex-[1_1_360px]">
           <PageTitle>{queue.length ? t.review.title(queue.length) : report.items.length ? t.review.ready : t.review.byHand}</PageTitle>
           <p className="mt-2 break-words text-quiet">
-            {t.reports.titleOf(reportName(report, date))}, {t.review.for(person.name)}. {t.review.counts(report.items.length)}
+            {t.reports.titleOf(reportName(report, date), Boolean(report.date))}, {t.review.for(person.name)}. {t.review.counts(report.items.length)}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2.5">

@@ -1,0 +1,212 @@
+import { devices, expect } from '@playwright/test'
+import { addPerson, checkPage, demo, setUp, signIn, test } from './server'
+
+const SHOTS = process.env.SHOTS
+
+demo('from the review to the overview', async ({ open }) => {
+  const page = await open()
+  const base = await signIn(page)
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText(
+    '2 areas are notable, 2 worth watching')
+
+  await page.goto(`${base}/reports`)
+  await page.getByRole('link', { name: 'Review now' }).click()
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('2 questions are left')
+  await expect(page.getByRole('button', { name: /^Import/ })).toBeDisabled()
+  await expect(page.getByRole('img', { name: /^Page 1 of the report/ })).toBeVisible()
+  await expect(page.getByText('The decimal point may be missing.')).toBeVisible()
+  await page.getByRole('button', { name: 'Use the suggestion' }).click()
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('1 question is left')
+  await page.getByRole('button', { name: 'Don’t import' }).click()
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Ready to import')
+
+  // An answer can be taken back, and something missing can be added.
+  await page.getByRole('button', { name: /^Potassium/ }).click()
+  await page.getByRole('button', { name: 'Undo decision' }).click()
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('1 question is left')
+  await page.getByRole('button', { name: 'Use the suggestion' }).click()
+  await page.getByRole('button', { name: 'Add a missing value' }).click()
+  await page.getByLabel('Marker', { exact: true }).selectOption({ label: 'Sodium' })
+  await page.getByLabel('Value', { exact: true }).fill('abc xyz')
+  await page.getByRole('button', { name: 'Add', exact: true }).click()
+  await expect(page.getByRole('alert').filter({ hasText: 'cannot be understood' })).toBeVisible()
+  await page.getByLabel('Value', { exact: true }).fill('141')
+  await page.getByRole('button', { name: 'Add', exact: true }).click()
+  await expect(page.getByText('Saved. You can add the next one.')).toBeVisible()
+  await page.getByRole('button', { name: 'Import 7 entries' }).click()
+  await expect(page.getByText('7 entries saved.')).toBeVisible()
+
+  await page.goto(`${base}/results`)
+  await expect(page.getByRole('button', { name: /^Potassium, .*: 4.4 mmol\/l, In range/ })).toHaveCount(5)
+  await expect(page.getByRole('button', { name: /^Sodium, .*: 141 mmol\/l/ })).toHaveCount(1)
+})
+
+demo('correct a value, undo it, and answer the data check', async ({ open }) => {
+  const page = await open()
+  const base = await signIn(page)
+  await page.goto(`${base}/results`)
+  await page.getByLabel('Search markers').fill('tsh')
+  await page.getByRole('button', { name: /^TSH,/ }).last().click()
+  await page.getByLabel('Value', { exact: true }).fill('182')
+  await page.getByRole('button', { name: 'Save correction' }).click()
+  await expect(page.getByRole('button', { name: /^TSH, .*: 182 mU\/l, Clearly above range.*corrected/ })).toBeVisible()
+
+  await page.getByRole('link', { name: /^Data check/ }).click()
+  await expect(page.getByText('1 question about the saved values.')).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'TSH is far away from the other values' })).toBeVisible()
+  await page.getByRole('button', { name: 'Use suggestion' }).click()
+  await expect(page.getByText('Nothing stands out in the saved values.')).toBeVisible()
+  await page.getByRole('button', { name: /^Undo:/ }).first().click()
+  await expect(page.getByText('1 question about the saved values.')).toBeVisible()
+  await page.getByRole('button', { name: 'It is right like this' }).click()
+  await expect(page.getByText('Nothing stands out in the saved values.')).toBeVisible()
+  await page.getByRole('button', { name: /^Show 1 answered/ }).click()
+  await page.getByRole('button', { name: 'Ask again' }).click()
+  await expect(page.getByText('1 question about the saved values.')).toBeVisible()
+
+  await page.goto(`${base}/risks`)
+  await expect(page.getByRole('link', { name: /^TSH above the range/ })).toBeVisible()
+})
+
+demo('findings, risks and a personal target', async ({ open }) => {
+  const page = await open()
+  const base = await signIn(page)
+  await page.goto(`${base}/risks`)
+  await page.getByRole('link', { name: /^LDL cholesterol above the range/ }).click()
+  await page.getByRole('button', { name: 'Mark as discussed' }).click()
+  await page.getByLabel('Note').fill('New target agreed')
+  await page.getByRole('button', { name: 'Save' }).click()
+  await expect(page.getByText('New target agreed')).toBeVisible()
+  await expect(page.getByText(/Noted by Admin/)).toBeVisible()
+
+  await page.goto(`${base}/results/findings/new`)
+  await page.getByLabel('Short description').fill('Invented finding')
+  await page.getByLabel('Area').selectOption({ label: 'Digestion' })
+  await page.getByLabel('Follow-up').selectOption('needed')
+  await page.getByLabel('When').fill('2020-01-01')
+  await page.getByRole('button', { name: 'Save' }).click()
+  await expect(page.getByRole('alert')).toContainText('must be after the examination')
+  await page.getByLabel('Date of the examination').fill('2019-12-01')
+  await page.getByRole('button', { name: 'Save' }).click()
+  await expect(page.getByRole('heading', { name: 'Invented finding' })).toBeVisible()
+  await page.goto(`${base}/risks`)
+  await expect(page.getByRole('heading', { level: 1 })).toContainText('1 to clear up soon')
+
+  await page.goto(`${base}/results`)
+  await page.getByRole('button', { name: /^LDL cholesterol,/ }).last().click()
+  await page.getByText('Personal target for this marker').click()
+  await page.getByLabel('Range', { exact: true }).fill('< 160')
+  await page.getByRole('button', { name: 'Save target' }).click()
+  await expect(page.getByRole('button', { name: /^LDL cholesterol, .*151 mg\/dl, In range/ })).toBeVisible()
+})
+
+demo('texts, assistant and the test of the model', async ({ open }) => {
+  const page = await open()
+  const base = await signIn(page)
+  await page.goto(`${base}/assistant`)
+  await page.getByRole('button', { name: 'What should I ask at my next appointment?' }).click()
+  await page.getByRole('button', { name: 'Ask', exact: true }).click()
+  await expect(page.getByText('Values behind this answer (2)')).toBeVisible()
+  await page.getByRole('link', { name: '151 mg/dl' }).click()
+  await expect(page.getByRole('heading', { name: 'LDL cholesterol' })).toBeVisible()
+
+  await page.goto(`${base}/results/trends/ldl_cholesterol`)
+  await expect(page.getByText('Interpretations for Alex Sample')).toBeVisible()
+  await page.getByRole('button', { name: 'Update: LDL cholesterol' }).last().click()
+  await expect(page.getByText('Being written…')).toBeHidden()
+  await expect(page.getByRole('img', { name: /^Chart of LDL cholesterol: 4 values/ })).toBeVisible()
+
+  await page.goto('/settings/model')
+  await page.getByRole('button', { name: 'Start the test' }).click()
+  await expect(page.getByText('The model is ready.')).toBeVisible()
+  await page.getByLabel('Address').fill('https://api.example.com')
+  await page.getByRole('button', { name: 'Save', exact: true }).click()
+  await expect(page.getByText('This address is outside your home network')).toBeVisible()
+})
+
+demo('admins change the medical knowledge', async ({ open }) => {
+  const page = await open()
+  const base = await signIn(page)
+  await page.goto('/settings/knowledge')
+  await page.getByLabel('Search markers').fill('triglyc')
+  await page.getByRole('link', { name: /^Triglycerides/ }).click()
+  const months = page.getByLabel('Counts as current for months')
+  await months.fill('0')
+  await months.fill('24')
+  await page.getByRole('button', { name: 'Save', exact: true }).first().click()
+  await expect(page.getByText(/^Changed by Admin/)).toBeVisible()
+  await page.getByText('Everything as text').click()
+  const raw = page.getByLabel('Entry as JSON')
+  await raw.fill((await raw.inputValue()).replace('"lipids"', '"nowhere"'))
+  await page.getByRole('button', { name: 'Save', exact: true }).last().click()
+  await expect(page.getByText(/^Unknown area/)).toBeVisible()
+  await page.getByRole('button', { name: 'Use the version of the app' }).click()
+  await expect(page.getByText('As in the medical knowledge of the app.')).toBeVisible()
+  await page.goto(`${base}/overview`)
+  await expect(page.getByRole('heading', { level: 1 })).toContainText('2 areas are notable')
+})
+
+test('without a language model: enter the values of a report by hand', async ({ server, open }) => {
+  const page = await open()
+  await setUp(page, server.code)
+  await addPerson(page, 'Alex Sample')
+  await page.getByRole('link', { name: 'Upload the first report' }).click()
+  const picture = Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+    'base64')
+  await page.getByTestId('upload').setInputFiles(
+    { name: 'scan.png', mimeType: 'image/png', buffer: picture })
+  await page.getByRole('button', { name: 'Enter values by hand' }).click()
+  await page.getByRole('link', { name: /^Review: scan.png/ }).click()
+  await expect(page.getByText('No date was found.')).toBeVisible()
+  await page.getByLabel('Date', { exact: true }).fill('2026-01-05')
+  await page.getByRole('button', { name: 'Save', exact: true }).click()
+  await page.getByRole('button', { name: 'Add a missing value' }).click()
+  await page.getByLabel('Marker', { exact: true }).selectOption({ label: 'Potassium' })
+  await page.getByLabel('Value', { exact: true }).fill('4,4')
+  await page.getByLabel('Range as printed').fill('3,5 - 5,1')
+  await page.getByRole('button', { name: 'Add', exact: true }).click()
+  await page.getByRole('button', { name: 'Import 1 entry' }).click()
+  await page.getByRole('link', { name: 'Go to the overview' }).click()
+  await expect(page.getByRole('button', { name: /^Kidneys and electrolytes/ })).toBeVisible()
+
+  // The same file again.
+  await page.getByTestId('upload').setInputFiles(
+    { name: 'again.png', mimeType: 'image/png', buffer: picture })
+  await page.getByRole('link', { name: 'Reports' }).click()
+  await expect(page.getByText('This file was uploaded already.')).toBeVisible()
+})
+
+for (const [name, options] of [
+  ['desktop, English, dark', { viewport: { width: 1280, height: 900 } }],
+  ['desktop, German, light', { viewport: { width: 1000, height: 800 }, locale: 'de-DE', colorScheme: 'light' }],
+  ['phone, German, dark', { ...devices['iPhone SE'], locale: 'de-DE' }],
+] as const) {
+  demo(`pages with results are accessible and fit: ${name}`, async ({ open }) => {
+    demo.setTimeout(180_000)
+    const { defaultBrowserType: _, ...rest } = { defaultBrowserType: '', ...options }
+    const page = await open(rest)
+    const base = await signIn(page)
+    const [review, done] = await page.evaluate(async (path) => {
+      const list = await fetch(`/api${path}/reports`).then((one) => one.json())
+      return ['review', 'done'].map((state) => list.find((one: { state: string }) => one.state === state).id)
+    }, base.replace('/p/', '/people/'))
+    // The first risk, opened.
+    await page.goto(`${base}/risks`)
+    const risk = await page.getByRole('main').getByRole('link', { name: /LDL/ }).first().getAttribute('href')
+    for (const place of [
+      'overview', 'overview?area=lipids', 'overview?area=kidneys', 'risks', risk!, 'results',
+      'results?add=1', 'results/trends', 'results/trends/ldl_cholesterol', 'results/findings',
+      'results/findings/new', 'results/check', 'reports', `reports/${review}`, `reports/${done}`,
+      'assistant', '/settings/model', '/settings/knowledge', '/settings/knowledge/markers/potassium',
+      '/settings/knowledge/rules/trend_reports', '/settings/tasks',
+    ]) {
+      await page.goto(/^\/(p|settings)\//.test(place) ? place : `${base}/${place}`)
+      await expect(page.getByRole('heading', { level: 1 }).first()).toBeAttached()
+      await page.waitForLoadState('networkidle')
+      await checkPage(page)
+      if (SHOTS)
+        await page.screenshot({ path: `${SHOTS}/${name.split(',')[0]}-${place.replace(/\W/g, '-')}.png`, fullPage: true })
+    }
+  })
+}

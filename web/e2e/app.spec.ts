@@ -189,7 +189,7 @@ for (const [name, options] of [
       await shoot(`settings${part.split('/').slice(0, 2).join('-')}`)
     }
     await page.goto('/settings/users')
-    await page.getByLabel('Name').fill('Robin')
+    await page.getByRole('textbox', { name: 'Name' }).fill('Robin')
     await page.getByRole('button', { name: /Create invitation|Einladung erstellen/ }).click()
     await expect(page.getByRole('dialog')).toBeVisible()
     await shoot('invitation')

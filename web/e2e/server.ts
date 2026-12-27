@@ -49,6 +49,20 @@ export const test = base.extend<{ server: Server; open: (options?: BrowserContex
   },
 })
 
+/** The app with invented results and a pretend language model, see tests/demo.py. */
+export const demo = test.extend({
+  server: async ({}, use) => {
+    const port = await freePort()
+    const process = spawn('../.venv/bin/python', ['../tests/demo.py', '--port', `${port}`])
+    const url = `http://127.0.0.1:${port}`
+    await expect
+      .poll(() => fetch(`${url}/api/health`).then((one) => one.ok, () => false), { timeout: 50_000 })
+      .toBe(true)
+    await use({ url, code: '' })
+    process.kill('SIGINT')
+  },
+})
+
 async function newPage(
   browser: Browser, url: string, options: BrowserContextOptions, problems: string[],
 ) {
@@ -61,6 +75,16 @@ async function newPage(
       problems.push(message.text())
   })
   return page
+}
+
+/** Returns the address of the person that opens first, Alex Sample. */
+export async function signIn(page: Page) {
+  await page.goto('/')
+  await page.getByLabel('Name').fill('Admin')
+  await page.getByLabel(/^(Password|Passwort)/).fill(PASSWORD)
+  await page.getByRole('button', { name: /^(Sign in|Anmelden)$/ }).click()
+  await page.waitForURL(/\/overview$/)
+  return new URL(page.url()).pathname.replace(/\/overview$/, '')
 }
 
 export async function setUp(page: Page, code: string, name = 'Admin') {

@@ -6,7 +6,7 @@ import {
   Button, Field, Message, Notice, onSubmit, Section, SelectField, TextField, useAction,
 } from '../ui'
 import { StateIcon } from '../values'
-import { SettingsTitle } from './settings'
+import { SettingsTitle } from './settings-title'
 
 type Program = 'basalt' | 'llama_cpp' | 'ollama' | 'lm_studio' | 'vllm' | 'other'
 /** The usual ports, from the documentation of each program. */

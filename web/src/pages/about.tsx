@@ -3,7 +3,7 @@ import { get } from '../api'
 import { useWords } from '../i18n'
 import { useSignedIn } from '../session'
 import { Message, Section, useAction } from '../ui'
-import { SettingsTitle } from './settings'
+import { SettingsTitle } from './settings-title'
 
 type Part = { name: string; version: string; licence: string; text: string }
 

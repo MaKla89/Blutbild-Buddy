@@ -101,7 +101,7 @@ export function Trends(props: { marker?: string }) {
                     className={`flex min-h-11 items-center gap-2.5 border-b border-line px-3 py-1 hover:bg-surface ${one.id === marker ? 'bg-surface font-semibold' : ''}`}
                   >
                     <span className="min-w-0 flex-1 break-words">{one.name}</span>
-                    <span className="text-right text-[13px] font-normal text-quiet">{t.values.status[one.last.status]}</span>
+                    <span className="text-right text-[13px] font-normal text-quiet">{one.last.status === 'unknown' ? t.values.status.unknown : values.status(one.last)}</span>
                     <Dot one={one.last} />
                   </Link>
                 ))}

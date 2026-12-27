@@ -136,7 +136,7 @@ def test_findings(owner, base):
     found = ok(owner.get(f"{base}/results"))["findings"][0]
     assert (found["follow_up"], found["due"]) == ("none", None)
     refused(owner.post(f"{base}/findings", json=body | {"area": "x"}), 422, "invalid")
-    refused(owner.post(f"{base}/findings", json=body | {"due": "2020-01-01"}), 422, "invalid")
+    refused(owner.post(f"{base}/findings", json=body | {"due": "2020-01-01"}), 422, "due_wrong")
     ok(owner.delete(f"{base}/findings/{finding}"))
     assert ok(owner.get(f"{base}/results"))["findings"] == []
 

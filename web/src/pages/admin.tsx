@@ -6,7 +6,7 @@ import type { Texts } from '../texts.en'
 import {
   Button, CopyLink, FormDialog, Message, Modal, Notice, onSubmit, Row, Section, TextField, useAction,
 } from '../ui'
-import { SettingsTitle } from './settings'
+import { SettingsTitle } from './settings-title'
 
 type Account = {
   id: string

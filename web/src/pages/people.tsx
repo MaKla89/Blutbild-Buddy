@@ -7,7 +7,7 @@ import {
   Button, Field, FormDialog, Message, Notice, onSubmit, Row, Section, SelectField, TextField,
   useAction,
 } from '../ui'
-import { SettingsTitle } from './settings'
+import { SettingsTitle } from './settings-title'
 
 export type Profile = Pick<
   Person,

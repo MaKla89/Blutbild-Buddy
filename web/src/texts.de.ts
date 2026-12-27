@@ -65,6 +65,8 @@ export const de: Texts = {
     different: 'Die beiden Passwörter sind nicht gleich.',
   },
   notice: {
+    broken: 'Diese Seite ließ sich nicht anzeigen. Der Grund ist ein Fehler in der App.',
+    reload: 'Seite neu laden',
     reset: (when) =>
       `Am ${when} wurde für dein Konto ein Link für ein neues Passwort erstellt. Wenn du nicht weißt, warum, frag die Admins dieses Servers.`,
     seen: 'Ich weiß Bescheid',
@@ -436,7 +438,7 @@ export const de: Texts = {
   reports: {
     upload: 'Bericht hochladen',
     uploadShort: 'Hochladen',
-    ready: (name) => `Der Bericht „${name}“ kann geprüft werden`,
+    ready: (name, dated) => `Der Bericht ${dated ? `vom ${name}` : `„${name}“`} kann geprüft werden`,
     readyMany: (count) => `${count} Berichte können geprüft werden`,
     found: (entries, open) =>
       `${entries === 1 ? '1 Wert oder Befund' : `${entries} Werte und Befunde`}, ${open === 0 ? 'keine offenen Fragen' : open === 1 ? '1 Frage' : `${open} Fragen`}.`,
@@ -467,7 +469,7 @@ export const de: Texts = {
     preparing: 'Die Seiten werden vorbereitet …',
     byHand: 'Werte selbst eintragen',
     back: 'Zurück zu den Berichten',
-    titleOf: (name) => `Bericht „${name}“`,
+    titleOf: (name, dated) => (dated ? `Bericht vom ${name}` : `Bericht „${name}“`),
     importedBy: (name, date) => `Übernommen von ${name} am ${date}.`,
     toOverview: 'Zur Übersicht',
     nextReport: 'Nächsten Bericht prüfen',
@@ -476,7 +478,7 @@ export const de: Texts = {
     readAgain: 'Neu lesen',
     readAgainHelp: 'Zum Beispiel nach dem Wechsel zu einem besseren Modell. Deine Entscheidungen bleiben, Unterschiede werden zu Fragen.',
     delete: 'Bericht löschen',
-    deleteTitle: (name) => `Bericht „${name}“ löschen?`,
+    deleteTitle: (name, dated) => `Bericht ${dated ? `vom ${name}` : `„${name}“`} löschen?`,
     deleteText: (count) =>
       count ? `Die Datei und ihre ${count} gespeicherten Einträge werden gelöscht. Das lässt sich nicht rückgängig machen.` : 'Die Datei und alles daraus Gelesene werden gelöscht. Das lässt sich nicht rückgängig machen.',
   },
@@ -490,7 +492,7 @@ export const de: Texts = {
     finish: (count) => (count === 1 ? '1 Eintrag übernehmen' : `${count} Einträge übernehmen`),
     pages: 'Seiten des Berichts',
     pageOf: (page, pages) => `Seite ${page} von ${pages}`,
-    pageAlt: (page, name) => `Seite ${page} des Berichts „${name}“`,
+    pageAlt: (page, name, dated) => `Seite ${page} des Berichts ${dated ? `vom ${name}` : `„${name}“`}`,
     larger: 'Größer',
     smaller: 'Kleiner',
     pageBefore: 'Seite zurück',
@@ -590,7 +592,7 @@ export const de: Texts = {
   },
   tasks: {
     intro: 'Woran der Server arbeitet. Ohne Dateinamen, Personen oder Werte.',
-    refresh: 'Jetzt neu nachsehen',
+    refresh: 'Neu laden',
     nothing: 'Gerade läuft nichts.',
     finished: 'Beendet',
     kinds: {
@@ -614,7 +616,7 @@ export const de: Texts = {
     address: 'Adresse',
     addressHelp: (port) => `Üblicher Port: ${port}. „/v1“ wird selbst ergänzt.`,
     hints: {
-      basalt: 'Basalt antwortet zunächst nur auf dem eigenen Computer. Starte es mit „--host 0.0.0.0“, einem Zugangsschlüssel („--api-key …“) und „--vision“, damit es Bilder lesen kann. Wenn du es mit einem Namen statt der IP-Adresse ansprichst, erlaube auch den Namen mit „--allowed-host“.',
+      basalt: 'Basalt antwortet zunächst nur auf dem eigenen Computer. Starte es mit „--host 0.0.0.0“, einem Zugangsschlüssel („--api-key …“) und „--vision dynamic“, damit es Bilder lesen kann. Wenn du es mit einem Namen statt der IP-Adresse ansprichst, erlaube auch den Namen mit „--allowed-host“.',
       llama_cpp: 'llama-server antwortet zunächst nur auf dem eigenen Computer. Starte es mit „--host 0.0.0.0“ und am besten mit „--api-key …“. Um Bilder zu lesen, braucht das Modell seine „mmproj“-Datei.',
       ollama: 'Ollama antwortet zunächst nur auf dem eigenen Computer. Setze dort die Umgebungsvariable OLLAMA_HOST auf 0.0.0.0. Setze auch OLLAMA_CONTEXT_LENGTH auf mindestens 16384, sonst werden lange Seiten abgeschnitten.',
       lm_studio: 'Starte in LM Studio unter „Developer“ den Server und schalte „Serve on Local Network“ ein. Wähle ein Modell, das Bilder lesen kann.',
@@ -968,6 +970,7 @@ export const de: Texts = {
     failed: 'Das hat nicht funktioniert. Bitte versuche es erneut.',
     busy: 'Der Server ist beschäftigt. Bitte versuche es gleich noch einmal.',
     invalid: 'Bitte prüfe deine Eingaben.',
+    due_wrong: 'Die Abklärung muss nach der Untersuchung und innerhalb von 30 Jahren liegen.',
     not_found: 'Das gibt es nicht mehr, oder du hast keinen Zugriff darauf.',
     not_allowed: 'Du kannst das ansehen, aber nicht ändern.',
     signed_out: 'Bitte melde dich erneut an.',

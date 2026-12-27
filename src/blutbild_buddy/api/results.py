@@ -234,7 +234,7 @@ def finding_fields(knowledge, body: FindingIn) -> dict:
     if body.area not in knowledge.areas:
         raise Problem(422, "invalid", fields=["area"])
     if body.due and not body.date <= body.due <= date(body.date.year + 30, 12, 31):
-        raise Problem(422, "invalid", fields=["due"])
+        raise Problem(422, "due_wrong")
     return body.model_dump() | {"due": body.due if body.follow_up != "none" else None}
 
 

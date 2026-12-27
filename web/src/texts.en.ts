@@ -62,6 +62,8 @@ export const en = {
     different: 'The two passwords are not the same.',
   },
   notice: {
+    broken: 'This page could not be shown. The reason is an error in the app.',
+    reload: 'Reload the page',
     reset: (when: string) =>
       `A link for a new password was created for your account on ${when}. If you don’t know why, ask the admins of this server.`,
     seen: 'I know about it',
@@ -289,7 +291,7 @@ export const en = {
   findings: {
     title: 'Findings',
     count: (all: number, needed: number) =>
-      all === 0 ? 'No findings.' : `${all === 1 ? '1 finding' : `${all} findings`}${needed ? `, ${needed} need a follow-up` : ''}.`,
+      all === 0 ? 'No findings.' : `${all === 1 ? '1 finding' : `${all} findings`}${needed ? `, ${needed} ${needed === 1 ? 'needs' : 'need'} a follow-up` : ''}.`,
     intro: 'Findings are results in words, such as from an ultrasound or a stool test.',
     nothing: 'Nothing to follow up',
     states: { needed: 'Follow-up needed', planned: 'Appointment planned', none: 'Nothing to follow up' },
@@ -433,7 +435,7 @@ export const en = {
   reports: {
     upload: 'Upload report',
     uploadShort: 'Upload',
-    ready: (name: string) => `The report of ${name} is ready to review`,
+    ready: (name: string, _dated: boolean) => `The report of ${name} is ready to review`,
     readyMany: (count: number) => `${count} reports are ready to review`,
     found: (entries: number, open: number) =>
       `${entries === 1 ? '1 value or finding' : `${entries} values and findings`}, ${open === 0 ? 'no open questions' : open === 1 ? '1 question' : `${open} questions`}.`,
@@ -464,7 +466,7 @@ export const en = {
     preparing: 'Preparing the pages…',
     byHand: 'Enter values by hand',
     back: 'Back to the reports',
-    titleOf: (name: string) => `Report of ${name}`,
+    titleOf: (name: string, _dated: boolean) => `Report of ${name}`,
     importedBy: (name: string, date: string) => `Imported by ${name} on ${date}.`,
     toOverview: 'Go to the overview',
     nextReport: 'Review the next report',
@@ -473,7 +475,7 @@ export const en = {
     readAgain: 'Read again',
     readAgainHelp: 'For example after switching to a better model. What you decided stays, differences become questions.',
     delete: 'Delete report',
-    deleteTitle: (name: string) => `Delete the report of ${name}?`,
+    deleteTitle: (name: string, _dated: boolean) => `Delete the report of ${name}?`,
     deleteText: (count: number) =>
       count ? `The file and its ${count} saved entries are deleted. This cannot be undone.` : 'The file and everything read from it are deleted. This cannot be undone.',
   },
@@ -487,7 +489,7 @@ export const en = {
     finish: (count: number) => `Import ${count === 1 ? '1 entry' : `${count} entries`}`,
     pages: 'Pages of the report',
     pageOf: (page: number, pages: number) => `Page ${page} of ${pages}`,
-    pageAlt: (page: number, name: string) => `Page ${page} of the report of ${name}`,
+    pageAlt: (page: number, name: string, _dated: boolean) => `Page ${page} of the report of ${name}`,
     larger: 'Larger',
     smaller: 'Smaller',
     pageBefore: 'Page back',
@@ -587,7 +589,7 @@ export const en = {
   },
   tasks: {
     intro: 'What the server is working on. Without file names, people or values.',
-    refresh: 'Look again now',
+    refresh: 'Refresh',
     nothing: 'Nothing is running.',
     finished: 'Finished',
     kinds: {
@@ -611,7 +613,7 @@ export const en = {
     address: 'Address',
     addressHelp: (port: string) => `Usual port: ${port}. “/v1” is added by itself.`,
     hints: {
-      basalt: 'By default, Basalt answers only on its own computer. Start it with “--host 0.0.0.0”, an access key (“--api-key …”) and “--vision” so that it can read images. If you call it by name instead of IP address, also allow the name with “--allowed-host”.',
+      basalt: 'By default, Basalt answers only on its own computer. Start it with “--host 0.0.0.0”, an access key (“--api-key …”) and “--vision dynamic” so that it can read images. If you call it by name instead of IP address, also allow the name with “--allowed-host”.',
       llama_cpp: 'By default, llama-server answers only on its own computer. Start it with “--host 0.0.0.0” and best with “--api-key …”. To read images, the model needs its “mmproj” file.',
       ollama: 'By default, Ollama answers only on its own computer. Set the environment variable OLLAMA_HOST to 0.0.0.0 there. Also set OLLAMA_CONTEXT_LENGTH to at least 16384, or long pages are cut off.',
       lm_studio: 'In LM Studio, start the server under “Developer” and switch on “Serve on Local Network”. Choose a model that can read images.',
@@ -962,6 +964,7 @@ export const en = {
     failed: 'That did not work. Please try again.',
     busy: 'The server is busy. Please try again in a moment.',
     invalid: 'Please check your entries.',
+    due_wrong: 'The follow-up must be after the examination and within 30 years.',
     not_found: 'This no longer exists, or you have no access to it.',
     not_allowed: 'You can view this, but not change it.',
     signed_out: 'Please sign in again.',

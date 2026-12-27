@@ -154,7 +154,7 @@ export function TrendChart(props: { line: Result[]; name: string; height?: numbe
                 </text>
               )}
               {dated.has(index) && (
-                <text x={x(time)} y={height - 6} textAnchor="middle" fontSize="13" fill="var(--f2)">
+                <text x={Math.min(Math.max(x(time), 32), width - 32)} y={height - 6} textAnchor="middle" fontSize="13" fill="var(--f2)">
                   {month(one.date)}
                 </text>
               )}

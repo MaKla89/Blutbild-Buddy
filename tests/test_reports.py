@@ -162,6 +162,10 @@ def test_correct_confirm_and_leave_out(owner, base, home, model):
     done = ok(owner.put(f"{path}/{items['Kreatinin']['id']}",
                         json={"decision": "use", "value": fixed}))
     assert done["edited"] and done["printed"]["value"] == "94"
+    # Taking it back shows again what was read.
+    back = ok(owner.put(f"{path}/{items['Kreatinin']['id']}", json={"decision": None}))
+    assert (back["content"], back["edited"]) == (items["Kreatinin"]["content"], False)
+    ok(owner.put(f"{path}/{items['Kreatinin']['id']}", json={"decision": "use", "value": fixed}))
     ok(owner.post(f"{path}", json={"page": 1, "value": {
         "marker_id": "ferritin", "value": "45", "unit": "µg/l"}}))
     assert ok(owner.post(f"{base}/reports/{report}/import"))["count"] == 14

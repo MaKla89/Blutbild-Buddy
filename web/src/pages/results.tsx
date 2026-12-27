@@ -24,6 +24,8 @@ export function Results() {
   const open = Boolean(id || search.get('value') || search.get('add'))
   return (
     <>
+      {/* On narrow screens the opened entry takes the place of the title. */}
+      {open && <h1 className="sr-only lg:hidden">{t.results.title}</h1>}
       <div className={open ? 'max-lg:hidden' : ''}>
         <PageTitle>{t.results.title}</PageTitle>
         <nav aria-label={t.results.views} className="mt-3 flex gap-x-6 overflow-x-auto border-b border-line text-quiet">
@@ -211,7 +213,7 @@ function AllValues(props: { asked: Set<string> }) {
                               onClick={() => pick(result.id)}
                               aria-pressed={result === chosen}
                               aria-label={`${row.name}, ${date(one)}: ${values.withUnit(result)}, ${[values.status(result), ...marks].join(', ')}`}
-                              className={`min-h-12 w-full rounded px-2.5 whitespace-nowrap tabular-nums hover:bg-surface ${result === chosen ? 'bg-surface shadow-[inset_0_0_0_2px_var(--ac)]' : ''}`}
+                              className={`min-h-12 w-full rounded px-2.5 text-right whitespace-nowrap tabular-nums hover:bg-surface ${result === chosen ? 'bg-surface shadow-[inset_0_0_0_2px_var(--ac)]' : ''}`}
                             >
                               <span className="font-semibold" style={{ color: result.notable ? 'var(--bad)' : 'var(--watch)' }}>{sign}</span>
                               {asked && <span className="font-semibold text-quiet"> ?</span>}

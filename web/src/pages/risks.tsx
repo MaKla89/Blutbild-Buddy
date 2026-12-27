@@ -56,6 +56,8 @@ export function Risks() {
   const list = open ? 'max-lg:hidden' : ''
   return (
     <>
+      {/* On narrow screens the opened entry takes the place of the title. */}
+      {open && <h1 className="sr-only lg:hidden">{t.nav.risks}</h1>}
       <div className={list}>
         <PageTitle>{risks.length ? t.overview.risks(risks.length, act) : t.risks.none}</PageTitle>
         <p className="mt-2 max-w-[72ch] text-quiet">{risks.length ? t.risks.intro : t.risks.noneText}</p>

@@ -2,7 +2,7 @@ import { isActive, post, type Task } from '../api'
 import { useLoad, useTasks } from '../data'
 import { reason, useWords } from '../i18n'
 import { Button, Message, Row, Section, useAction } from '../ui'
-import { SettingsTitle } from './settings'
+import { SettingsTitle } from './settings-title'
 
 export function TasksPage() {
   const { t, dateTime } = useWords()
@@ -19,7 +19,10 @@ export function TasksPage() {
     <>
       <SettingsTitle title={t.settings.tasks} intro={t.tasks.intro} />
       <div className="flex flex-wrap gap-x-5">
-        <Button look="link" disabled={busy} onClick={() => act('/tasks/try')}>{t.tasks.refresh}</Button>
+        <Button look="link" disabled={busy} onClick={() => run(reload)}>{t.tasks.refresh}</Button>
+        {running.some((one) => one.state === 'no_model') && (
+          <Button look="link" disabled={busy} onClick={() => act('/tasks/try')}>{t.tasks.tryNow}</Button>
+        )}
       </div>
       <Message text={error} />
       {data && !running.length && <p className="text-quiet">{t.tasks.nothing}</p>}

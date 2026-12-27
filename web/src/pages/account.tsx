@@ -6,7 +6,7 @@ import {
   Button, FormDialog, Message, onSubmit, Row, Section, SelectField, TextField, useAction,
 } from '../ui'
 import { useNewPassword } from './entry'
-import { SettingsTitle } from './settings'
+import { SettingsTitle } from './settings-title'
 
 type Device = { id: string; device: string; last_used_at: string; current: boolean }
 

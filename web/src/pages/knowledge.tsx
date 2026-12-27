@@ -12,7 +12,7 @@ import {
 import { StateIcon } from '../values'
 import { Check } from './model'
 import { readNumber } from './people'
-import { SettingsTitle } from './settings'
+import { SettingsTitle } from './settings-title'
 
 type ReviewState = 'unchecked' | 'checked' | 'rejected'
 type Review = { state: ReviewState; source: string; reviewer: string; date: string | null }
@@ -297,7 +297,7 @@ function Entry(props: { kind: Kind; id: string }) {
       )}
       {kind === 'markers' && <MarkerForm key={data.changed_at ?? 'package'} content={data.content as unknown as MarkerEntry} busy={busy} onSave={save} />}
       {kind === 'rules' && <RuleForm key={data.changed_at ?? 'package'} content={data.content as { value: number }} busy={busy} onSave={save} />}
-      {kind === 'patterns' && <Source review={data.content.review as Review} />}
+      {kind === 'patterns' && <Source review={{ ...UNCHECKED, ...(data.content.review as Partial<Review>) }} />}
       <div className="mt-3 grid gap-2">
         <Message text={error} />
         {faults.list}
@@ -370,10 +370,22 @@ const EMPTY: Bounds = {
   age_to: null, condition: null, review: UNCHECKED,
 }
 
+/** The server leaves out everything that has its default value. */
+function filled(short: Partial<MarkerEntry>): MarkerEntry {
+  const review = (one?: Partial<Review>) => ({ ...UNCHECKED, ...one })
+  return {
+    spellings: [], material: 'blood', unit: null, units: [], clear_change: null, current_months: 12,
+    judged: true, id: '', name: { de: '', en: '' }, area: '', ...short,
+    ranges: (short.ranges ?? []).map((one) => ({ ...EMPTY, ...one, review: review(one.review) })),
+    limits: (short.limits ?? []).map((one) => ({ ...one, unit: one.unit ?? null, review: review(one.review) })),
+    conversions: (short.conversions ?? []).map((one) => ({ ...one, offset: one.offset ?? 0, review: review(one.review) })),
+  }
+}
+
 function MarkerForm(props: { content: MarkerEntry; busy: boolean; onSave: (content: object) => void }) {
   const { t, language } = useWords()
   const k = t.knowledge
-  const { content } = props
+  const content = useMemo(() => filled(props.content), [props.content])
   const [spellings, setSpellings] = useState(content.spellings.join('\n'))
   const [months, setMonths] = useState(String(content.current_months))
   const [judged, setJudged] = useState(content.judged)

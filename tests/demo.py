@@ -1,0 +1,273 @@
+"""The app with invented people and a pretend language model, to look around.
+
+    .venv/bin/python tests/demo.py --port 8501
+
+Nothing here is real, and nothing leaves the computer. Everything is kept in a
+new temporary folder and is gone afterwards. Sign in as "Admin" with the password below.
+"""
+
+import argparse
+import json
+import re
+import tempfile
+import time
+from datetime import date, timedelta
+from pathlib import Path
+
+from fake_model import FakeModel, copied
+from fastapi.testclient import TestClient
+
+from blutbild_buddy import db, samples
+from blutbild_buddy.app import create_app
+from blutbild_buddy.config import Folder
+
+PASSWORD = "invented password one"  # noqa: S105
+TODAY = date.today()
+
+
+def day(ago: int) -> str:
+    return (TODAY - timedelta(days=ago)).strftime("%d.%m.%Y")
+
+
+def report(name: str, ago: int, rows: list[tuple], remarks=()) -> samples.Sample:
+    return samples.Sample(name, "Alex Sample", "14.05.1974", day(ago), day(ago - 1),
+                          "Labor Musterstadt", [(one[0], [one[1]], *one[2:]) for one in rows],
+                          remarks=list(remarks))
+
+
+def blood(ldl, hdl, trig, hba1c, ferritin, crea, gpt, hb="14,9", tsh="1,82") -> list[tuple]:
+    return [
+        ("Hämoglobin", hb, "13,5 - 17,5", "g/dl"),
+        ("Leukozyten", "6,1", "3,9 - 10,2", "10³/µl"),
+        ("Thrombozyten", "241", "150 - 370", "10³/µl"),
+        ("Ferritin", ferritin, "30 - 400", "µg/l"),
+        ("LDL-Cholesterin", ldl, "< 116", "mg/dl"),
+        ("HDL-Cholesterin", hdl, "> 40", "mg/dl"),
+        ("Triglyceride", trig, "< 150", "mg/dl"),
+        ("HbA1c", hba1c, "4,0 - 5,6", "%"),
+        ("Kreatinin", crea, "0,70 - 1,20", "mg/dl"),
+        ("Kalium", "4,4", "3,5 - 5,1", "mmol/l"),
+        ("Natrium", "140", "136 - 145", "mmol/l"),
+        ("GPT (ALT)", gpt, "< 50", "U/l"),
+        ("Gamma-GT", "31", "< 60", "U/l"),
+        ("TSH", tsh, "0,27 - 4,20", "mU/l"),
+    ]
+
+
+REPORTS = [
+    report("Blutbild Jahr 1", 1480, [*blood("121", "52", "118", "5,3", "168", "0,92", "24"),
+                                     ("CRP", "1,2", "< 5,0", "mg/l")]),
+    report("Blutbild Jahr 2", 1105, [*blood("129", "50", "131", "5,4", "142", "0,95", "27"),
+                                     ("CRP", "0,9", "< 5,0", "mg/l"),
+                                     ("Vitamin D (25-OH)", "24", "30 - 100", "µg/l")]),
+    report("Blutbild Jahr 3", 730, [*blood("138", "47", "144", "5,6", "96", "0,97", "29"),
+                                    ("CRP", "1,4", "< 5,0", "mg/l")]),
+    report("Urin und Stuhl", 214, [
+        ("Eiweiß", "negativ", "negativ", ""), ("Nitrit", "negativ", "negativ", ""),
+        ("INR", "1,0", "0,9 - 1,2", ""),
+    ], ["Ultraschall Oberbauch: Kleine Zyste in der linken Niere, vermutlich harmlos.",
+        "Wir empfehlen eine Kontrolle in einem Jahr."]),
+    report("Blutbild Jahr 4", 23, [
+        *blood("151", "44", "162", "5,8", "61", "0,99", "33"),
+        ("Vitamin D (25-OH)", "9", "30 - 100", "µg/l"),
+        ("Vitamin B12", "412", "197 - 771", "ng/l")]),
+]
+OPEN = samples.Sample(
+    "Neuer Befund", "Alex Sample", "14.05.1974", day(3), day(2), "Praxislabor am Beispielplatz", [
+        ("Kalium", ["44"], "3,5 - 5,1", "mmol/l"),
+        ("Kreatinin", ["1,01"], "0,70 - 1,20", "mg/dl"),
+        ("Calcium", ["2,41"], "2,20 - 2,65", "mmol/l"),
+        ("Magnesium", ["0,86"], "0,66 - 1,07", "mmol/l"),
+        ("CK", ["187"], "< 190", "U/l"),
+        ("Harnsäure", ["6,2"], "3,4 - 7,0", "mg/dl"),
+    ], remarks=["Beurteilung: Leicht erhöhte Muskelwerte nach Sport möglich."])
+
+WORDS = {
+    "en": {
+        "overall": "Two things stand out: vitamin D is clearly below its range, and LDL "
+                   "cholesterol has been rising from report to report. HbA1c is slightly above "
+                   "its range and fits this picture.\nKidneys, liver, thyroid and blood count "
+                   "look unremarkable. The cyst found in the ultrasound still needs its check-up.",
+        "area": "The newest results of this area are described here in simple words. What "
+                "stands out is named first, then what is fine.",
+        "risk": {"meaning": "The value has been outside its range and did not get better by "
+                            "itself. Taken alone it is no illness, but it is worth asking about.",
+                 "consequences": "If nobody looks at it for years, the risk of secondary "
+                                 "problems can grow.",
+                 "next_step": "Bring this report to your next appointment and ask what the "
+                              "right target is for you."},
+        "within": "The newest result is within its range. The results before were similar, so "
+                  "there is nothing unusual to see here.",
+        "off": "The newest result is outside its range. Look at the direction as well: several "
+               "reports in a row say more than a single one. Food, exercise and medication can "
+               "play a part, which is why the doctor looks at the whole picture.",
+        "explanation": "This marker is measured in the laboratory to see how well a part of the "
+                       "body works. Unusual results can have many reasons, from the last meal to "
+                       "an illness. That is why it is judged together with other markers.",
+        "answer": "Your LDL cholesterol has risen from report to report {ldl}. Vitamin D is "
+                  "clearly below its range {vitamin}. Both are good topics for your next "
+                  "appointment: ask which LDL target suits you, and whether vitamin D should be "
+                  "treated and checked again.",
+    },
+    "de": {
+        "overall": "Zwei Dinge fallen auf: Vitamin D liegt deutlich unter dem Normbereich, und "
+                   "das LDL-Cholesterin ist von Bericht zu Bericht gestiegen. HbA1c liegt leicht "
+                   "über dem Normbereich und passt dazu.\nNieren, Leber, Schilddrüse und Blutbild "
+                   "sind unauffällig. Die Zyste aus dem Ultraschall muss noch kontrolliert werden.",
+        "area": "Hier stehen die neuesten Ergebnisse dieses Bereichs in einfachen Worten. Zuerst "
+                "kommt, was auffällt, dann, was in Ordnung ist.",
+        "risk": {"meaning": "Der Wert liegt außerhalb seines Normbereichs und hat sich nicht von "
+                            "selbst gebessert. Allein ist das keine Krankheit, aber eine Frage "
+                            "wert.",
+                 "consequences": "Wenn über Jahre niemand darauf achtet, kann das Risiko für "
+                                 "Folgen steigen.",
+                 "next_step": "Nimm den Bericht zum nächsten Termin mit und frag, welcher "
+                              "Zielwert für dich richtig ist."},
+        "within": "Das neueste Ergebnis liegt im Normbereich. Die Werte davor waren ähnlich, es "
+                  "gibt hier also nichts Auffälliges.",
+        "off": "Das neueste Ergebnis liegt außerhalb des Normbereichs. Achte auch auf die "
+               "Richtung: Mehrere Berichte hintereinander sagen mehr als einer. Ernährung, Sport "
+               "und Medikamente können eine Rolle spielen, deshalb zählt das Gesamtbild.",
+        "explanation": "Dieser Marker wird im Labor gemessen, um zu sehen, wie gut ein Teil des "
+                       "Körpers arbeitet. Auffällige Ergebnisse können viele Gründe haben, von "
+                       "der letzten Mahlzeit bis zu einer Krankheit. Deshalb wird er zusammen mit "
+                       "anderen Markern beurteilt.",
+        "answer": "Dein LDL-Cholesterin ist von Bericht zu Bericht gestiegen {ldl}. Vitamin D "
+                  "liegt deutlich unter dem Normbereich {vitamin}. Beides sind gute Themen für "
+                  "den nächsten Termin: Frag, welcher LDL-Zielwert zu dir passt und ob Vitamin D "
+                  "behandelt und noch einmal gemessen werden sollte.",
+    },
+}
+
+
+class DemoModel(FakeModel):
+    """Copies the pages above and writes the texts above."""
+
+    def __init__(self):
+        super().__init__()
+        self.pages: list[dict] = []
+        self.models = ["demo-model", "demo-model-small"]
+        self.otherwise = self.reply
+
+    def reply(self, body: dict) -> str:
+        messages = body["messages"]
+        question = messages[-1]["content"]
+        if not isinstance(question, str):  # with a picture
+            return json.dumps(self.pages.pop(0) if self.pages else copied(samples.BLOOD))
+        words = WORDS["de" if "German" in messages[0]["content"] else "en"]
+        if "You answer questions" in messages[0]["content"]:
+            def last(name):
+                block = messages[0]["content"].split(f"\n{name}", 1)[1].split(":\n- ", 1)[1]
+                found = re.findall(r"\[R\d+\]", re.split(r"\n[^-]", block)[0])
+                return found[-1]
+            vitamin = "Vitamin D"
+            return words["answer"].format(ldl=last("LDL"), vitamin=last(vitamin))
+        if "three parts" in question:
+            return json.dumps(words["risk"], ensure_ascii=False)
+        for start, kind in (("Explain in general", "explanation"), ("Summarize", "area"),
+                            ("Write the summary", "overall")):
+            if question.startswith(start):
+                return words[kind]
+        newest = question.split("results, newest last):")[-1].split("Related")[0]
+        lines = [one for one in newest.splitlines() if one.startswith("- ") and "range" in one]
+        return words["within" if lines and "within its range" in lines[-1] else "off"]
+
+
+class Demo:
+    """Fills a new folder through the normal addresses of the app."""
+
+    def __init__(self, folder: Folder):
+        self.model = DemoModel()
+        codes: list[str] = []
+        folder.prepare()
+        db.upgrade(folder)
+        self.app = create_app(folder, announce=codes.append)
+        self.client = TestClient(self.app, headers={"x-blutbild-buddy": "1"})
+        self.client.__enter__()  # starts the background work
+        self.call("post", "/setup", code=codes[-1], name="Admin", password=PASSWORD)
+
+    def call(self, method: str, path: str, **body):
+        answer = self.client.request(method, f"/api{path}", json=body or None)
+        if answer.status_code >= 400:
+            raise RuntimeError(f"{method} {path}: {answer.status_code} {answer.text}")
+        return answer.json() if answer.content else None
+
+    def wait(self, limit: float = 60):
+        end = time.monotonic() + limit
+        while any(one["state"] in ("waiting", "running", "no_model")
+                  for one in self.call("get", "/tasks")["tasks"]):
+            if time.monotonic() > end:
+                raise RuntimeError("the background work does not end")
+            time.sleep(0.05)
+
+    def upload(self, base: str, one: samples.Sample) -> str:
+        self.model.pages.append(copied(one))
+        answer = self.client.post(f"/api{base}/reports", params={"name": f"{one.name}.pdf"},
+                                  content=samples.pdf(one))
+        answer.raise_for_status()
+        self.wait()
+        return answer.json()["id"]
+
+    def fill(self, languages=("en", "de")) -> None:
+        self.call("put", "/admin/model", program="basalt", url=self.model.url, key=None,
+                  model="demo-model", text_model="", silence_minutes=10, read_twice=False,
+                  cloud_confirmed=False)
+        for name, born, sex in (("Alex Sample", "1974-05-14", "male"),
+                                ("Robin Sample", "2015-08-02", "female")):
+            person = self.call("post", "/people", name=name, birth_date=born, sex=sex)
+            base = f"/people/{person['id']}"
+            if name != "Alex Sample":
+                continue
+            for one in REPORTS:
+                path = f"{base}/reports/{self.upload(base, one)}"
+                shown = self.call("get", path)
+                self.call("put", path, date=shown["date"], date_source=shown["date_source"],
+                          lab=shown["lab"], confirmed=True)
+                for item in shown["items"]:
+                    if item["questions"]:
+                        self.answer(path, item)
+                self.call("post", f"{path}/import")
+            for language in languages:
+                self.call("post", f"{base}/texts", language=language, only_needed=True,
+                          kinds=["interpretation", "area", "risk", "overall"])
+                self.wait()
+                markers = {one["marker_id"] for one in
+                           self.call("get", f"{base}/results")["results"]} - {None}
+                self.call("post", "/explanations", language=language, only_needed=True,
+                          markers=sorted(markers))
+                self.wait()
+            self.upload(base, OPEN)
+
+    def answer(self, path: str, item: dict) -> None:
+        body = {"decision": "use", item["kind"]: item["content"]}
+        if item["kind"] == "finding":
+            if "Zyste" not in item["content"]["title"]:
+                body = {"decision": "skip", "finding": None}
+            else:
+                body["finding"] = item["content"] | {
+                    "title": "Kleine Zyste in der linken Niere", "area": "kidneys",
+                    "follow_up": "needed", "due": str(TODAY + timedelta(days=151))}
+        self.call("put", f"{path}/entries/{item['id']}", **body)
+
+    def close(self):
+        self.client.__exit__(None, None, None)
+        self.model.close()
+
+
+def main() -> None:
+    import uvicorn
+
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--port", type=int, default=8501)
+    args = parser.parse_args()
+    with tempfile.TemporaryDirectory(prefix="blutbild-demo-") as place:
+        demo = Demo(Folder(Path(place)))
+        demo.fill()
+        print(f"Open http://127.0.0.1:{args.port}, name: Admin, password: {PASSWORD}", flush=True)
+        uvicorn.run(demo.app, host="127.0.0.1", port=args.port, log_level="warning",
+                    lifespan="off")
+        demo.close()
+
+
+if __name__ == "__main__":
+    main()

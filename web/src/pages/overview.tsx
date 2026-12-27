@@ -82,6 +82,8 @@ function Filled() {
   const phone = open ? 'max-[72rem]:hidden' : ''
   return (
     <>
+      {/* On narrow screens the opened entry takes the place of the title. */}
+      {open && <h1 className="sr-only min-[72rem]:hidden">{t.nav.overview}</h1>}
       <div className={`flex flex-wrap items-start gap-x-10 gap-y-4 ${phone}`}>
         <div className="min-w-0 flex-[1_1_min(420px,100%)]">
           <PageTitle>

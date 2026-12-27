@@ -262,6 +262,11 @@ def decide(report_id: str, entry_id: str, body: EntryIn, access: Editor, request
             raise Problem(422, "date_missing_first")
         if entry.kind == "value":
             review.result_fields(knowledge, report, entry)  # refuses what cannot be read
+    if body.decision is None and content is None and entry.edited:
+        # Taken back: as it was read. A chosen marker stays.
+        entry.content = entry.content | {
+            one: entry.printed.get(one, "") for one in ("value", "unit", "range")}
+        entry.edited = False
     entry.decision = body.decision
     db.commit()
     return _entry(entry)
