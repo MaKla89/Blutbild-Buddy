@@ -793,6 +793,7 @@ export const en = {
     answer_cut: 'The answer was cut off. Set a larger context length in the program.',
     answer_empty: 'The model gave an empty answer.',
     image_misread: 'The model answered, but did not see what is in the image.',
+    picture_too_large: 'This picture has too many pixels. Save it smaller, or take the photo with the normal resolution.',
     crashed: 'An unexpected error stopped this. Details are in the log of the server.',
     failed: 'That did not work.',
     not_configured: 'No language model is connected yet.',

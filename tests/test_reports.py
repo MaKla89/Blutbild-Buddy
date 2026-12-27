@@ -116,6 +116,23 @@ def test_photo_without_the_place_where_it_was_taken(owner, base, home, model):
     assert page.size == (1800, 2400) and not page.getexif()
 
 
+def test_huge_pictures_need_little_memory(tmp_path):
+    from blutbild_buddy import pages  # noqa: PLC0415
+
+    def made(form, size, **options):
+        file = tmp_path / "picture"
+        Image.new("RGB", size).save(file, form, **options)
+        return file
+
+    (*_, picture, _), = pages.read(made("JPEG", (9000, 6000)), "image")
+    assert Image.open(io.BytesIO(picture)).size == (2400, 1600)
+    for file in (made("PNG", (9000, 6000)), made("JPEG", (9000, 6000), progressive=True),
+                 made("PNG", (20_000, 12_000))):
+        with pytest.raises(pages.FileProblem) as error:
+            list(pages.read(file, "image"))
+        assert error.value.code == "picture_too_large"
+
+
 def test_questions(owner, base, home, model):
     page = changed(samples.BLOOD, Kreatinin=(["94"], "0,50 - 0,90", "mg/dl"),
                    Kalium=(["4,3"], "3,5 - 5,1", "Bananen"), TSH=(["2,13"], "4,2 - 0,27", "mU/l"),

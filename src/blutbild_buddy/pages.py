@@ -16,7 +16,8 @@ DPI = 200
 LONGEST = 2400  # pixels; more costs time and context of the model, but shows no more
 QUALITY = 85
 MOST_PAGES = 60
-Image.MAX_IMAGE_PIXELS = 60_000_000
+MOST_BYTES = 110_000_000  # of an opened picture. A coloured A4 scan with 600 DPI fits
+Image.MAX_IMAGE_PIXELS = 220_000_000  # normal photos are opened at a smaller size right away
 
 
 class FileProblem(Exception):
@@ -27,9 +28,25 @@ class FileProblem(Exception):
         self.code = code
 
 
-def _jpeg(image: Image.Image) -> bytes:
+def _shrink(image: Image.Image) -> None:
     if max(image.size) > LONGEST:
         image.thumbnail((LONGEST, LONGEST), Image.Resampling.LANCZOS)
+
+
+def _photo(image: Image.Image) -> bytes:
+    """Phones make photos that would need more memory than a small NAS can give."""
+    progressive = bool(image.info.get("progressive"))
+    if image.format == "JPEG" and not progressive:
+        image.draft("RGB", (LONGEST, LONGEST))
+    # Progressive ones are kept a second time while they are opened.
+    if image.width * image.height * len(image.getbands()) * (1 + progressive) > MOST_BYTES:
+        raise FileProblem("picture_too_large")
+    _shrink(image)
+    return _jpeg(ImageOps.exif_transpose(image))
+
+
+def _jpeg(image: Image.Image) -> bytes:
+    _shrink(image)
     stream = io.BytesIO()
     # Without the metadata, where a phone notes the place and time of a photo.
     image.convert("RGB").save(stream, "JPEG", quality=QUALITY)
@@ -58,9 +75,10 @@ def read(file: Path, kind: str) -> Iterator[tuple[int, int, bytes, str]]:
         with warnings.catch_warnings():
             warnings.simplefilter("error", Image.DecompressionBombWarning)
             with Image.open(file) as image:
-                yield 1, 1, _jpeg(ImageOps.exif_transpose(image)), ""
-    except (UnidentifiedImageError, OSError, ValueError, SyntaxError,
-            Image.DecompressionBombError, Image.DecompressionBombWarning) as error:
+                yield 1, 1, _photo(image), ""
+    except (Image.DecompressionBombError, Image.DecompressionBombWarning) as error:
+        raise FileProblem("picture_too_large") from error
+    except (UnidentifiedImageError, OSError, ValueError, SyntaxError) as error:
         raise FileProblem("file_damaged") from error
 
 

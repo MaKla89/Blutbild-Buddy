@@ -796,6 +796,7 @@ export const de: Texts = {
     answer_cut: 'Die Antwort wurde abgeschnitten. Stell im Programm eine größere Kontextlänge ein.',
     answer_empty: 'Das Modell hat eine leere Antwort gegeben.',
     image_misread: 'Das Modell hat geantwortet, aber nicht erkannt, was im Bild steht.',
+    picture_too_large: 'Dieses Bild hat zu viele Pixel. Speichere es kleiner oder nimm das Foto mit normaler Auflösung auf.',
     crashed: 'Ein unerwarteter Fehler hat das beendet. Näheres steht im Protokoll des Servers.',
     failed: 'Das hat nicht funktioniert.',
     not_configured: 'Es ist noch kein Sprachmodell verbunden.',
