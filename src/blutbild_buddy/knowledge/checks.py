@@ -75,7 +75,8 @@ def _spellings(package: Package) -> Iterator[Fault]:
     owners: dict = {}
     entries = [
         *((("marker", one.material), one.id, name_key(name), name)
-          for one in package.markers for name in (one.name.de, one.name.en, *one.spellings)),
+          for one in package.markers
+          for name in (one.name.de, one.name.en, *one.spellings, *one.short_names)),
         *(("word", one.id, name_key(name), name)
           for one in package.words for name in (one.name.de, one.name.en, *one.spellings)),
         *(("unit", one.id, unit_key(name), name)

@@ -26,7 +26,7 @@ A design mock shows how it should look and behave. It is not part of this reposi
 
 ## Decisions and open questions
 
-The design direction is settled. The medical content of version 1 was compared with published sources, corrected and extended from 94 to 208 markers. The 41 newest, mostly antibodies and cell types, have no ranges of their own and use the printed range. That was done by an AI. No doctor or lab specialist has checked it, and the app says so at every entry.
+The design direction is settled. The medical content of version 1 was compared with published sources, corrected and extended from 94 to 215 markers. The 48 newest, mostly antibodies, cell types and blood gases, have no ranges of their own and use the printed range. That was done by an AI. No doctor or lab specialist has checked it, and the app says so at every entry.
 
 | Topic | Decision |
 | --- | --- |
@@ -316,7 +316,7 @@ Nothing from a report counts until the report was reviewed. The review can wait,
 
 1. **Upload.** One or more PDF files or photos for one person. The same file is accepted only once per person.
 2. **Reading.** The language model reads each page in the background. The user can leave the page or stop the task.
-3. **Unknown names.** The medical knowledge has German and English names. If a report uses others, the language model picks the marker from the list, and says what results in words mean. It is only sent names, units, headings and these words. Fixed rules refuse picks that do not fit the unit or the material.
+3. **Unknown names.** The medical knowledge has German and English names. If a report uses others, the language model picks the marker from the list, and says what results in words mean. Codes that can mean several things, such as “HS” or “NL-K”, are handled the same way, with the other names of the report as a hint. For this the model is only sent names, units, headings and these words. Fixed rules refuse picks that do not fit the unit or the material.
 4. **Automatic checks.** Fixed rules compare every reading with the page, the unit, the range and earlier results.
 5. **Notice.** “Ready to review”, with *Review now* and *Review later*. Later only hides the notice: nothing is imported, and answers given so far stay saved. Several finished reports share one notice.
 6. **Review.** The report page and the questions are side by side. Entries without a question can be opened too.
@@ -332,7 +332,7 @@ Nothing from a report counts until the report was reviewed. The review can wait,
 | Unknown or unusual unit | Iron in µmol/l instead of µg/dl |
 | No range, or a range that makes no sense | Lower limit above the upper limit |
 | Marker unknown or unclear | Leukocytes in blood or in urine |
-| Name or word matched by the language model | “Kaliémie” is potassium. All of these can be confirmed together, and a confirmed name is not asked again for this person |
+| Probable meaning of a name, code or word | “Kaliémie” is potassium, “HS” beside “HST” is uric acid. All of these can be confirmed together, and a confirmed name is not asked again for this person |
 | Day and month may be swapped | 03/04/2026 in an English report |
 | Result in words or titer | `Spur`, `1:320` |
 | Several result columns | Which column belongs to which date |

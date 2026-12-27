@@ -44,8 +44,9 @@ date. For these, copy the date into "date".
 
 STEP 2 - THE ROWS. One entry in "rows" for every test that has a result, in printed order:
 - "name": the test, with everything that is printed in brackets or below it
-- "heading": normally "". Only if the name does not say what was tested, such as "IgG", "IgM", \
-"Index" or "Titer", copy the heading above it, for example "Borrelien-Antikörper".
+- "heading": normally "". Only if the name is a short code, such as "HS" or "PH", or does not \
+say what was tested, such as "IgG" or "Titer", copy the heading above it, for example "Blutgase" \
+or "Borrelien-Antikörper".
 - "material": "blood", "urine", "stool" or "other". Use the heading above the row, for example \
 "Urinstatus". Use "blood" for serum, plasma and whole blood. Use "unknown" if you cannot tell.
 - "values": one entry per result column that has a value in this row, with the index of the column \
@@ -223,7 +224,8 @@ def find_marker(knowledge: Knowledge, name: str, material: str,
              for one, certain in [knowledge.recognize(name, kind)]
              if one and (certain or material not in ("blood", "urine", "stool"))]
     if not every:
-        return None, "marker_unknown"
+        likely = knowledge.suspect(name, "blood" if material in ("unknown", "other") else material)
+        return (likely.id, "marker_likely") if likely else (None, "marker_unknown")
     found, certain = every[0]
     if len(every) == 1 and certain:
         if material == "unknown" and found.material == "blood":
@@ -259,6 +261,10 @@ def similar(knowledge: Knowledge, name: str) -> list[str]:
             for one in (marker.name.de, marker.name.en, *marker.spellings):
                 known.setdefault(name_key(one), marker.id)
     found = difflib.get_close_matches(name_key(name), known, n=6, cutoff=0.75)
+    # TROP: troponin T or troponin I
+    code = name_key(names.without_place(name) or name)
+    if len(code) > 2:
+        found += sorted((one for one in known if one.startswith(code)), key=len)
     return list(dict.fromkeys(known[one] for one in found))[:3]
 
 
@@ -409,6 +415,11 @@ def _marker(knowledge: Knowledge, row: Row, text: str,
     marker, doubt = find_marker(knowledge, row.name, row.material, row.unit)
     if not fits_class(knowledge, marker, row.name, {"unit": row.unit, "value": text}):
         marker, doubt = None, "marker_unknown"
+    if doubt == "marker_likely" and not meaning.fits(knowledge, marker, row):
+        marker, doubt = None, "marker_unknown"
+    if marker == "blood_ph" and (value := reading.number(text)) and not 6.8 <= value <= 7.8:
+        # Nobody survives this in the blood. The heading of the urine test was overlooked.
+        marker, doubt = "urine_ph", "marker_unclear"
     before = knowledge.markers.get(chosen.get(name_key(row.name)) or "")
     if doubt and before and not names.is_generic(row.name) and (
             before.material == row.material or row.material in ("unknown", "other")
@@ -419,13 +430,23 @@ def _marker(knowledge: Knowledge, row: Row, text: str,
 
 
 def to_ask(knowledge: Knowledge, pages: list[tuple[int, Page, Page | None, str]],
-           known: Known) -> tuple[list[Row], list[str]]:
-    """The rows and the results in words that the medical knowledge does not explain."""
+           known: Known) -> tuple[list[Row], list[str], list[str]]:
+    """The rows and the results in words that the medical knowledge does not explain, and
+    all names of the report. They show what a code means: beside HST, HS is uric acid."""
     chosen = _chosen(known)
-    rows = [row for _number, page, *_rest in pages for row in page.rows]
-    return ([row for row in rows if any(_marker(knowledge, row, cell.text, chosen)[1]
-                                        for cell in row.values)],
-            [text for row in rows for text in meaning.open_words(knowledge, row)])
+    rows, words, around = [], [], []
+    for _number, page, *_rest in pages:
+        for row in page.rows:
+            if names.is_note(row.name):
+                continue
+            answers = [_marker(knowledge, row, cell.text, chosen) for cell in row.values]
+            if any(doubt for _marker_id, doubt in answers):
+                rows.append(row)
+                around.append(row.name)
+            elif answers and answers[0][0]:
+                around.append(f"{row.name} = {knowledge.markers[answers[0][0]].name.en}")
+            words += meaning.open_words(knowledge, row)
+    return rows, words, list(dict.fromkeys(around))
 
 
 def month_first(pages, known: Known) -> bool | None:
@@ -477,9 +498,16 @@ def entries(knowledge: Knowledge, pages: list[tuple[int, Page, Page | None, str]
                     questions.append(_question("columns", header=column.header if column else ""))
                 day = day or page_day
                 marker, doubt = _marker(knowledge, row, cell.text, chosen)
-                if doubt and (meaning_of := meant.marker(row)):
+                note = names.is_note(row.name)
+                if note:
+                    marker = None
+                elif doubt and (meaning_of := meant.marker(row)):
+                    agree = doubt != "marker_likely" or meaning_of == marker
                     marker = meaning_of
-                    questions.append(_question("marker_meant", marker=marker))
+                    questions.append(_question("marker_meant" if agree else "marker_unclear",
+                                               marker=marker, similar=[]))
+                elif doubt == "marker_likely":
+                    questions.append(_question(doubt, marker=marker))
                 elif doubt:
                     questions.append(_question(doubt, similar=similar(knowledge, row.name)))
                 # "négatif" becomes "negative". What is printed is kept as well.
@@ -517,7 +545,8 @@ def entries(knowledge: Knowledge, pages: list[tuple[int, Page, Page | None, str]
                                 "range": row.range, "material": row.material,
                                 "column": column.header if column else ""}
                     | ({"meant": as_word} if as_word else {}),
-                    "questions": _once(questions)})
+                    "questions": [] if note else _once(questions)}
+                    | ({"decision": "skip"} if note else {}))
         for (_name, _urine, _column, _count), (value, unit, value_range) in (other or {}).items():
             name = next(row.name for row in second.rows if name_key(row.name) == _name)
             marker, _doubt = find_marker(knowledge, name, "urine" if _urine else "blood", unit)

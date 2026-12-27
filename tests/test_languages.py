@@ -57,6 +57,43 @@ def test_heading_says_what_was_measured(name, heading, whole):
     assert names.with_heading(whole, heading) == whole
 
 
+# The codes of a hospital laboratory, with the headings of the report.
+CODES = {
+    "Blutgase": "PH=blood_ph PCO2=pco2 PO2=po2 BE=base_excess O2S=oxygen_saturation "
+                "HCO3=bicarbonate iCA++=ionized_calcium QPO2/FO2=horovitz",
+    "POCT": "COHb=carboxyhemoglobin MetHb=methemoglobin",
+    "Hämatologie": "LEUK=leukocytes ERY=erythrocytes HB=hemoglobin HCT=hematocrit MCV=mcv MCH=mch "
+                   "MCHC=mchc THRO=platelets",
+    "Gerinnung": "QUICK=prothrombin_time INR=inr PTT=aptt",
+    "Klinische Chemie": "HST=urea KREAT=creatinine GFR=egfr_ckd_epi GFR_CKD=egfr_ckd_epi NA=sodium "
+                        "K=potassium CA=calcium PROT=total_protein ALB=albumin CK=ck CK-MB=ck_mb "
+                        "TropT=troponin_t GOT=ast GPT=alt AP=alkaline_phosphatase GGT=ggt LDH=ldh"}
+LIKELY = {
+    "NL-NA": "sodium", "NL-K": "potassium", "HB-BGA": "hemoglobin", "NL-LACT": "lactate",
+    "NL-GLU": "glucose", "NL-CL": "chloride", "HBA1_N": "hba1c", "HBA": "hba1c",
+    "S-GLU": "glucose", "HS": "uric_acid"}
+
+
+def test_codes_instead_of_names():
+    for heading, codes in CODES.items():
+        for one in codes.split():
+            code, marker = one.rsplit("=", 1)
+            assert names.with_heading(code, heading) == code
+            assert extract.find_marker(KNOWLEDGE, code, "blood") == (marker, None), code
+    for code, marker in LIKELY.items():
+        assert extract.find_marker(KNOWLEDGE, code, "blood") == (marker, "marker_likely"), code
+
+
+@pytest.mark.parametrize("name", [
+    "B-Lymphozyten", "B-LYMPH", "T-Lymphozyten", "P-LCR", "S-100", "BUN", "NL-TROP", "BLUTTYP"])
+def test_codes_of_other_tests_are_not_guessed(name):
+    assert extract.find_marker(KNOWLEDGE, name, "blood") == (None, "marker_unknown")
+
+
+def test_similar_markers_for_a_code():
+    assert set(extract.similar(KNOWLEDGE, "NL-TROP")) == {"troponin_t", "troponin_i"}
+
+
 def row(name, value="1", unit="", material="blood", **more):
     return extract.Row(name=name, material=material, unit=unit,
                        values=[{"column": 1, "text": value}], **more)
@@ -74,6 +111,17 @@ def test_antibodies_are_not_the_total_amount():
     # The heading was overlooked: rather ask than guess.
     assert entry(row("IgG", "35", "U/ml")) is None
     assert entry(row("IgG", "positiv")) is None
+
+
+def test_ph_of_blood_and_urine():
+    assert entry(row("PH", "7,41")) == "blood_ph"
+    assert entry(row("PH", "5,5")) == "urine_ph"  # with a question
+    assert entry(row("PH", "7,0", material="urine")) == "urine_ph"
+
+
+def test_a_guess_has_to_fit_the_unit():
+    assert entry(row("HS", "5,4", "mg/dl")) == "uric_acid"
+    assert entry(row("HS", "5,4", "U/l")) is None
 
 
 @pytest.mark.parametrize(("text", "expected"), [
@@ -193,9 +241,33 @@ def test_a_report_in_another_language(owner, base, home, model, french):  # noqa
     assert len(model.asked) == asked
 
 
+def test_a_report_with_codes(owner, base, home, model):  # noqa: F811
+    page = samples.Sample(
+        "codes", "Alex Sample", "15.03.1980", "02.05.2024", "03.05.2024", "Klinik Beispiel", [
+            ("BLUTTYP", ["art"], "", ""), ("NL-K", ["4,3"], "3,5 - 5,1", "mmol/l"),
+            ("HST", ["31"], "17 - 43", "mg/dl"), ("HS", ["5,4"], "2,4 - 5,7", "mg/dl"),
+            ("HBA", ["36"], "20 - 42", "mmol/mol"), ("NL-TROP", ["6"], "< 14", "ng/l")])
+    model.otherwise = copied(page)
+    model.meanings = {"NL-TROP": "troponin_t", "HBA": "hemoglobin", "HS": "uric_acid"}
+    report = upload(owner, base, page)
+    home.work()
+    found = get(owner, base, report)
+    # What the model says about HBA does not fit the unit, so the app's own guess stays.
+    assert questions(found) == {
+        "NL-K": ["marker_likely"], "HS": ["marker_meant"], "HBA": ["marker_likely"],
+        "NL-TROP": ["marker_meant"]}
+    assert "HST = Urea" in model.asked[0]  # the other names help to understand a code
+    ok(owner.post(f"{base}/reports/{report}/meanings", json={
+        "entries": [one["id"] for one in found["items"]]}))
+    ok(owner.post(f"{base}/reports/{report}/import"))
+    saved = {one["marker_id"] for one in ok(owner.get(f"{base}/results"))["results"]}
+    # The kind of sample is no result.
+    assert saved == {"potassium", "urea", "uric_acid", "hba1c", "troponin_t"}
+
+
 def test_only_names_and_units_are_sent(model, french):
     assert len(model.asked) == 1
-    text = model.asked[0].split("\nTESTS\n")[1]
+    text = model.asked[0]
     assert "Kaliémie" in text and "mmol/L" in text
     assert "4,3" not in text and "Alex" not in text
 

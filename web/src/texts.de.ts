@@ -493,8 +493,8 @@ export const de: Texts = {
     counts: (count) => (count === 1 ? '1 Eintrag gefunden.' : `${count} Einträge gefunden.`),
     kept: 'Es wird nichts übernommen, bevor du die Prüfung abschließt. Du kannst später weitermachen, deine Antworten bleiben gespeichert.',
     meanings: {
-      title: (count) => `${count} Namen oder Ergebnisse, die die App nicht kannte`,
-      text: 'Sie stehen in einer anderen Sprache oder in ungewöhnlicher Schreibweise im Bericht. Das Sprachmodell schlägt vor, was sie bedeuten, und kann sich irren. Vergleiche sie und bestätige sie dann zusammen.',
+      title: (count) => `${count} Namen oder Ergebnisse, die nicht eindeutig sind`,
+      text: 'Sie sind abgekürzt, in einer anderen Sprache oder ungewöhnlich geschrieben. Die App und das Sprachmodell schlagen vor, was sie bedeuten, und können sich irren. Vergleiche sie und bestätige sie dann zusammen.',
       change: 'Ändern',
       confirm: (count) => `Alle ${count} stimmen`,
     },
@@ -572,6 +572,7 @@ export const de: Texts = {
       not_read_again: 'Das ist gespeichert, wurde diesmal aber nicht gefunden.',
       marker_unknown: (name) => `Die App kennt „${name}“ nicht. Wähle den Marker oder behalte ihn als anderen Marker.`,
       markerMeant: (name, marker) => `Im Bericht steht „${name}“. Das Sprachmodell hält das für „${marker}“. Stimmt das?`,
+      markerLikely: (name, marker) => `Im Bericht steht „${name}“. Das ist wahrscheinlich „${marker}“. Stimmt das?`,
       wordMeant: (printed, meaning) => `Im Bericht steht „${printed}“. Das Sprachmodell versteht das als „${meaning}“. Stimmt das?`,
       marker_unclear: 'Dieser Name kann mehrere Marker bedeuten. Bitte wähle einen.',
       finding: 'Befunde in Worten werden nur übernommen, wenn du sie bestätigst.',

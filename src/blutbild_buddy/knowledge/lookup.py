@@ -74,6 +74,8 @@ class Knowledge:
                     known = self._loose.setdefault((marker.material, key), marker)
                     if known is not marker:
                         self._loose[marker.material, key] = None
+        self._short = {(marker.material, name_key(name)): marker
+                       for marker in package.markers for name in marker.short_names}
         self._words = {
             name_key(name): word.id
             for word in package.words
@@ -122,6 +124,14 @@ class Knowledge:
             if not names.is_generic(one) and (found := self._whole(one, material)):
                 return found, False
         return None, False
+
+    def suspect(self, name: str, material: str = "blood") -> Marker | None:
+        """What a code probably means. A person has to confirm it."""
+        for one in (name, names.without_place(name)):
+            if one and (found := self._short.get((material, name_key(one)))
+                        or one is not name and self._whole(one, material)):
+                return found
+        return None
 
     def find_word(self, text: str) -> str | None:
         return self._words.get(name_key(text))

@@ -30,6 +30,10 @@ are always different: free and total, direct and total, a ratio and its parts, a
 something else, blood and urine, IgG and IgM and IgA, an antibody and the total amount of \
 immunoglobulin, a disease and another disease.
 
+Laboratories often print only codes. Then use the heading and the other names of the same report: \
+if it has both HST (Harnstoff, urea) and HS, then HS is Harnsäure (uric acid). A code can carry a \
+mark for the place, the device or the sample that does not change the test: NL-K is K, HB-BGA is HB.
+
 "words": for every numbered result in words, the "id" of the one meaning from the list of \
 meanings. Answer with the id "" for a comment, a note, or if you are not sure.
 
@@ -106,12 +110,14 @@ def _schema() -> dict:
             "required": ["tests", "words"], "additionalProperties": False}
 
 
-def _question(knowledge: Knowledge, rows: list, words: list[str]) -> str:
+def _question(knowledge: Knowledge, rows: list, words: list[str], around: list[str]) -> str:
     lines = ["MARKERS (id: name; material; unit)"]
     lines += [f"{one.id}: {one.name.en}; {one.material}; {one.unit or '-'}"
               for one in knowledge.package.markers] if rows else ["none"]
     lines += ["", "MEANINGS (id: meaning)"]
     lines += [f"{one.id}: {one.name.en}" for one in knowledge.package.words] if words else ["none"]
+    lines += ["", "ALL NAMES IN THIS REPORT, IN PRINTED ORDER"]
+    lines += [json.dumps(around[:150], ensure_ascii=False)] if rows else ["none"]
     lines += ["", "TESTS"]
     lines += [f"{number}. " + json.dumps(
         {"name": row.name, "heading": row.heading, "material": row.material, "unit": row.unit},
@@ -123,7 +129,7 @@ def _question(knowledge: Knowledge, rows: list, words: list[str]) -> str:
 
 
 def ask(client: llm.Client, knowledge: Knowledge, rows: list, words: list[str],
-        check=lambda: None) -> Meanings:
+        around: list[str], check=lambda: None) -> Meanings:
     """No answer, or a wrong one, only means that a person has to choose."""
     found = Meanings()
     rows = list({_test_key(one): one for one in rows}.values())
@@ -132,7 +138,7 @@ def ask(client: llm.Client, knowledge: Knowledge, rows: list, words: list[str],
         check()
         some, texts = rows[start:start + AT_ONCE], words[start:start + AT_ONCE]
         try:
-            text = client.chat(SYSTEM, _question(knowledge, some, texts), _schema(), 6000,
+            text = client.chat(SYSTEM, _question(knowledge, some, texts, around), _schema(), 6000,
                                thinking=False)
             answer = _Answers.model_validate(llm.find_json(text))
         except llm.Unreachable:

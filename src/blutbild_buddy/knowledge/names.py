@@ -44,6 +44,7 @@ _GENERIC = CLASSES | _words("""
 _GENERAL_HEADINGS = _words("""
     immunglobuline immunglobulin immunologie serologie proteine protein eiweiss klinische chemie
     labor untersuchung untersuchungen infektionsserologie infektionen autoimmundiagnostik
+    blutgase blutgasanalyse poct gerinnung blutbild elektrolyte notfall hormone
     autoantikorper ak hamatologie sonstige weitere und der die
 """)
 
@@ -100,7 +101,7 @@ def keys(name: str) -> set[str]:
 
 def searches(name: str) -> list[set[str]]:
     """What to look for, the most exact first."""
-    name = re.sub(r"^(?:[SPB]|Se|Pl)-(?=[^\W\d_]{4})", "", name.strip())
+    name = re.sub(r"^(?:[SPB]|Se|Pl)-(?!(?i:lymph|zell|cell))(?=[^\W\d_]{4})", "", name.strip())
     # The unit is sometimes a part of the name: "HbA1c in %", "HbA1c mmol/mol".
     short = re.sub(r"[\s,]+(?:in\s+)?[\[(]?(?:%|[^\s()]{1,8}/[^\s()/]{1,8})[\])]?$", "", name)
     found = [_keys(_tokens(name)), _keys(_without_noise(_tokens(name)))]
@@ -108,6 +109,31 @@ def searches(name: str) -> list[set[str]]:
                                              name.casefold().rstrip(")]")):
         found.append(_keys(_without_noise(_tokens(short))))
     return [one for one in found if one]
+
+
+# Where or in what it was measured: NL-NA and HB-BGA in the emergency laboratory.
+_DEVICES = {"nl", "bga", "poct", "poc", "abl", "istat"}
+_PLACES = _DEVICES | {"s", "p", "b", "se", "pl", "sr", "vb", "art", "ven", "kap", "cap"}
+
+
+def without_place(name: str) -> str | None:
+    parts = [one for one in re.split(r"[-_\s.]+", name.strip()) if one]
+    if len(parts) < 2 or parts[-1].casefold().startswith(("lymph", "zell", "cell")):
+        return None
+    while len(parts) > 1 and parts[0].casefold() in _PLACES:
+        parts.pop(0)
+    while len(parts) > 1 and parts[-1].casefold() in _DEVICES:  # but not "Protein S"
+        parts.pop()
+    left = " ".join(parts)
+    return left if len(left) < len(" ".join(re.split(r"[-_\s.]+", name.strip()))) else None
+
+
+def is_note(name: str) -> bool:
+    """Says how the sample was taken. Not a result."""
+    return "".join(_tokens(name)) in {
+        "bluttyp", "blutart", "probenart", "probentyp", "probenmaterial", "material",
+        "entnahmeart", "entnahmeort", "abnahmeart", "abnahmeort", "sampletype", "specimen",
+        "specimentype"}
 
 
 def classes(name: str) -> set[str]:

@@ -490,8 +490,8 @@ export const en = {
     counts: (count: number) => (count === 1 ? '1 entry was found.' : `${count} entries were found.`),
     kept: 'Nothing is imported before you finish the review. You can continue later, your answers stay saved.',
     meanings: {
-      title: (count: number) => `${count} names or results that the app did not know`,
-      text: 'They are in another language or written in an unusual way. The language model suggests what they mean, and it can be wrong. Compare them, then confirm them together.',
+      title: (count: number) => `${count} names or results that are not certain`,
+      text: 'They are abbreviated, in another language or written in an unusual way. The app and the language model suggest what they mean, and they can be wrong. Compare them, then confirm them together.',
       change: 'Change',
       confirm: (count: number) => `All ${count} are right`,
     },
@@ -569,6 +569,7 @@ export const en = {
       not_read_again: 'This is saved, but was not found this time.',
       marker_unknown: (name: string) => `The app does not know “${name}”. Choose the marker, or keep it as another marker.`,
       markerMeant: (name: string, marker: string) => `The report says “${name}”. The language model takes this for “${marker}”. Is that right?`,
+      markerLikely: (name: string, marker: string) => `The report says “${name}”. This is probably “${marker}”. Is that right?`,
       wordMeant: (printed: string, meaning: string) => `The report says “${printed}”. The language model takes this for “${meaning}”. Is that right?`,
       marker_unclear: 'This name can mean several markers. Please choose.',
       finding: 'Findings in words are only imported if you confirm them.',

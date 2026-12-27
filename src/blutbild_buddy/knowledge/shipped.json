@@ -1,6 +1,6 @@
 {
  "format": 1,
- "version": "2026.12.2",
+ "version": "2026.12.3",
  "date": "2026-12-27",
  "notes": {
   "de": "Bereiche, Grenzen und Umrechnungen mit veröffentlichten Quellen verglichen, aber nicht ärztlich geprüft.",
@@ -67,6 +67,7 @@
   {"id": "Ratio", "dimension": "ratio", "spellings": ["Quotient", "Index", "S/CO", "S/Co-Ratio", "COI", "Signal/Cutoff"]},
   {"id": "s", "dimension": "s", "spellings": ["sec", "Sek.", "Sekunden", "sek"]},
   {"id": "mmHg", "dimension": "mmHg", "spellings": ["mm Hg", "Torr"]},
+  {"id": "kPa", "dimension": "kPa"},
   {"id": "mmol/kg", "dimension": "mmol/kg", "spellings": ["mOsm/kg", "mosmol/kg", "mOsmol/kg"]},
   {"id": "µg/g", "dimension": "g/g stool", "scale": 1e-06, "spellings": ["mg/kg", "µg/g Stuhl", "mg/kg Stuhl"]},
   {"id": "mg/g", "dimension": "g/g creatinine", "scale": 0.001, "spellings": ["mg/g Krea", "mg/g Kreatinin", "mg/g Crea", "µg/mg"]},
@@ -155,7 +156,7 @@
   {
    "id": "leukocytes",
    "name": {"de": "Leukozyten", "en": "Leukocytes"},
-   "spellings": ["Leukozyten (WBC)", "WBC", "weiße Blutkörperchen", "Leuko", "White blood cells", "Leukozytenzahl", "Gesamtleukozyten"],
+   "spellings": ["Leukozyten (WBC)", "WBC", "weiße Blutkörperchen", "Leuko", "White blood cells", "Leukozytenzahl", "Gesamtleukozyten", "LEUK", "LEU"],
    "unit": "10³/µl",
    "units": ["10³/µl", "/µl"],
    "ranges": [
@@ -597,7 +598,7 @@
   {
    "id": "platelets",
    "name": {"de": "Thrombozyten", "en": "Platelets"},
-   "spellings": ["Thrombozyten (PLT)", "PLT", "Blutplättchen", "Thrombo", "Thrombozytenzahl"],
+   "spellings": ["Thrombozyten (PLT)", "PLT", "Blutplättchen", "Thrombo", "Thrombozytenzahl", "THRO", "THROM", "THR"],
    "unit": "10³/µl",
    "units": ["10³/µl"],
    "ranges": [
@@ -945,7 +946,7 @@
   {
    "id": "transferrin",
    "name": {"de": "Transferrin", "en": "Transferrin"},
-   "spellings": ["Tf"],
+   "spellings": ["Tf", "TRF", "TRSF"],
    "unit": "g/l",
    "units": ["mg/dl", "g/l"],
    "ranges": [
@@ -995,7 +996,7 @@
   {
    "id": "vitamin_b12",
    "name": {"de": "Vitamin B12", "en": "Vitamin B12"},
-   "spellings": ["B12", "Cobalamin", "Cyanocobalamin", "Vit. B12"],
+   "spellings": ["B12", "Cobalamin", "Cyanocobalamin", "Vit. B12", "VB12"],
    "unit": "ng/l",
    "units": ["pg/ml", "pmol/l", "ng/l"],
    "conversions": [
@@ -1081,7 +1082,7 @@
   {
    "id": "folate",
    "name": {"de": "Folsäure", "en": "Folate"},
-   "spellings": ["Folat", "Folic Acid", "Vitamin B9", "Folsäure (Vitamin B9)", "Vitamin B9 (Folsäure)"],
+   "spellings": ["Folat", "Folic Acid", "Vitamin B9", "Folsäure (Vitamin B9)", "Vitamin B9 (Folsäure)", "FOLS"],
    "unit": "µg/l",
    "units": ["ng/ml", "nmol/l", "µg/l"],
    "conversions": [
@@ -1228,7 +1229,7 @@
   {
    "id": "triglycerides",
    "name": {"de": "Triglyceride", "en": "Triglycerides"},
-   "spellings": ["TG", "Triglyzeride", "Triacylglycerole", "TAG", "Neutralfette", "Trigl.", "Triglyceride (Neutralfette)"],
+   "spellings": ["TG", "Triglyzeride", "Triacylglycerole", "TAG", "Neutralfette", "Trigl.", "Triglyceride (Neutralfette)", "TRIG"],
    "unit": "mg/dl",
    "units": ["mg/dl", "mmol/l"],
    "conversions": [
@@ -1508,7 +1509,7 @@
   {
    "id": "bilirubin_total",
    "name": {"de": "Bilirubin gesamt", "en": "Total bilirubin"},
-   "spellings": ["Bili ges.", "Gesamtbilirubin", "TBil"],
+   "spellings": ["Bili ges.", "Gesamtbilirubin", "TBil", "BILG", "BILI-G"],
    "unit": "mg/dl",
    "units": ["mg/dl", "µmol/l"],
    "conversions": [
@@ -1552,12 +1553,13 @@
     }
    ],
    "area": "liver",
-   "related": ["alt", "ast", "ggt", "alkaline_phosphatase", "hemoglobin"]
+   "related": ["alt", "ast", "ggt", "alkaline_phosphatase", "hemoglobin"],
+   "short_names": ["BILI"]
   },
   {
    "id": "bilirubin_direct",
    "name": {"de": "Bilirubin direkt", "en": "Direct bilirubin"},
-   "spellings": ["Bili dir.", "Direktes Bilirubin", "Conjugated Bilirubin", "DBil", "konjugiertes Bilirubin", "Bilirubin konjugiert"],
+   "spellings": ["Bili dir.", "Direktes Bilirubin", "Conjugated Bilirubin", "DBil", "konjugiertes Bilirubin", "Bilirubin konjugiert", "BILD", "BILI-D"],
    "unit": "mg/dl",
    "units": ["mg/dl", "µmol/l"],
    "conversions": [
@@ -1581,7 +1583,7 @@
   {
    "id": "total_protein",
    "name": {"de": "Gesamteiweiß", "en": "Total protein"},
-   "spellings": ["Gesamtprotein", "TP", "Protein gesamt", "Protein", "Eiweiß gesamt", "Eiweiss, gesamt", "Eiweiß"],
+   "spellings": ["Gesamtprotein", "TP", "Protein gesamt", "Protein", "Eiweiß gesamt", "Eiweiss, gesamt", "Eiweiß", "PROT", "EIW"],
    "unit": "g/dl",
    "units": ["g/dl", "g/l"],
    "ranges": [
@@ -1694,7 +1696,7 @@
   {
    "id": "urea",
    "name": {"de": "Harnstoff", "en": "Urea"},
-   "spellings": ["Blutharnstoff"],
+   "spellings": ["Blutharnstoff", "HST", "HRST"],
    "unit": "mg/dl",
    "units": ["mg/dl", "mmol/l"],
    "conversions": [
@@ -1739,7 +1741,7 @@
   {
    "id": "uric_acid",
    "name": {"de": "Harnsäure", "en": "Uric acid"},
-   "spellings": ["Harns.", "UA", "Harnsaure", "Urat"],
+   "spellings": ["Harns.", "UA", "Harnsaure", "Urat", "HRS", "HSRE"],
    "unit": "mg/dl",
    "units": ["mg/dl", "µmol/l"],
    "conversions": [
@@ -1793,14 +1795,15 @@
     }
    ],
    "area": "kidneys",
-   "related": ["creatinine", "egfr_ckd_epi"]
+   "related": ["creatinine", "egfr_ckd_epi"],
+   "short_names": ["HS"]
   },
   {
    "id": "egfr_ckd_epi",
    "name": {"de": "eGFR (CKD-EPI)", "en": "eGFR (CKD-EPI)"},
    "spellings": [
     "eGFR", "CKD-EPI", "estimated GFR", "Estimated Glomerular Filtration Rate", "glomeruläre Filtrationsrate", "GFR", "GFR (CKD-EPI)",
-    "eGFR (CKD-EPI Kreatinin)", "Glomeruläre Filtrationsrate geschätzt", "GFR geschätzt"
+    "eGFR (CKD-EPI Kreatinin)", "Glomeruläre Filtrationsrate geschätzt", "GFR geschätzt", "GFR_CKD", "eGFR_CKD"
    ],
    "unit": "ml/min/1.73m²",
    "units": ["ml/min/1.73m²", "ml/min"],
@@ -2268,7 +2271,7 @@
   {
    "id": "phosphate",
    "name": {"de": "Phosphat", "en": "Phosphate"},
-   "spellings": ["P", "PO4", "Phosphor", "Inorganisches Phosphat", "Phosphat anorg.", "Phosphat, anorganisch", "Anorganisches Phosphat"],
+   "spellings": ["P", "PO4", "Phosphor", "Inorganisches Phosphat", "Phosphat anorg.", "Phosphat, anorganisch", "Anorganisches Phosphat", "PHOS"],
    "unit": "mmol/l",
    "units": ["mg/dl", "mmol/l"],
    "conversions": [
@@ -2724,7 +2727,7 @@
   {
    "id": "base_excess",
    "name": {"de": "Basenüberschuss", "en": "Base excess"},
-   "spellings": ["Base Excess (BE)", "BE"],
+   "spellings": ["Base Excess (BE)", "BE", "ABE", "SBE", "BE(B)", "BE(ecf)"],
    "unit": "mmol/l",
    "units": ["mmol/l", "mEq/l"],
    "conversions": [
@@ -2894,7 +2897,8 @@
    },
    "direction": "high",
    "area": "sugar",
-   "related": ["glucose_fasting"]
+   "related": ["glucose_fasting"],
+   "short_names": ["HBA", "HBA1", "HBA1_N", "HBA1_I"]
   },
   {
    "id": "insulin_fasting",
@@ -3057,7 +3061,7 @@
   {
    "id": "troponin_t",
    "name": {"de": "Troponin T", "en": "Troponin T"},
-   "spellings": ["TnT", "cTnT", "cardiac Troponin T", "hs-TnT", "high-sens Troponin T", "Troponin T hs", "hs-Troponin T", "TNT-hs"],
+   "spellings": ["TnT", "cTnT", "cardiac Troponin T", "hs-TnT", "high-sens Troponin T", "Troponin T hs", "hs-Troponin T", "TNT-hs", "Trop T"],
    "unit": "ng/l",
    "units": ["ng/ml", "µg/l", "ng/l", "pg/ml"],
    "ranges": [
@@ -3094,7 +3098,7 @@
   {
    "id": "nt_probnp",
    "name": {"de": "NT-proBNP", "en": "NT-proBNP"},
-   "spellings": ["N-terminal pro B-type Natriuretic Peptide"],
+   "spellings": ["N-terminal pro B-type Natriuretic Peptide", "NTBNP"],
    "unit": "ng/l",
    "units": ["pg/ml", "ng/l"],
    "ranges": [
@@ -3117,7 +3121,7 @@
   {
    "id": "fibrinogen",
    "name": {"de": "Fibrinogen", "en": "Fibrinogen"},
-   "spellings": ["Factor I", "FG"],
+   "spellings": ["Factor I", "FG", "FIBR", "FIB"],
    "unit": "g/l",
    "units": ["mg/dl", "g/l"],
    "ranges": [
@@ -4141,7 +4145,7 @@
   {
    "id": "haptoglobin",
    "name": {"de": "Haptoglobin", "en": "Haptoglobin"},
-   "spellings": ["Hp"],
+   "spellings": ["Hp", "HAPT", "HAPTO"],
    "unit": "g/l",
    "units": ["g/l"],
    "ranges": [
@@ -4308,7 +4312,7 @@
    "name": {"de": "Glukose (nicht nüchtern oder ohne Angabe)", "en": "Glucose (not fasting or not stated)"},
    "spellings": [
     "Glukose", "Glucose", "Blutzucker", "Blutglukose", "Blood glucose", "Glukose i.P.", "Glucose im Plasma", "Plasmaglukose", "BZ",
-    "Gelegenheitsblutzucker"
+    "Gelegenheitsblutzucker", "GLU", "GLUC"
    ],
    "unit": "mg/dl",
    "units": ["mg/dl", "mmol/l"],
@@ -4551,7 +4555,7 @@
   {
    "id": "ionized_calcium",
    "name": {"de": "Calcium, ionisiert", "en": "Ionized calcium"},
-   "spellings": ["Ionisiertes Calcium", "freies Calcium", "Calcium ionisiert", "Ca++ ionisiert", "iCa"],
+   "spellings": ["Ionisiertes Calcium", "freies Calcium", "Calcium ionisiert", "Ca++ ionisiert", "iCa", "iCA++"],
    "unit": "mmol/l",
    "units": ["mmol/l", "mg/dl"],
    "conversions": [
@@ -4607,7 +4611,7 @@
   {
    "id": "bicarbonate",
    "name": {"de": "Bikarbonat", "en": "Bicarbonate"},
-   "spellings": ["Bicarbonat", "Standardbikarbonat", "HCO3", "Standard-Bicarbonat"],
+   "spellings": ["Bicarbonat", "Standardbikarbonat", "HCO3", "Standard-Bicarbonat", "SBC"],
    "unit": "mmol/l",
    "units": ["mmol/l", "mEq/l"],
    "conversions": [
@@ -4711,7 +4715,7 @@
   {
    "id": "lactate",
    "name": {"de": "Laktat", "en": "Lactate"},
-   "spellings": ["Lactat", "Milchsäure"],
+   "spellings": ["Lactat", "Milchsäure", "LACT", "LAC"],
    "unit": "mmol/l",
    "units": ["mmol/l", "mg/dl"],
    "conversions": [
@@ -4756,6 +4760,63 @@
     }
    ],
    "area": "other"
+  },
+  {
+   "id": "blood_ph",
+   "name": {"de": "pH-Wert (Blut)", "en": "pH (blood)"},
+   "spellings": ["pH", "pH-Wert", "Blut-pH", "pH art.", "pH ven.", "pH arteriell", "pH venös"],
+   "area": "kidneys"
+  },
+  {
+   "id": "pco2",
+   "name": {"de": "Kohlendioxid-Partialdruck (pCO₂)", "en": "Carbon dioxide pressure (pCO₂)"},
+   "spellings": ["pCO2", "paCO2", "pvCO2", "CO2-Partialdruck", "Kohlendioxidpartialdruck"],
+   "unit": "mmHg",
+   "units": ["mmHg", "kPa"],
+   "area": "other"
+  },
+  {
+   "id": "po2",
+   "name": {"de": "Sauerstoff-Partialdruck (pO₂)", "en": "Oxygen pressure (pO₂)"},
+   "spellings": ["pO2", "paO2", "pvO2", "O2-Partialdruck", "Sauerstoffpartialdruck"],
+   "unit": "mmHg",
+   "units": ["mmHg", "kPa"],
+   "area": "other"
+  },
+  {
+   "id": "oxygen_saturation",
+   "name": {"de": "Sauerstoffsättigung", "en": "Oxygen saturation"},
+   "spellings": ["O2S", "sO2", "SaO2", "SpO2", "O2-Sättigung", "O2 Sat", "O2SAT", "SO2(c)"],
+   "unit": "%",
+   "units": ["%"],
+   "area": "other"
+  },
+  {
+   "id": "horovitz",
+   "name": {"de": "Horovitz-Quotient (pO₂/FiO₂)", "en": "Horowitz index (pO₂/FiO₂)"},
+   "spellings": [
+    "Horovitz-Quotient", "Horowitz-Quotient", "Horowitz-Index", "Oxygenierungsindex", "QPO2/FO2", "pO2/FiO2", "paO2/FiO2", "P/F-Ratio",
+    "pO2/FO2"
+   ],
+   "unit": "mmHg",
+   "units": ["mmHg", "Ratio"],
+   "area": "other"
+  },
+  {
+   "id": "carboxyhemoglobin",
+   "name": {"de": "Carboxyhämoglobin (COHb)", "en": "Carboxyhemoglobin (COHb)"},
+   "spellings": ["COHb", "CO-Hb", "FCOHb", "HbCO", "Carboxyhämoglobin"],
+   "unit": "%",
+   "units": ["%"],
+   "area": "blood"
+  },
+  {
+   "id": "methemoglobin",
+   "name": {"de": "Methämoglobin (MetHb)", "en": "Methemoglobin (MetHb)"},
+   "spellings": ["MetHb", "FMetHb", "Met-Hb", "Methämoglobin"],
+   "unit": "%",
+   "units": ["%"],
+   "area": "blood"
   },
   {
    "id": "procalcitonin",
@@ -4924,7 +4985,7 @@
   {
    "id": "lipase",
    "name": {"de": "Lipase", "en": "Lipase"},
-   "spellings": ["Pankreaslipase"],
+   "spellings": ["Pankreaslipase", "LIPA", "LIP"],
    "unit": "U/l",
    "units": ["U/l"],
    "ranges": [
@@ -4957,7 +5018,7 @@
   {
    "id": "amylase",
    "name": {"de": "Amylase", "en": "Amylase"},
-   "spellings": ["Alpha-Amylase", "α-Amylase"],
+   "spellings": ["Alpha-Amylase", "α-Amylase", "AMYL", "AMY"],
    "unit": "U/l",
    "units": ["U/l"],
    "ranges": [
@@ -4993,7 +5054,7 @@
   {
    "id": "pancreatic_amylase",
    "name": {"de": "Pankreas-Amylase", "en": "Pancreatic amylase"},
-   "spellings": ["P-Amylase"],
+   "spellings": ["P-Amylase", "P-AMY"],
    "unit": "U/l",
    "units": ["U/l"],
    "ranges": [
@@ -5172,7 +5233,7 @@
   {
    "id": "antithrombin",
    "name": {"de": "Antithrombin", "en": "Antithrombin"},
-   "spellings": ["Antithrombin III", "AT III", "Antithrombin-Aktivität"],
+   "spellings": ["Antithrombin III", "AT III", "Antithrombin-Aktivität", "AT3"],
    "unit": "%",
    "units": ["%"],
    "ranges": [
@@ -6084,12 +6145,13 @@
      }
     }
    ],
-   "area": "heart"
+   "area": "heart",
+   "spellings": ["MYO"]
   },
   {
    "id": "troponin_i",
    "name": {"de": "Troponin I", "en": "Troponin I"},
-   "spellings": ["hs-Troponin I", "TnI", "cTnI", "Troponin I hs", "TnI-hs"],
+   "spellings": ["hs-Troponin I", "TnI", "cTnI", "Troponin I hs", "TnI-hs", "Trop I"],
    "unit": "ng/l",
    "units": ["ng/l"],
    "ranges": [
@@ -6314,7 +6376,7 @@
   {
    "id": "band_neutrophils",
    "name": {"de": "Stabkernige Neutrophile", "en": "Band neutrophils"},
-   "spellings": ["Stabkernige", "Stabkernige Granulozyten", "Stabkernige neutrophile Granulozyten", "Stäbe", "Stabk.", "Bands"],
+   "spellings": ["Stabkernige", "Stabkernige Granulozyten", "Stabkernige neutrophile Granulozyten", "Stäbe", "Stabk.", "Bands", "STAB"],
    "unit": "%",
    "units": ["%", "10³/µl", "/µl"],
    "area": "blood"

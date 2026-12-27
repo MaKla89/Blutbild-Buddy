@@ -363,13 +363,13 @@ function Review(props: { report: Detail; reload: () => Promise<void> }) {
   )
 }
 
-/** What the language model thinks unknown names mean, to be confirmed together. */
+/** What unknown names and codes probably mean, to be confirmed together. */
 function Meanings(props: { report: Detail; path: string; onPick: (id: string) => void; onDone: () => Promise<void> }) {
   const { t } = useWords()
   const nameOf = useEntryName()
   const { busy, error, run } = useAction()
   const open = props.report.items.filter(
-    (one) => isOpen(one) && one.questions.every((q) => q.code === 'marker_meant' || q.code === 'word_meant'),
+    (one) => isOpen(one) && one.questions.every((q) => ['marker_meant', 'marker_likely', 'word_meant'].includes(q.code)),
   )
   if (open.length < 2) return null
   return (
@@ -466,6 +466,7 @@ function useQuestionText() {
       case 'duplicate': return one.here ? words.twiceHere(pair(one.text, one.unit)) : one.same ? words.duplicateSame : words.duplicateOther(pair(one.text, one.unit))
       case 'differs_from_saved': return words.differs(pair(one.saved?.value, one.saved?.unit), one.saved?.range ?? '')
       case 'marker_meant': return words.markerMeant(entry.printed.name ?? '', knowledge.marker(one.marker ?? null))
+      case 'marker_likely': return words.markerLikely(entry.printed.name ?? '', knowledge.marker(one.marker ?? null))
       case 'word_meant': return words.wordMeant(
         [one.value && entry.printed.value, one.range && entry.printed.range].filter(Boolean).join(', '),
         [one.value, one.range].filter(Boolean).join(', '),

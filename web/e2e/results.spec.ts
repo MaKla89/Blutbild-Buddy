@@ -51,7 +51,7 @@ demo('a report in another language, and many texts at once', async ({ open }) =>
   await expect(page.getByRole('link', { name: 'Review now' })).toBeHidden()
   await page.getByRole('link', { name: /^Review/ }).click()
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('8 questions are left')
-  const names = page.locator('section').filter({ hasText: '8 names or results that the app did not know' })
+  const names = page.locator('section').filter({ hasText: '8 names or results that are not certain' })
   await expect(names.getByRole('listitem').filter({ hasText: 'Plaquettes' })).toContainText('Platelets')
   await checkPage(page)
   await names.getByRole('button', { name: 'Change: Kaliémie' }).click()

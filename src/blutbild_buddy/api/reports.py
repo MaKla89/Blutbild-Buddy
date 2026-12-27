@@ -195,7 +195,7 @@ def change_head(report_id: str, body: HeadIn, access: Editor, request: Request, 
 
 # Questions about the page itself. Another date does not answer them.
 KEPT = ("readings_differ", "not_in_text", "columns", "marker_unknown", "marker_unclear",
-        "marker_meant", "word_meant",
+        "marker_meant", "marker_likely", "word_meant",
         "differs_from_saved", "new_in_report", "not_read_again", "hard_to_read")
 
 
@@ -277,16 +277,19 @@ class MeaningsIn(BaseModel):
                        Field(min_length=1, max_length=500)]
 
 
+PROBABLY = ("marker_meant", "marker_likely", "word_meant")
+
+
 @router.post("/{report_id}/meanings")
 def confirm_meanings(report_id: str, body: MeaningsIn, access: Editor, db: Db):
-    """Confirms at once what the model thinks these names and words mean. Entries with
+    """Confirms at once what these names and words probably mean. Entries with
     any other question stay open."""
     report = find(db, access.person, report_id)
     in_review(report)
     count = 0
     for entry in _entries(db, report):
         if entry.id not in body.entries or entry.decision or not entry.questions or any(
-                one["code"] not in ("marker_meant", "word_meant") for one in entry.questions):
+                one["code"] not in PROBABLY for one in entry.questions):
             continue
         if review.day_of(report, entry.content) is None:
             raise Problem(422, "date_missing_first")

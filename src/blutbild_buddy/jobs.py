@@ -70,11 +70,11 @@ def _meanings(run: Run, client, pages: list, count: int) -> meaning.Meanings:
         if report is None:
             raise llm.Stopped
         knowledge = run.store.knowledge(db)
-        rows, words = extract.to_ask(
+        rows, words, around = extract.to_ask(
             knowledge, pages, review.known(db, db.get(Person, report.person_id), report))
     if not rows and not words:
         return meaning.Meanings()
-    meant = meaning.ask(client, knowledge, rows, words, run.check)
+    meant = meaning.ask(client, knowledge, rows, words, around, run.check)
     run.progress(count, meant=asdict(meant))
     return meant
 
