@@ -33,7 +33,7 @@ All people and results in these pictures are invented.
 ## Start with Docker
 
 ```bash
-git clone --branch v2 https://github.com/MaKla89/Blutbild-Buddy.git
+git clone https://github.com/MaKla89/Blutbild-Buddy.git
 cd Blutbild-Buddy
 docker compose up -d
 ```
@@ -70,7 +70,7 @@ docker compose up -d --build
 You need [uv](https://docs.astral.sh/uv/) and, until there is a finished package, Node.js 22.22 or newer.
 
 ```bash
-uv tool install git+https://github.com/MaKla89/Blutbild-Buddy@v2
+uv tool install git+https://github.com/MaKla89/Blutbild-Buddy
 ```
 
 ```bash

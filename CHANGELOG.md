@@ -3,7 +3,27 @@
 All notable changes to Blutbild-Buddy are documented here.
 This project adheres to [Semantic Versioning](https://semver.org/).
 
-## [v2.0.1] — unreleased
+## [v2.0.2] — 2026-12-27
+
+*Only the version number and the instructions. The app works like version 2.0.1.*
+
+### Please read before updating
+
+- **If your folder follows the branch `v2`,** switch it to `main` once with `git switch main`. New versions are published there. `git branch --show-current` says which one it follows.
+
+### Changed
+
+- The instructions for installing the app now use `main` instead of the branch `v2`.
+
+### Fixed
+
+- The app shows its version number again, under Settings, About. Versions 2.0.0 and 2.0.1 both called themselves `2.0.0.dev1`, so they could not be told apart.
+
+### Tests
+
+- 670 server tests and 36 tests in a real browser, 0 failures.
+
+## [v2.0.1] — 2026-12-27
 
 *Improvements from the first use of version 2: a clearer review, better pages on phones, and a setting for the context length of the model.*
 
@@ -138,5 +158,6 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 
 The changes up to v1.0.0 are in the [changelog of version 1](https://github.com/MaKla89/Blutbild-Buddy/blob/v1.0.0/CHANGELOG.md).
 
+[v2.0.2]: https://github.com/MaKla89/Blutbild-Buddy/compare/v2.0.1...v2.0.2
 [v2.0.1]: https://github.com/MaKla89/Blutbild-Buddy/compare/v2.0.0...v2.0.1
 [v2.0.0]: https://github.com/MaKla89/Blutbild-Buddy/compare/v1.0.0...v2.0.0

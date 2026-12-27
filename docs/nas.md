@@ -7,7 +7,7 @@ There is no ready-made image yet. Build it on a normal PC, so that the NAS does 
 ## 1. Build the image on a PC
 
 ```bash
-git clone --branch v2 https://github.com/MaKla89/Blutbild-Buddy.git
+git clone https://github.com/MaKla89/Blutbild-Buddy.git
 cd Blutbild-Buddy
 docker build --platform linux/amd64 -t blutbild-buddy:v2 .
 docker save -o blutbild-buddy.tar blutbild-buddy:v2
