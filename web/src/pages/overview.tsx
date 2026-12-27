@@ -52,7 +52,7 @@ export function Overview() {
 
 function Filled() {
   const { t, date, dateTime } = useWords()
-  const { everything, reports, text, to, updating } = usePerson()
+  const { everything, knowledge, reports, text, to, updating } = usePerson()
   const [search, setSearch] = useSearchParams()
   const [pointed, setPointed] = useState<string | null>(null)
   const [legend, setLegend] = useState(false)
@@ -153,7 +153,7 @@ function Filled() {
                         className={`flex min-h-11 w-full items-center gap-3 border-b border-line px-3 py-1.5 text-left hover:bg-surface ${one.id === active ? 'bg-surface' : ''} ${one.id === selected.id ? 'font-semibold' : ''}`}
                       >
                         <StateIcon state={one.status} />
-                        <span className="min-w-0 flex-1">{t.areas[one.id as AreaId] ?? t.areaOther}</span>
+                        <span className="min-w-0 flex-1">{t.areas[one.id as AreaId] ?? knowledge.area(one.id)}</span>
                         <span className="text-right text-[13px] font-normal text-quiet">
                           {t.areaStates[one.status]}
                         </span>
@@ -216,7 +216,7 @@ function AreaDetail(props: { area: Area }) {
   const values = useValues()
   const { area } = props
   const home = area.markers.some((id) => knowledge.markers.get(id)?.material === 'body')
-  const name = t.areas[area.id as AreaId] ?? t.areaOther
+  const name = t.areas[area.id as AreaId] ?? knowledge.area(area.id)
   const lines = useMemo(() => {
     const order = area.reason === 'core_missing' ? [] : area.markers
     return [...series(everything.results)]

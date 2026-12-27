@@ -16,7 +16,7 @@ export type FindingText = Pick<Finding, 'title' | 'quote' | 'area' | 'follow_up'
 
 export function Findings(props: { id?: string }) {
   const { t, date } = useWords()
-  const { everything, canEdit, to } = usePerson()
+  const { everything, knowledge, canEdit, to } = usePerson()
   const followUp = useFollowUp()
   const findings = everything.findings
   const adding = props.id === 'new' && canEdit
@@ -51,7 +51,7 @@ export function Findings(props: { id?: string }) {
                         <span className="block text-[13px] text-quiet">{date(one.date)}</span>
                       </span>
                       <span className="text-[13px]">
-                        {t.areas[one.area as AreaId] ?? t.areaOther}
+                        {t.areas[one.area as AreaId] ?? knowledge.area(one.area)}
                         <span className="block text-quiet">{followUp(one)}</span>
                       </span>
                     </Link>
@@ -168,7 +168,7 @@ export function FindingFields(props: {
         label={t.values.area}
         value={text.area}
         onPick={(area) => set({ area })}
-        options={knowledge.catalog.areas.map((one) => [one.id, t.areas[one.id as AreaId] ?? t.areaOther] as const)}
+        options={knowledge.catalog.areas.map((one) => [one.id, t.areas[one.id as AreaId] ?? knowledge.area(one.id)] as const)}
       />
       <SelectField
         label={t.findings.followUp}

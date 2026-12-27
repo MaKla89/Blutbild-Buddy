@@ -10,7 +10,7 @@ const PLACES: Record<AreaId, [x: number, y: number]> = {
   lipids: [184, 420], sugar: [172, 255], thyroid: [170, 102], liver: [135, 225],
   kidneys: [194, 288], blood: [198, 400], immunity: [198, 224], urine: [168, 330],
   heart: [175, 172], vitamins: [214, 300], hormones: [192, 257], clotting: [184, 400],
-  digestion: [181, 296],
+  digestion: [181, 296], breathing: [198, 190],
 }
 /** These lie across the whole body and would cover the others. */
 const LARGE = ['lipids', 'blood']
@@ -70,10 +70,10 @@ export function BodyMap(props: {
       </use>
       <use href="#sil" fill="var(--body)" onClick={() => onPick?.('vitamins')} className={onPick && 'cursor-pointer'}>
       </use>
-      <g fill="none" stroke="var(--edge)" strokeWidth="1.5" opacity="0.55">
+      <g {...organ('breathing')} fill={color('breathing')} stroke="var(--body)" strokeWidth="2">
       <path d="M150 132 C132 128 118 152 116 196 C128 204 144 202 151 194 Z">
       </path>
-      <path d="M170 132 C188 128 202 152 204 196 C194 204 184 204 178 200">
+      <path d="M182 134 C196 138 203 162 204 196 C198 202 188 203 181 200 C192 191 200 178 198 163 C197 151 192 144 183 143 Z">
       </path>
       </g>
       <g {...organ('lipids')} fill="none" stroke={color('lipids')} strokeWidth="4.5" strokeLinecap="round" strokeLinejoin="round">

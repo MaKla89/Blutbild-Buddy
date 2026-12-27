@@ -91,7 +91,7 @@ export function Trends(props: { marker?: string }) {
             {groups.map((group) => (
               <section key={group.area} className="mb-3.5">
                 <h2 className="border-b border-line px-3 pb-1.5 text-[13px] font-medium text-quiet">
-                  {t.areas[group.area as AreaId] ?? t.areaOther}
+                  {t.areas[group.area as AreaId] ?? knowledge.area(group.area)}
                 </h2>
                 {group.items.map((one) => (
                   <Link
@@ -161,7 +161,7 @@ function MarkerDetail(props: { marker: string; line: Result[]; explanation?: Sav
   return (
     <>
       <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-2.5">
-        <p className="text-quiet">{t.areas[known?.area as AreaId] ?? t.areaOther}</p>
+        <p className="text-quiet">{known && (t.areas[known.area as AreaId] ?? knowledge.area(known.area))}</p>
         {recent.length < line.length && recent.length > 1 && (
           <SelectField className="w-[210px]" label={t.trends.time} value={time} onPick={setTime} options={[['all', t.trends.all], ['two', t.trends.two]]} />
         )}

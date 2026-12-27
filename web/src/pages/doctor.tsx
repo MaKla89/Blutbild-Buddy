@@ -375,7 +375,7 @@ function useAreas(items: Item[]): [name: string, items: Item[]][] {
   const { t } = useWords()
   const { knowledge } = usePerson()
   return [...knowledge.catalog.areas.map((one) => one.id)]
-    .map((id): [string, Item[]] => [t.areas[id as AreaId] ?? t.areaOther, items.filter(({ one }) => one.area === id)])
+    .map((id): [string, Item[]] => [t.areas[id as AreaId] ?? knowledge.area(id), items.filter(({ one }) => one.area === id)])
     .filter(([, mine]) => mine.length > 0)
 }
 

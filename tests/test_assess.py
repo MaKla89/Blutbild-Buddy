@@ -46,6 +46,28 @@ def risks(*args, **more):
     return {one.key: one for one in look(*args, **more).risks}
 
 
+@pytest.mark.parametrize(("marker", "value", "unit", "age", "expected", "notable"), [
+    # The app's own ranges, if the report has none.
+    ("vitamin_d", "24", "ng/ml", 40, "within", False),
+    ("vitamin_d", "16", "ng/ml", 40, "below", False),
+    ("vitamin_d", "11", "ng/ml", 40, "below", True),
+    ("egfr_ckd_epi", "70", "ml/min/1.73m²", 30, "below", False),
+    ("egfr_ckd_epi", "70", "ml/min/1.73m²", 70, "within", False),
+    ("egfr_ckd_epi", "55", "ml/min/1.73m²", 70, "below", True),
+    ("tsh", "0,2", "mU/l", 40, "below", False), ("tsh", "0,05", "mU/l", 40, "below", True),
+])
+def test_ranges_of_the_app(marker, value, unit, age, expected, notable):
+    profile = Profile(date(TODAY.year - age, 1, 1), "female")
+    found = judge(KNOWLEDGE, result(marker, value, unit), profile)
+    assert (found.status, found.notable) == (expected, notable)
+
+
+def test_blood_gases_have_an_area_of_their_own():
+    gases = [result("po2", "80", "mmHg", "71-104"), result("lactate", "1", "mmol/l", "0,5-2,2")]
+    assert area("breathing", gases) == ("partial", "no_core")
+    assert area("kidneys", gases) == ("no_data", "nothing")
+
+
 # One result
 
 @pytest.mark.parametrize(("args", "expected"), [

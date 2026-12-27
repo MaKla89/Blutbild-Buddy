@@ -65,7 +65,7 @@ export function Assistant() {
 
 function Talk(props: { opened: Opened | null; locked: boolean; onChange: () => Promise<void> }) {
   const { t, language, list } = useWords()
-  const { base, everything, person, reports, to } = usePerson()
+  const { base, everything, knowledge, person, reports, to } = usePerson()
   const { refresh } = useTasks()
   const navigate = useNavigate()
   const { opened } = props
@@ -79,7 +79,7 @@ function Talk(props: { opened: Opened | null; locked: boolean; onChange: () => P
   useEffect(() => {
     if (messages.length > 2) end.current?.scrollIntoView({ block: 'nearest' })
   }, [messages.length])
-  const areaName = (id: string) => t.areas[id as AreaId] ?? t.areaOther
+  const areaName = (id: string) => t.areas[id as AreaId] ?? knowledge.area(id)
 
   const ask = (question: string) =>
     run(async () => {

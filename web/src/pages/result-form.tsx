@@ -53,7 +53,7 @@ export function MarkerField(props: {
           {groups.map(
             (group) =>
               group.items.length > 0 && (
-                <optgroup key={group.id} label={t.areas[group.id as AreaId] ?? t.areaOther}>
+                <optgroup key={group.id} label={t.areas[group.id as AreaId] ?? knowledge.area(group.id)}>
                   {group.items.map((one) => (
                     <option key={one.id} value={one.id}>{one.name}</option>
                   ))}

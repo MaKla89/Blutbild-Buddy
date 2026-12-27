@@ -161,7 +161,7 @@ function AllValues(props: { asked: Set<string> }) {
           >
             <option value="">{t.results.allAreas}</option>
             {areas.map((one) => (
-              <option key={one} value={one}>{t.areas[one as AreaId] ?? t.areaOther}</option>
+              <option key={one} value={one}>{t.areas[one as AreaId] ?? knowledge.area(one)}</option>
             ))}
           </select>
           {results.length > 0 && (

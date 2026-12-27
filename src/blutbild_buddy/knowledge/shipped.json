@@ -1,6 +1,6 @@
 {
  "format": 1,
- "version": "2026.12.6",
+ "version": "2026.12.7",
  "date": "2026-12-27",
  "notes": {
   "de": "Bereiche, Grenzen und Umrechnungen mit veröffentlichten Quellen verglichen, aber nicht ärztlich geprüft.",
@@ -139,6 +139,7 @@
   {"id": "immunity", "name": {"de": "Entzündung und Abwehr", "en": "Inflammation and immunity"}, "core": ["crp"]},
   {"id": "urine", "name": {"de": "Urin", "en": "Urine"}, "core": ["urine_protein", "urine_blood", "urine_leukocytes"]},
   {"id": "heart", "name": {"de": "Herz und Muskeln", "en": "Heart and muscles"}, "core": ["systolic", "diastolic"]},
+  {"id": "breathing", "name": {"de": "Atmung und Blutgase", "en": "Breathing and blood gases"}},
   {"id": "vitamins", "name": {"de": "Vitamine und Knochen", "en": "Vitamins and bones"}, "core": ["vitamin_d", "vitamin_b12"]},
   {"id": "hormones", "name": {"de": "Hormone", "en": "Hormones"}},
   {"id": "clotting", "name": {"de": "Blutgerinnung", "en": "Blood clotting"}, "core": ["inr"]},
@@ -1051,14 +1052,14 @@
    ],
    "ranges": [
     {
-     "low": 75.0,
+     "low": 50.0,
      "unit": "nmol/l",
      "age_from": 18.0,
      "review": {
       "state": "checked",
-      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "source": "Robert Koch Institute 2016, Vitamin D status of adults in Germany (PMC9838575)",
       "reviewer": "source-check",
-      "date": "2026-12-26"
+      "date": "2026-12-27"
      }
     }
    ],
@@ -1066,13 +1067,13 @@
     {
      "level": "notable",
      "side": "below",
-     "value": 25.0,
+     "value": 30.0,
      "unit": "nmol/l",
      "review": {
       "state": "checked",
-      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "source": "Robert Koch Institute 2016, Vitamin D status of adults in Germany (PMC9838575)",
       "reviewer": "source-check",
-      "date": "2026-12-26"
+      "date": "2026-12-27"
      }
     }
    ],
@@ -1810,14 +1811,26 @@
    "units": ["ml/min/1.73m²", "ml/min"],
    "ranges": [
     {
-     "low": 90.0,
+     "low": 75.0,
      "unit": "ml/min/1.73m²",
      "age_from": 18.0,
+     "age_to": 40.0,
      "review": {
       "state": "checked",
-      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
+      "source": "Delanaye 2019, age-adapted definition of chronic kidney disease (PMC6779354)",
       "reviewer": "source-check",
-      "date": "2026-12-26"
+      "date": "2026-12-27"
+     }
+    },
+    {
+     "low": 60.0,
+     "unit": "ml/min/1.73m²",
+     "age_from": 40.0,
+     "review": {
+      "state": "checked",
+      "source": "KDIGO 2024 guideline on chronic kidney disease: no disease from 60 on without other signs of damage",
+      "reviewer": "source-check",
+      "date": "2026-12-27"
      }
     }
    ],
@@ -1842,10 +1855,27 @@
    "units": ["ml/min/1.73m²"],
    "ranges": [
     {
-     "low": 90.0,
+     "low": 75.0,
      "unit": "ml/min/1.73m²",
      "age_from": 18.0,
-     "review": {"state": "checked", "source": "gesundheit.gv.at, Laborwerte (26.12.2026)", "reviewer": "source-check", "date": "2026-12-26"}
+     "age_to": 40.0,
+     "review": {
+      "state": "checked",
+      "source": "Delanaye 2019, age-adapted definition of chronic kidney disease (PMC6779354)",
+      "reviewer": "source-check",
+      "date": "2026-12-27"
+     }
+    },
+    {
+     "low": 60.0,
+     "unit": "ml/min/1.73m²",
+     "age_from": 40.0,
+     "review": {
+      "state": "checked",
+      "source": "KDIGO 2024 guideline on chronic kidney disease: no disease from 60 on without other signs of damage",
+      "reviewer": "source-check",
+      "date": "2026-12-27"
+     }
     }
    ],
    "limits": [
@@ -2358,6 +2388,18 @@
      "value": 10.0,
      "unit": "mU/l",
      "review": {"state": "checked", "source": "European Thyroid Association 2013 (PMC3923601)", "reviewer": "source-check", "date": "2026-12-26"}
+    },
+    {
+     "level": "notable",
+     "side": "below",
+     "value": 0.1,
+     "unit": "mU/l",
+     "review": {
+      "state": "checked",
+      "source": "European Thyroid Association 2015, grade 2 of subclinical hyperthyroidism (PMC4637513)",
+      "reviewer": "source-check",
+      "date": "2026-12-27"
+     }
     }
    ],
    "area": "thyroid",
@@ -2756,7 +2798,7 @@
      }
     }
    ],
-   "area": "kidneys"
+   "area": "breathing"
   },
   {
    "id": "glucose_fasting",
@@ -4666,7 +4708,7 @@
      }
     }
    ],
-   "area": "kidneys"
+   "area": "breathing"
   },
   {
    "id": "osmolality",
@@ -4763,13 +4805,13 @@
      }
     }
    ],
-   "area": "other"
+   "area": "breathing"
   },
   {
    "id": "blood_ph",
    "name": {"de": "pH-Wert (Blut)", "en": "pH (blood)"},
    "spellings": ["pH", "pH-Wert", "Blut-pH", "pH art.", "pH ven.", "pH arteriell", "pH venös"],
-   "area": "kidneys"
+   "area": "breathing"
   },
   {
    "id": "pco2",
@@ -4777,7 +4819,7 @@
    "spellings": ["pCO2", "paCO2", "pvCO2", "CO2-Partialdruck", "Kohlendioxidpartialdruck"],
    "unit": "mmHg",
    "units": ["mmHg", "kPa"],
-   "area": "other"
+   "area": "breathing"
   },
   {
    "id": "po2",
@@ -4785,7 +4827,7 @@
    "spellings": ["pO2", "paO2", "O2-Partialdruck", "Sauerstoffpartialdruck"],
    "unit": "mmHg",
    "units": ["mmHg", "kPa"],
-   "area": "other"
+   "area": "breathing"
   },
   {
    "id": "oxygen_saturation",
@@ -4793,7 +4835,7 @@
    "spellings": ["O2S", "sO2", "SaO2", "SpO2", "O2-Sättigung", "O2 Sat", "O2SAT", "SO2(c)"],
    "unit": "%",
    "units": ["%"],
-   "area": "other"
+   "area": "breathing"
   },
   {
    "id": "horovitz",
@@ -4804,7 +4846,7 @@
    ],
    "unit": "mmHg",
    "units": ["mmHg", "Ratio"],
-   "area": "other"
+   "area": "breathing"
   },
   {
    "id": "po2_venous",
@@ -4812,7 +4854,7 @@
    "spellings": ["pvO2", "pO2 venös", "pO2 ven.", "pO2 venous", "pO2(v)"],
    "unit": "mmHg",
    "units": ["mmHg", "kPa"],
-   "area": "other",
+   "area": "breathing",
    "judged": false
   },
   {
@@ -4821,7 +4863,7 @@
    "spellings": ["SvO2", "ScvO2", "sO2 venös", "sO2 ven.", "sO2 venous", "sO2(v)"],
    "unit": "%",
    "units": ["%"],
-   "area": "other",
+   "area": "breathing",
    "judged": false
   },
   {
@@ -4830,7 +4872,7 @@
    "spellings": ["pvO2/FiO2"],
    "unit": "mmHg",
    "units": ["mmHg", "Ratio"],
-   "area": "other",
+   "area": "breathing",
    "judged": false
   },
   {
@@ -4839,7 +4881,7 @@
    "spellings": ["COHb", "CO-Hb", "FCOHb", "HbCO", "Carboxyhämoglobin"],
    "unit": "%",
    "units": ["%"],
-   "area": "blood"
+   "area": "breathing"
   },
   {
    "id": "methemoglobin",
@@ -4847,7 +4889,7 @@
    "spellings": ["MetHb", "FMetHb", "Met-Hb", "Methämoglobin"],
    "unit": "%",
    "units": ["%"],
-   "area": "blood"
+   "area": "breathing"
   },
   {
    "id": "procalcitonin",

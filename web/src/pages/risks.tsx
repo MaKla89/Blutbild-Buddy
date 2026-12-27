@@ -14,7 +14,7 @@ const URGENCIES: Urgency[] = ['act', 'discuss', 'watch']
 export function useRiskWords() {
   const { t, list, date } = useWords()
   const { knowledge, everything } = usePerson()
-  const areaName = (id: string) => t.areas[id as AreaId] ?? t.areaOther
+  const areaName = (id: string) => t.areas[id as AreaId] ?? knowledge.area(id)
   function title(one: Risk): string {
     const marker = knowledge.marker(one.markers[0] ?? null)
     if (one.kind === 'pattern') return knowledge.pattern(one.pattern)
