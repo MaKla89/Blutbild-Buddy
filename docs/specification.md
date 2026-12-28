@@ -76,7 +76,7 @@ This works because a household creates little load, and the language model handl
 
 - `docker compose up -d` starts everything. The compose file has exactly one service.
 - A ready-made image is on GitHub, for standard PCs (amd64) and for ARM devices (arm64). GitHub builds it from this repository when a release is published, and checks first that the app starts.
-- The image can also be built by hand. That needs no special functions of Docker.
+- The image can also be built from the source code, with `compose.build.yaml` in addition to `compose.yaml`. That needs no special functions of Docker.
 - The app runs as a normal user, not as root, with a read-only file system apart from the data folder.
 - It listens only on the same computer by default. Opening it to the home network is one documented setting.
 
