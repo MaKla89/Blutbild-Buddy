@@ -298,6 +298,8 @@ class Known:
     sex: str | None = None
     results: tuple = ()  # saved results, but not those of this report
     printed_names: frozenset[str] = frozenset()  # names confirmed in earlier reports
+    # (printed name, marker, own name), as answered in reports that are not imported yet
+    answers: tuple[tuple[str, str | None, str], ...] = ()
 
 
 def find_marker(knowledge: Knowledge, name: str, material: str,
@@ -444,18 +446,15 @@ def check_value(knowledge: Knowledge, content: dict, day: date | None, known: Kn
                 knowledge.units[one].dimension for one in marker.units}:
             questions.append(_question("unit_unusual", usual=marker.unit))
     elif fields["kind"] == "titer":
-        questions.append(_question("titer"))
-    elif fields["word"] not in ("negative", "normal"):
+        if marker and "titer" not in marker.results or not _usual_titer(fields["titer"]):
+            questions.append(_question("titer"))
+    elif fields["word"] not in ("negative", "normal") and marker and (
+            "words" not in marker.results):
         questions.append(_question("words", word=fields["word"]))
 
     none = all(fields[name] is None for name in ("low", "high", "expected", "highest_titer"))
     if content["range"] and none:
         questions.append(_question("range_odd", reversed=reading.looks_reversed(content["range"])))
-    elif none and number and marker and marker.judged:
-        unit = fields["unit"] if fields["unit"] in knowledge.units else None
-        age = records.Profile(known.birth_date).age(day or date.today())
-        if unit and knowledge.default_range(marker, "number", unit, known.sex, age) is None:
-            questions.append(_question("range_missing"))
 
     # Without a marker, the same name of the same day is the same value.
     saved = [one for one in known.results if one.used and one.id != item_id and (
@@ -477,6 +476,26 @@ def check_value(knowledge: Knowledge, content: dict, day: date | None, known: Kn
         questions.append(_question("duplicate", same=same, text=one.printed["value"],
                                    unit=one.unit))
     return questions
+
+
+def _usual_titer(titer: int) -> bool:
+    """Laboratories dilute in steps of 2, 5 or 10: 1:80, 1:320, 1:1000. Not 1:380."""
+    for step in (2, 5):
+        while titer % step == 0:
+            titer //= step
+    return titer == 1
+
+
+def no_range(knowledge: Knowledge, content: dict, day: date | None, person: Profile) -> bool:
+    """Neither the report nor the medical knowledge has a range, so the value is not judged.
+    A person can seldom change that, so it is a note and not a question."""
+    marker = knowledge.markers.get(content["marker_id"] or "")
+    if marker is None or not marker.judged or content["range"]:
+        return False
+    fields = records.read_result(knowledge, marker.id, content["value"], content["unit"], "")
+    return fields["kind"] == "number" and fields["unit"] in knowledge.units and (
+        knowledge.default_range(marker, "number", fields["unit"], person.sex,
+                                person.age(day or date.today())) is None)
 
 
 FAR_OUTSIDE = 10
@@ -596,7 +615,8 @@ def _alike(left: tuple, right: tuple) -> bool:
 
 def _chosen(known: Known) -> dict[str, str]:
     return {name_key(one.printed.get("name") or ""): one.marker_id
-            for one in known.results if one.marker_id}
+            for one in known.results if one.marker_id} | {
+        name_key(printed): marker for printed, marker, _name in known.answers if marker}
 
 
 def _kept_unknown(known: Known) -> dict[str, str]:
@@ -604,7 +624,8 @@ def _kept_unknown(known: Known) -> dict[str, str]:
     Also the ones that a person typed in, without a report or instead of the printed name."""
     without = [one for one in known.results if not one.marker_id]
     pairs = [(one.name, one.name) for one in without] + [
-        (one.printed.get("name") or "", one.name) for one in without]
+        (one.printed.get("name") or "", one.name) for one in without] + [
+        (printed, name) for printed, marker, name in known.answers if not marker]
     return {name_key(printed): name for printed, name in pairs
             if printed and not names.is_generic(printed)}
 

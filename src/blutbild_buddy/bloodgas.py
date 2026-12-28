@@ -140,10 +140,5 @@ def compare(found: list[dict]) -> list[dict]:
                     f"{one['printed']['unit']}".strip() for one in oxygen))[:3]})
         elif said == "venous" or said is None and ranges == values == "venous":
             for one in entries:
-                before = one["content"]
-                one["content"] = assign(before, "venous")
-                if one["content"] != before:
-                    # It is not judged, so it needs no range.
-                    one["questions"] = [each for each in one["questions"]
-                                        if each["code"] != "range_missing"]
+                one["content"] = assign(one["content"], "venous")
     return unclear

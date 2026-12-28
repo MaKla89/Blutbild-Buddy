@@ -119,9 +119,12 @@ def get_report(report_id: str, access: Viewer, request: Request, db: Db):
     results = sum(db.scalar(select(func.count()).select_from(table).where(
         table.report_id == report.id)) for table in (Result, Finding))
     empty = _empty_pages(report, entries)
+    knowledge = request.app.state.knowledge.knowledge(db)
     return report_out(report, entries, _task(db, report), results) | {
         "head": report.printed, "empty_pages": empty,
-        "items": [_entry(one) for one in entries]}
+        "items": [_entry(one) | {"no_range": one.kind == "value" and extract.no_range(
+            knowledge, one.content, review.day_of(report, one.content),
+            review.profile(access.person))} for one in entries]}
 
 
 def _empty_pages(report: Report, entries: list[Entry]) -> list[int]:
@@ -328,6 +331,7 @@ def decide(report_id: str, entry_id: str, body: EntryIn, access: Editor, request
         raise not_found()
     knowledge = request.app.state.knowledge.knowledge(db)
     content = _content(knowledge, access.person, report, entry.kind, body)
+    suggested = entry.content.get("marker_id")
     if content is not None and content != entry.content:
         if entry.kind == "value" and not body.confirmed and any(
                 content[one] != entry.content.get(one) for one in ("marker_id", "value", "unit")):
@@ -351,6 +355,8 @@ def decide(report_id: str, entry_id: str, body: EntryIn, access: Editor, request
     if body.decision is None:
         entry.questions = [one for one in entry.questions if one["code"] != "correction"]
     entry.decision = body.decision
+    db.flush()
+    review.settle_name(db, access.person, entry, suggested, knowledge)
     db.commit()
     return _entry(entry)
 
@@ -364,12 +370,12 @@ PROBABLY = ("marker_meant", "marker_likely", "word_meant")
 
 
 @router.post("/{report_id}/meanings")
-def confirm_meanings(report_id: str, body: MeaningsIn, access: Editor, db: Db):
+def confirm_meanings(report_id: str, body: MeaningsIn, access: Editor, request: Request, db: Db):
     """Confirms at once what these names and words probably mean. Entries with
     any other question stay open."""
     report = find(db, access.person, report_id)
     in_review(report)
-    count = 0
+    confirmed = []
     for entry in _entries(db, report):
         if entry.id not in body.entries or entry.decision or not entry.questions or any(
                 one["code"] not in PROBABLY for one in entry.questions):
@@ -377,6 +383,35 @@ def confirm_meanings(report_id: str, body: MeaningsIn, access: Editor, db: Db):
         if review.day_of(report, entry.content) is None:
             raise Problem(422, "date_missing_first")
         entry.decision = "use"
+        confirmed.append(entry)
+    db.flush()
+    knowledge = request.app.state.knowledge.knowledge(db)
+    for entry in confirmed:
+        review.settle_name(db, access.person, entry, entry.content["marker_id"], knowledge)
+    db.commit()
+    return {"count": len(confirmed)}
+
+
+class FindingsIn(BaseModel):
+    use: Annotated[list[Annotated[str, StringConstraints(max_length=40)]],
+                   Field(max_length=500)] = []
+    skip: Annotated[list[Annotated[str, StringConstraints(max_length=40)]],
+                    Field(max_length=500)] = []
+
+
+@router.post("/{report_id}/findings")
+def confirm_findings(report_id: str, body: FindingsIn, access: Editor, db: Db):
+    """All sentences of a report at once. One with any other question stays open."""
+    report = find(db, access.person, report_id)
+    in_review(report)
+    count = 0
+    for entry in _entries(db, report):
+        if entry.decision or not review.only_finding(entry) or (
+                entry.id not in {*body.use, *body.skip}):
+            continue
+        if entry.id in body.use and review.day_of(report, entry.content) is None:
+            raise Problem(422, "date_missing_first")
+        entry.decision = "use" if entry.id in body.use else "skip"
         count += 1
     db.commit()
     return {"count": count}

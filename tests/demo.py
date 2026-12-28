@@ -114,6 +114,13 @@ SHEET = samples.Sample("sheet", "Alex Sample", "14.05.1974", "", "", "Klinik Mus
     ("Laktat", ["2,6", "1,4"], "0,5 - 2,2", "mmol/l"),
     ("BLUTTYP", ["venös", "venös"], "", "")], ["09.06.2026", "09.06.2026"])
 
+# A letter with several sentences, and a name that nobody knows, for two samples.
+LETTER = samples.Sample("letter", "Alex Sample", "14.05.1974", "", "", "Praxis Beispiel", [
+    ("Mustermarker", ["7", "8"], "1 - 9", "U/l"),
+    ("Kalium", ["4,1", "4,3"], "3,5 - 5,1", "mmol/l")], ["04.03.2024", "11.03.2024"], remarks=[
+        "Sonographie der Schilddrüse: Unauffälliger Befund.", "Leichte Fettleber.",
+        "Wir empfehlen eine Kontrolle in sechs Monaten."])
+
 # What the pretend model says about names that the app does not know.
 NAMES = {
     "Osteocalcin": {"en": "Osteocalcin", "de": "Osteocalcin", "area": "vitamins",
@@ -212,7 +219,8 @@ class DemoModel(FakeModel):
                 return json.dumps(self.pages.pop(0))
             data = re.search(r"base64,([\w+/=]+)", json.dumps(question))[1]
             width, height = Image.open(io.BytesIO(base64.b64decode(data))).size
-            page = copied(SHEET if width > height else samples.BLOOD)
+            page = copied(SHEET if width > height else LETTER if height > 3 * width
+                          else samples.BLOOD)
             if width > 3 * height:  # reads only the first sample, however often it is asked
                 for row in page["rows"]:
                     row["values"][1]["text"] = row["values"][0]["text"]

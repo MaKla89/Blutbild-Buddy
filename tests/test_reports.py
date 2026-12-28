@@ -12,8 +12,8 @@ from fake_model import Cut, copied
 from PIL import Image
 from sqlalchemy import select
 
-from blutbild_buddy import samples, tasks
-from blutbild_buddy.models import Report, Result, Task, now
+from blutbild_buddy import review, samples, tasks
+from blutbild_buddy.models import Entry, Report, Result, Setting, Task, now
 from blutbild_buddy.settings import load_model, save_model
 
 
@@ -566,8 +566,8 @@ def test_urine_words_titers_and_sentences(owner, base, home, model):
     marker = {one["printed"]["name"]: one["content"]["marker_id"]
               for one in found["items"] if one["kind"] == "value"}
     assert marker["Leukozyten"] == "urine_leukocytes" and marker["Glukose"] == "urine_glucose"
-    assert questions(found) == {"Eiweiß": ["words"], "Leukozyten": ["words"], "ANA": ["titer"],
-                                "finding": ["finding"]}
+    # Words and titers that were read without doubt are no question.
+    assert questions(found) == {"finding": ["finding"]}
     answer_all(owner, base, report)
     ok(owner.post(f"{base}/reports/{report}/import"))
     everything = ok(owner.get(f"{base}/results"))
@@ -916,3 +916,142 @@ def test_a_process_that_crashes_gets_a_pause(home, admin, monkeypatch):
     time.sleep(1)
     worker.close()
     assert len(started) == 3  # at 0, 0.2 and 0.6 seconds
+
+
+FACTOR = samples.Sample("factor", "Alex Sample", "15.03.1980", "02.05.2024", "", "", [
+    ("Erfundener Faktor", ["7", "8"], "1 - 9", "U/l"),
+    ("Kalium", ["4,0", "4,4"], "3,5 - 5,1", "mmol/l")], ["02.05.2024", "02.06.2024"])
+
+
+def factors(report):
+    return [(one["content"]["marker_id"], one["decision"], [q["code"] for q in one["questions"]])
+            for one in report["items"] if one["printed"]["name"] == "Erfundener Faktor"]
+
+
+def two_reports_with_a_name(owner, base, home, model, second=FACTOR):
+    model.answers = [copied(FACTOR), copied(second)]
+    first = upload(owner, base, FACTOR)
+    other = upload(owner, base, dataclasses.replace(second, laboratory="Other"), name="two.pdf")
+    home.work()
+    return first, other
+
+
+def answer_first(owner, base, report, **content):
+    entry = next(one for one in get(owner, base, report)["items"]
+                 if one["printed"]["name"] == "Erfundener Faktor")
+    return ok(owner.put(f"{base}/reports/{report}/entries/{entry['id']}", json={
+        "decision": "use", "confirmed": True, "value": entry["content"] | content}))
+
+
+def test_the_same_name_is_asked_about_once(owner, base, home, model):
+    later = dataclasses.replace(FACTOR, dates=["02.07.2024", "02.08.2024"])
+    first, other = two_reports_with_a_name(owner, base, home, model, later)
+    assert [get(owner, base, one)["open"] for one in (first, other)] == [2, 2]
+    answer_first(owner, base, first, marker_id="alt", name="GPT")
+    for report in (first, other):
+        found = get(owner, base, report)
+        assert factors(found) == [("alt", "use", ["marker_unknown"])] * 2 and not found["open"]
+    # Another answer to the first one goes for those that followed it.
+    answer_first(owner, base, first, marker_id="ast", name="GOT")
+    assert {one[0] for report in (first, other)
+            for one in factors(get(owner, base, report))} == {"ast"}
+    # And for a report that is read later, although nothing is imported yet.
+    model.answers = [copied(dataclasses.replace(FACTOR, dates=["02.09.2024", "02.10.2024"]))]
+    third = upload(owner, base, samples.SHORT, name="three.pdf")
+    home.work()
+    assert factors(get(owner, base, third)) == [("ast", None, [])] * 2
+
+
+def test_a_name_that_is_kept_is_kept_everywhere(owner, base, home, model):
+    first, other = two_reports_with_a_name(
+        owner, base, home, model, dataclasses.replace(FACTOR, dates=["02.07.2024", "02.08.2024"]))
+    answer_first(owner, base, first, name="Mein Faktor")
+    found = get(owner, base, other)
+    assert found["open"] == 0
+    assert [one["content"]["name"] for one in found["items"]][:2] == ["Mein Faktor"] * 2
+
+
+def test_a_name_with_another_doubt_stays_a_question(owner, base, home, model):
+    later = dataclasses.replace(FACTOR, dates=["02.07.2024", "02.08.2024"], rows=[
+        ("Erfundener Faktor", ["7", "900"], "1 - 9", "U/l"), FACTOR.rows[1]])
+    first, other = two_reports_with_a_name(owner, base, home, model, later)
+    answer_first(owner, base, first, marker_id="alt", name="GPT")
+    assert factors(get(owner, base, other)) == [
+        ("alt", "use", ["marker_unknown"]), ("alt", None, ["unlikely"])]
+
+
+def test_an_answer_does_not_fit_another_unit(owner, base, home, model):
+    later = dataclasses.replace(FACTOR, dates=["02.07.2024", "02.08.2024"], rows=[
+        ("Erfundener Faktor", ["7", "8"], "1 - 9", "mmol/l"), FACTOR.rows[1]])
+    first, other = two_reports_with_a_name(owner, base, home, model, later)
+    answer_first(owner, base, first, marker_id="alt", name="GPT")
+    assert factors(get(owner, base, other)) == [(None, None, ["marker_unknown"])] * 2
+
+
+def test_leaving_out_a_value_says_nothing_about_its_name(owner, base, home, model):
+    first, _other = two_reports_with_a_name(owner, base, home, model)
+    entry = get(owner, base, first)["items"][0]
+    ok(owner.put(f"{base}/reports/{first}/entries/{entry['id']}", json={"decision": "skip"}))
+    assert [one[1] for one in factors(get(owner, base, first))] == ["skip", None]
+
+
+def test_all_findings_are_one_question(owner, base, home, model):
+    model.otherwise = copied(samples.URINE, findings=[
+        {"quote": f"Satz {number}.", "title": f"Satz {number}", "area": "urine",
+         "follow_up": False} for number in range(3)])
+    report = upload(owner, base, samples.URINE)
+    home.work()
+    found = get(owner, base, report)
+    assert found["open"] == 1
+    ids = [one["id"] for one in found["items"] if one["kind"] == "finding"]
+    values = [one["id"] for one in found["items"] if one["kind"] == "value"]
+    path = f"{base}/reports/{report}/findings"
+    assert ok(owner.post(path, json={"use": [*ids[:1], *values]})) == {"count": 1}
+    assert get(owner, base, report)["open"] == 1
+    assert ok(owner.post(path, json={"use": ids[1:2], "skip": ids})) == {"count": 2}
+    ok(owner.post(f"{base}/reports/{report}/import"))
+    assert [one["title"] for one in ok(owner.get(f"{base}/results"))["findings"]] in (
+        ["Satz 0", "Satz 1"], ["Satz 1", "Satz 0"])
+
+
+def test_words_and_titers_that_look_wrong(owner, base, home, model):
+    page = samples.Sample("odd", "Alex Sample", "15.03.1980", "02.05.2024", "", "", [
+        ("ANA", ["1:380"], "< 1:80", ""), ("Kalium", ["Spur"], "3,5 - 5,1", "mmol/l"),
+        ("Borrelien-IgG", ["1:320"], "", "")])
+    model.otherwise = copied(page)
+    report = upload(owner, base, page)
+    home.work()
+    assert questions(get(owner, base, report)) == {"ANA": ["titer"], "Kalium": ["words"]}
+
+
+def test_a_missing_range_is_a_note(owner, base, home, model):
+    page = dataclasses.replace(samples.SHORT, rows=[
+        ("PO2", ["88"], "", "mmHg"), ("Kalium", ["4,1"], "", "mmol/l")])
+    model.otherwise = copied(page)
+    report = upload(owner, base, page)
+    home.work()
+    found = get(owner, base, report)
+    assert found["open"] == 0
+    assert {one["printed"]["name"]: one["no_range"] for one in found["items"]} == {
+        "PO2": True, "Kalium": False}
+
+
+def test_reports_that_an_older_version_has_read(owner, base, home, model):
+    first, other = two_reports_with_a_name(
+        owner, base, home, model, dataclasses.replace(FACTOR, dates=["02.07.2024", "02.08.2024"]))
+    answer_first(owner, base, first, marker_id="alt", name="GPT")
+    with home.app.state.database.write() as db:
+        for one in db.scalars(select(Entry).where(Entry.report_id == other)):
+            one.decision = None
+            if one.printed["name"] == "Erfundener Faktor":
+                one.content = one.content | {"marker_id": None, "name": "Erfundener Faktor"}
+            else:
+                one.questions = [{"code": "range_missing"}]
+        knowledge = home.app.state.knowledge.knowledge(db)
+        assert not review.use_new_rules(db, knowledge)  # already done at the start
+        db.delete(db.get(Setting, review.RULES))
+        db.flush()
+        assert review.use_new_rules(db, knowledge)
+        db.commit()
+    found = get(owner, base, other)
+    assert found["open"] == 0 and {one[0] for one in factors(found)} == {"alt"}

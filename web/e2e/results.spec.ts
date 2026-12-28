@@ -713,6 +713,36 @@ demo('antibodies belong to the immune system, and names nobody knows are not ove
   await checkPage(page)
 })
 
+demo('one answer for the same name, and one list for all findings', async ({ open }) => {
+  const page = await open()
+  const base = await signIn(page)
+  // Any narrow picture: the pretend model copies a letter.
+  const picture = await page.screenshot({ clip: { x: 0, y: 0, width: 200, height: 700 } })
+  await page.getByTestId('upload').setInputFiles({ name: 'letter.png', mimeType: 'image/png', buffer: picture })
+  await page.goto(`${base}/reports`)
+  await page.getByRole('link', { name: /^Review.*11 March 2024/ }).click()
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('3 questions are left')
+  await expect(page.getByText('You only answer this once')).toBeVisible()
+  await page.getByRole('button', { name: 'Correct as read' }).click()
+  // The second sample has the same name, so the next question is the list.
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('1 question is left')
+  await expect(page.getByRole('heading', { name: '3 findings in words' })).toBeVisible()
+  await expect(page.getByText('Asks for a check-up or another examination')).toHaveCount(1)
+  await page.getByRole('checkbox', { name: /^Sonographie/ }).uncheck()
+  await checkPage(page)
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/findings-list.png`, fullPage: true })
+  // One of them alone, with all its details, and back to the list.
+  await page.getByRole('button', { name: /^Change: Leichte Fettleber/ }).click()
+  await expect(page.getByText('Question 3 of 3', { exact: true })).toBeVisible()
+  await page.getByRole('button', { name: 'Import this finding' }).click()
+  await expect(page.getByRole('heading', { name: '3 findings in words' })).toBeVisible()
+  await page.getByRole('checkbox', { name: /^Sonographie/ }).uncheck()
+  await page.getByRole('button', { name: 'Import 1 of 2 findings' }).click()
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Ready to import')
+  await page.getByRole('button', { name: 'Import 6 entries' }).click()
+  await expect(page.getByText('6 entries saved.')).toBeVisible()
+})
+
 demo('two samples of one day in one report', async ({ open }) => {
   const page = await open()
   const base = await signIn(page)
