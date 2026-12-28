@@ -7,10 +7,20 @@ from types import SimpleNamespace
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from blutbild_buddy import extract, reading, records
+from blutbild_buddy import extract, meaning, reading, records
 from blutbild_buddy.assess import Profile
+from blutbild_buddy.knowledge import names
 from blutbild_buddy.knowledge.lookup import Knowledge, name_key
-from blutbild_buddy.models import Dismissal, Entry, Finding, Person, Report, Result, now
+from blutbild_buddy.models import (
+    Dismissal,
+    Entry,
+    Finding,
+    Person,
+    Report,
+    Result,
+    Setting,
+    now,
+)
 from blutbild_buddy.problems import Problem
 
 # Questions about the columns, which come up with every reading.
@@ -18,9 +28,10 @@ COLUMNS = ("same_values", "day_odd")
 SAVED = {"value": Result, "finding": Finding}
 # The import changes a result that was saved before: read differently, or corrected in the review.
 REPLACES = ("differs_from_saved", "correction")
+# Questions about what a name means. One answer is enough for the same name.
+NAMES = ("marker_unknown", "marker_unclear", "marker_meant", "marker_likely")
 # Questions about the page itself. Another date does not answer them.
-KEPT = ("readings_differ", "not_in_text", "columns", "marker_unknown", "marker_unclear",
-        "marker_meant", "marker_likely", "word_meant",
+KEPT = ("readings_differ", "not_in_text", "columns", *NAMES, "word_meant",
         "differs_from_saved", "correction", "new_in_report", "not_read_again", "hard_to_read")
 
 
@@ -28,19 +39,37 @@ def known(db: Session, person: Person, report: Report) -> extract.Known:
     results = db.scalars(select(Result).where(Result.person_id == person.id).order_by(Result.date))
     others = db.scalars(select(Report).where(
         Report.person_id == person.id, Report.id != report.id, Report.imported_at.is_not(None)))
-    names = {name_key(one.printed["person"]) for one in others
+    people = {name_key(one.printed["person"]) for one in others
              if one.printed and one.printed.get("person")}
+    answers = tuple(
+        (one.printed.get("name", ""), one.content["marker_id"], one.content["name"])
+        for one in db.scalars(select(Entry).join(Report, Report.id == Entry.report_id).where(
+            Report.person_id == person.id, Report.id != report.id, Report.state == "review",
+            Entry.kind == "value", Entry.decision == "use").order_by(Report.created_at))
+        if _asks_for_name(one))
     return extract.Known(
         person.name, person.birth_date, person.sex,
-        tuple(one for one in results if one.report_id != report.id), frozenset(names))
+        tuple(one for one in results if one.report_id != report.id), frozenset(people), answers)
+
+
+def _asks_for_name(entry: Entry) -> bool:
+    return any(one["code"] in NAMES for one in entry.questions)
+
+
+def _row(entry: Entry) -> extract.Row:
+    """As the model copied it, with what was corrected since."""
+    content = entry.content
+    return extract.Row(name=entry.printed.get("name") or content["name"], unit=content["unit"],
+                       material=entry.printed.get("material"), range=content["range"],
+                       values=[extract.Cell(column=1, text=content["value"])])
 
 
 def _same(entry: Entry, new: dict) -> bool:
     if entry.kind != new["kind"] or entry.page != new["page"]:
         return False
-    names = ("quote",) if new["kind"] == "finding" else ("name", "column")
+    parts = ("quote",) if new["kind"] == "finding" else ("name", "column")
     return all(name_key(entry.printed.get(one, "")) == name_key(new["printed"].get(one, ""))
-               for one in names)
+               for one in parts)
 
 
 def _equal(entry: Entry, new: dict) -> bool:
@@ -192,13 +221,105 @@ def check_again(db: Session, person: Person, report: Report, entries: list[Entry
                     one for one in entry.questions if one["code"] != "duplicate"]
             continue  # the import compares the sentences
         questions = [one for one in entry.questions if one["code"] in KEPT
-                     or one["code"] == "duplicate" and one.get("here")]
+                     or one["code"] == "duplicate" and one.get("here")
+                     or one["code"] == "range_odd" and one.get("same")]
         seen = {one["code"] for one in questions}
         questions += [one for one in extract.check_value(
             knowledge, entry.content, day_of(report, entry.content), around, entry.item_id)
             if one["code"] not in {*KEPT, *seen}]
         entry.questions = questions
         entry.decision = "skip" if _already_there(questions) else None
+
+
+def settle_name(db: Session, person: Person, entry: Entry, before: str | None,
+                knowledge: Knowledge) -> int:
+    """A person said what a name means. The same name is not asked about again, here and in
+    the other reports that are not imported yet. `before` is the marker that was suggested.
+    Everything else that is unclear about those values stays a question."""
+    printed = entry.printed.get("name", "")
+    if entry.kind != "value" or entry.decision != "use" or not _asks_for_name(entry) or (
+            names.is_generic(printed)):
+        return 0
+    marker, name = entry.content["marker_id"], entry.content["name"]
+    material = entry.printed.get("material")
+    same = defaultdict(list)
+    for other, report in db.execute(select(Entry, Report).join(
+            Report, Report.id == Entry.report_id).where(
+            Report.person_id == person.id, Report.state == "review", Entry.kind == "value",
+            Entry.id != entry.id, Entry.item_id.is_(None))):
+        theirs, thing = other.content["marker_id"], other.printed.get("material")
+        if not _asks_for_name(other) or name_key(other.printed.get("name", "")) != (
+                name_key(printed)) or thing != material and not (
+                {thing, material} & {"", None, "unknown", "other"}):
+            continue
+        if other.decision is None:
+            if theirs not in (None, before, marker):
+                continue  # something else was suggested there, for example because of the unit
+        elif other.decision != "use" or theirs != before or before == marker or any(
+                one["code"] not in NAMES for one in other.questions):
+            continue  # else the first answer was corrected, and this one had followed it
+        if marker and not (meaning.fits(knowledge, marker, _row(other)) and extract.fits_class(
+                knowledge, marker, printed, other.content)):
+            continue
+        same[report].append(other)
+    count = 0
+    for report, others in same.items():
+        asked = {one.id: [each for each in one.questions if each["code"] in NAMES]
+                 for one in others}
+        for one in others:
+            one.content = one.content | {"marker_id": marker, "name": name}
+            one.questions = [each for each in one.questions if each["code"] not in NAMES]
+            one.decision = None
+        check_again(db, person, report, others, knowledge)
+        _twice_here(db, report, others)
+        for one in others:
+            if not one.questions and day_of(report, one.content):
+                # Shown as answered, so that it can be changed.
+                one.questions, one.decision = asked[one.id], "use"
+        count += len(others)
+    db.flush()
+    return count
+
+
+def _twice_here(db: Session, report: Report, entries: list[Entry]) -> None:
+    """Now that the marker is known: is it already in this report, for the same sample?"""
+    every = list(db.scalars(select(Entry).where(
+        Entry.report_id == report.id, Entry.kind == "value").order_by(Entry.position)))
+    for entry in entries:
+        content = entry.content
+        first = next((one for one in every if one.id != entry.id and one.decision != "skip"
+                      and one.position < entry.position and content["marker_id"]
+                      and all(one.content[name] == content[name]
+                              for name in ("marker_id", "date", "unit"))
+                      and one.printed.get("sample", "") == entry.printed.get("sample", "")
+                      and not extract.other_sample(one.content.get("time"), content.get("time"))),
+                     None)
+        if first and all(one["code"] != "duplicate" for one in entry.questions):
+            entry.questions = [*entry.questions, {
+                "code": "duplicate", "same": content["value"] == first.content["value"],
+                "here": True, "text": first.content["value"], "unit": first.content["unit"]}]
+
+
+RULES, RULES_NOW = "review_rules", 1
+
+
+def use_new_rules(db: Session, knowledge: Knowledge) -> bool:
+    """Reports that an older version of the app has read wait with questions that this one does
+    not ask any more. Done once, at the first start. What was answered stays."""
+    row = db.get(Setting, RULES)
+    if row is not None and row.value.get("number", 0) >= RULES_NOW:
+        return False
+    for report in list(db.scalars(select(Report).where(Report.state == "review")
+                                  .order_by(Report.created_at))):
+        person = db.get(Person, report.person_id)
+        entries = list(db.scalars(select(Entry).where(Entry.report_id == report.id)
+                                  .order_by(Entry.position)))
+        check_again(db, person, report, entries, knowledge)
+        for entry in entries:
+            settle_name(db, person, entry, entry.content.get("marker_id"), knowledge)
+    db.merge(Setting(key=RULES, value={"number": RULES_NOW}))
+    db.flush()
+    return True
 
 
 def _by_day(rows, day_of_row) -> dict:
@@ -403,8 +524,14 @@ def _already_there(questions: list[dict]) -> bool:
 def open_questions(report: Report, entries: list[Entry]) -> int:
     head = sum(1 for one in (report.printed or {}).get("questions", ())
                if one["code"] != "date_missing" and not one.get("confirmed"))
-    return (head + (report.date is None)
-            + sum(1 for one in entries if one.questions and one.decision is None))
+    asked = [one for one in entries if one.questions and one.decision is None]
+    sentences = sum(1 for one in asked if only_finding(one))
+    return head + (report.date is None) + len(asked) - sentences + bool(sentences)
+
+
+def only_finding(entry: Entry) -> bool:
+    """A sentence with nothing unclear about it. All of a report are confirmed in one list."""
+    return bool(entry.questions) and all(one["code"] == "finding" for one in entry.questions)
 
 
 def day_of(report: Report, content: dict) -> date | None:

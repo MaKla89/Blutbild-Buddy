@@ -58,6 +58,8 @@ type Entry = {
   edited: boolean
   item_id: string | null
   by_hand: boolean
+  /** Neither the report nor the medical knowledge has a range. */
+  no_range: boolean
 }
 type Detail = Report & {
   head: { person: string; birth_date: string | null; questions: Question[]; columns?: Record<string, { header: string; role: 'result' | 'range' }[]> } | null
@@ -69,6 +71,11 @@ const isOpen = (one: Entry) => one.questions.length > 0 && one.decision === null
 /** A person was asked. What is saved already is left out without asking. */
 const wasAsked = (one: Entry) =>
   one.questions.length > 0 && !(one.decision === 'skip' && one.questions.every((q) => q.code === 'duplicate' && q.same))
+/** Sentences with nothing unclear about them. If there are several, one list asks about all. */
+const listed = (report: Detail) => {
+  const found = report.items.filter((one) => one.questions.length > 0 && one.questions.every((q) => q.code === 'finding'))
+  return found.length > 1 ? found : []
+}
 const openHead = (one: Detail) =>
   !one.date || (one.head?.questions ?? []).some((q) => q.code !== 'date_missing' && !q.confirmed)
 
@@ -273,6 +280,7 @@ function Entries(props: { report: Detail; selected: string | null; onPick?: (id:
               {'value' in one.content && (
                 <span className="text-right tabular-nums">
                   {one.content.value} <span className="text-[13px] text-quiet">{one.content.unit}</span>
+                  {one.no_range && one.decision !== 'skip' && <span className="block text-[13px] text-quiet">{t.review.noRangeShort}</span>}
                 </span>
               )}
             </>
@@ -298,6 +306,7 @@ function Entries(props: { report: Detail; selected: string | null; onPick?: (id:
 // The review itself
 
 const HEAD = 'head'
+const FINDINGS = 'findings'
 const NEW = { value: 'new-value', finding: 'new-finding' }
 
 function Review(props: { report: Detail; reload: () => Promise<void> }) {
@@ -313,24 +322,26 @@ function Review(props: { report: Detail; reload: () => Promise<void> }) {
     if (answers.current) void reload()
   }, [reload])
   const { report } = props
+  const findings = useMemo(() => listed(report), [report])
+  const placeOf = (one: Entry) => (findings.includes(one) ? FINDINGS : one.id)
   const queue = useMemo(
-    () => [...(openHead(report) ? [HEAD] : []), ...report.items.filter(isOpen).map((one) => one.id)],
-    [report],
+    () => [...new Set([...(openHead(report) ? [HEAD] : []), ...report.items.filter(isOpen).map((one) => (findings.includes(one) ? FINDINGS : one.id))])],
+    [report, findings],
   )
   // The questions from the start keep their numbers while they are answered.
   const [asked, setAsked] = useState(() => [
     ...(openHead(report) || report.head?.questions.length ? [HEAD] : []),
-    ...report.items.filter(wasAsked).map((one) => one.id),
+    ...new Set(report.items.filter(wasAsked).map(placeOf)),
   ])
   useEffect(() => {
     setAsked((before) => [...before, ...queue.filter((one) => !before.includes(one))])
   }, [queue])
   const [selected, setSelected] = useState(queue[0] ?? report.items[0]?.id ?? HEAD)
   const entry = report.items.find((one) => one.id === selected)
-  const [page, setPage] = useState(entry?.page || 1)
+  const [page, setPage] = useState((selected === FINDINGS ? findings[0] : entry)?.page || 1)
   const { busy, error, run } = useAction()
   const path = `${base}/reports/${report.id}`
-  const order = [HEAD, ...report.items.map((one) => one.id)]
+  const order = [...new Set([HEAD, ...report.items.map(placeOf)])]
 
   // On a phone the next question would else open somewhere in its middle, or out of sight.
   const top = useRef<HTMLDivElement>(null)
@@ -346,26 +357,35 @@ function Review(props: { report: Detail; reload: () => Promise<void> }) {
   function select(id: string) {
     setSelected(id)
     setJump({ to: 'question' })
-    const found = report.items.find((one) => one.id === id)
+    const found = id === FINDINGS ? findings[0] : report.items.find((one) => one.id === id)
     if (found?.page) setPage(found.page)
   }
   /** After an answer: to the next open question, else stay. */
   async function answered() {
     await again()
-    if (goOn) goOn()
-    else setJump({ to: 'top' })  // where the button for the import is
+    setMoveOn(true)
   }
   const step = (by: number) => {
     const list = asked.length ? asked : order
-    const now = list.indexOf(selected)
+    const now = list.indexOf(spot)
     select(list[(now + by + list.length) % list.length] ?? HEAD)
   }
-  const place = asked.indexOf(selected)
-  const answeredNow = place >= 0 && !queue.includes(selected)
+  // A sentence that was opened from the list still belongs to its question.
+  const spot = entry && !asked.includes(entry.id) ? placeOf(entry) : selected
+  const place = asked.indexOf(spot)
+  const answeredNow = place >= 0 && (entry ? !isOpen(entry) : !queue.includes(selected))
   const rest = queue.filter((one) => one !== selected)
   const goOn = rest.length > 0
-    ? () => select(order.slice(order.indexOf(selected) + 1).find((one) => rest.includes(one)) ?? rest[0]!)
+    ? () => select(order.slice(order.indexOf(spot) + 1).find((one) => rest.includes(one)) ?? rest[0]!)
     : undefined
+  // Not in `answered`: one answer can settle other questions, and only the new report says which.
+  const [moveOn, setMoveOn] = useState(false)
+  useEffect(() => {
+    if (!moveOn) return
+    setMoveOn(false)
+    if (goOn) goOn()
+    else setJump({ to: 'top' })  // where the button for the import is
+  }, [moveOn, goOn])
   const used = report.items.filter((one) => one.decision !== 'skip' && !isOpen(one)).length
   return (
     <>
@@ -416,6 +436,7 @@ function Review(props: { report: Detail; reload: () => Promise<void> }) {
             )}
           </div>
           {selected === HEAD ? <Head key={`${HEAD}${answeredNow}${report.date}`} report={report} path={path} answered={answeredNow} onNext={goOn} onDone={answered} />
+            : selected === FINDINGS && findings.length ? <Findings key={`${FINDINGS}${answeredNow}`} entries={findings} path={path} onPick={select} onPage={setPage} onNext={goOn} onDone={answered} />
             : entry ? <EntryPanel key={`${entry.id}${entry.decision}`} entry={entry} report={report} path={path} answered={answeredNow} onNext={goOn} onDone={answered} onKept={again} />
             : <NewEntry key={selected} kind={selected === NEW.finding ? 'finding' : 'value'} page={page} path={path} onDone={again} />}
           <div className="mt-5 flex flex-wrap gap-x-6">
@@ -475,6 +496,67 @@ function Meanings(props: { report: Detail; path: string; onPick: (id: string) =>
   )
 }
 
+/** All sentences of the report in one list, instead of one question for each. */
+function Findings(props: { entries: Entry[]; path: string; onPick: (id: string) => void; onPage: (page: number) => void; onNext?: () => void; onDone: () => Promise<void> }) {
+  const { t } = useWords()
+  const { busy, error, run } = useAction()
+  const open = props.entries.filter(isOpen)
+  const [without, setWithout] = useState<string[]>([])
+  const use = open.filter((one) => !without.includes(one.id)).map((one) => one.id)
+  const text = (one: Entry) => (
+    <>
+      <span className="block break-words">{one.printed.quote}</span>
+      {(one.content as FindingText).follow_up === 'needed' && <span className="block text-[13px] text-quiet">{t.review.findings.followUp}</span>}
+    </>
+  )
+  return (
+    <>
+      <h2 className={TITLE}>{t.review.findings.title(props.entries.length)}</h2>
+      <p className="mt-1.5 max-w-[60ch]">{open.length ? t.review.findings.text : t.review.answeredHead}</p>
+      <ul className="mt-3 border-t border-line">
+        {props.entries.map((one) => (
+          <li key={one.id} className="flex items-start justify-between gap-4 border-b border-line py-2">
+            {isOpen(one) ? (
+              <label className="flex min-h-11 min-w-0 flex-1 cursor-pointer items-start gap-3 py-1.5">
+                <input
+                  type="checkbox"
+                  className="mt-1 size-4 shrink-0 accent-accent"
+                  checked={!without.includes(one.id)}
+                  onFocus={() => one.page && props.onPage(one.page)}
+                  onChange={(event) => setWithout(event.target.checked ? without.filter((id) => id !== one.id) : [...without, one.id])}
+                />
+                <span className="min-w-0">{text(one)}</span>
+              </label>
+            ) : (
+              <span className="min-w-0 flex-1 py-1.5">
+                {text(one)}
+                <span className="block text-[13px] text-quiet">{one.decision === 'use' ? t.review.state.use : t.review.state.skip}</span>
+              </span>
+            )}
+            <Button look="link" className="shrink-0" onClick={() => props.onPick(one.id)} aria-label={`${t.review.meanings.change}: ${(one.content as FindingText).title}`}>
+              {t.review.meanings.change}
+            </Button>
+          </li>
+        ))}
+      </ul>
+      <Message text={error} />
+      <div className="mt-3.5 flex flex-wrap gap-2.5">
+        {open.length > 0 ? (
+          <Button
+            look="primary"
+            disabled={busy}
+            onClick={async () => {
+              if (await run(() => post(`${props.path}/findings`, { use, skip: without }))) await props.onDone()
+            }}
+          >
+            {t.review.findings.confirm(use.length, open.length)}
+          </Button>
+        ) : props.onNext && <Button look="primary" onClick={props.onNext}>{t.review.nextOpen}</Button>}
+      </div>
+    </>
+  )
+}
+
 /** In place of the form, so that nobody takes an answered question for an open one. */
 function Answered(props: { title: string; good?: boolean; text?: string; busy?: boolean; onChange: () => void; onNext?: () => void }) {
   const { t } = useWords()
@@ -495,6 +577,8 @@ function Answered(props: { title: string; good?: boolean; text?: string; busy?: 
 
 /** Questions that are answered when a person types in the value. */
 const ABOUT_THE_VALUE = ['decimal_point', 'not_in_text', 'hard_to_read', 'readings_differ', 'duplicate', 'differs_from_saved', 'new_in_report', 'correction']
+
+const ABOUT_THE_NAME = ['marker_unknown', 'marker_unclear', 'marker_meant', 'marker_likely']
 
 const TITLE = 'mt-1 text-2xl leading-tight font-semibold tracking-tight break-words'
 
@@ -798,6 +882,10 @@ function EntryPanel(props: { entry: Entry; report: Detail; path: string; answere
       ) : (
         !entry.by_hand && !closed && <p className="mt-1.5 text-quiet">{t.review.noDoubt}</p>
       )}
+      {!closed && !entry.by_hand && entry.questions.some((one) => ABOUT_THE_NAME.includes(one.code)) && (
+        <p className="mt-1.5 max-w-[60ch] text-[13px] text-quiet">{t.review.nameOnce}</p>
+      )}
+      {entry.no_range && <p className="mt-1.5 max-w-[60ch] text-[13px] text-quiet">{t.review.noRange}</p>}
       {!entry.by_hand && (
         <div className="mt-3.5">
           {isValue ? <Printed text={entry.printed} /> : <blockquote className="paper whitespace-pre-line">{entry.printed.quote}</blockquote>}

@@ -14,7 +14,7 @@ from starlette.exceptions import HTTPException
 from starlette.requests import cookie_parser as http_cookies
 from starlette.responses import JSONResponse
 
-from blutbild_buddy import backup, files, web_files
+from blutbild_buddy import backup, files, review, web_files
 from blutbild_buddy.access import COOKIE, Public, is_signed_in
 from blutbild_buddy.api import (
     about,
@@ -219,6 +219,9 @@ def create_app(folder: Folder, announce=print, work: bool = True) -> FastAPI:
             if not session.has_accounts(db):
                 app.state.setup_code = new_setup_code()
                 announce(app.state.setup_code)
+        with app.state.database.write() as db:
+            if review.use_new_rules(db, app.state.knowledge.knowledge(db)):
+                db.commit()
 
     begin()
     backup.tidy(folder)

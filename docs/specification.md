@@ -290,17 +290,23 @@ Nothing from a report counts until the report was reviewed. The review can wait,
 | Number not in the text of the PDF | The PDF contains text, but not this number. Not asked for scans, whose text is only guessed by the scanner. If many numbers differ, there is one question for the whole page |
 | Very far outside of the range | Potassium 9.8. Beyond the checked limit for “Act soon”, or without one, more than ten times beyond the range. Not asked if a similar value was saved before |
 | Unknown or unusual unit | Iron in µmol/l instead of µg/dl |
-| No range, or a range that makes no sense | Lower limit above the upper limit |
+| A range that makes no sense | Lower limit above the upper limit |
 | Marker unknown or unclear | Leukocytes in blood or in urine, or protein in the blood with a result in words, which only exists in urine |
 | Probable meaning of a name, code or word | “Kaliémie” is potassium, “HS” beside “HST” is uric acid. All of these can be confirmed together, and a confirmed name is not asked again for this person |
 | Day and month may be swapped | 03/04/2026 in an English report |
-| Result in words or titer | `Spur`, `1:320` |
+| Result in words or titer that looks misread | `Spur` for potassium, which is always a number, or `1:380`, which no laboratory dilutes to |
 | Several result columns | Which column belongs to which date |
 | Two samples with the same values | Potassium 4.0 and sodium 138 at 08:10 and at 14:30 as well |
 | The same sample as in another report | Nearly the same values, but another date |
 | A date that cannot be right | A column from 2099, or from before the date of birth |
 | Name or date of birth differs | The report may belong to someone else |
-| Written finding | Always confirmed by a person |
+| Written finding | Always confirmed by a person. Several findings of a report are one question with a list |
+
+A missing range is a note beside the value and not a question, because a person can seldom add one. The value is then not judged.
+
+**One answer for the same name.** If a person says what a name means, or keeps it as another marker, this goes for the same printed name in all reports of the person that are not imported yet, and in those that are read later. It does not go for names such as “IgG” that mean nothing alone, for another material, for a value whose unit does not fit the marker, or where another marker was suggested. Everything else that is unclear about such a value stays a question. If the answer is changed, the values that followed it change too. Values that were settled this way are shown as answered and can be changed one by one.
+
+**After an update.** At its first start, a version with new rules looks at the reports that wait for a review and removes questions it would not ask any more. Answers stay.
 
 **Rules**
 

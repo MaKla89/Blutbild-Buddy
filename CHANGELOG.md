@@ -12,6 +12,11 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 ### Changed
 
 - The tab *All values* is now called *Lab values*, because blood pressure readings have their own tab.
+- The review asks fewer questions. This also goes for reports that are already waiting for a review:
+  - If you say what an unknown name means, this counts for the same name in all your open reports, and in those that are read later.
+  - Several findings in words are one list for each report. Untick what you do not want to import.
+  - Results in words and titers are only asked about if something looks misread, such as *trace* for a marker that is always a number.
+  - A missing range is a note beside the value and no longer a question.
 
 ## [v2.1.0] — 2026-12-28
 
