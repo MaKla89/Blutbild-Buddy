@@ -84,6 +84,8 @@ function FindingForm(props: { finding?: Finding }) {
     finding ?? { title: '', quote: '', area: 'other', follow_up: 'none', due: null, note: '' },
   )
   const [day, setDay] = useState(finding?.date ?? today())
+  // What this form began with. The list around it may be loaded again while somebody types.
+  const [seen, setSeen] = useState(finding)
   const [saved, setSaved] = useState(false)
   const [deleting, setDeleting] = useState(false)
   const { busy, error, setError, run } = useAction()
@@ -93,7 +95,7 @@ function FindingForm(props: { finding?: Finding }) {
       const { title, quote, area, follow_up, due, note } = text
       const body = { title, quote, area, follow_up, due, note, date: day }
       if (finding) {
-        await put(`${base}/findings/${finding.id}`, body)
+        setSeen(await put<Finding>(`${base}/findings/${finding.id}`, { ...body, seen }))
         await reload()
         setSaved(true)
       } else {

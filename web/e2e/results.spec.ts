@@ -1223,3 +1223,41 @@ demo('a value that the doctor has explained', async ({ open }) => {
   await page.getByRole('button', { name: 'Cancel' }).click()
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/clarified-back.png`, fullPage: true })
 })
+
+demo('a change by somebody else is not overwritten', async ({ open }) => {
+  const page = await open()
+  const base = await signIn(page)
+  await page.goto(`${base}/results/findings/new`)
+  await page.getByLabel('Short description').fill('Shared finding')
+  await page.getByLabel('Area').selectOption({ label: 'Digestion' })
+  await page.getByRole('button', { name: 'Save' }).click()
+  await expect(page.getByRole('heading', { name: 'Shared finding' })).toBeVisible()
+  await expect(page).not.toHaveURL(/new$/)
+  const other = await page.context().newPage()
+  await other.goto(page.url())
+  await expect(other.getByLabel('Note')).toBeVisible()
+  // The same person can save several times in a row.
+  for (const note of ['First note', 'Second note ']) {
+    await page.getByLabel('Note').fill(note)
+    await page.getByRole('button', { name: 'Save', exact: true }).click()
+    await expect(page.getByText('Saved', { exact: true })).toBeVisible()
+  }
+  await other.getByLabel('Note').fill('Too late')
+  await other.getByRole('button', { name: 'Save', exact: true }).click()
+  await expect(other.getByRole('alert')).toContainText('Someone else has changed this')
+  await other.reload()
+  await expect(other.getByLabel('Note')).toHaveValue('Second note')
+
+  await page.goto(`${base}/results`)
+  await page.getByRole('button', { name: /^LDL cholesterol,/ }).last().click()
+  await page.getByText('Personal target for this marker').click()
+  await page.getByLabel('Range', { exact: true }).fill('< 160')
+  for (const note of ['First reason', 'Second reason']) {
+    await page.getByLabel('Note').last().fill(note)
+    const answer = page.waitForResponse((one) => one.request().method() === 'PUT')
+    await page.getByRole('button', { name: 'Save target' }).click()
+    expect((await answer).status()).toBe(200)
+    await expect(page.getByRole('button', { name: 'Save target' })).toBeEnabled()
+    await expect(page.getByLabel('Note').last()).toHaveValue(note)
+  }
+})

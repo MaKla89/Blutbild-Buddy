@@ -76,7 +76,7 @@ def test_correct_look_at_it_and_undo(owner, base):
     path = f"{base}/results/{result}"
     before = one(owner, base, result)
     body = {"marker_id": "potassium", "date": "2026-11-02", "value": "4,9", "unit": "mmol/l",
-            "range": "3,5-5,1", "seen": before["printed"]}
+            "range": "3,5-5,1", "seen": before}
     ok(owner.put(path, json=body))
     after = one(owner, base, result)
     assert (after["value"], after["status"], after["corrected"]) == (4.9, "within", True)
@@ -89,6 +89,24 @@ def test_correct_look_at_it_and_undo(owner, base):
     refused(owner.post(f"{base}/changes/{change['id']}/undo"), 409, "undo_too_late")
     # The undone change and its undoing are gone, adding the value is still there.
     assert [entry["before"] for entry in ok(owner.get(f"{base}/changes"))] == [None]
+
+
+RESULT = {"marker_id": "potassium", "date": "2026-11-02", "value": "4", "unit": "mmol/l",
+          "range": "3,5-5,1"}
+
+
+@pytest.mark.parametrize("change", [
+    {"date": "2026-10-02"}, {"time": "08:10"}, {"note": "Invented note"}, {"value": "5"},
+    {"marker_id": "sodium", "confirmed": True}, {"date_source": "report"}])
+def test_nobody_overwrites_the_change_of_somebody_else(family, base, owner, change):
+    path = f"{base}/results/{add(owner, base, 'potassium', '4', 'mmol/l', '3,5-5,1')}"
+    seen = ok(family["editor"].get(path))
+    ok(owner.put(path, json=RESULT | change | {"seen": seen}))
+    after = ok(owner.get(path))
+    late = RESULT | {"value": "4,1", "confirmed": True}
+    refused(family["editor"].put(path, json=late | {"seen": seen}), 409, "changed_meanwhile")
+    assert ok(owner.get(path)) == after
+    ok(family["editor"].put(path, json=late | {"seen": after}))
 
 
 def test_only_the_newest_change_can_be_undone(owner, base):
@@ -119,6 +137,25 @@ def test_personal_range(owner, base):
     refused(owner.put(f"{base}/ranges/tsh", json={"range": "1-2"}), 422, "unit_missing")
     ok(owner.delete(f"{base}/ranges/tsh"))
     assert one(owner, base, result)["range"]["source"] == "printed"
+
+
+def test_a_personal_range_that_somebody_else_changed(family, base, owner):
+    result = f"{base}/results/{add(owner, base, 'tsh', '3', 'mU/l', '0,27-4,2')}"
+    path, body = f"{base}/ranges/tsh", {"range": "0,5-2,5", "unit": "mU/l"}
+
+    def personal():
+        return ok(owner.get(result))["personal"]
+
+    ok(owner.put(path, json=body | {"seen": None}))
+    refused(family["editor"].put(path, json=body | {"seen": None}), 409, "changed_meanwhile")
+    seen = personal()
+    ok(owner.put(path, json=body | {"note": "Invented reason", "seen": seen}))
+    refused(family["editor"].put(path, json=body | {"seen": seen}), 409, "changed_meanwhile")
+    assert personal()["note"] == "Invented reason"
+    seen = personal()
+    ok(owner.delete(path))
+    refused(family["editor"].put(path, json=body | {"seen": seen}), 409, "changed_meanwhile")
+    assert personal() is None
 
 
 def test_units_are_only_joined_with_a_checked_conversion(owner, base):
@@ -155,6 +192,14 @@ def test_findings(owner, base):
     assert (found["follow_up"], found["due"]) == ("none", None)
     refused(owner.post(f"{base}/findings", json=body | {"area": "x"}), 422, "invalid")
     refused(owner.post(f"{base}/findings", json=body | {"due": "2020-01-01"}), 422, "due_wrong")
+    # Somebody else still has the page from before.
+    refused(owner.put(f"{base}/findings/{finding}", json=body | {
+        "seen": found | {"note": "Older note"}}), 409, "changed_meanwhile")
+    # What the answer says is what the next change starts with.
+    for note in ("  Invented note ", ""):
+        found = ok(owner.put(f"{base}/findings/{finding}", json=body | {
+            "note": note, "seen": found}))
+        assert found["note"] == note.strip()
     ok(owner.delete(f"{base}/findings/{finding}"))
     assert ok(owner.get(f"{base}/results"))["findings"] == []
 

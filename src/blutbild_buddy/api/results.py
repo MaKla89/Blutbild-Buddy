@@ -6,6 +6,7 @@ from datetime import date
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Request, Response
+from fastapi.encoders import jsonable_encoder
 from pydantic import AfterValidator, BaseModel, Field, StringConstraints
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -13,7 +14,7 @@ from sqlalchemy.orm import Session
 from blutbild_buddy import extract, pressure, records, review
 from blutbild_buddy.access import Db, Editor, Viewer
 from blutbild_buddy.assess import Judged, Seen, area_of, comparable, in_order, in_unit
-from blutbild_buddy.models import Change, Person, Report, Result, RiskMark
+from blutbild_buddy.models import Change, Person, PersonalRange, Report, Result, RiskMark
 from blutbild_buddy.problems import Problem, not_found
 
 router = APIRouter(prefix="/api/people/{person_id}")
@@ -128,6 +129,20 @@ def _in_one_unit(knowledge, results, judged) -> dict[str, dict]:
     return converted
 
 
+def check_seen(body: BaseModel, now: dict | None, *fields: str) -> None:
+    """The page sends back what it was given, as `seen`. If one of the fields that it is about to
+    write is different by now, somebody else changed it, and that must not be lost."""
+    if "seen" not in body.model_fields_set:
+        return
+    now = jsonable_encoder(now)
+    if body.seen is None or now is None:
+        same = body.seen is now
+    else:
+        same = all(name in body.seen and body.seen[name] == now[name] for name in fields)
+    if not same:
+        raise Problem(409, "changed_meanwhile")
+
+
 class ResultIn(BaseModel):
     marker_id: Annotated[str, Field(max_length=60)] | None = None
     name: Annotated[Short, StringConstraints(max_length=100)] = ""
@@ -196,15 +211,14 @@ def get_result(result_id: str, access: Viewer, request: Request, db: Db):
 
 
 class ResultChange(ResultIn):
-    # What the page showed, so that a change by somebody else is not lost.
-    seen: dict | None = None
+    seen: dict | None = None  # see `check_seen`
 
 
 @router.put("/results/{result_id}")
 def correct_result(result_id: str, body: ResultChange, access: Editor, request: Request, db: Db):
     one = records.get(db, access.person, "result", result_id)
-    if body.seen is not None and body.seen != one.printed:
-        raise Problem(409, "changed_meanwhile")
+    names = ("marker_id", "name", "date", "time", "date_source", "printed", "note")
+    check_seen(body, {name: getattr(one, name) for name in names}, *names)
     knowledge = request.app.state.knowledge.knowledge(db)
     records.check_day(access.person, body.date)
     fields = result_fields(knowledge, body, one.printed.get("name"))
@@ -304,6 +318,7 @@ class RangeIn(BaseModel):
     range: Annotated[Short, StringConstraints(min_length=1, max_length=100)]
     unit: Annotated[Short, StringConstraints(max_length=40)] = ""
     note: Note = ""
+    seen: dict | None = None  # see `check_seen`. None: there was no personal range
 
 
 @router.put("/ranges/{marker_id}")
@@ -312,6 +327,8 @@ def set_range(marker_id: str, body: RangeIn, access: Editor, request: Request, d
     marker = knowledge.markers.get(marker_id)
     if marker is None:
         raise Problem(422, "invalid", fields=["marker_id"])
+    before = db.get(PersonalRange, (access.person.id, marker_id))
+    check_seen(body, range_out(before) if before else None, "printed", "unit", "note")
     found = records.reading.expected(body.range, knowledge, body.unit or None)
     if found is None:
         raise Problem(422, "range_unreadable", fields=["range"])
@@ -345,12 +362,17 @@ class FindingIn(BaseModel):
     note: Note = ""
 
 
+class FindingChange(FindingIn):
+    seen: dict | None = None  # see `check_seen`
+
+
 def finding_fields(knowledge, body: FindingIn) -> dict:
     if body.area not in knowledge.areas:
         raise Problem(422, "invalid", fields=["area"])
     if body.due and not body.date <= body.due <= date(body.date.year + 30, 12, 31):
         raise Problem(422, "due_wrong")
-    return body.model_dump() | {"due": body.due if body.follow_up != "none" else None}
+    return body.model_dump(exclude={"seen"}) | {
+        "due": body.due if body.follow_up != "none" else None}
 
 
 @router.post("/findings")
@@ -363,14 +385,17 @@ def add_finding(body: FindingIn, access: Editor, request: Request, db: Db):
 
 
 @router.put("/findings/{finding_id}")
-def change_finding(finding_id: str, body: FindingIn, access: Editor, request: Request, db: Db):
+def change_finding(finding_id: str, body: FindingChange, access: Editor, request: Request,
+                   db: Db):
     one = records.get(db, access.person, "finding", finding_id)
+    check_seen(body, finding_out(one),
+               "date", "title", "quote", "area", "follow_up", "due", "note")
     records.check_day(access.person, body.date)
     fields = finding_fields(request.app.state.knowledge.knowledge(db), body)
     records.write(db, access.person, "finding", finding_id, fields, access.me.account.name)
     review.confirm_saved(db, one)
     db.commit()
-    return {"ok": True}
+    return finding_out(one)
 
 
 @router.delete("/findings/{finding_id}")
