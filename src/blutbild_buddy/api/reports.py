@@ -34,6 +34,11 @@ def _entries(db: Session, report: Report) -> list[Entry]:
                            .order_by(Entry.page, Entry.position, Entry.id)))
 
 
+def _active(db: Session, report: Report) -> Task | None:
+    return db.scalar(select(Task).where(Task.report_id == report.id, Task.state.in_(tasks.ACTIVE))
+                     .limit(1))
+
+
 def _task(db: Session, report: Report) -> Task | None:
     return db.scalar(select(Task).where(Task.report_id == report.id)
                      .order_by(Task.created_at.desc(), Task.id).limit(1))
@@ -48,6 +53,9 @@ def report_out(report: Report, entries: list[Entry], task: Task | None, results:
         "imported_by": report.imported_by, "entries": len(entries),
         "open": review.open_questions(report, entries) if report.state == "review" else 0,
         "results": results,
+        # After an AI review: what counts already, although no person has confirmed it.
+        "live": review.is_live(report),
+        "by_ai": sum(1 for one in entries if review.by_ai(one) and one.decision != "skip"),
         "task": tasks.out(task) if task and task.state in tasks.ACTIVE else None,
     }
 
@@ -137,7 +145,9 @@ def _empty_pages(report: Report, entries: list[Entry]) -> list[int]:
 def _entry(one: Entry) -> dict:
     return {"id": one.id, "page": one.page, "kind": one.kind, "printed": one.printed,
             "content": one.content, "questions": one.questions, "decision": one.decision,
-            "edited": one.edited, "item_id": one.item_id, "by_hand": not one.reading}
+            "edited": one.edited, "item_id": one.item_id, "by_hand": not one.reading,
+            "ai": one.ai and {name: value for name, value in one.ai.items() if name != "before"},
+            "by_ai": review.by_ai(one)}
 
 
 @router.get("/{report_id}/file")
@@ -224,15 +234,16 @@ def change_head(report_id: str, body: HeadIn, access: Editor, request: Request, 
             if content != entry.content:
                 entry.content = content
                 changed.add(entry.id)
+    knowledge = request.app.state.knowledge.knowledge(db)
     if moved or changed:
         # Another day or marker: what is a duplicate, and which range fits, may change.
-        knowledge = request.app.state.knowledge.knowledge(db)
         db.flush()
         review.check_again(db, access.person, report, [
             one for one in _entries(db, report)
             if one.id in changed or moved and not one.content["date"]], knowledge)
         db.flush()
         review.ask_same_sample(db, access.person, report, knowledge)
+    review.go_live(db, access.person, report, knowledge, access.me.account.name)
     db.commit()
     return {"ok": True}
 
@@ -255,9 +266,10 @@ def same_sample(report_id: str, body: SameSampleIn, access: Editor, request: Req
                          body.report, body.day.isoformat(), body.other_day.isoformat())), None)
     if question is None:
         raise not_found()
-    review.answer_same_sample(db, access.person, report,
-                              request.app.state.knowledge.knowledge(db), question, body.same,
+    knowledge = request.app.state.knowledge.knowledge(db)
+    review.answer_same_sample(db, access.person, report, knowledge, question, body.same,
                               access.me.account.name)
+    review.go_live(db, access.person, report, knowledge, access.me.account.name)
     db.commit()
     return {"ok": True}
 
@@ -348,6 +360,13 @@ def decide(report_id: str, entry_id: str, body: EntryIn, access: Editor, request
             raise Problem(422, "date_missing_first")
         if entry.kind == "value":
             review.result_fields(knowledge, report, entry)  # refuses what cannot be read
+    by = access.me.account.name
+    if body.decision is None:
+        review.take_back(db, access.person, entry, knowledge, by)
+    elif body.decision == "skip" and entry.ai and entry.item_id:
+        review.withdraw(db, access.person, [entry], knowledge, by, unwanted=True)
+    if entry.ai:
+        entry.ai = entry.ai | {"confirmed": True}
     if body.decision is None and content is None and entry.edited:
         # Taken back: as it was read. A chosen marker stays.
         entry.content = entry.content | review.as_read(entry)
@@ -356,7 +375,8 @@ def decide(report_id: str, entry_id: str, body: EntryIn, access: Editor, request
         entry.questions = [one for one in entry.questions if one["code"] != "correction"]
     entry.decision = body.decision
     db.flush()
-    review.settle_name(db, access.person, entry, suggested, knowledge)
+    review.settle_name(db, access.person, entry, suggested, knowledge, by)
+    review.go_live(db, access.person, report, knowledge, by)
     db.commit()
     return _entry(entry)
 
@@ -387,7 +407,9 @@ def confirm_meanings(report_id: str, body: MeaningsIn, access: Editor, request: 
     db.flush()
     knowledge = request.app.state.knowledge.knowledge(db)
     for entry in confirmed:
-        review.settle_name(db, access.person, entry, entry.content["marker_id"], knowledge)
+        review.settle_name(db, access.person, entry, entry.content["marker_id"], knowledge,
+                           access.me.account.name)
+    review.go_live(db, access.person, report, knowledge, access.me.account.name)
     db.commit()
     return {"count": len(confirmed)}
 
@@ -400,7 +422,7 @@ class FindingsIn(BaseModel):
 
 
 @router.post("/{report_id}/findings")
-def confirm_findings(report_id: str, body: FindingsIn, access: Editor, db: Db):
+def confirm_findings(report_id: str, body: FindingsIn, access: Editor, request: Request, db: Db):
     """All sentences of a report at once. One with any other question stays open."""
     report = find(db, access.person, report_id)
     in_review(report)
@@ -412,7 +434,56 @@ def confirm_findings(report_id: str, body: FindingsIn, access: Editor, db: Db):
         if entry.id in body.use and review.day_of(report, entry.content) is None:
             raise Problem(422, "date_missing_first")
         entry.decision = "use" if entry.id in body.use else "skip"
+        if entry.ai:
+            entry.ai = entry.ai | {"confirmed": True}
         count += 1
+    db.flush()
+    review.go_live(db, access.person, report, request.app.state.knowledge.knowledge(db),
+                   access.me.account.name)
+    db.commit()
+    return {"count": count}
+
+
+def _ai_review(db: Session, access, report: Report) -> None:
+    tasks.add(db, "review", access.me.account.id, access.person.id, report.id)
+
+
+@router.post("/ai_review")
+def ai_review_of_all(access: Editor, request: Request, db: Db):
+    """The language model answers the questions of all reports that wait for a review."""
+    count = 0
+    for report in list(db.scalars(select(Report).where(
+            Report.person_id == access.person.id, Report.state == "review")
+            .order_by(Report.date, Report.created_at))):
+        if _active(db, report) is None and review.needs_ai(report, _entries(db, report)):
+            _ai_review(db, access, report)
+            count += 1
+    db.commit()
+    request.app.state.worker.wake()
+    return {"count": count}
+
+
+@router.post("/{report_id}/ai_review")
+def ai_review(report_id: str, access: Editor, request: Request, db: Db):
+    report = find(db, access.person, report_id)
+    in_review(report)
+    if _active(db, report) is not None:
+        raise Problem(409, "already_running")
+    _ai_review(db, access, report)
+    db.commit()
+    request.app.state.worker.wake()
+    return {"ok": True}
+
+
+@router.post("/{report_id}/ai_review/undo")
+def undo_ai_review(report_id: str, access: Editor, request: Request, db: Db):
+    """Its answers are questions again, and what only counted because of them does not any more."""
+    report = find(db, access.person, report_id)
+    in_review(report)
+    if _active(db, report) is not None:
+        raise Problem(409, "already_running")
+    count = review.undo_ai(db, access.person, report,
+                           request.app.state.knowledge.knowledge(db), access.me.account.name)
     db.commit()
     return {"count": count}
 
@@ -437,6 +508,8 @@ def add_entry(report_id: str, body: EntryNew, access: Editor, request: Request, 
     entry = Entry(report_id=report.id, reading=0, page=body.page, position=last + 1, kind=kind,
                   printed={}, content=content, questions=[], decision="use")
     db.add(entry)
+    db.flush()
+    review.go_live(db, access.person, report, knowledge, access.me.account.name)
     db.commit()
     return {"id": entry.id}
 
@@ -458,6 +531,8 @@ def remove_entry(report_id: str, entry_id: str, access: Editor, db: Db):
 def take_over(report_id: str, access: Editor, request: Request, db: Db):
     report = find(db, access.person, report_id)
     in_review(report)
+    if _active(db, report) is not None:
+        raise Problem(409, "already_running")
     knowledge = request.app.state.knowledge.knowledge(db)
     if review.saved_meanwhile(db, access.person, report, knowledge):
         db.commit()  # keeps the new questions
@@ -470,7 +545,7 @@ def take_over(report_id: str, access: Editor, request: Request, db: Db):
 @router.post("/{report_id}/read")
 def read_again(report_id: str, access: Editor, request: Request, db: Db):
     report = find(db, access.person, report_id)
-    if report.state in ("waiting", "reading"):
+    if _active(db, report) is not None:
         raise Problem(409, "already_running")
     _read(db, access, report)
     db.commit()

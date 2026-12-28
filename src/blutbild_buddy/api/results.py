@@ -52,7 +52,8 @@ def result_out(knowledge, one: Result, judged: Judged) -> dict:
         "area": area_of(knowledge, one), "date": one.date, "time": one.time,
         "date_source": one.date_source, "kind": one.kind, "sign": one.sign, "value": one.value,
         "word": one.word, "titer": one.titer, "unit": one.unit, "text": one.printed["value"],
-        "used": one.used, "corrected": one.corrected, "report_id": one.report_id,
+        "used": one.used, "corrected": one.corrected, "ai": bool(one.ai),
+        "report_id": one.report_id,
         "average": {"first": one.first, "days": one.days, "readings": one.readings}
         if isinstance(one, pressure.Average) else None,
     } | judged_out(judged)
@@ -61,7 +62,7 @@ def result_out(knowledge, one: Result, judged: Judged) -> dict:
 def finding_out(one) -> dict:
     return {"id": one.id, "date": one.date, "title": one.title, "quote": one.quote,
             "area": one.area, "follow_up": one.follow_up, "due": one.due, "note": one.note,
-            "report_id": one.report_id, "page": one.page}
+            "report_id": one.report_id, "page": one.page, "ai": bool(one.ai)}
 
 
 def range_out(one) -> dict:
@@ -201,6 +202,7 @@ def correct_result(result_id: str, body: ResultChange, access: Editor, request: 
         ask_first(db, access.person, knowledge, body, one.id)  # not for a new note
     records.write(db, access.person, "result", one.id, fields | {"corrected": True},
                   access.me.account.name)
+    review.confirm_saved(db, one)
     db.commit()
     return {"ok": True}
 
@@ -211,9 +213,25 @@ class UsedIn(BaseModel):
 
 @router.put("/results/{result_id}/used")
 def use_result(result_id: str, body: UsedIn, access: Editor, db: Db):
-    records.get(db, access.person, "result", result_id)
+    one = records.get(db, access.person, "result", result_id)
     records.write(db, access.person, "result", result_id, {"used": body.used},
                   access.me.account.name)
+    review.confirm_saved(db, one)
+    db.commit()
+    return {"ok": True}
+
+
+@router.put("/results/{result_id}/confirm")
+def confirm_result(result_id: str, access: Editor, db: Db):
+    """A person agrees with a value that counts because of an AI review."""
+    review.confirm_saved(db, records.get(db, access.person, "result", result_id))
+    db.commit()
+    return {"ok": True}
+
+
+@router.put("/findings/{finding_id}/confirm")
+def confirm_finding(finding_id: str, access: Editor, db: Db):
+    review.confirm_saved(db, records.get(db, access.person, "finding", finding_id))
     db.commit()
     return {"ok": True}
 
@@ -296,10 +314,11 @@ def add_finding(body: FindingIn, access: Editor, request: Request, db: Db):
 
 @router.put("/findings/{finding_id}")
 def change_finding(finding_id: str, body: FindingIn, access: Editor, request: Request, db: Db):
-    records.get(db, access.person, "finding", finding_id)
+    one = records.get(db, access.person, "finding", finding_id)
     records.check_day(access.person, body.date)
     fields = finding_fields(request.app.state.knowledge.knowledge(db), body)
     records.write(db, access.person, "finding", finding_id, fields, access.me.account.name)
+    review.confirm_saved(db, one)
     db.commit()
     return {"ok": True}
 

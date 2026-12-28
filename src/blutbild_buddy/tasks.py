@@ -25,7 +25,7 @@ SOON, LATER = 1, 5
 CRASHES = 3
 SHORTEST_PAUSE, LONGEST_PAUSE = 5, 300  # seconds, after a crash
 KEEP_DAYS = 30
-EDITING = ("report", "columns", "names", "texts")  # not for accounts that may only look
+EDITING = ("report", "review", "columns", "names", "texts")  # not for accounts that may only look
 FOR_ADMINS = ("test", "compare")
 
 

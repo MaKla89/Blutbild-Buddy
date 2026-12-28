@@ -169,6 +169,7 @@ class Average:
     highest_titer: int | None = None
     used: bool = True
     corrected: bool = False
+    ai: bool | None = None
     report_id: str | None = None
     page: int | None = None
     note: str = ""

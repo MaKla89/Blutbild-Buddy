@@ -240,6 +240,8 @@ class Entry(Base):
     edited: Mapped[bool] = mapped_column(default=False)
     # The result or finding that was made of it.
     item_id: Mapped[str | None] = mapped_column(String(16))
+    # What the AI review did with it, see aireview.py. None: it was not part of one.
+    ai: Mapped[dict | None]
 
 
 class Result(Base):
@@ -281,6 +283,8 @@ class Result(Base):
     note: Mapped[str] = mapped_column(String(500), default="")
     used: Mapped[bool] = mapped_column(default=True)
     corrected: Mapped[bool] = mapped_column(default=False)
+    # Counts because of an AI review, and no person has confirmed it yet.
+    ai: Mapped[bool | None]
     created_at: Mapped[datetime] = mapped_column(default=now)
 
 
@@ -304,6 +308,7 @@ class Finding(Base):
     follow_up: Mapped[str] = mapped_column(String(7), default="none")
     due: Mapped[date | None]
     note: Mapped[str] = mapped_column(String(500), default="")
+    ai: Mapped[bool | None]  # as for results
     created_at: Mapped[datetime] = mapped_column(default=now)
 
 
