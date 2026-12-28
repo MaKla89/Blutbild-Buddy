@@ -19,7 +19,10 @@ from urllib.parse import urlsplit
 CONNECT_SECONDS = 10
 # For one text. Many models think before they write, and both have to fit.
 TEXT_TOKENS, TEXT_TOKENS_WITHOUT_THINKING = 8000, 4000
-MOST_TEXT_TOKENS = 32000  # if a large context is set in the settings
+# For the assistant and the holistic analysis, which think about everything that is known.
+LONG_TOKENS, LONG_TOKENS_WITHOUT_THINKING = 16000, 8000
+MOST_TEXT_TOKENS = 32000  # if there is much room
+LEAST_CONTEXT, MOST_CONTEXT = 2048, 10_000_000
 LEAST_TOKENS = 2000  # with less room, asking for a page again makes no sense
 IMAGE_TOKENS = 5000  # about, for a whole page. It depends on the model.
 
@@ -55,6 +58,9 @@ _THINKING = re.compile(r"<(think|thinking|reasoning)>.*?(</\1>|$)", re.DOTALL | 
 _THINKING_END = re.compile(r"^.*?</(?:think|thinking|reasoning)>", re.DOTALL | re.IGNORECASE)
 
 
+_SINGLE = re.compile(r"\d|[^\w\s]")  # digits and signs
+
+
 def without_thinking(text: str) -> str:
     """Some programs send the thoughts of the model as part of the answer."""
     text = _THINKING.sub("", text)
@@ -76,13 +82,30 @@ def find_json(text: str) -> object:
 
 
 def tokens(messages: list[dict]) -> int:
-    """About how much room a question takes. Rather too much: nobody knows how a model counts."""
+    """About how much room a question takes. Rather too much: nobody knows how a model counts.
+
+    Many models take one token for every digit and sign, and results are full of them.
+    """
     count = 0
     for one in messages:
         content = one["content"]
         for part in [{"text": content}] if isinstance(content, str) else content:
-            count += len(part["text"]) // 3 if "text" in part else IMAGE_TOKENS
+            count += _in_text(part["text"]) if "text" in part else IMAGE_TOKENS
     return count
+
+
+def _in_text(text: str) -> int:
+    single = len(_SINGLE.findall(text))
+    return single + (len(text) - single) // 3
+
+
+def _room(model: dict) -> int:
+    """How many tokens fit into a model of the list. Only some programs say it. 0: not known."""
+    # vLLM, and llama.cpp. The room that a model was trained for says nothing about the program.
+    for name in ("max_model_len", "context_length"):
+        if type(model.get(name)) is int and model[name] >= LEAST_CONTEXT:
+            return min(model[name], MOST_CONTEXT)
+    return 0
 
 
 class Client:
@@ -94,6 +117,7 @@ class Client:
         self.answers = answers  # gets simpler when the server refuses it
         self.silence = silence
         self.context = context  # tokens for the question and the answer. 0: not known
+        self.rooms: dict[str, int] = {}  # what the program says about its models, see models()
         self._most = 0  # what a program accepted after it had refused more
         self._extras = True  # asks the model not to think before it reads a page
         self._thinks = True  # before it writes a text
@@ -177,9 +201,10 @@ class Client:
         if response.status != 200:
             raise self._refusal(response.status, text)
         try:
-            found = json.loads(text)
-            return sorted({str(one["id"]) for one in found["data"]})[:200]
-        except (ValueError, KeyError, TypeError) as error:
+            found = json.loads(text)["data"]
+            self.rooms = {str(one["id"]): _room(one) for one in found}
+            return sorted(self.rooms)[:200]
+        except (ValueError, KeyError, TypeError, AttributeError) as error:
             raise ModelError("address_wrong") from error
 
     def chat(self, system: str, content: str | list, schema: dict | None = None,
@@ -195,7 +220,8 @@ class Client:
         messages = [{"role": "system", "content": system}, *(history or []),
                     {"role": "user", "content": content}]
         if self.context:
-            room = self.context - tokens(messages) - (len(json.dumps(schema)) // 3 if schema else 0)
+            room = self.context - tokens(messages) - (
+                _in_text(json.dumps(schema)) if schema else 0)
             max_tokens = min(max_tokens, max(room, self.context // 4))
         if shrink and self._most:
             max_tokens = min(max_tokens, self._most)
@@ -230,20 +256,28 @@ class Client:
                     raise
 
     def write(self, system: str, question: str, schema: dict | None = None,
-              history: list | None = None, temperature: float = 0.1) -> str:
-        """A text. The model may think first, unless that leaves no room for the text."""
-        if self._thinks:
-            most = max(TEXT_TOKENS, min(self.context // 4, MOST_TEXT_TOKENS))
+              history: list | None = None, temperature: float = 0.1, long: bool = False) -> str:
+        """A text. The model may think first, unless that leaves no room for the text.
+
+        `long`: it has to think about everything that is known, not only about one result.
+        """
+        usual, least, share = ((LONG_TOKENS, LONG_TOKENS_WITHOUT_THINKING, 2) if long
+                               else (TEXT_TOKENS, TEXT_TOKENS_WITHOUT_THINKING, 4))
+        most = max(usual, min(self.context // share, MOST_TEXT_TOKENS))
+        while self._thinks:
             try:
                 return self.chat(system, question, schema, most, history=history,
                                  temperature=temperature)
             except ModelError as error:
-                # "too_long": some programs refuse if the room for the answer does not fit.
                 if error.code not in ("answer_cut", "answer_empty", "too_long"):
                     raise
+                # Some programs refuse if the room for the answer does not fit.
+                if error.code == "too_long" and error.status != 413 and most > TEXT_TOKENS:
+                    most = max(most // 2, TEXT_TOKENS)
+                    continue
                 self._thinks = False
-        return self.chat(system, question, schema, TEXT_TOKENS_WITHOUT_THINKING, thinking=False,
-                         history=history, temperature=temperature)
+        return self.chat(system, question, schema, least, thinking=False, history=history,
+                         shrink=True, temperature=temperature)
 
     def _stream(self, body: dict, on_text) -> str:
         connection, response = self._send("POST", "/chat/completions", body)

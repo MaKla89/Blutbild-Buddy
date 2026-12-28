@@ -103,6 +103,43 @@ def test_answers_fit_into_the_context_that_is_set(server):
     for context, most in ((0, 8000), (16384, 8000), (65536, 16384), (1_000_000, 32000)):
         client(server, context=context).write("s", "q")
         assert server.requests[-1]["max_tokens"] == most
+    # The assistant thinks about everything that is known, so it gets half of the room.
+    for context, most in ((0, 16000), (65536, 32000), (1_000_000, 32000)):
+        client(server, context=context).write("s", "q", long=True)
+        assert server.requests[-1]["max_tokens"] == most
+    client(server, context=16384).write("s" * 9000, "q", long=True)
+    assert server.requests[-1]["max_tokens"] == 16384 - 3000
+
+
+def test_much_room_to_think_only_if_the_program_allows_it(server):
+    server.answers = [(400, "maximum context length exceeded")] * 2 + ["A text."]
+    assert client(server).write("s", "q", long=True) == "A text."
+    assert [one["max_tokens"] for one in server.requests] == [16000, 8000, 8000]
+    assert ["chat_template_kwargs" in one for one in server.requests] == [False, False, True]
+    server.requests.clear()
+    server.answers = [Cut("a"), "A text."]
+    assert client(server).write("s", "q", long=True) == "A text."
+    assert [one["max_tokens"] for one in server.requests] == [16000, 8000]
+    server.requests.clear()  # the question itself is too long
+    server.answers = [(400, "maximum context length exceeded")] * 9
+    assert failing(lambda: client(server).write("s", "q", long=True)) == "too_long"
+    assert [one["max_tokens"] for one in server.requests] == [16000, 8000, 8000, 4000, 2000]
+
+
+def test_digits_need_more_room_than_letters():
+    """The tokenizers of Qwen 3, Gemma 3, Llama 3 and Mistral count 27 to 36 here. A third of
+    the length would be 14, so twice as much would have been sent as there is room for."""
+    line = "- [R1] 03.03.2018: 96 µg/l, range 13 to 148"
+    assert 27 <= llm.tokens([{"content": line}]) <= 36
+
+
+def test_some_programs_say_how_much_room_there_is(server):
+    server.models = [
+        {"id": "vllm", "max_model_len": 32768}, {"id": "llama", "context_length": 8192},
+        {"id": "trained", "meta": {"n_ctx_train": 262144}}, {"id": "odd", "context_length": "?"}]
+    one = client(server)
+    assert one.models() == ["llama", "odd", "trained", "vllm"]
+    assert one.rooms == {"vllm": 32768, "llama": 8192, "trained": 0, "odd": 0}
 
 
 @pytest.mark.parametrize("text", [

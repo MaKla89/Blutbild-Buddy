@@ -64,6 +64,16 @@ def test_only_ideas_without_mistakes_are_shown(owner, base, home, model):  # noq
     assert "9,8" in again and "R2" not in again
 
 
+def test_a_worse_second_attempt_keeps_the_first(owner, base, home, model):  # noqa: F811
+    first = analysis(idea(), idea("Erfunden", "Kalium ist 9,8 mmol/l [R2]."))
+    for second in ("no JSON", (400, "context too long"), analysis(idea(), summary="Es ist 999.")):
+        model.answers = [first] + [second] * 9
+        content = run(owner, base, home)["content"]
+        assert [one["title"] for one in content["connections"]] == ["Metabolisches Syndrom"]
+        model.answers = []
+        ok(owner.patch(base, json={"context": f"Notiz {len(model.requests)}"}))  # write it again
+
+
 @pytest.mark.parametrize("answer", [
     analysis(idea(), summary="Dein LDL ist 999."), analysis(idea(), missing="Nimm {20 mg}."),
     analysis(idea(fits="Siehe [R9].")), analysis(idea(clarify="Nimm 2 Tabletten.")),

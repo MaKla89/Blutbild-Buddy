@@ -9,6 +9,8 @@ import { StateIcon } from '../values'
 import { SettingsTitle } from './settings-title'
 
 type Program = 'basalt' | 'llama_cpp' | 'ollama' | 'lm_studio' | 'vllm' | 'other'
+/** As much as the assistant needs to know most results and still has room to think. */
+const ENOUGH_CONTEXT = 32768
 /** The usual ports, from the documentation of each program. */
 const PORTS: Record<Program, string> = {
   basalt: '8080', llama_cpp: '9931', ollama: '11434', lm_studio: '1234', vllm: '8000', other: '8080',
@@ -41,6 +43,8 @@ type Settings = {
   model: string
   text_model: string
   context: number
+  /** What the program itself said in the last test. 0: nothing. */
+  context_found: number
   silence_minutes: number
   read_twice: boolean
   tested: boolean
@@ -81,7 +85,7 @@ function ModelForm(props: {
   onSaved: () => Promise<void>
   onUnsaved: (unsaved: boolean) => void
 }) {
-  const { t } = useWords()
+  const { t, number } = useWords()
   const { now, onUnsaved } = props
   const { refresh } = useTasks()
   const [program, setProgram] = useState(now.program)
@@ -173,6 +177,8 @@ function ModelForm(props: {
         )}
       </div>
       <TextField className="sm:max-w-[480px]" label={t.model.context} help={t.model.contextHelp} placeholder={t.model.contextUnknown} type="number" min={2048} max={10000000} value={context} onChange={(event) => setContext(event.target.value)} />
+      {!context && now.context_found > 0 && <p className="-mt-2 text-[13px] text-quiet">{t.model.contextFound(number(now.context_found))}</p>}
+      {(Number(context) || now.context_found) < ENOUGH_CONTEXT && <Notice className="sm:max-w-[640px]">{t.model.contextSmall}</Notice>}
       <TextField className="sm:max-w-[300px]" label={t.model.silence} help={t.model.silenceHelp} type="number" min={1} max={120} value={silence} onChange={(event) => setSilence(event.target.value)} />
       <Check label={t.model.twice} help={t.model.twiceHelp} checked={twice} onChange={setTwice} />
       {askCloud && (

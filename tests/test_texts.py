@@ -440,6 +440,27 @@ def test_assistant_with_little_room(owner, base, home, model):
     assert "168" in seen[1]  # the newest one always stays
 
 
+def test_the_history_alternates(owner, base, home, model):
+    """Some models refuse two questions in a row, or a history that begins with an answer."""
+    def ask(text: str) -> list[tuple[str, str]]:
+        path = f"{base}/conversations" + (f"/{chat[0]}" if chat else "")
+        found = ok(owner.post(path, json={"language": "de", "text": text}))
+        chat.append(chat[0] if chat else found["id"])
+        home.work()
+        return [(one["role"], one["content"]) for one in model.requests[-1]["messages"][1:]]
+
+    chat: list[str] = []
+    model.otherwise = "Dein LDL ist 999."
+    ask("Erste Frage?")  # its answer has a mistake and is not shown
+    model.otherwise = "Ja."
+    assert ask("Zweite Frage?") == [("user", "Erste Frage?\n\nZweite Frage?")]
+    assert ask("Dritte Frage?") == [
+        ("user", "Erste Frage?\n\nZweite Frage?"), ("assistant", "Ja."), ("user", "Dritte Frage?")]
+    for number in range(4):
+        sent = ask(f"Frage {number}?")
+        assert [role for role, _text in sent] == ["user", "assistant"] * (len(sent) // 2) + ["user"]
+
+
 def test_assistant_tries_again(owner, base, home, model):
     model.otherwise = "Dein LDL ist 999."
     chat = ok(owner.post(f"{base}/conversations", json={"language": "de", "text": "LDL?"}))["id"]
@@ -518,6 +539,34 @@ def test_connection_test(family, home, model):
     home.work()
     steps = ok(admin.get("/api/admin/model"))["test"]["outcome"]["steps"]
     assert (steps[-1]["step"], steps[-1]["error"]) == ("reach", "unreachable")
+
+
+def test_the_test_finds_the_context_length(family, home, model):
+    admin = family["admin"]
+
+    def tested() -> dict:
+        ok(admin.post("/api/admin/model/test"))
+        home.work()
+        return ok(admin.get("/api/admin/model"))
+
+    def used() -> int:
+        with home.app.state.database.read() as db:
+            return load_model(db).room
+
+    model.models = [{"id": "sample-model", "max_model_len": 40960}, "second-model"]
+    found = tested()
+    assert (found["context"], found["context_found"], used()) == (0, 40960, 40960)
+    same = {name: found[name] for name in ("url", "model")}
+    ok(admin.put("/api/admin/model", json={**same, "context": 20480}))
+    assert used() == 20480  # what an admin entered counts
+    # The other model does not say it, so it is not known for both.
+    ok(admin.put("/api/admin/model", json={**same, "text_model": "second-model"}))
+    assert used() == 0
+    assert tested()["context_found"] == 0
+    ok(admin.put("/api/admin/model", json=same))
+    assert tested()["context_found"] == 40960
+    model.close()  # a computer that is off says nothing about it
+    assert tested()["context_found"] == 40960
 
 
 def test_comparison(family, home, model):

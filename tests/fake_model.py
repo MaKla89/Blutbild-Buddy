@@ -86,7 +86,8 @@ class FakeModel:
             def do_GET(self):
                 if self._allowed():
                     if self.path == "/v1/models":
-                        self._json(200, {"data": [{"id": one} for one in outer.models]})
+                        self._json(200, {"data": [one if isinstance(one, dict) else {"id": one}
+                                              for one in outer.models]})
                     else:
                         self._json(404, "not found")
 
@@ -111,7 +112,8 @@ class FakeModel:
                 if self.path != "/v1/chat/completions":
                     self._json(404, "not found")
                     return
-                if body["model"] not in outer.models:
+                if body["model"] not in [one["id"] if isinstance(one, dict) else one
+                                         for one in outer.models]:
                     self._json(404, {"error": {"message": "model not found"}})
                     return
                 for name in outer.refuse:

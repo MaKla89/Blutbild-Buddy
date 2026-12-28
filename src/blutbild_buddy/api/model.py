@@ -29,6 +29,7 @@ def get_model(me: Admin, db: Db):
     return {
         "program": now.program, "url": now.url, "has_key": bool(now.key), "model": now.model,
         "text_model": now.text_model, "context": now.context,
+        "context_found": now.context_found,
         "silence_minutes": now.silence_minutes,
         "read_twice": now.read_twice, "tested": now.tested, "answers": now.answers,
         "cloud": settings.is_cloud(now.url), "cloud_confirmed": now.cloud_confirmed,
@@ -70,6 +71,8 @@ def save_model(body: ModelIn, me: Admin, request: Request, db: Db):
     new = replace(new, cloud_confirmed=settings.is_cloud(new.url))
     if moved or new.model != old.model:
         new = replace(new, tested=False, answers="schema")
+    if moved or (new.model, new.text_model) != (old.model, old.text_model):
+        new = replace(new, context_found=0)
     settings.save_model(db, folder, new)
     activity.record(db, "model_changed", actor=me.account.name)
     tasks.try_now(db)

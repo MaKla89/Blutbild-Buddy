@@ -23,13 +23,18 @@ class ModelSettings:
     key: str = ""  # encrypted, or FROM_ENVIRONMENT
     model: str = ""
     text_model: str = ""  # empty: the same model
-    context: int = 0  # tokens that fit into the model, set in its own program. 0: not known
+    context: int = 0  # tokens that fit into the model, entered by an admin. 0: not known
     silence_minutes: int = 10
     read_twice: bool = False
     cloud_confirmed: bool = False
     # What the connection test found out about the server.
     answers: str = "schema"  # schema, json, text
     tested: bool = False
+    context_found: int = 0  # like `context`, if the program says it
+
+    @property
+    def room(self) -> int:
+        return self.context or self.context_found
 
     @property
     def ready(self) -> bool:

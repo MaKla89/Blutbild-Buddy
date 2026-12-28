@@ -100,7 +100,7 @@ The app needs a program that offers the common chat interface (`/v1/chat/complet
 | --- | --- | --- |
 | [Basalt](https://github.com/jesdga95/basalt) | 8080 | `--host 0.0.0.0`, `--api-key …`, `--vision dynamic` |
 | llama.cpp | 9931, in Docker and older versions 8080 | `--host 0.0.0.0`, `--api-key …`, `--mmproj …` for images |
-| Ollama | 11434 | `OLLAMA_HOST=0.0.0.0` and an `OLLAMA_CONTEXT_LENGTH` of at least 16384 |
+| Ollama | 11434 | `OLLAMA_HOST=0.0.0.0` and `OLLAMA_CONTEXT_LENGTH=32768`, at least 16384. The default is [only 4096 with less than 24 GB of graphics memory](https://docs.ollama.com/context-length) |
 | LM Studio | 1234 | “Serve on local network” |
 | vLLM | 8000 | `--api-key …` |
 
@@ -108,7 +108,7 @@ Then open Settings, Language model:
 
 1. Choose the program and enter the address of the PC, such as `http://192.168.1.20:8080`. Inside Docker, `localhost` is the container itself.
 2. Choose a model from the list and start the test. It says step by step what works and what to do if something does not.
-3. If you know the context length that is set in the program, you can enter it, so that the app asks for answers that fit. At least 16384 is best.
+3. Look at the context length. The test finds it out by itself with vLLM and new versions of llama.cpp. For all other programs, enter the number that is set there, so that the app sends and asks for only as much as fits. 32768 or more is best for the assistant and the Holistic Analysis. Reading reports works from 16384.
 4. If you have several models, compare them with the invented sample reports.
 5. If the model makes many reading errors, switch on “Read every page twice”. It takes twice as long, and differences become questions in the review.
 

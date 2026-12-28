@@ -254,8 +254,7 @@ def test_model(run: Run) -> dict:
         areas = list(run.store.knowledge(db).areas)
     if not model.ready:
         raise Failed("not_configured")
-    client = run.use(llm.Client(model.url, settings.decrypt(run.folder, model.key), model.model,
-                                silence=model.silence_minutes * 60, context=model.context))
+    client = run.client_for(model, model.model)
 
     def report(steps: list[dict]) -> None:
         with run.database.write() as db:
@@ -266,8 +265,12 @@ def test_model(run: Run) -> dict:
     with run.database.write() as db:
         now = settings.load_model(db)
         if (now.url, now.model) == (model.url, model.model):
-            settings.save_model(db, run.folder, replace(now, tested=outcome["ok"],
-                                                        answers=outcome["answers"]))
+            # Both models get the same settings, so the smaller one counts.
+            rooms = [client.rooms.get(one, 0) for one in (now.model, now.text_model) if one]
+            settings.save_model(db, run.folder, replace(
+                now, tested=outcome["ok"], answers=outcome["answers"],
+                # A computer that is off says nothing about it.
+                context_found=min(rooms) if client.rooms else now.context_found))
             db.commit()
     return outcome
 
@@ -282,8 +285,7 @@ def compare_models(run: Run) -> dict:
     total = len(left) + len(found)
     while left:
         run.check()
-        client = run.use(llm.Client(model.url, settings.decrypt(run.folder, model.key), left[0],
-                                    silence=model.silence_minutes * 60, context=model.context))
+        client = run.client_for(model, left[0])
         found.append({"model": left[0]} | modeltest.compare(client, areas, run.check))
         left.pop(0)
         run.progress(len(found), total, models=left, found=found)

@@ -667,8 +667,10 @@ The app remembers what the server can do and uses only that.
 - For structured answers the app uses a JSON schema if possible, then plain JSON mode, then normal text. The answer is always checked by the app itself.
 - Images are sent inside the request. The model server never has to fetch anything from the NAS.
 - Thinking parts of an answer are recognized and never shown or saved. For reading pages, thinking is switched off if the model allows it. For texts and the assistant the model may think. If that leaves no room for the text, it is asked once more without thinking.
-- The context size belongs to the program of the model, and the app cannot change it. Admins can enter it in the settings. The app then asks for answers that fit, leaves models with much room more of it to think, and gives the assistant fewer old values if space is tight. The assistant is told how many are missing.
-- Without this number nothing is assumed. If a program refuses to read a page because the longest allowed answer does not fit, it is asked again for a shorter one, down to 2000 tokens.
+- The context size belongs to the program of the model, and the app cannot change it. Some programs say it in their list of models (vLLM as `max_model_len`, llama.cpp as `context_length`), and the connection test remembers it. A number that an admin enters in the settings counts first. The app then asks for answers that fit.
+- The settings recommend 32768 tokens or more, because the assistant and the Holistic Analysis get all results and have to think about them. Reading reports works from 16384. A hint says so as long as the number is smaller or not known.
+- The assistant and the Holistic Analysis get up to half of the room for the facts, at most 600 results and 12 for each marker. If space is tight they get fewer old values, and are told how many are missing. If the number is not known, 32768 is assumed for this. Digits and signs count as one token each, because many models count like this.
+- The other half is for thinking and the answer: at least 16000 tokens if the program allows it, at most 32000. Other texts get 8000, or a quarter of the room if that is more. If a program refuses because the longest allowed answer does not fit, it is asked again for a shorter one, for a page down to 2000 tokens.
 - One model can read pages and another can write texts. By default, one model does both.
 
 **Slow or missing model**

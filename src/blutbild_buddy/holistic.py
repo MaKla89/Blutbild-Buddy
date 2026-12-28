@@ -62,20 +62,33 @@ def write(client: llm.Client, about: Facts) -> dict:
     known, refs = assistant.fitting(client, about, [], [SYSTEM, QUESTION])
     system = SYSTEM.replace("{language}", LANGUAGE[about.language]) + known
     names, history, question = about.names(), [], QUESTION
-    for attempt in range(2):
-        answer = client.write(system, question, SCHEMA, history,
-                              temperature=assistant.TEMPERATURE)
+    kept: dict | None = None  # what is left without the ideas with a mistake
+    for _attempt in range(2):
+        try:
+            answer = client.write(system, question, SCHEMA, history,
+                                  temperature=assistant.TEMPERATURE, long=True)
+        except llm.Unreachable:
+            raise  # it is written later, from the beginning
+        except llm.ModelError:
+            if kept is None:
+                raise
+            break
         try:
             content = _content(answer)
-        except llm.ModelError:
-            if attempt:
-                raise
+        except llm.ModelError as error:
+            failed: Exception = error
             continue
         wrong = [assistant.wrong_in(f"{content['summary']}\n{content['missing']}", known, refs,
                                     names),
                  *(_wrong_connection(one, known, refs, names) for one in content["connections"])]
         if not any(wrong):
+            kept = content
             break
+        failed = texts.NumbersWrong()
+        # One idea with a mistake does not spoil the others, but it is never shown.
+        good = [one for one, bad in zip(content["connections"], wrong[1:], strict=True) if not bad]
+        if good and not wrong[0] and (not kept or len(good) >= len(kept["connections"])):
+            kept = content | {"connections": good}
         history = [{"role": "user", "content": question}, {"role": "assistant", "content": answer}]
         question = ("These are not in the facts, or have no reference: "
                     f"{', '.join([one for part in wrong for one in part][:12])}. Write the whole "
@@ -83,21 +96,17 @@ def write(client: llm.Client, about: Facts) -> dict:
                     "two facts, or to one and something from the profile. Only a well-known "
                     "number of general medicine may stay, in braces: {below 30 µg/l}. Answer "
                     "with JSON only.")
-    else:
-        # One idea with a mistake does not spoil the others, but it is never shown.
-        good = [one for one, bad in zip(content["connections"], wrong[1:], strict=True) if not bad]
-        if wrong[0] or not good:
-            raise texts.NumbersWrong
-        content["connections"] = good
+    if kept is None:
+        raise failed
     behind: list[str] = []
 
     def done(text: str) -> str:
         return assistant.numbered(text, refs, behind)
 
-    return {"summary": done(content["summary"]),
+    return {"summary": done(kept["summary"]),
             "connections": [{name: done(text) for name, text in one.items()}
-                            for one in content["connections"]],
-            "missing": done(content["missing"]), "behind": behind}
+                            for one in kept["connections"]],
+            "missing": done(kept["missing"]), "behind": behind}
 
 
 def _wrong_connection(one: dict, known: str, refs: dict[str, str], names: list[str]) -> list[str]:
