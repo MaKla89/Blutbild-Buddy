@@ -65,11 +65,11 @@ export function DoctorReport() {
               />
             ))}
           </fieldset>
-          {everything.risks.length > 0 && (
+          {everything.risks.length + everything.settled.length > 0 && (
             <fieldset>
               <legend className="font-semibold">{d.points}</legend>
               <p className="text-[13px] text-quiet">{d.pointsHelp}</p>
-              {everything.risks.map((one) => (
+              {[...everything.risks, ...everything.settled].map((one) => (
                 <Check
                   key={one.key}
                   label={title(one)}
@@ -106,7 +106,7 @@ function Sheet(props: SheetProps) {
   const values = useValues()
   const { sections, without, questions } = props
   const d = t.doctor
-  const hidden = everything.risks.filter((one) => without.includes(one.key))
+  const hidden = [...everything.risks, ...everything.settled].filter((one) => without.includes(one.key))
   const shown = everything.risks.filter((one) => !without.includes(one.key))
   const lines = useMemo(() => series(everything.results), [everything])
   const keysOf = (risk: Risk) => {
@@ -127,9 +127,11 @@ function Sheet(props: SheetProps) {
   const current = [...lines]
     .filter(([key, line]) => !secret.has(key) && !line.at(-1)!.average)
     .map(([key, line]) => ({ key, one: line.at(-1)! }))
-  const fine = current.filter(({ key, one }) => !covered.has(key) && ( one.harmless || one.status === 'within' || one.status === 'expected'))
-  const outside = current.filter(({ key, one }) => isOff(one.status) && !one.harmless && !covered.has(key))
-  const unknown = current.filter(({ key, one }) => one.status === 'unknown' && !covered.has(key))
+  // What a doctor has explained is no main point any more, but the next doctor should see it.
+  const clarified = current.filter(({ key, one }) => one.clarified && !covered.has(key))
+  const fine = current.filter(({ key, one }) => !covered.has(key) && !one.clarified && ( one.harmless || one.status === 'within' || one.status === 'expected'))
+  const outside = current.filter(({ key, one }) => isOff(one.status) && !one.harmless && !one.clarified && !covered.has(key))
+  const unknown = current.filter(({ key, one }) => one.status === 'unknown' && !one.clarified && !covered.has(key))
   const aboutRisk = new Set(everything.risks.map((one) => one.finding))
   const findings = everything.findings
     .filter((one) => !aboutRisk.has(one.id))
@@ -181,6 +183,12 @@ function Sheet(props: SheetProps) {
           )
         })}
       </Part>
+
+      {clarified.length > 0 && (
+        <Part title={d.clarified}>
+          <div>{clarified.map(({ key }) => byUnit(lines.get(key)!).map((part, index) => <Values key={`${key} ${index}`} line={part} short={false} />))}</div>
+        </Part>
+      )}
 
       {showPressure && <PressurePart base={base} />}
 
@@ -292,7 +300,7 @@ function Point(props: { risk: Risk; lines: Result[][]; known: Set<string> }) {
 
 /** The newest value with its range, and the ones before it. */
 function Values(props: { line: Result[]; short: boolean }) {
-  const { t, month } = useWords()
+  const { t, date, month } = useWords()
   const values = useValues()
   const { line } = props
   const one = line.at(-1)!
@@ -304,6 +312,9 @@ function Values(props: { line: Result[]; short: boolean }) {
         {values.name(one)} <strong className="font-semibold">{values.withUnit(one)}</strong> {statusSign(one.status)}{' '}
         <span className="text-quiet">({props.short ? t.doctor.above : `${values.range(one.range)}${source}; ${values.when(one)}`})</span>
       </p>
+      {one.clarified && !props.short && (
+        <p>{t.doctor.clarifiedOn(date(one.clarified.date))} {one.clarified.note}</p>
+      )}
       {before.length > 0 && !props.short && (
         <p className="text-quiet">
           {t.doctor.before(before.map((other) => {

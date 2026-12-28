@@ -119,3 +119,47 @@ def test_missing_ranges_and_profile(owner, base, family):
     add(owner, base, "hemoglobin", "13", "g/dl")
     ok(owner.patch(base, json={"sex": None}))
     assert {"range_missing", "profile"} <= set(check(owner, base))  # no date of birth yet
+
+
+def test_a_result_that_a_doctor_explained(owner, base, family):
+    high = add(owner, base, "ck", "640", "U/l", "< 145", day="2026-11-20")
+    path, body = f"{base}/results/{high}/clarified", {"date": "2026-11-21", "note": "After sport"}
+    refused(owner.put(path, json=body | {"date": "2026-11-19"}), 422, "clarified_too_early")
+    refused(owner.put(path, json=body | {"note": " "}), 422, "invalid")
+    refused(family["viewer"].put(path, json=body), 403, "not_allowed")
+    ok(owner.put(path, json=body))
+    found = everything(owner, base)
+    assert found["risks"] == [] and found["settled"][0]["to_clarify"] == [high]
+    saved = one(owner, base, high)
+    assert (saved["status"], saved["clarified"]) == ("above", body | {"by": "Olga"})
+    # Changing only a detail keeps it. Another value was not what the doctor saw.
+    text = {"marker_id": "ck", "date": "2026-11-20", "unit": "U/l", "range": "< 145"}
+    ok(owner.put(f"{base}/results/{high}", json=text | {"value": "640", "note": "New"}))
+    assert one(owner, base, high)["clarified"]
+    ok(owner.put(f"{base}/results/{high}", json=text | {"value": "940", "confirmed": True}))
+    assert one(owner, base, high)["clarified"] is None and everything(owner, base)["risks"]
+    ok(owner.post(f"{base}/changes/{ok(owner.get(f'{base}/changes'))[0]['id']}/undo"))
+    assert one(owner, base, high)["clarified"]["note"] == "After sport"
+    ok(owner.delete(path))
+    assert [each["key"] for each in everything(owner, base)["risks"]] == ["outside:ck"]
+    refused(owner.delete(path), 404, "not_found")
+
+
+def test_what_can_be_clarified(owner, base):
+    fine = add(owner, base, "potassium", "4,1", "mmol/l", "3,5-5,1", day="2026-11-20")
+    urgent = add(owner, base, "ck", "1500", "U/l", "< 145", day="2026-11-20")
+    body = {"date": "2026-11-21", "note": "After sport"}
+    refused(owner.put(f"{base}/results/{fine}/clarified", json=body), 409, "nothing_to_clarify")
+    refused(owner.put(f"{base}/results/{urgent}/clarified", json=body), 409, "doctor_must_know")
+    ok(owner.put(f"{base}/results/{urgent}/clarified", json=body | {"confirmed": True}))
+    assert everything(owner, base)["risks"] == []
+
+
+def test_a_note_about_an_older_result_is_not_shown_for_a_new_one(owner, base):
+    old = add(owner, base, "ck", "640", "U/l", "< 145", day="2026-11-20")
+    body = {"date": "2026-11-25", "note": "After sport"}
+    ok(owner.put(f"{base}/risks/outside:ck/discussed", json=body))
+    ok(owner.put(f"{base}/results/{old}/clarified", json=body))
+    add(owner, base, "ck", "500", "U/l", "< 145", day="2026-11-24")
+    risk = everything(owner, base)["risks"][0]
+    assert (risk["key"], risk["discussed"]) == ("outside:ck", None)

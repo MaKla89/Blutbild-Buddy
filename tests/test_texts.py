@@ -172,6 +172,51 @@ def test_blood_in_the_urine_is_too_much_and_not_too_little(family, base, home, m
     assert "if this stays above the range" in asked(model)
 
 
+def clarify(client, base, result_id):
+    ok(client.put(f"{base}/results/{result_id}/clarified",
+                  json={"date": "2026-11-20", "note": "Bekannt"}))
+
+
+def test_no_warning_about_what_a_doctor_clarified(owner, base, home, model):
+    found = ok(owner.get(f"{base}/results"))
+    risk = found["risks"][0]["key"]
+    model.otherwise = lambda body: (
+        {"meaning": "A", "consequences": "B", "symptoms": "S", "next_step": "C"}
+        if "response_format" in body else "Ein Text.")
+    ok(write(owner, base, "risk", key=risk))
+    home.work()
+    clarify(owner, base, max(found["results"], key=lambda one: one["date"])["id"])
+    assert ("risk", risk) not in texts(owner, base)  # the old warning
+    for kind, key in (("risk", risk), ("interpretation", "ldl_cholesterol")):
+        ok(write(owner, base, kind, key=key))
+        home.work()
+        assert "A doctor clarified LDL-Cholesterin." in asked(model)
+        assert "No reason for a warning: nothing else is open here." in asked(model)
+        assert "What can follow" not in asked(model)
+        assert "sources" not in texts(owner, base)[kind, key]["content"]
+    # The next result outside the range is a new matter.
+    add(owner, base, "ldl_cholesterol", "171", "mg/dl", "<116", day="2026-11-21")
+    ok(write(owner, base, "interpretation", key="ldl_cholesterol"))
+    home.work()
+    assert "What can follow" in asked(model) and "A doctor clarified" not in asked(model)
+
+
+def test_the_rest_of_a_pattern_keeps_its_background(owner, base, home, model):
+    add(owner, base, "ferritin", "9", "µg/l", "15-150")
+    add(owner, base, "hemoglobin", "11,5", "g/dl", "12-16")
+    found = ok(owner.get(f"{base}/results"))
+    clarify(owner, base, next(one["id"] for one in found["results"]
+                              if one["marker_id"] == "ferritin"))
+    risk = next(one["key"] for one in ok(owner.get(f"{base}/results"))["risks"]
+                if one["kind"] == "pattern")
+    model.otherwise = {"meaning": "A", "consequences": "B", "symptoms": "S", "next_step": "C"}
+    ok(write(owner, base, "risk", key=risk))
+    home.work()
+    assert "A doctor clarified Ferritin." in asked(model)
+    assert "Background for Hämoglobin, if this stays below" in asked(model)
+    assert "No reason for a warning" not in asked(model)
+
+
 def test_all_at_once_keeps_what_is_finished(owner, base, home, model):
     model.answers = ["Erster Text.", (503, "Loading model")]
     model.otherwise = lambda body: (

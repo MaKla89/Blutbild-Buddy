@@ -14,7 +14,7 @@ from blutbild_buddy import extract, pressure, records, review
 from blutbild_buddy.access import Db, Editor, Viewer
 from blutbild_buddy.assess import Judged, Seen, area_of, comparable, in_order, in_unit
 from blutbild_buddy.models import Change, Person, Report, Result, RiskMark
-from blutbild_buddy.problems import Problem
+from blutbild_buddy.problems import Problem, not_found
 
 router = APIRouter(prefix="/api/people/{person_id}")
 
@@ -53,6 +53,7 @@ def result_out(knowledge, one: Result, judged: Judged) -> dict:
         "date_source": one.date_source, "kind": one.kind, "sign": one.sign, "value": one.value,
         "word": one.word, "titer": one.titer, "unit": one.unit, "text": one.printed["value"],
         "used": one.used, "corrected": one.corrected, "ai": bool(one.ai),
+        "clarified": one.clarified,
         "report_id": one.report_id,
         "average": {"first": one.first, "days": one.days, "readings": one.readings}
         if isinstance(one, pressure.Average) else None,
@@ -83,6 +84,16 @@ def list_results(access: Viewer, request: Request, db: Db):
     series = _in_one_unit(knowledge, results, found.seen)
     marks = {one.key: {"date": one.date, "note": one.note, "by": one.by} for one in db.scalars(
         select(RiskMark).where(RiskMark.person_id == access.person.id))}
+
+    def risk_out(one) -> dict:
+        mark = marks.get(one.key)
+        # What was said before an older result was clarified was about that one.
+        if mark and any(old.used and old.clarified and old.marker_id in one.markers
+                        and old.id not in one.to_clarify
+                        and mark["date"].isoformat() <= old.clarified["date"] for old in results):
+            mark = None
+        return asdict(one) | {"discussed": mark}
+
     return {
         "results": [result_out(knowledge, one, found.seen[one.id]) | series.get(one.id, {})
                     for one in results],
@@ -90,7 +101,8 @@ def list_results(access: Viewer, request: Request, db: Db):
         "findings": [finding_out(one) for one in everything.findings],
         "ranges": [range_out(one) for one in everything.ranges.values()],
         "areas": [asdict(one) for one in found.areas],
-        "risks": [asdict(one) | {"discussed": marks.get(one.key)} for one in found.risks],
+        "risks": [risk_out(one) for one in found.risks],
+        "settled": [risk_out(one) for one in found.settled],
     }
 
 
@@ -217,6 +229,44 @@ def use_result(result_id: str, body: UsedIn, access: Editor, db: Db):
     records.write(db, access.person, "result", result_id, {"used": body.used},
                   access.me.account.name)
     review.confirm_saved(db, one)
+    db.commit()
+    return {"ok": True}
+
+
+class ClarifiedIn(BaseModel):
+    date: Day
+    note: Annotated[Note, StringConstraints(min_length=1)]
+    # For a value beyond the limit for "Act soon": a doctor has really seen it.
+    confirmed: bool = False
+
+
+@router.put("/results/{result_id}/clarified")
+def clarify_result(result_id: str, body: ClarifiedIn, access: Editor, request: Request, db: Db):
+    """A doctor explained this one result. Its status stays, but it needs no attention any more."""
+    one = records.get(db, access.person, "result", result_id)
+    found = records.assessment(db, access.person, request.app.state.knowledge.knowledge(db),
+                               date.today()).assessment
+    behind = {name for risk in (*found.risks, *found.settled) for name in risk.to_clarify}
+    if one.id not in behind and not one.clarified:
+        raise Problem(409, "nothing_to_clarify")
+    if body.date < one.date:
+        raise Problem(422, "clarified_too_early", fields=["date"])
+    if found.seen[one.id].act_soon and not body.confirmed:
+        raise Problem(409, "doctor_must_know")
+    records.write(db, access.person, "result", one.id, {"clarified": {
+        "date": body.date.isoformat(), "note": body.note, "by": access.me.account.name}},
+        access.me.account.name)
+    db.commit()
+    return {"ok": True}
+
+
+@router.delete("/results/{result_id}/clarified")
+def not_clarified(result_id: str, access: Editor, db: Db):
+    one = records.get(db, access.person, "result", result_id)
+    if not one.clarified:
+        raise not_found()
+    records.write(db, access.person, "result", one.id, {"clarified": None},
+                  access.me.account.name)
     db.commit()
     return {"ok": True}
 

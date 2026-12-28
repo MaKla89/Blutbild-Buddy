@@ -397,9 +397,10 @@ Fixed rules decide every status and every urgency. The numbers in this section a
 | 4 | Outdated | All results are older than allowed. Or something is missing for “Unremarkable”, and an old value was outside its range |
 | 5 | Nothing open | No lab results, but findings without an open follow-up |
 | 6 | Unremarkable | All core markers are current and within range, and nothing else is open |
-| 7 | Fine so far | At least one current value is within range and nothing stands out, but core markers are missing, outdated or not assessed, or the area has no core markers. The app names what is missing. Green with its own sign |
-| 8 | Not judged | There are current results, but none that the app can judge, for example only antibodies against infections or only names that it does not know |
-| 9 | No data | There are no results at all |
+| 7 | Clarified | Nothing else is open, but a result outside its range was clarified with a doctor |
+| 8 | Fine so far | At least one current value is within range and nothing stands out, but core markers are missing, outdated or not assessed, or the area has no core markers. The app names what is missing. Green with its own sign |
+| 9 | Not judged | There are current results, but none that the app can judge, for example only antibodies against infections or only names that it does not know |
+| 10 | No data | There are no results at all |
 
 - “Breathing and blood gases” has no core markers, because nobody needs them for a check-up. It holds pH, bicarbonate, base excess, oxygen, carbon dioxide and lactate.
 - Tumour markers, drug levels and LDH belong to “Other”: they say little about one organ.
@@ -408,8 +409,9 @@ Fixed rules decide every status and every urgency. The numbers in this section a
 - For antibodies, laboratories often print the borderline zone. A result inside or below such numbers is “Not judged”.
 - If only high or only low values mean something for a marker, a result outside on the other side is shown without a warning colour.
 - An area with a notable result and an open finding shows “Notable” and also names the finding.
+- If core markers are missing, an area with a clarified result stays “Fine so far” as long as another value is within range. It names what is missing and what was clarified.
 - An area is never “Unremarkable” while data is missing, only “Fine so far”.
-- The list beside the body map has four groups: “Needs attention” (1 to 3), “Unremarkable” (6 and 7), “Unclear” (4, 5 and 8) and “No data” (9). If core markers are missing, the list names them below the area.
+- The list beside the body map has four groups: “Needs attention” (1 to 3), “Unremarkable” (6 to 8), “Unclear” (4, 5 and 9) and “No data” (10). If core markers are missing, the list names them below the area.
 - There is no score and no overall grade for a person.
 - If one sample has a marker in two units, the worse status counts. If both are the same, the main unit of the marker counts.
 - Every status comes with one sentence that names its reason, written by a rule.
@@ -438,9 +440,21 @@ Trends and clear changes are looked for in each unit on its own if units cannot 
 - Every risk shows its rule, the results behind it, what it means, why it matters if nothing is done, what the user might notice, and what the user can do.
 - A risk stays visible even if the language model has not written a text.
 - Several results with the same cause are grouped. Nothing is hidden because a maximum number is reached.
-- A risk disappears only when its rule no longer applies. A user can mark it as “discussed”, with a date and a note.
+- A risk is open until its rule no longer applies or the results behind it were clarified with a doctor. A user can also mark it as “discussed”, with a date and a note. That alone changes nothing.
 - **If a marker has no checked limit for “Act soon”, the risk says that the app cannot judge the urgency, and names the marker.** It must not say “not urgent”.
 - “No open risks” is only said if there are saved results. Without any, the page says that there is nothing to check yet.
+
+### Clarified with a doctor
+
+Sometimes a doctor explains an unusual result, such as a high CK after weight training. A person with the right to edit can then note this for that one result, with the date and the reason. A note from “discussed” is filled in if it is not older than the result.
+
+- The value, its status and its sign stay the same. It is shown in grey and with the word “clarified”, no longer makes its area stand out, and its risk moves from the open ones to “Clarified”. The rules still decide the status. The person only records that it has an explanation.
+- It goes for this one result. A risk always looks at the newest results, so it is open again if a newer one is unusual, with the earlier note beside it. A “discussed” mark from before the explanation belongs to the older result and is not shown for the new one.
+- A pattern of several results is only settled when every one of them that is outside its range is clarified. Until then it stays open and names what is left.
+- Results beyond the limit for “Act soon” can be clarified as well, because a doctor may know the reason. The person has to confirm that a doctor has seen exactly this value.
+- Averages and readings of blood pressure, missing checks and written findings cannot be clarified. Blood pressure changes with every reading, so a personal target fits better. A finding has its own follow-up.
+- If the value, its unit or its marker is corrected, the note no longer counts, because it was about another value. Clarifying is a change like every other: it is in the history and can be undone.
+- The report for the doctor lists clarified results with their values and the note, apart from the main points. The Excel file has a column for them. The language model gets the note with the result, and no background about consequences and symptoms for it.
 
 ### Names the app does not know
 
@@ -462,7 +476,7 @@ Reports print the same test under different names. A name that no marker has is 
 
 A page to print or save as PDF, made by the browser from what the app already knows. The server and the language model write nothing for it.
 
-- Order: person, own questions, points by urgency with reason, values, range and the values before, blood pressure, open findings, values within range as one line per area, and a table of all newest values on request.
+- Order: person, own questions, points by urgency with reason, values, range and the values before, results that were clarified with a doctor, blood pressure, open findings, values within range as one line per area, and a table of all newest values on request.
 - Sections and single points can be left out. A point that is left out appears nowhere in the report.
 - The language of the report is chosen apart from the language of the app.
 - The questions are not saved.
@@ -615,7 +629,7 @@ This table lists what each screen must do.
 | Screen | Must do |
 | --- | --- |
 | Overview | Summary and links to risks and waiting reviews, then a dividing line, area list, body map and area detail |
-| Risks | List by urgency, detail with rule, meaning, consequences, symptoms, next step and links to the results |
+| Risks | List by urgency, then the clarified ones, detail with rule, meaning, consequences, symptoms, next step and links to the results |
 | Results: Lab values | Table by marker and date, search, filters, correction beside the table (closed with a button, Escape or the same value again), Excel export |
 | Results: Blood pressure | Average of 30 days, table from the last 7 days to everything, chart, import with preview, personal target, files and single readings with removal |
 | Results: Trends | Choose a marker, chart with range, explanation, interpretation, both batch updates |
