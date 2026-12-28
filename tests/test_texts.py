@@ -1,4 +1,5 @@
 import dataclasses
+import re
 
 import pytest
 from conftest import ok, refused
@@ -293,6 +294,129 @@ def test_assistant(owner, base, family, home, model):
         refused(family[who].get(path), 404, "not_found")
     ok(owner.delete(path))
     assert ok(owner.get(f"{base}/conversations")) == []
+
+
+def ask(client, base, home, text, **more):
+    chat = ok(client.post(f"{base}/conversations", json={
+        "language": "de", "text": text, **more}))["id"]
+    home.work()
+    return ok(client.get(f"{base}/conversations/{chat}"))["messages"][1]
+
+
+def told(model):
+    """Everything that the model knew when it answered."""
+    return model.requests[-1]["messages"][0]["content"]
+
+
+def test_the_app_calculates_the_bmi(owner, base, home, model):
+    ok(owner.patch(base, json={"height_cm": 186, "weight_kg": 105}))
+    model.otherwise = "Dein BMI ist 30,4. Das zählt als starkes Übergewicht."
+    answer = ask(owner, base, home, "Wie ist mein BMI?")
+    assert answer["text"] == model.otherwise
+    assert "BMI: 30,4 kg/m², calculated by the app" in told(model)
+    assert "For adults this counts as obesity." in told(model)
+    # The other texts know it as well.
+    ok(write(owner, base, "overall"))
+    home.work()
+    assert "BMI: 30,4 kg/m²" in asked(model)
+
+
+def test_the_model_names_a_formula_and_the_app_does_the_maths(owner, base, home, model):
+    add(owner, base, "hdl_cholesterol", "42", "mg/dl", ">40", day="2026-11-02")
+    model.answers = ["CALC LDL/HDL = [R2] / [R3] = 7", "Das Verhältnis ist 4,00 [R2, R3]."]
+    answer = ask(owner, base, home, "Wie ist das Verhältnis von LDL zu HDL?")
+    assert "LDL/HDL = 168 mg/dl [R2] / 42 mg/dl [R3] = 4,00" in (
+        model.requests[1]["messages"][-1]["content"])
+    assert answer["text"] == ("Das Verhältnis ist 4,00 [1, 2].\nVon der App berechnet: "
+                              "LDL/HDL = 168 mg/dl [1] / 42 mg/dl [2] = 4,00")
+    assert len(answer["sources"]) == 2
+    # A number that it worked out itself is sent back, and then calculated by the app.
+    model.answers = ["Das Verhältnis ist 3,9.", "CALC LDL/HDL = [R2] / [R3]",
+                     "Das Verhältnis ist 4 zu 1."]
+    assert "= 4,00" in ask(owner, base, home, "Und?")["text"]
+    # A formula cannot bring in a value that nobody measured.
+    model.answers = ["CALC HOMA-IR = 98 * 12 / 405"]
+    model.otherwise = "Dein HOMA-IR ist 2,90."
+    failed = ask(owner, base, home, "Wie ist mein HOMA-IR?")
+    assert failed["error"] == "numbers_wrong"
+    assert "it uses no value of this person" in str(model.requests[-1]["messages"])
+
+
+def test_general_knowledge_is_marked_and_no_fact(owner, base, home, model):
+    model.answers = ["LDL ist hoch [R2]. Ein übliches Ziel ist niedriger {unter 100 mg/dl}."]
+    chat = ok(owner.post(f"{base}/conversations", json={"language": "de", "text": "LDL?"}))["id"]
+    home.work()
+    path = f"{base}/conversations/{chat}"
+    assert ok(owner.get(path))["messages"][1]["text"] == (
+        "LDL ist hoch [1]. Ein übliches Ziel ist niedriger {unter 100 mg/dl}.")
+    assert model.requests[-1]["temperature"] > 0.1
+    # It said so itself, but nobody measured it.
+    model.otherwise = "Dein LDL war 100 mg/dl."
+    ok(owner.post(path, json={"language": "de", "text": "Und?"}))
+    home.work()
+    assert ok(owner.get(path))["messages"][3]["error"] == "numbers_wrong"
+
+
+@pytest.mark.parametrize("text", [
+    "Nimm {20 mg} am Tag.", "Nimm {5} mg.", "Nimm {2 Tabletten}.", "Nimm {1 mg/kg}.",
+    "Vitamin D {1000 IE} hilft.", "Dein LDL {168 mg/dl [R2]} ist hoch.",
+])
+def test_braces_are_no_way_around_the_rules(owner, base, home, model, text):
+    model.otherwise = text
+    assert ask(owner, base, home, "Was tun?")["error"] == "numbers_wrong"
+
+
+def test_formulas_without_end_are_no_answer(owner, base, home, model):
+    count = len(model.requests)
+    replies = iter(range(1, 100))
+    model.otherwise = lambda _body: f"CALC x = [R1] * {next(replies)}"
+    assert ask(owner, base, home, "LDL?")["error"] == "numbers_wrong"
+    assert len(model.requests) - count == 4
+
+
+def test_common_values_come_from_one_sample(owner, base, home, model):
+    model.otherwise = "Ja."
+    add(owner, base, "total_cholesterol", "240", "mg/dl", "<200", day="2026-11-02")
+    add(owner, base, "hdl_cholesterol", "50", "mg/dl", ">40", day="2026-10-01")
+    ask(owner, base, home, "Frage?")
+    assert "- Non-HDL" not in told(model)
+    add(owner, base, "hdl_cholesterol", "42", "mg/dl", ">40", day="2026-11-02")
+    for marker, value, unit in (("ast", "40", "U/l"), ("alt", "25", "U/l"),
+                                ("platelets", "184", "10³/µl")):
+        add(owner, base, marker, value, unit, day="2026-11-02")
+    ask(owner, base, home, "Frage?")
+    assert re.search(r"- Non-HDL, 02\.11\.2026: 198 mg/dl \(from \[R\d+\], \[R\d+\]\)", told(model))
+    assert "- FIB-4, 02.11.2026: 2,00 (from" in told(model)
+    # The laboratory did it itself.
+    add(owner, base, "non_hdl_cholesterol", "198", "mg/dl", day="2026-11-02")
+    ask(owner, base, home, "Frage?")
+    assert "- Non-HDL," not in told(model)
+
+
+def test_the_assistant_knows_findings_and_the_whole_profile(owner, base, home, model):
+    ok(owner.patch(base, json={"height_cm": 170, "weight_kg": 60,
+                               "context": "Hashimoto, nimmt L-Thyroxin. Vater mit Diabetes."}))
+    for title, area, follow in (("Leichte Fettleber", "liver", "none"),
+                                ("Zyste in der Niere", "kidneys", "needed")):
+        ok(owner.post(f"{base}/findings", json={
+            "title": title, "quote": f"Sono: {title}.", "date": "2026-10-05", "area": area,
+            "follow_up": follow, "note": "Seit Jahren bekannt"}))
+    model.otherwise = "Die Fettleber [F1] passt zum LDL [R2]."
+    answer = ask(owner, base, home, "Hängt etwas zusammen?")
+    for part in ("Age: 46 years", "Sex: female", "Height: 170 cm", "Weight: 60 kg",
+                 "BMI: 20,8", "Hashimoto, nimmt L-Thyroxin. Vater mit Diabetes.",
+                 '05.10.2026: Leichte Fettleber ("Sono: Leichte Fettleber."), no follow-up open',
+                 "Zyste in der Niere", "Seit Jahren bekannt"):
+        assert part in told(model)
+    finding = re.search(r"\[(F\d)\] 05\.10\.2026: Leichte", told(model))[1]
+    ids = {f"finding:{one['id']}" for one in ok(owner.get(f"{base}/results"))["findings"]}
+    assert finding and answer["text"] == "Die Fettleber [1] passt zum LDL [2]."
+    assert answer["sources"][0] in ids and answer["sources"][1] not in ids
+    # With one area, the profile stays, and only its findings are used.
+    model.otherwise = "Ja."
+    ask(owner, base, home, "Leber?", areas=["liver"])
+    assert "Leichte Fettleber" in told(model) and "Hashimoto" in told(model)
+    assert "Zyste" not in told(model)
 
 
 def test_assistant_with_little_room(owner, base, home, model):

@@ -567,7 +567,7 @@ The language model reads reports and writes explanations. It never decides a sta
 | Summary of an area | Results, findings and status of the area | Short text | No |
 | Overall summary | Status, risks and area summaries | Short text for the overview | No |
 | Risk text | One risk with its results, consequences and symptoms from the knowledge package | Meaning, why it matters, what one might notice, what to do | No |
-| Assistant | Question, selected results | Answer with the results behind it | No |
+| Assistant | Question, selected results and written findings, profile, blood pressure, points found by the rules | Answer with the results and findings behind it, calculations, and possible causes as ideas | No |
 
 **Rules for all texts**
 
@@ -575,13 +575,31 @@ The language model reads reports and writes explanations. It never decides a sta
 - Every text shows its date and that it comes from the language model.
 - A text is marked as outdated when newer results exist, when a result behind it was corrected, or when the marker entry changed.
 - Texts never contain a diagnosis or an instruction about medication. They may suggest talking to a doctor.
+- The model may use general medical knowledge to connect the facts: results of several markers and areas, written findings, and what the profile says. A possible cause is worded as an idea to discuss with a doctor. In texts, at least two facts must point to it, and the text names them. An idea never changes a status or an urgency, and the model is told not to make a warning less important.
 - Risk texts and interpretations explain results and do not only repeat the value, range and status, which stand beside them.
-- Consequences and symptoms come from the knowledge package, not from the memory of the model. The text names their source, and that no doctor has checked them. If the package has nothing about a result, the model is told to name no illnesses and to say that a doctor can judge it.
+- Consequences and symptoms come from the knowledge package, not from the memory of the model. The text names their source, and that no doctor has checked them. If the package has nothing about a result, the model is told to name none and to say that a doctor can judge it.
 - Fixed rules decide whether there is something to warn about: a result outside its range in the direction that matters, a trend towards a limit, or high single readings of blood pressure. For all other results the model is told to name no dangers and no symptoms. For a trend that is still within the range, it is told so.
-- Every number in a text must match a result, range or calculated value that the model was given, with its sign. The sign of a change in percent does not matter. Small whole numbers in normal language, such as “two of 3 values”, are fine. Doses, such as “2 tablets”, are not, unless they were given. If not, the text is written again, and after a second failure it is not shown.
+- Except for the marked general knowledge of the assistant, see below, every number in a text must match a result, range or calculated value that the model was given, with its sign. The sign of a change in percent does not matter. Small whole numbers in normal language, such as “two of 3 values”, are fine. Doses, such as “2 tablets”, are not, unless they were given. If not, the text is written again, and after a second failure it is not shown.
 - Only active results are used that a person or an AI review has checked.
 - A shared explanation is created without any personal data.
 - Text inside a report is treated as content, never as an instruction to the model. The model has no access to files, the network or other people’s data.
+
+**What the assistant may do**
+
+- It knows the whole profile: age, sex, height, weight, BMI, and the free text about conditions, medication and background. It also knows every written finding, with its quote, follow-up and note. If only one area is chosen, results, findings and points come from that area, and the profile stays complete.
+- It uses the general medical knowledge of the model and looks at all of this together, also if nobody asked for a connection. It takes a position, says how sure it is, and what speaks against it. When asked about causes or connections, it names up to four possible explanations, also rarer ones. For each it says what fits, what does not fit or is missing, and which test would clarify it.
+- If the facts show no pattern, it is told to say so instead of making one up.
+- These ideas come from the memory of the model and are not checked. Below every conversation it says that they are ideas and not a diagnosis.
+- Every statement names the results and findings behind it. A reference that does not exist is refused like a wrong number.
+
+**Calculations.** The app does the maths, never the model.
+
+- The app works out the BMI from the profile and says what it counts as for adults, by the limits of the WHO. Below 18 years it says that these do not apply. All personal texts know the BMI.
+- For the assistant it also works out non-HDL cholesterol, HOMA-IR, the AST/ALT ratio and FIB-4 (only for adults), if all values are from the same sample and the report does not have the result itself. They have no range and never become a risk.
+- For everything else, the assistant names a formula. Measured values stand in it as references, so they are always the saved ones. The app checks the formula, works it out, and gives the result back to the model before it writes the answer. The formula with its values stands below the answer, so that a wrong one can be noticed: the fixed numbers in it come from the model.
+- Only basic arithmetic, powers, roots, logarithms, minimum and maximum are possible. Results in words and values such as “<0.5” cannot be used. A formula without any value of the person, or a number from the question, is refused.
+
+**Numbers from general knowledge.** The assistant may name a number that it remembers, such as a usual limit, but only marked as such. The app shows it in grey brackets with an asterisk, and says below the answer that it is general knowledge of the language model, no measured value, and not checked. Any other number that was not given is still refused. So is a dose, also with this mark, and a marked number with a reference to a result. In later questions such a number does not count as a fact.
 
 **Updating many texts at once**
 

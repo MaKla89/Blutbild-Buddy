@@ -23,7 +23,8 @@ A private, self-hosted web app that turns lab and doctor’s reports into an und
 - **Prepares the appointment.** A short report for your doctor with the main points first, in German or English, to print or save as PDF.
 - **Shows where you stand.** A body map and a status for each of 14 health areas, with the reason for it. Missing data is never shown as “fine”.
 - **Finds what needs clearing up.** Values outside their range, trends, combinations of values, and findings that need a follow-up, sorted by urgency. If your doctor has explained a value, mark it as clarified, and the alert goes away until a new result is unusual too.
-- **Explains.** What a marker is and what your results mean, in plain words. For many results outside their range, also what they can lead to and what you might notice, with the source. An assistant answers questions and names the values behind each answer.
+- **Explains.** What a marker is and what your results mean, in plain words. For many results outside their range, also what they can lead to and what you might notice, with the source. An assistant answers questions and names the values and findings behind each answer.
+- **Connects the dots.** The assistant looks at your results, findings, blood pressure and profile together and names possible causes, with what fits, what does not, and what would clarify it. These are ideas for the talk with your doctor, not diagnoses, and they can be wrong. The app does the maths, from your BMI to other formulas.
 - **Keeps people apart.** Every household member has an account and decides who may see or edit their results.
 
 Statuses and urgencies are always set by fixed rules, never by the language model. All results can be entered and corrected by hand, and exported to Excel.

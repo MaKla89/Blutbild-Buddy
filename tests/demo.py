@@ -155,6 +155,17 @@ WORDS = {
                   "clearly below its range {vitamin}. Both are good topics for your next "
                   "appointment: ask which LDL target suits you, and whether vitamin D should be "
                   "treated and checked again.",
+        "together": "Yes, some of them fit together. Blood pressure {pressure}, triglycerides "
+                    "{fat} and HbA1c {sugar} have been rising for years, while HDL cholesterol "
+                    "is falling {hdl}. Your BMI of {bmi} counts as overweight.\nOne idea is a "
+                    "metabolic syndrome, in which the body reacts less to insulin. The direction "
+                    "of all these values fits. HbA1c is only slightly raised, in the range before "
+                    "diabetes {{5.7 to 6.4 %}}, and the waist "
+                    "measurement is missing. Fasting glucose and insulin would clarify it.\n"
+                    "A second idea is the thyroid, but TSH is within its range {tsh}, which "
+                    "speaks against it. The cyst in the kidney {cyst} usually has nothing to do "
+                    "with this, but it still needs its check-up.\nBoth are only ideas. Ask your "
+                    "doctor about them at your next appointment.",
     },
     "de": {
         "overall": "Zwei Dinge fallen auf: Vitamin D liegt deutlich unter dem Normbereich, und "
@@ -184,6 +195,17 @@ WORDS = {
                   "liegt deutlich unter dem Normbereich {vitamin}. Beides sind gute Themen für "
                   "den nächsten Termin: Frag, welcher LDL-Zielwert zu dir passt und ob Vitamin D "
                   "behandelt und noch einmal gemessen werden sollte.",
+        "together": "Ja, einige passen zusammen. Blutdruck {pressure}, Triglyceride {fat} und "
+                    "HbA1c {sugar} steigen seit Jahren, während das HDL-Cholesterin sinkt {hdl}. "
+                    "Dein BMI von {bmi} zählt als Übergewicht.\nEine Idee ist ein metabolisches "
+                    "Syndrom, bei dem der Körper schwächer auf Insulin reagiert. Dazu passt die "
+                    "Richtung all dieser Werte. HbA1c ist aber nur leicht erhöht, im Bereich vor "
+                    "einem Diabetes {{5,7 bis 6,4 %}}, und der "
+                    "Bauchumfang fehlt. Nüchternglukose und Insulin würden es klären.\nEine "
+                    "zweite Idee ist die Schilddrüse, aber TSH liegt im Normbereich {tsh}, was "
+                    "dagegen spricht. Die Zyste in der Niere {cyst} hat damit meist nichts zu "
+                    "tun, muss aber noch kontrolliert werden.\nBeides sind nur Ideen. Sprich "
+                    "beim nächsten Termin mit deiner Ärztin oder deinem Arzt darüber.",
     },
 }
 
@@ -253,11 +275,16 @@ class DemoModel(FakeModel):
                     NAMES.get(name, {}).get("same_as"), 0)}
                 for name, number in numbers.items()
                 if str(number) in re.findall(r"\d+", wanted)]})
-        if "You answer questions" in messages[0]["content"]:
+        if "How you think:" in messages[0]["content"]:
             def last(name):
                 block = messages[0]["content"].split(f"\n{name}", 1)[1].split(":\n- ", 1)[1]
                 found = re.findall(r"\[R\d+\]", re.split(r"\n[^-]", block)[0])
                 return found[-1]
+            if "belong together" in question or "zusammenhängen" in question:
+                return words["together"].format(
+                    pressure=last("Syst"), fat=last("Triglyceride"), sugar=last("HbA1c"),
+                    hdl=last("HDL"), tsh=last("TSH"), cyst="[F1]",
+                    bmi=re.search(r"BMI: ([\d.,]+)", messages[0]["content"])[1])
             vitamin = "Vitamin D"
             return words["answer"].format(ldl=last("LDL"), vitamin=last(vitamin))
         follow, notice = (re.findall(rf"^- {start}: (.*)", question, re.MULTILINE)
@@ -315,9 +342,11 @@ class Demo:
         self.call("put", "/admin/model", program="basalt", url=self.model.url, key=None,
                   model="demo-model", text_model="", silence_minutes=10, read_twice=False,
                   cloud_confirmed=False)
-        for name, born, sex in (("Alex Sample", "1974-05-14", "male"),
-                                ("Robin Sample", "2015-08-02", "female")):
-            person = self.call("post", "/people", name=name, birth_date=born, sex=sex)
+        for name, born, sex, notes in (
+                ("Alex Sample", "1974-05-14", "male", "Father had type 2 diabetes"),
+                ("Robin Sample", "2015-08-02", "female", "")):
+            more = {"height_cm": 182, "weight_kg": 94, "context": notes} if notes else {}
+            person = self.call("post", "/people", name=name, birth_date=born, sex=sex, **more)
             base = f"/people/{person['id']}"
             if name != "Alex Sample":
                 self.upload(base, FRENCH, language="fr")

@@ -184,7 +184,8 @@ class Client:
 
     def chat(self, system: str, content: str | list, schema: dict | None = None,
              max_tokens: int = 8000, thinking: bool = True, history: list | None = None,
-             on_text: Callable[[int], None] | None = None, shrink: bool = False) -> str:
+             on_text: Callable[[int], None] | None = None, shrink: bool = False,
+             temperature: float = 0.1) -> str:
         """The answer without thoughts. With a schema it is hoped to be JSON.
 
         Whoever asked for JSON has to check it: not every program holds to it.
@@ -200,8 +201,8 @@ class Client:
             max_tokens = min(max_tokens, self._most)
         while True:
             body = {
-                "model": self.model, "stream": True, "temperature": 0.1, "max_tokens": max_tokens,
-                "messages": messages,
+                "model": self.model, "stream": True, "temperature": temperature,
+                "max_tokens": max_tokens, "messages": messages,
             }
             if schema and self.answers == "schema":
                 body["response_format"] = {"type": "json_schema", "json_schema": {
@@ -229,19 +230,20 @@ class Client:
                     raise
 
     def write(self, system: str, question: str, schema: dict | None = None,
-              history: list | None = None) -> str:
+              history: list | None = None, temperature: float = 0.1) -> str:
         """A text. The model may think first, unless that leaves no room for the text."""
         if self._thinks:
             most = max(TEXT_TOKENS, min(self.context // 4, MOST_TEXT_TOKENS))
             try:
-                return self.chat(system, question, schema, most, history=history)
+                return self.chat(system, question, schema, most, history=history,
+                                 temperature=temperature)
             except ModelError as error:
                 # "too_long": some programs refuse if the room for the answer does not fit.
                 if error.code not in ("answer_cut", "answer_empty", "too_long"):
                     raise
                 self._thinks = False
         return self.chat(system, question, schema, TEXT_TOKENS_WITHOUT_THINKING, thinking=False,
-                         history=history)
+                         history=history, temperature=temperature)
 
     def _stream(self, body: dict, on_text) -> str:
         connection, response = self._send("POST", "/chat/completions", body)
