@@ -5,12 +5,13 @@ mapped by a person in the preview; nothing is saved before the import is confirm
 """
 
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from datetime import date
 
 from blutbild_buddy import reading
 from blutbild_buddy.glucose import CONTEXTS, Reading
 from blutbild_buddy.knowledge.lookup import Knowledge
+from blutbild_buddy.sheets import Found, cell, padded, refused, width
 
 ROLES = ("date", "time", "value", "unit", "context", "note", "")
 _HEADINGS = [(role, re.compile(text, re.IGNORECASE)) for role, text in (
@@ -55,16 +56,6 @@ class Layout:
         return "date" in self.roles and "value" in self.roles
 
 
-@dataclass
-class Found:
-    layout: Layout
-    rows: list[list[str]]
-    readings: list[Reading] = field(default_factory=list)
-    problems: list[dict] = field(default_factory=list)
-    order: str | None = None
-    skipped: list[str] = field(default_factory=list)
-
-
 def role_of(heading: str) -> str | None:
     text = heading.casefold().strip()
     if _GLUCOSE.search(text) or re.search(r"value|wert|reading", text):
@@ -73,14 +64,6 @@ def role_of(heading: str) -> str | None:
         if _GLUCOSE.search(text):
             return "value"
     return next((role for role, words in _HEADINGS if words.search(text)), None)
-
-
-def _width(rows: list[list[str]]) -> int:
-    return max((len(one) for one in rows), default=0)
-
-
-def _padded(row: list[str], width: int) -> list[str]:
-    return [*row, *[""] * (width - len(row))]
 
 
 def _roles_of(row: list[str]) -> list[str | None]:
@@ -95,10 +78,10 @@ def _roles_of(row: list[str]) -> list[str | None]:
 
 
 def layout(rows: list[list[str]]) -> Layout:
-    width = _width(rows)
+    columns = width(rows)
     best = None
     for index, row in enumerate(rows[:40]):
-        roles = _roles_of(_padded(row, width))
+        roles = _roles_of(padded(row, columns))
         known = {one for one in roles if one}
         if {"date", "value"} <= known and (best is None or len(known) > best[1]):
             best = (index, len(known), roles)
@@ -106,7 +89,7 @@ def layout(rows: list[list[str]]) -> Layout:
         index, _count, roles = best
         return Layout(index, roles, True)
     # Without headings, let the person choose columns in the preview.
-    return Layout(-1, [None] * width, False)
+    return Layout(-1, [None] * columns, False)
 
 
 def _context(text: str) -> str | None:
@@ -117,10 +100,6 @@ def _context(text: str) -> str | None:
         if plain in _CONTEXT_WORDS[context]:
             return context
     return next((context for context, words in _MEALS if words.fullmatch(plain)), None)
-
-
-def _cell(row: list[str], index: int | None) -> str:
-    return row[index] if index is not None and index < len(row) else ""
 
 
 def _printed_day(text: str) -> str:
@@ -146,15 +125,14 @@ def _rows(rows: list[list[str]], found: Layout, month_first: bool, today: date,
     values = [index for index, role in enumerate(roles) if role == "value"]
     head = rows[found.header] if found.header >= 0 else []
     units = {index: match[0] for index in values
-             if (match := _UNIT_IN_HEADING.search(_cell(head, index)))}
+             if (match := _UNIT_IN_HEADING.search(cell(head, index)))}
     for number, row in enumerate(rows[found.header + 1:], found.header + 2):
         def refuse(code: str, number=number, row=row) -> None:
-            bad.append({"row": number, "code": code,
-                        "text": " | ".join(one for one in row if one)[:160]})
+            bad.append(refused(number, row, code))
 
-        printed_day = _printed_day(_cell(row, indexes.get("date")))
+        printed_day = _printed_day(cell(row, indexes.get("date")))
         # Some meters have one column for each way of measuring. One of them is filled.
-        place = next((one for one in values if _cell(row, one).strip()), None)
+        place = next((one for one in values if cell(row, one).strip()), None)
         if not printed_day.strip() and place is None:
             continue
         day = reading.day(printed_day, month_first)
@@ -167,7 +145,7 @@ def _rows(rows: list[list[str]], found: Layout, month_first: bool, today: date,
         if earliest and day < earliest:
             refuse("early")
             continue
-        context_text = _cell(row, indexes.get("context"))
+        context_text = cell(row, indexes.get("context"))
         context = _context(context_text) if context_text.strip() else default_context
         if context not in CONTEXTS:
             refuse("context")
@@ -176,12 +154,12 @@ def _rows(rows: list[list[str]], found: Layout, month_first: bool, today: date,
         if marker is None:
             refuse("context")
             continue
-        value_text = _cell(row, place)
+        value_text = cell(row, place)
         parsed = reading.value(value_text, knowledge, default_unit)
         if parsed.kind != "number" or parsed.value is None or parsed.sign:
             refuse("numbers")
             continue
-        unit_text = _cell(row, indexes.get("unit")) or parsed.rest or units.get(place) or (
+        unit_text = cell(row, indexes.get("unit")) or parsed.rest or units.get(place) or (
             default_unit or "")
         unit = reading.unit_of(unit_text, knowledge, marker)
         if unit is None or (marker and unit not in marker.units):
@@ -192,10 +170,10 @@ def _rows(rows: list[list[str]], found: Layout, month_first: bool, today: date,
         if in_mg_dl is None or not 0 < in_mg_dl <= 2000:
             refuse("odd")
             continue
-        time = reading.clock(_cell(row, indexes.get("time"))) or reading.sample_time(printed_day)
+        time = reading.clock(cell(row, indexes.get("time"))) or reading.sample_time(printed_day)
         good.append(Reading(day, time,
                             context, parsed.value, unit,
-                            _cell(row, indexes.get("note"))[:200]))
+                            cell(row, indexes.get("note"))[:200]))
     return good, bad
 
 
@@ -215,22 +193,33 @@ def understand(content: dict, today: date, roles: list[str] | None = None,
     if roles is not None:
         if set(roles) - set(ROLES):
             raise ValueError("unknown column role")
-        found.layout = Layout(found.layout.header,
-                              [*roles, *[""] * _width(rows)][:_width(rows)], True)
+        found.layout = Layout(found.layout.header, padded(roles, width(rows)), True)
         if found.layout.header < 0 and rows and not any(
-                re.search(r"\d", cell) for cell in rows[0]):
+                re.search(r"\d", one) for one in rows[0]):
             # Unknown headings are skipped only when they contain no data.
             found.layout.header = 0
     days = found.layout.roles.index("date") if "date" in found.layout.roles else None
-    found.order = _order([_cell(row, days) for row in rows[found.layout.header + 1:]])
+    found.order = _order([cell(row, days) for row in rows[found.layout.header + 1:]])
     first = found.order == "month" if month_first is None else month_first
     good, bad = _rows(rows, found.layout, first, today, earliest, knowledge,
                       default_context, default_unit)
-    found.readings = sorted(good, key=lambda one: (one.day, one.time or "", one.context))
+    found.readings = sorted(_once(good), key=lambda one: (one.day, one.time or "", one.context))
     found.problems = [one | {"sheet": name} for one in bad]
     if len(tables) > 1:
         found.skipped = [one["name"] for one in tables if one["rows"] is not rows]
     return found
+
+
+def _once(readings: list[Reading]) -> list[Reading]:
+    """Without rows that stand twice in the file, as in readings of two exports in one table.
+    Without a time, two equal ones can both be real."""
+    seen, rows = set(), []
+    for one in readings:
+        key = one.day, one.time, one.context, round(one.value, 6), one.unit
+        if one.time is None or key not in seen:
+            rows.append(one)
+        seen.add(key)
+    return rows
 
 
 def compare(rows: list[Reading], saved) -> tuple[
@@ -248,8 +237,7 @@ def compare(rows: list[Reading], saved) -> tuple[
     for one in rows:
         key = (one.day, one.context, round(one.value, 6), one.unit)
         possible = [row for row in candidates.get(key, []) if id(row) not in used]
-        same_time = [row for row in possible if row.time == one.time]
-        row = (same_time or [None])[0]
+        row = next((row for row in possible if row.time == one.time), None)
         if row is None:
             fresh.append(one)
             continue

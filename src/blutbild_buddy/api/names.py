@@ -9,7 +9,7 @@ from pydantic import BaseModel, Field, StringConstraints
 
 from blutbild_buddy import extract, records, settings, tasks, unknown
 from blutbild_buddy.access import Db, Editor, Viewer
-from blutbild_buddy.api.results import Short
+from blutbild_buddy.api.fields import Short
 from blutbild_buddy.knowledge.lookup import name_key
 from blutbild_buddy.problems import Problem, not_found
 

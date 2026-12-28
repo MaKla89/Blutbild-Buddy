@@ -10,9 +10,21 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 - **Change values from the chat.** Tell the assistant that a value was a measurement error, what the right number is, or that your doctor has explained it. A card with the change appears below the answer, and nothing happens until you press the button. Changes of values are in the list of changes and can be undone there. If you mean several values, you tick the right ones, and for very high ones you confirm that a doctor has seen exactly this value.
 - **Edit a value right from an answer.** Every result below an answer of the assistant or the Holistic Analysis has a link to edit it.
 
+- **The app finds out the context length by itself** where the program says it, as vLLM and new versions of llama.cpp do. Run the connection test once after the update. A number that you enter still counts first.
+
 ### Changed
 
+- **More room for the assistant and the Holistic Analysis.** They may think twice as long before they write, know up to 600 instead of 250 results if the context is large enough, and send less if it is not. The settings now recommend a context length of 32768. Reading reports still works from 16384. If you use Ollama, please check `OLLAMA_CONTEXT_LENGTH`: with less than 24 GB of graphics memory, its default is only 4096. With many results, a saved analysis can be marked as outdated once.
 - The database gets one new column for these suggestions. An older version cannot open the database afterwards.
+
+### Fixed
+
+- The app thought that results take much less room in the language model than they really do. With a small context, old results were then sent although they did not fit.
+- If a question to the assistant got no answer, some models, such as Gemma and Mistral, refused the next question in the same conversation.
+- A good first attempt of the Holistic Analysis was lost if the second one, which should only correct a small mistake, went wrong.
+- A blood glucose reading that stood twice in one file, with the same time, was saved twice. Readings that were saved twice before stay and can be deleted on the page of the readings.
+- When the preview of a blood pressure import failed after an option was changed, the import used the new option although the preview still showed the old one.
+- A person with only blood glucose readings from home saw an empty overview if the readings were older than six months. The overview now also counts these readings and links to them.
 
 ## [v2.4.0] — 2026-12-28
 

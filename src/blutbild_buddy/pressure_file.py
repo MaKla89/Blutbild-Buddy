@@ -15,6 +15,7 @@ from pydantic import BaseModel, Field, ValidationError
 
 from blutbild_buddy import llm, reading
 from blutbild_buddy.pressure import MARKERS, Reading
+from blutbild_buddy.sheets import Found, padded, refused, width
 
 ROLES = ("date", "time", "systolic", "diastolic", "both", "pulse", "irregular", "note", "")
 VALUES = ("systolic", "diastolic", "both")
@@ -82,27 +83,19 @@ def _part(text: str) -> str:
     return "morning" if _MORNING.search(text) else "evening" if _EVENING.search(text) else ""
 
 
-def _width(rows: list[list[str]]) -> int:
-    return max((len(one) for one in rows), default=0)
-
-
-def _padded(row: list[str], width: int) -> list[str]:
-    return [*row, *[""] * (width - len(row))]
-
-
 def layout(rows: list[list[str]]) -> Layout:
     """What the headings say. Without known headings, a guess from the numbers."""
-    width, best = _width(rows), None
+    columns, best = width(rows), None
     for index, row in enumerate(rows[:40]):
         if any(_DATES.search(one) for one in row):
             continue  # a reading such as "130 Sys / 87 Dia"
-        roles = [role_of(one) if one else None for one in _padded(row, width)]
+        roles = [role_of(one) if one else None for one in padded(row, columns)]
         known = {one for one in roles if one}
         if known & {"systolic", "diastolic", "both"} and (best is None or len(known) > best[1]):
             best = (index, len(known), roles)
     if best:
         index, _count, found = best
-        parts = _parts(rows, index, width)
+        parts = _parts(rows, index, columns)
         roles = _by_content(rows[index + 1:], [one or "" for one in found],
                             [one is None for one in found])
         result = Layout(index, roles, parts)
@@ -110,10 +103,10 @@ def layout(rows: list[list[str]]) -> Layout:
         return result
     # Nothing is known, so every column may be anything.
     first = _first_date(rows)
-    said = [role_of(one) if one else None for one in _padded(rows[first - 1], width)] if (
-        first) else [None] * width
+    said = [role_of(one) if one else None for one in padded(rows[first - 1], columns)] if (
+        first) else [None] * columns
     roles = _by_content(rows[first:], [one or "" for one in said], [one is None for one in said])
-    return Layout(first - 1, roles, _parts(rows, first - 1, width) if first else [""] * width)
+    return Layout(first - 1, roles, _parts(rows, first - 1, columns) if first else [""] * columns)
 
 
 def _first_date(rows: list[list[str]]) -> int:
@@ -121,13 +114,13 @@ def _first_date(rows: list[list[str]]) -> int:
                  if any(_DATES.search(one) for one in row)), 0)
 
 
-def _parts(rows: list[list[str]], header: int, width: int) -> list[str]:
+def _parts(rows: list[list[str]], header: int, columns: int) -> list[str]:
     """"Morning" may stand in the heading itself or above several columns."""
-    own = [_part(one) for one in _padded(rows[header], width)]
+    own = [_part(one) for one in padded(rows[header], columns)]
     if any(own) or header == 0:
         return own
     above, last = [], ""
-    for one in _padded(rows[header - 1], width):
+    for one in padded(rows[header - 1], columns):
         last = _part(one) if one else last
         above.append(last)
     return above
@@ -190,7 +183,7 @@ def _pair(text: str) -> tuple[int, int] | None:
 
 def fits(rows: list[list[str]], found: Layout) -> bool:
     """Whether most rows can really be read this way."""
-    if not found.usable or len(found.roles) > _width(rows):
+    if not found.usable or len(found.roles) > width(rows):
         return False
     good, bad = _rows(rows, found, False, date.today())
     return bool(good) and len(good) >= 4 * sum(one["code"] != "future" for one in bad)
@@ -251,8 +244,7 @@ def _rows(rows, found: Layout, month_first: bool, today: date, earliest: date | 
     last: date | None = None
 
     def refuse(number: int, row: list[str], code: str) -> None:
-        bad.append({"row": number, "code": code,
-                    "text": " | ".join(one for one in row if one)[:160]})
+        bad.append(refused(number, row, code))
 
     for number, row in enumerate(rows[found.header + 1:], found.header + 2):
         def cell(index: int | None, row=row) -> str:
@@ -353,18 +345,6 @@ def from_lines(lines: list[list[str]]) -> list[list[str]]:
     return [["Date", "Time", *head], *table] if table else []
 
 
-@dataclass
-class Found:
-    """What a file contains, and how it was understood."""
-
-    layout: Layout
-    rows: list[list[str]]
-    readings: list[Reading] = field(default_factory=list)
-    problems: list[dict] = field(default_factory=list)
-    order: str | None = None
-    skipped: list[str] = field(default_factory=list)  # names of other sheets
-
-
 def tables(content: dict) -> list[tuple[str, list[list[str]]]]:
     return [(one["name"], from_lines(one["rows"]) if content["kind"] == "pdf" else one["rows"])
             for one in content["sheets"]]
@@ -383,8 +363,7 @@ def understand(content: dict, today: date, roles: list[str] | None = None,
 
     _name, main, chosen = max(sheets, key=count)
     if roles is not None:
-        chosen = Layout(chosen.header, [*roles, *[""] * _width(main)][:_width(main)],
-                        chosen.parts, True)
+        chosen = Layout(chosen.header, padded(roles, width(main)), chosen.parts, True)
     found = Found(chosen, main)
     headings = main[chosen.header] if chosen.header >= 0 else None
     found.order = day_order(main, chosen)
@@ -613,7 +592,7 @@ def sample(found: Found) -> list[list[str]]:
 
 def ask(client: llm.Client, rows: list[list[str]]) -> list[str] | None:
     """The role of each column. Nothing if the answer cannot be true."""
-    width = _width(rows)
+    columns = width(rows)
     lines = [" | ".join(f"{index + 1}: {cell}" for index, cell in enumerate(row) if cell)
              for row in rows]
     schema = {
@@ -629,9 +608,9 @@ def ask(client: llm.Client, rows: list[list[str]]) -> list[str] | None:
         raise
     except (llm.ModelError, ValidationError):
         return None
-    roles = [""] * width
+    roles = [""] * columns
     for one in answer.columns:
-        if 0 < one.number <= width and one.holds in ROLES:
+        if 0 < one.number <= columns and one.holds in ROLES:
             roles[one.number - 1] = one.holds
-    found = Layout(_first_date(rows) - 1, roles, [""] * width)
+    found = Layout(_first_date(rows) - 1, roles, [""] * columns)
     return roles if fits(rows, found) else None

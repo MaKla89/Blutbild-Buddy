@@ -1,14 +1,16 @@
-import { useRef, useState } from 'react'
+import { useState } from 'react'
 import {
   type GlucoseColumnRole, type GlucoseContext, type GlucosePreview, type GlucoseReading,
-  type GlucoseSummary, get, post, remove,
+  type GlucoseSummary, post,
 } from '../api'
 import { usePerson } from '../data'
 import { useWords } from '../i18n'
-import {
-  Button, FormDialog, Message, Row, Section, SelectField, TextField, onSubmit, useAction,
-} from '../ui'
+import { Button, Message, Section, SelectField, TextField, onSubmit, useAction } from '../ui'
 import { Dot, useValues } from '../values'
+import {
+  type Again, type Changed, Columns, DayOrder, Files, type First, ImportBox, LeftOut, RemovedBefore,
+  SaveImport, SingleReadings,
+} from './imports'
 import { Saved, TrendLine, useGlucose } from './readings'
 import { FORM } from './result-form'
 import { today } from './risks'
@@ -16,11 +18,11 @@ import { today } from './risks'
 const CONTEXTS: GlucoseContext[] = ['fasting', 'before_meal', 'after_meal', 'bedtime', 'random']
 const ROLES: GlucoseColumnRole[] = ['', 'date', 'time', 'value', 'unit', 'context', 'note']
 
-type Options = { first: '' | 'day' | 'month'; context: GlucoseContext; unit: string; removed: 'skip' | 'keep' }
+type Options = { first: First; context: GlucoseContext; unit: string; removed: Again }
 const DEFAULTS: Options = { first: '', context: 'random', unit: '', removed: 'skip' }
 
 export function GlucosePage() {
-  const { t, problem } = useWords()
+  const { t, problem, day, number } = useWords()
   const { canEdit } = usePerson()
   const { data, error, changed } = useGlucose()
   // A new list after every reading that was added. While somebody deletes, it stays open.
@@ -36,8 +38,20 @@ export function GlucosePage() {
       {data.count > 0 && <Now data={data} />}
       {canEdit && <Manual onChange={adding} />}
       {canEdit && <Import first={data.count === 0} onChange={adding} />}
-      {data.files.length > 0 && <Files data={data} onChange={changed} />}
-      {data.count > 0 && <Readings key={[added, ...data.files.map((one) => one.id)].join()} count={data.count} onChange={changed} />}
+      {data.files.length > 0 && <Files page="glucose" files={data.files} onChange={changed} />}
+      {data.count > 0 && (
+        <SingleReadings<GlucoseReading>
+          key={[added, ...data.files.map((one) => one.id)].join()}
+          page="glucose"
+          count={data.count}
+          onChange={changed}
+          show={(one) => ({
+            title: <span className="font-semibold tabular-nums">{number(one.value)} {one.unit}</span>,
+            detail: [day(one.day), one.time, t.glucose.contexts[one.context], one.note],
+            name: `${number(one.value)} ${one.unit}, ${day(one.day)}`,
+          })}
+        />
+      )}
     </div>
   )
 }
@@ -66,7 +80,7 @@ function Now(props: { data: GlucoseSummary }) {
   )
 }
 
-function Manual(props: { onChange: (work: () => Promise<unknown>) => Promise<void> }) {
+function Manual(props: { onChange: Changed }) {
   const { t } = useWords()
   const { base } = usePerson()
   const { busy, error, run } = useAction()
@@ -106,11 +120,10 @@ function Manual(props: { onChange: (work: () => Promise<unknown>) => Promise<voi
   )
 }
 
-function Import(props: { first: boolean; onChange: (work: () => Promise<unknown>) => Promise<void> }) {
+function Import(props: { first: boolean; onChange: Changed }) {
   const { t, date } = useWords()
   const { base } = usePerson()
   const { busy, error, run } = useAction()
-  const input = useRef<HTMLInputElement>(null)
   const [file, setFile] = useState<File | null>(null)
   const [seen, setSeen] = useState<GlucosePreview | null>(null)
   const [options, setOptions] = useState(DEFAULTS)
@@ -148,134 +161,40 @@ function Import(props: { first: boolean; onChange: (work: () => Promise<unknown>
     await props.onChange(async () => {
       const saved = await post<{ added: number; known: number }>(`${base}/glucose/import?${more}`, file)
       close()
-      setDone(t.glucose.added(saved.added, saved.known))
+      setDone(t.imports.added(saved.added, saved.known))
     })
   })
   const left = seen && options.removed === 'skip' ? seen.removed : 0
-  const width = Math.max(seen?.headings.length ?? 0, ...(seen?.rows.map((one) => one.length) ?? []))
   return (
-    <section aria-label={t.glucose.import} className="mt-7 rounded-lg border border-edge px-5 py-4.5">
-      <h2 className="text-[17px] font-semibold">{props.first ? t.glucose.importFirst : t.glucose.import}</h2>
-      <p className="mt-0.5 max-w-[72ch] text-quiet">{t.glucose.importText}</p>
-      <div className="mt-3 flex flex-wrap items-center gap-x-5 gap-y-2">
-        <Button look={seen ? 'normal' : 'primary'} disabled={busy} onClick={() => input.current?.click()}>
-          {seen ? t.glucose.another : t.glucose.choose}
-        </Button>
-        {file && <span className="min-w-0 break-words text-quiet">{file.name}</span>}
-        <input ref={input} type="file" hidden data-testid="glucose" onChange={(event) => {
-          const picked = event.target.files?.[0]
-          event.target.value = ''
-          if (picked) void choose(picked)
-        }} />
-      </div>
+    <ImportBox title={props.first ? t.glucose.importFirst : t.glucose.import} label={t.glucose.import} text={t.glucose.importText} file={file} seen={seen !== null} busy={busy} testId="glucose" onChoose={(picked) => void choose(picked)}>
       <Message text={error} />
       <Saved text={done} page="trends/glucose" />
       {seen && (
         <div className="mt-4 border-t border-line pt-4">
           <p className="font-semibold">
             {seen.readings > 0 && seen.first && seen.last
-              ? t.glucose.found(seen.readings, date(seen.first), date(seen.last))
-              : t.glucose.nothing}
+              ? t.imports.found(seen.readings, date(seen.first), date(seen.last))
+              : t.imports.nothing}
           </p>
           {seen.new > 0 && <p className="mt-0.5">{t.glucose.new(seen.new, seen.readings - seen.new - left)}</p>}
-          {seen.removed > 0 && (
-            <SelectField
-              className="mt-3 max-w-[60ch]"
-              label={t.pressure.removed(seen.removed)}
-              value={options.removed}
-              disabled={busy}
-              onPick={(removed) => choosing({ removed })}
-              options={[['skip', t.pressure.removedSkip], ['keep', t.pressure.removedKeep]]}
-            />
-          )}
-          {!seen.certain && <p className="mt-2">{t.glucose.check}</p>}
+          <RemovedBefore count={seen.removed} value={options.removed} busy={busy} onPick={(removed) => choosing({ removed })} />
+          {!seen.certain && <p className="mt-2">{t.imports.check}</p>}
           <div className="mt-3 grid max-w-[560px] grid-cols-2 gap-3">
             <SelectField label={t.glucose.context} value={options.context} disabled={busy} onPick={(context) => choosing({ context })} options={CONTEXTS.map((one) => [one, t.glucose.contexts[one]])} />
             <SelectField label={t.glucose.defaultUnit} value={options.unit} disabled={busy} onPick={(unit) => choosing({ unit })} options={[['', t.glucose.unitFromFile], ['mmol/l', 'mmol/l'], ['mg/dl', 'mg/dl']]} />
           </div>
-          {(seen.order === 'either' || options.first) && (
-            <SelectField className="mt-3 max-w-[320px]" label={t.glucose.order} value={options.first || 'day'} disabled={busy} onPick={(first) => choosing({ first })} options={[['day', t.glucose.dayFirst], ['month', t.glucose.monthFirst]]} />
-          )}
-          <details className="mt-2" open={!seen.certain}>
-            <summary className="min-h-11 cursor-pointer content-center font-medium text-accent">{t.glucose.columnsTitle}</summary>
-            <div tabIndex={0} role="region" aria-label={t.glucose.columnsTitle} className="overflow-x-auto outline-offset-2 focus-visible:outline-2 focus-visible:outline-accent">
-              <table className="text-left tabular-nums">
-                <thead><tr>
-                  {seen.columns.slice(0, width).map((role, index) => (
-                    <th key={index} scope="col" className="min-w-[132px] py-1.5 pr-3 align-bottom font-medium">
-                      <span className="mb-1 block text-[13px] break-words text-quiet">{seen.headings[index] || t.glucose.column(index + 1)}</span>
-                      <select aria-label={t.glucose.holds(seen.headings[index] || t.glucose.column(index + 1))} className="field" value={role ?? ''} disabled={busy} onChange={(event) => {
-                        const columns = seen.columns.map((one, place) => place === index ? event.target.value as GlucoseColumnRole : one)
-                        void run(() => look(file!, columns, options))
-                      }}>
-                        {ROLES.map((one) => <option key={one} value={one}>{t.glucose.roles[one || 'nothing']}</option>)}
-                      </select>
-                    </th>
-                  ))}
-                </tr></thead>
-                <tbody>{seen.rows.map((row, index) => <tr key={index} className="border-b border-line">
-                  {seen.columns.slice(0, width).map((_role, place) => <td key={place} className="py-1.5 pr-3">{row[place] ?? ''}</td>)}
-                </tr>)}</tbody>
-              </table>
-            </div>
-          </details>
-          {seen.problem_count > 0 && (
-            <details><summary className="min-h-11 cursor-pointer content-center font-medium text-accent">{t.glucose.problems(seen.problem_count)}</summary>
-              <ul className="text-[13px]">{seen.problems.map((one) => <li key={`${one.sheet}${one.row}${one.text}`} className="border-b border-line py-1.5 break-words">
-                {t.glucose.row(one.row, one.sheet)}: {t.glucose.problem[one.code as keyof typeof t.glucose.problem] ?? t.glucose.problem.odd} <span className="text-quiet">{one.text}</span>
-              </li>)}</ul>
-            </details>
-          )}
-          {seen.skipped.length > 0 && <p className="mt-1 text-[13px] text-quiet">{t.glucose.skipped(seen.skipped.join(', '))}</p>}
-          <div className="mt-3 flex flex-wrap gap-2.5">
-            <Button look="primary" disabled={busy || seen.new === 0} onClick={save}>{seen.new > 0 ? t.glucose.save(seen.new) : t.glucose.nothingNew}</Button>
-            <Button disabled={busy} onClick={close}>{t.common.cancel}</Button>
-          </div>
+          <DayOrder seen={seen} value={options.first} busy={busy} onPick={(first) => choosing({ first })} />
+          <Columns
+            seen={seen}
+            roles={ROLES.map((one) => [one, t.glucose.roles[one || 'nothing']])}
+            open={!seen.certain}
+            busy={busy}
+            onPick={(columns) => void run(() => look(file!, columns, options))}
+          />
+          <LeftOut seen={seen} />
+          <SaveImport count={seen.new} busy={busy} onSave={() => void save()} onClose={close} />
         </div>
       )}
-    </section>
-  )
-}
-
-function Files(props: { data: GlucoseSummary; onChange: (work: () => Promise<unknown>) => Promise<void> }) {
-  const { t, day, dateTime } = useWords()
-  const { base, canEdit } = usePerson()
-  const { busy, error, run } = useAction()
-  const [going, setGoing] = useState<GlucoseSummary['files'][number] | null>(null)
-  return (
-    <Section title={t.glucose.files}>
-      <ul>{props.data.files.map((one) => <Row key={one.id} title={one.name} detail={[one.first && one.last ? t.glucose.fileSpan(one.readings, day(one.first), day(one.last)) : t.glucose.fileEmpty, t.glucose.importedBy(dateTime(one.at), one.by)].join(' · ')}>
-        {canEdit && <Button look="link" aria-label={`${t.common.remove}: ${one.name}`} onClick={() => { setGoing(one) }}>{t.common.remove}</Button>}
-      </Row>)}</ul>
-      {going && <FormDialog open danger onClose={() => setGoing(null)} title={t.glucose.removeFile} text={t.glucose.removeText(going.name, going.readings)} button={t.common.remove} busy={busy} error={error} onSubmit={async () => {
-        if (await run(() => props.onChange(() => remove(`${base}/glucose/files/${going.id}`)))) setGoing(null)
-      }} />}
-    </Section>
-  )
-}
-
-function Readings(props: { count: number; onChange: (work: () => Promise<unknown>) => Promise<void> }) {
-  const { t, day, number } = useWords()
-  const { base, canEdit } = usePerson()
-  const { busy, error, run } = useAction()
-  const [rows, setRows] = useState<GlucoseReading[]>([])
-  const [more, setMore] = useState(true)
-  const load = () => run(async () => {
-    const found = await get<{ readings: GlucoseReading[]; more: boolean }>(`${base}/glucose/list?skip=${rows.length}`)
-    setRows((now) => [...now, ...found.readings])
-    setMore(found.more)
-  })
-  return (
-    <details className="mt-5" onToggle={(event) => { if (event.currentTarget.open && !rows.length) void load() }}>
-      <summary className="min-h-11 cursor-pointer content-center font-medium text-accent">{t.glucose.single(props.count)}</summary>
-      <ul>{rows.map((one) => <Row key={one.id} title={<span className="font-semibold tabular-nums">{number(one.value)} {one.unit}</span>} detail={[day(one.day), one.time, t.glucose.contexts[one.context], one.note].filter(Boolean).join(' · ')}>
-        {canEdit && <Button look="link" disabled={busy} aria-label={`${t.results.delete}: ${number(one.value)} ${one.unit}, ${day(one.day)}`} onClick={() => run(async () => {
-          await props.onChange(() => remove(`${base}/glucose/${one.id}`))
-          setRows((now) => now.filter((other) => other.id !== one.id))
-        })}>{t.results.delete}</Button>}
-      </Row>)}</ul>
-      <Message text={error} />
-      {more && rows.length > 0 && <Button className="mt-3" disabled={busy} onClick={load}>{t.glucose.more}</Button>}
-    </details>
+    </ImportBox>
   )
 }

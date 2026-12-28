@@ -37,7 +37,7 @@ export function GlucoseTrend(props: { context?: string }) {
       <Course key={course.context} course={course} />
       <LinkButton to={to('results/glucose')}>{t.trends.readings}</LinkButton>
       <MarkerTexts key={marker} markers={[marker]} empty={t.glucose.meaningEmpty} />
-      <Section title={t.glucose.targets}>
+      <Section title={t.imports.targets}>
         <PersonalRangeForm
           key={`${marker}${JSON.stringify(personal)}`}
           marker={marker}

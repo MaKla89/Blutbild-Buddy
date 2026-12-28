@@ -1,55 +1,30 @@
 """Blood pressure and pulse from home: import, averages and single readings."""
 
-import re
 from dataclasses import asdict
 from datetime import date
-from typing import Annotated, Literal
 
-from fastapi import APIRouter, Query, Request
-from pydantic import StringConstraints
+from fastapi import APIRouter, Request
 from sqlalchemy import delete, exists, func, insert, select, update
 from sqlalchemy.orm import Session
 
 from blutbild_buddy import pressure, pressure_file, records, settings, sheets, tasks
 from blutbild_buddy.access import Db, Editor, Viewer
+from blutbild_buddy.api import imports
+from blutbild_buddy.api.fields import file_name
 from blutbild_buddy.models import BloodPressure, Person, ReadingFile, ReadingSource
 from blutbild_buddy.problems import Problem, not_found
 
 router = APIRouter(prefix="/api/people/{person_id}/readings")
-SHOWN = 100
-PROBLEMS_SHOWN = 30
-MOST = 200_000  # per person
-
-# "date,time,systolic,diastolic,,pulse": what every column holds
-Columns = Annotated[str | None, Query(max_length=800), StringConstraints(pattern=r"^[a-z,]*$")]
-First = Annotated[Literal["day", "month"] | None, Query()]
-# Readings that are saved already, but with a time some hours apart
-Shifted = Annotated[Literal["skip", "keep"], Query()]
-# Readings that somebody deleted here before
-Removed = Annotated[Literal["skip", "keep"], Query()]
-
-
-def _roles(columns: str | None) -> list[str] | None:
-    if columns is None:
-        return None
-    roles = columns.split(",")
-    if set(roles) - set(pressure_file.ROLES):
-        raise Problem(422, "invalid", fields=["columns"])
-    return roles
-
 
 def _understand(request: Request, db: Session, person: Person, columns: str | None,
-                first: str | None) -> tuple[dict, object]:
-    db.commit()  # nothing was changed. Others can save while this large file is read.
-    try:
-        content = sheets.read_apart(request.state.upload)
-    except sheets.SheetProblem as error:
-        raise Problem(422, error.code) from error
-    found = pressure_file.understand(content, date.today(), _roles(columns),
-                                None if first is None else first == "month", person.birth_date)
+                first: str | None) -> tuple[str, sheets.Found]:
+    content = imports.content(request, db)
+    found = pressure_file.understand(
+        content, date.today(), imports.roles(columns, pressure_file.ROLES),
+        None if first is None else first == "month", person.birth_date)
     if found is None:
         raise Problem(422, "sheet_unknown")
-    return content, found
+    return content["kind"], found
 
 
 def _saved(db: Session, person: Person) -> list[BloodPressure]:
@@ -73,29 +48,20 @@ def _gone(compared: pressure_file.Compared) -> dict[int, tuple]:
 
 
 @router.post("/preview")
-def preview(access: Editor, request: Request, db: Db, columns: Columns = None,
-            first: First = None, shifted: Shifted = "skip", removed: Removed = "skip"):
+def preview(access: Editor, request: Request, db: Db, columns: imports.Columns = None,
+            first: imports.First = None, shifted: imports.Again = "skip",
+            removed: imports.Again = "skip"):
     """What would be imported. Saves nothing."""
-    content, found = _understand(request, db, access.person, columns, first)
+    kind, found = _understand(request, db, access.person, columns, first)
     compared = _compare(_saved(db, access.person), found, shifted)
     gone = len(_gone(compared))
-    head = found.layout.header
-    return {
-        "kind": content["kind"], "columns": found.layout.roles, "certain": found.layout.certain,
-        "usable": found.layout.usable, "order": found.order,
-        "headings": found.rows[head] if head >= 0 else [],
-        "rows": found.rows[head + 1:head + 5],
-        "readings": len(found.readings),
+    return imports.seen(kind, found) | {
         "new": len(compared.fresh) + (gone if removed == "keep" else 0),
         "removed": gone,
         "shifted": {"count": len(compared.shifted), "hours": compared.hours}
         if compared.shifted else None,
-        "first": found.readings[0].day if found.readings else None,
-        "last": found.readings[-1].day if found.readings else None,
         "examples": [asdict(one) for one in found.readings[:5]],
         "average": pressure.average(found.readings) if found.readings else None,
-        "problems": found.problems[:PROBLEMS_SHOWN], "problem_count": len(found.problems),
-        "skipped": found.skipped[:20],
     }
 
 
@@ -104,7 +70,7 @@ def ask_model(access: Editor, request: Request, db: Db):
     """The language model works out what an unknown table contains."""
     if not settings.load_model(db).ready:
         raise Problem(409, "not_configured")
-    _content, found = _understand(request, db, access.person, None, None)
+    _kind, found = _understand(request, db, access.person, None, None)
     task = tasks.add(db, "columns", access.me.account.id, access.person.id,
                      payload={"rows": pressure_file.sample(found)}, priority=tasks.SOON)
     db.commit()
@@ -113,24 +79,17 @@ def ask_model(access: Editor, request: Request, db: Db):
 
 
 @router.post("")
-def import_file(access: Editor, request: Request, db: Db, columns: Columns = None,
-                first: First = None, name: Annotated[str, Query(max_length=400)] = "",
-                shifted: Shifted = "skip", removed: Removed = "skip"):
-    _content, found = _understand(request, db, access.person, columns, first)
+def import_file(access: Editor, request: Request, db: Db, columns: imports.Columns = None,
+                first: imports.First = None, name: imports.Name = "",
+                shifted: imports.Again = "skip", removed: imports.Again = "skip"):
+    _kind, found = _understand(request, db, access.person, columns, first)
     saved = _saved(db, access.person)
     compared = _compare(saved, found, shifted)
     fresh = compared.fresh
     back = _gone(compared) if removed == "keep" else {}
-    if not found.readings:
-        raise Problem(422, "sheet_nothing")
-    if not fresh and not back:
-        raise Problem(409, "readings_known")
-    count = db.scalar(select(func.count()).select_from(BloodPressure).where(
-        BloodPressure.person_id == access.person.id))
-    if count + len(fresh) > MOST:
-        raise Problem(409, "sheet_too_long")
-    clean = records.clean(re.split(r"[/\\]", name)[-1])[:200] or "readings"
-    file = ReadingFile(person_id=access.person.id, name=clean, created_by=access.me.account.name)
+    imports.check(db, access.person, BloodPressure, found, len(fresh), len(back))
+    file = ReadingFile(person_id=access.person.id, name=file_name(name, "readings"),
+                       created_by=access.me.account.name)
     db.add(file)
     db.flush()
     for one, row in back.values():
@@ -158,13 +117,6 @@ def summary(access: Viewer, request: Request, db: Db):
     limits = pressure.limits(knowledge, records.profile(access.person),
                              records.load(db, access.person)[2], date.today())
     blocks = pressure.averages(rows, pressure.units(knowledge))
-    one = BloodPressure
-    counts = {file: found for file, *found in db.execute(
-        select(one.file_id, func.count(), func.min(one.day), func.max(one.day))
-        .where(one.person_id == access.person.id, one.removed.is_(False))
-        .group_by(one.file_id))}
-    files = db.scalars(select(ReadingFile).where(ReadingFile.person_id == access.person.id)
-                       .order_by(ReadingFile.created_at.desc(), ReadingFile.id))
     return {
         "count": len(rows), "irregular": sum(one.irregular for one in rows),
         "limits": {name: {"low": used.low, "high": used.high, "source": used.source}
@@ -172,25 +124,18 @@ def summary(access: Viewer, request: Request, db: Db):
         "periods": [pressure.period_out(one) for one in pressure.periods(rows, limits)],
         "blocks": dict(zip(("high", "all"), pressure.above(blocks, limits), strict=True)),
         "charts": pressure.charts(rows),
-        "files": [{"id": file.id, "name": file.name, "at": file.created_at, "by": file.created_by,
-                   "readings": counts.get(file.id, [0])[0],
-                   "first": counts.get(file.id, [0, None, None])[1],
-                   "last": counts.get(file.id, [0, None, None])[2]} for file in files],
+        "files": imports.files(db, access.person, BloodPressure, ReadingFile),
     }
 
 
 @router.get("/list")
-def list_readings(access: Viewer, db: Db, skip: Annotated[int, Query(ge=0, le=MOST)] = 0):
+def list_readings(access: Viewer, db: Db, skip: imports.Skip = 0):
     """Newest first."""
-    one = BloodPressure
-    rows = list(db.scalars(select(one).where(
-        one.person_id == access.person.id, one.removed.is_(False)).order_by(
-        one.day.desc(), one.time.is_(None), one.time.desc(), one.part, one.id.desc())
-        .offset(skip).limit(SHOWN + 1)))
-    return {"more": len(rows) > SHOWN, "readings": [
+    rows, more = imports.newest(db, access.person, BloodPressure, skip, BloodPressure.part)
+    return {"more": more, "readings": [
         {"id": row.id, "day": row.day, "time": row.time, "part": row.part,
          "systolic": row.systolic, "diastolic": row.diastolic, "pulse": row.pulse,
-         "irregular": row.irregular, "note": row.note} for row in rows[:SHOWN]]}
+         "irregular": row.irregular, "note": row.note} for row in rows]}
 
 
 @router.delete("/files/{file_id}")

@@ -2,7 +2,7 @@
 
 It runs in its own short process, because files from outside can be broken or huge.
 Every cell becomes text, and dates become "2026-03-05", so that the rules in
-pressure_file.py see the same for every kind of file.
+pressure_file.py and glucose_file.py see the same for every kind of file.
 
     python -m blutbild_buddy.sheets < file > table.json
 """
@@ -14,6 +14,7 @@ import re
 import subprocess
 import sys
 import zipfile
+from dataclasses import dataclass, field
 from datetime import date, datetime, time
 
 MOST_ROWS = 30_000
@@ -26,6 +27,36 @@ class SheetProblem(Exception):
     def __init__(self, code: str):
         super().__init__(code)
         self.code = code
+
+
+@dataclass
+class Found:
+    """What a file contains, and how pressure_file.py or glucose_file.py understood it."""
+
+    layout: object  # which column holds what
+    rows: list[list[str]]
+    readings: list = field(default_factory=list)
+    problems: list[dict] = field(default_factory=list)
+    order: str | None = None  # day, month, or either: nothing in the file proves it
+    skipped: list[str] = field(default_factory=list)  # names of other sheets
+
+
+def width(rows: list[list[str]]) -> int:
+    return max((len(one) for one in rows), default=0)
+
+
+def padded(row: list[str], length: int) -> list[str]:
+    """A cell or role for every column."""
+    return [*row, *[""] * length][:length]
+
+
+def cell(row: list[str], index: int | None) -> str:
+    return row[index] if index is not None and index < len(row) else ""
+
+
+def refused(number: int, row: list[str], code: str) -> dict:
+    """A row that is left out, and why."""
+    return {"row": number, "code": code, "text": " | ".join(one for one in row if one)[:160]}
 
 
 def _cell(value) -> str:

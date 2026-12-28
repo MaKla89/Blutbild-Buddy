@@ -1,7 +1,6 @@
 """Reports: upload, reading, review and import."""
 
 import hashlib
-import re
 from datetime import date
 from typing import Annotated, Literal
 from urllib.parse import quote
@@ -14,7 +13,8 @@ from sqlalchemy.orm import Session
 
 from blutbild_buddy import bloodgas, extract, files, records, review, tasks
 from blutbild_buddy.access import Db, Editor, Viewer
-from blutbild_buddy.api.results import Day, FindingIn, Note, Short, Time, finding_fields
+from blutbild_buddy.api.fields import Day, Note, Short, Time, file_name
+from blutbild_buddy.api.results import FindingIn, finding_fields
 from blutbild_buddy.models import Entry, Finding, Person, Report, Result, Task
 from blutbild_buddy.problems import Problem, not_found
 
@@ -95,8 +95,8 @@ def upload(access: Editor, request: Request, db: Db,
                                           Report.sha256 == checksum))
     if twin is not None:
         raise Problem(409, "report_exists", report=twin.id)
-    clean = records.clean(re.split(r"[/\\]", name)[-1])[:200] or f"report.{kind}"
-    report = Report(person_id=access.person.id, file_name=clean, kind=kind, size=size,
+    report = Report(person_id=access.person.id, file_name=file_name(name, f"report.{kind}"),
+                    kind=kind, size=size,
                     sha256=checksum, created_by=access.me.account.name)
     db.add(report)
     db.flush()

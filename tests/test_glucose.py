@@ -79,6 +79,17 @@ def test_equal_values_at_different_times_are_not_duplicates(family):
     assert ok(owner.get(f"{base}/glucose"))["count"] == 2
 
 
+def test_a_row_that_stands_twice_in_the_file_is_one_reading(family):
+    csv = ("Date;Time;Glucose mg/dl\n" + "01.12.2026;08:00;98\n" * 2 + "01.12.2026;08:00;99\n"
+           + "02.12.2026;;98\n" * 2).encode()
+    base = f"/api/people/{family['person']}/glucose"
+    seen = ok(family["owner"].post(f"{base}/preview", content=csv))
+    # Without a time, two equal readings can both be real.
+    assert (seen["readings"], seen["new"]) == (4, 4)
+    assert ok(family["owner"].post(f"{base}/import", content=csv))["added"] == 4
+    refused(family["owner"].post(f"{base}/import", content=csv), 409, "readings_known")
+
+
 def test_removed_reading_is_not_resurrected_by_import(family):
     owner, base = family["owner"], f"/api/people/{family['person']}"
     today = date.today()
