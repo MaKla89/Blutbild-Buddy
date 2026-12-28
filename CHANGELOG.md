@@ -3,6 +3,46 @@
 All notable changes to Blutbild-Buddy are documented here.
 This project adheres to [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+*The German version reads naturally, and every sample counts once.*
+
+### Please read before updating
+
+- **Open the data check once.** It now finds reports that are probably of the same sample but have different dates, so that all their values count twice. It also finds dates that cannot be right.
+- The database gets new rules. As always, a copy is saved before the upgrade. Blood pressure readings that are saved twice with the same time, values and pulse are reduced to one.
+- For blood pressure files that were imported before this version, the app does not know which readings stood in several files. If you remove such an import, import the other file again.
+
+### Added
+
+- The review and the data check ask if a report has nearly the same values as another one from up to 60 days before or after. If it is one sample, its values are saved once, with the day of the sample.
+- The app asks back about values that are very far outside of their range, in the review and when you type something in. It asks about possible duplicates and lost decimal points as well when you type in a value or correct it. *It is right, save it* keeps the value.
+- Dates in the future or before the date of birth are not accepted any more. If a column of a report has such a date, the review asks for the right one.
+- Importing blood pressure: readings that only differ by full hours are recognised, for example after a wrong clock or in another time zone. You decide whether they are the same.
+
+### Changed
+
+- Deleting a report or a blood pressure import keeps the values that another report or import contains as well. They belong to that one then. A duplicate that was filtered out counts again if the value that was used is deleted.
+- A blood pressure reading that you deleted stays away when you import the same file again. The import shows this, and you can take it back in.
+- The database itself refuses impossible kinds of entries and the same blood pressure reading twice.
+- About 200 German texts are reworded. Some words are now the same everywhere: *Normbereich* for a range of values (*Bereich* only means an area such as the liver), *nicht verwenden* instead of *auslassen*, *abklären* instead of *klären*, *Wissensdatenbank* for the medical knowledge, and *einlesen* for reading a report.
+- The columns of the German Excel file have clearer names, such as *Normbereich*, *Name im Bericht* and *Systolisch (mmHg)*.
+- Upper and lower blood pressure have new German names in the medical knowledge. Texts about them can be marked as outdated once.
+
+### Fixed
+
+- If you corrected a wrong date in the review, values that had been left out as duplicates of the wrong day stayed left out. Now they are compared again.
+- A date that was corrected after *Read again* did not reach the values that were saved before. Now they move along, except those whose date you changed yourself.
+- With several samples of one day, a duplicate was only recognised if it was one of the first sample.
+- Blood pressure readings were saved twice if one of two exports left out the pulse or the time.
+- Values below zero were accepted for markers that cannot be negative.
+- German sentences with the number 1, such as “1 Messungen an 1 Tagen”, and the sentence that says which areas the assistant uses.
+- The German text for deleting a finding now says until when it can be brought back.
+
+### Tests
+
+- 714 server tests and 40 tests in a real browser, 0 failures.
+
 ## [v2.0.5] — 2026-12-27
 
 *Clearly high blood pressure is no longer shown too mildly.*

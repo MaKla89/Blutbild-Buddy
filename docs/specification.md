@@ -287,6 +287,7 @@ Nothing from a report counts until the report was reviewed. The review can wait,
 | Decimal point | 94 instead of 0.94, about 100 times the earlier values |
 | Hard to read, or two readings differ | 4.3 or 4.8 |
 | Number not in the text of the PDF | The PDF contains text, but not this number. Not asked for scans, whose text is only guessed by the scanner. If many numbers differ, there is one question for the whole page |
+| Very far outside of the range | Potassium 9.8. Beyond the checked limit for “Act soon”, or without one, more than ten times beyond the range. Not asked if a similar value was saved before |
 | Unknown or unusual unit | Iron in µmol/l instead of µg/dl |
 | No range, or a range that makes no sense | Lower limit above the upper limit |
 | Marker unknown or unclear | Leukocytes in blood or in urine, or protein in the blood with a result in words, which only exists in urine |
@@ -295,6 +296,8 @@ Nothing from a report counts until the report was reviewed. The review can wait,
 | Result in words or titer | `Spur`, `1:320` |
 | Several result columns | Which column belongs to which date |
 | Two samples with the same values | Potassium 4.0 and sodium 138 at 08:10 and at 14:30 as well |
+| The same sample as in another report | Nearly the same values, but another date |
+| A date that cannot be right | A column from 2099, or from before the date of birth |
 | Name or date of birth differs | The report may belong to someone else |
 | Written finding | Always confirmed by a person |
 
@@ -307,6 +310,10 @@ Nothing from a report counts until the report was reviewed. The review can wait,
 - A report can be read again later. The new reading is compared with the old one, and only differences need a review. What was deleted or corrected after the import stays that way. A value is recognised even if the heading of its column, its name or its time is read differently the next time: the same marker, day, value and unit in the same report is the same value, unless both times are known and different.
 - “00:00” is no time. Laboratories and models write it if they know none.
 - The same value of the same day is saved only once. This is checked again at the moment of the import, because another report may have been imported in the meantime. If the values differ, a person decides.
+- If the date of a report changes in the review, its values are compared with the saved ones again. If it changes after the import, the saved values move along, except those whose date a person changed.
+- If a report is deleted, its values that another report contains as well stay and belong to that one from then on. What a person had left out stays left out. The same goes for a duplicate that was filtered out: it counts again if the value that was used is deleted.
+- No date in the future or before the date of birth is accepted, and no value below zero for a marker that cannot be negative.
+- What a person types in is checked by the same rules for duplicates, decimal points and values very far outside. The app asks back once, and the person can save it all the same.
 - An antibody against something, such as “Borrelia IgG”, is never saved as the total amount of IgG. If the report only says “IgG”, the heading above it, the unit and the kind of result decide, otherwise the app asks.
 - Results can also be entered by hand, without a report.
 - Names that a person entered or kept, and that the app does not know, can be chosen again under “Your own markers”. If a later report prints such a name, it is not asked about.
@@ -328,6 +335,8 @@ Counts such as “0-5” in urine and “<0.35” in allergy tests can be real r
 
 **Samples with the same values.** Models tend to read one of two samples and write it down for both. If two columns of a page share at least three numbers in the same rows and at least 80 % of them are equal, the page is read once more, and the model is told why. Values with a sign do not count, because “<0.35” is often in every column. If the columns stay the same, there is one question for the page: both samples side by side, where values can be corrected or a sample left out. This also happens if a report that was imported before is read again.
 
+**One sample in two reports.** A second report sometimes gives the day on which it was printed instead of the day of the sample. If two reports from up to 60 days apart share at least three numbers and all of them are equal (from five shared numbers on, 80 % are enough), the review asks whether it is one sample. If so, it gets one day, preferably the day of the sample, and its values are saved once. The answer that these are two samples is remembered. The data check looks for the same in reports that were imported before.
+
 **Arterial or venous blood.** Oxygen can be judged in arterial or capillary blood only, not in venous blood ([gesundheit.gv.at](https://www.gesundheit.gv.at/labor/laborwerte/blutgase-saeure-basen-haushalt/sauerstoffsaettigung)). Fixed rules in `bloodgas.py` compare what the report says, which ranges it prints and what pO₂ and saturation look like. If they do not agree, the review names the contradiction and asks once per sample:
 
 - Arterial: judged by the printed range.
@@ -342,6 +351,8 @@ It also looks for values that are saved more than once for the same day, within 
 
 - Same value: one stays, preferably one with a range and a time. The copies can be left out one by one or all at once, which can be undone. The table of results then hides them, except under “Corrected or left out”.
 - Different values from different reports: a person has a look.
+- Two reports that are probably of one sample with two dates: the values of one of them can be left out together.
+- Dates in the future or before the date of birth are pointed out.
 - Two samples of one page are never merged, even if they agree in a value. If they agree in nearly all values (the rule of “Samples with the same values”), the values of one sample are probably missing. Then the app suggests reading the report again, unless a person confirmed the values in the review.
 
 ## Status and risk rules
@@ -444,7 +455,9 @@ Series with several readings a day are no lab results. They have their own table
 - CSV, Excel (.xlsx) and PDF with text. Omron files and other tables with clear headings are read by fixed rules alone.
 - “Upload report” and the drop area take these tables as well and open the import with them. A PDF chosen there is read as a report, so PDF exports of a device are chosen on the blood pressure page.
 - If headings are unknown, the language model gets the headings and a few sample rows and says what each column holds. It never reads the numbers for the user. A person sees the result and can change every column.
-- Nothing is saved before a person has seen the preview. Readings that are saved already are left out. A whole import can be removed again.
+- Nothing is saved before a person has seen the preview. Readings that are saved already are left out, also if one of the files has no pulse or no time. A missing pulse is added.
+- If at least three readings, and at least half of the new ones around the saved days, equal saved ones except for the same number of full hours, the clock was probably set differently. They are left out unless the person decides otherwise.
+- A whole import can be removed again. Readings that another import contains as well stay. A single reading that was deleted is not imported again unless the person asks for it.
 - If day and month cannot be told apart in the whole file, the app asks.
 
 **Averages**
