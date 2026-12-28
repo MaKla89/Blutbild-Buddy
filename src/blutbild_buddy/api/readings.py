@@ -52,9 +52,13 @@ def _understand(request: Request, db: Session, person: Person, columns: str | No
     return content, found
 
 
-def _compare(db: Session, person: Person, found, shifted: str) -> pressure_file.Compared:
-    saved = list(db.scalars(select(BloodPressure).where(BloodPressure.person_id == person.id)
-                            .order_by(BloodPressure.day, BloodPressure.id)))
+def _saved(db: Session, person: Person) -> list[BloodPressure]:
+    """Also what somebody deleted."""
+    return list(db.scalars(select(BloodPressure).where(BloodPressure.person_id == person.id)
+                           .order_by(BloodPressure.day, BloodPressure.id)))
+
+
+def _compare(saved: list[BloodPressure], found, shifted: str) -> pressure_file.Compared:
     compared = pressure_file.compare(found.readings, saved)
     if shifted == "keep":
         moved = {id(one) for one, _other in compared.shifted}
@@ -73,7 +77,7 @@ def preview(access: Editor, request: Request, db: Db, columns: Columns = None,
             first: First = None, shifted: Shifted = "skip", removed: Removed = "skip"):
     """What would be imported. Saves nothing."""
     content, found = _understand(request, db, access.person, columns, first)
-    compared = _compare(db, access.person, found, shifted)
+    compared = _compare(_saved(db, access.person), found, shifted)
     gone = len(_gone(compared))
     head = found.layout.header
     return {
@@ -113,7 +117,8 @@ def import_file(access: Editor, request: Request, db: Db, columns: Columns = Non
                 first: First = None, name: Annotated[str, Query(max_length=400)] = "",
                 shifted: Shifted = "skip", removed: Removed = "skip"):
     _content, found = _understand(request, db, access.person, columns, first)
-    compared = _compare(db, access.person, found, shifted)
+    saved = _saved(db, access.person)
+    compared = _compare(saved, found, shifted)
     fresh = compared.fresh
     back = _gone(compared) if removed == "keep" else {}
     if not found.readings:
@@ -129,20 +134,18 @@ def import_file(access: Editor, request: Request, db: Db, columns: Columns = Non
     db.add(file)
     db.flush()
     for one, row in back.values():
-        row.removed, row.file_id, row.note = False, file.id, records.clean(one.note)
+        row.removed, row.note = False, records.clean(one.note)
     if fresh:
         db.execute(insert(BloodPressure), [
             asdict(one) | {"note": records.clean(one.note), "person_id": access.person.id,
                            "file_id": file.id} for one in fresh])
-    # The other readings stand in this file as well. If the first file is removed, they stay.
+    # The other readings stand in this file as well, also those that came back. They still
+    # belong to their first file. Whichever of the files is removed, they stay.
     same = compared.known + (compared.shifted if shifted == "skip" else [])
     if same:
         db.execute(insert(ReadingSource), [
-            {"reading_id": one, "file_id": file.id} for one in {row.id for _one, row in same}
-            if one not in back])
-    for one, row in same:
-        if row.pulse is None and one.pulse is not None and not row.removed:
-            row.pulse = one.pulse
+            {"reading_id": one, "file_id": file.id} for one in {row.id for _one, row in same}])
+    pressure_file.complete(compared, saved, shifted == "skip")
     db.commit()
     added = len(fresh) + len(back)
     return {"id": file.id, "added": added, "known": len(found.readings) - added}

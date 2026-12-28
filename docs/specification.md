@@ -308,7 +308,7 @@ Nothing from a report counts until the report was reviewed. The review can wait,
 - A page without results is shown as such, so that missing pages are noticed.
 - “Read every page twice” is a setting. The second time, the picture has another size and position, so that a mistake is less likely to be repeated. Differences become questions.
 - Stopping a task leaves no half-imported report.
-- A report can be read again later. The new reading is compared with the old one, and only differences need a review. What was deleted or corrected after the import stays that way. A value is recognised even if the heading of its column, its name or its time is read differently the next time: the same marker, day, value and unit in the same report is the same value, unless both times are known and different.
+- A report can be read again later. The new reading is compared with the old one, and only differences need a review. What was deleted or corrected after the import stays that way. If a person leaves out something that was saved before, a result is no longer used and a finding is deleted. Both can be undone. A value is recognised even if the heading of its column, its name or its time is read differently the next time: the same marker, day, value and unit in the same report is the same value, unless both times are known and different.
 - “00:00” is no time. Laboratories and models write it if they know none.
 - The same value of the same day is saved only once. This is checked again at the moment of the import, because another report may have been imported in the meantime. If the values differ, a person decides.
 - If the date of a report changes in the review, its values are compared with the saved ones again. If it changes after the import, the saved values move along, except those whose date a person changed.
@@ -456,9 +456,9 @@ Series with several readings a day are no lab results. They have their own table
 - CSV, Excel (.xlsx) and PDF with text. Omron files and other tables with clear headings are read by fixed rules alone.
 - “Upload report” and the drop area take these tables as well and open the import with them. A PDF chosen there is read as a report, so PDF exports of a device are chosen on the blood pressure page.
 - If headings are unknown, the language model gets the headings and a few sample rows and says what each column holds. It never reads the numbers for the user. A person sees the result and can change every column.
-- Nothing is saved before a person has seen the preview. Readings that are saved already are left out, also if one of the files has no pulse or no time. A missing pulse is added.
+- Nothing is saved before a person has seen the preview. Readings that are saved already are left out, also if one of the files has no pulse or no time. A missing pulse or time is added, but not the time of a clock that was set differently. Two different pulses are two readings, and so are one in the morning and one in the evening, and the order of the rows in a file makes no difference.
 - If at least three readings, and at least half of the new ones around the saved days, equal saved ones except for the same number of full hours, the clock was probably set differently. They are left out unless the person decides otherwise.
-- A whole import can be removed again. Readings that another import contains as well stay. A single reading that was deleted is not imported again unless the person asks for it.
+- A whole import can be removed again. Readings that another import contains as well stay. A single reading that was deleted is not imported again unless the person asks for it. Then it belongs to both files.
 - If day and month cannot be told apart in the whole file, the app asks.
 
 **Averages**

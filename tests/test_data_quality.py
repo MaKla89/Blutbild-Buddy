@@ -1,6 +1,7 @@
 """Nothing counts twice, nothing impossible is saved, and nothing disappears that is still there."""
 
 import dataclasses
+import itertools
 import sqlite3
 from datetime import date
 
@@ -149,6 +150,40 @@ def test_a_date_that_is_corrected_after_the_import(owner, base, home, model):
     days = {one["marker_id"]: one["date"] for one in values(owner, base)}
     assert days.pop("sodium") == "2024-04-01"  # corrected by hand, and that counts
     assert set(days.values()) == {"2024-02-05"} and len(days) == 13
+
+
+def test_a_saved_finding_that_is_left_out_later(owner, base, home, model):
+    page = dataclasses.replace(samples.BLOOD, remarks=["Kontrolle in drei Monaten empfohlen."])
+    report = read(owner, base, home, model, page)
+    path = f"{base}/reports/{report}"
+
+    def decide(decision):
+        [entry] = [one for one in get(owner, base, report)["items"] if one["kind"] == "finding"]
+        ok(owner.put(f"{path}/entries/{entry['id']}", json={"decision": decision}))
+        take_over(owner, base, report)
+
+    def findings():
+        return [one["id"] for one in ok(owner.get(f"{base}/results"))["findings"]]
+
+    def read_again():
+        ok(owner.post(f"{path}/read"))
+        home.work()
+
+    decide("use")
+    [saved] = findings()
+    read_again()
+    decide("skip")
+    assert findings() == [] and len(values(owner, base)) == 14
+    # It does not come back by itself, but it can be brought back, and then it stays.
+    read_again()
+    take_over(owner, base, report)
+    assert findings() == []
+    [change] = [one for one in ok(owner.get(f"{base}/changes")) if one["item_id"] == saved]
+    assert change["after"] is None
+    ok(owner.post(f"{base}/changes/{change['id']}/undo"))
+    read_again()
+    take_over(owner, base, report)
+    assert findings() == [saved]
 
 
 # 4: one sample with two dates
@@ -359,6 +394,108 @@ def test_the_same_reading_without_pulse_or_time():
     assert pressure_file.compare([other], saved).fresh == [other]
 
 
+@pytest.mark.parametrize(("file", "saved", "fresh", "known"), [
+    ([None, 64], [], [64], []),
+    ([None, 75], [60], [75], []),  # the one without a pulse adds nothing
+    ([60, 75], [None], [75], [(60, None)]),
+    ([60, 75], [None, 75], [], [(60, None), (75, 75)]),
+    ([None], [60], [], [(None, 60)]),
+    ([64], [None], [], [(64, None)]),
+    ([75], [60], [75], []),
+    ([60, 60, None], [], [60], []),
+])
+def test_no_pulse_is_lost_in_any_order(file, saved, fresh, known):
+    before = [reading(1, "07:00", pulse=one) for one in saved]
+    for pulses in itertools.permutations(file):
+        found = pressure_file.compare([reading(1, "07:00", pulse=one) for one in pulses], before)
+        assert len(found.fresh) == len(fresh) and len(found.known) == len(known)
+        # With one saved reading without a pulse, either of two pulses can belong to it.
+        kept = [one.pulse for one in found.fresh] + [one.pulse for one, _other in found.known]
+        assert sorted(kept, key=str) == sorted(
+            fresh + [one for one, _other in known], key=str)
+        assert all(one.pulse == other.pulse or None in (one.pulse, other.pulse)
+                   for one, other in found.known)
+
+
+def test_both_pulses_of_one_minute_are_saved(owner, base):
+    path = f"{base}/readings"
+    ok(owner.post(path, content=table((1, "07:00", 121, ""))))
+    ok(owner.post(path, content=table((1, "07:00", 121, ""), (1, "07:00", 121, 60),
+                                      (1, "07:00", 121, 75))))
+    rows = ok(owner.get(f"{path}/list"))["readings"]
+    assert sorted(one["pulse"] for one in rows) == [60, 75]
+
+
+@pytest.mark.parametrize("rows", list(itertools.permutations(
+    [("07:00", 60), ("07:00", 75), ("08:00", 90)])))
+def test_the_order_of_the_rows_does_not_change_what_is_saved(owner, base, home, rows):
+    """One saved reading has no pulse, the other one no time."""
+    path = f"{base}/readings"
+    ok(owner.post(path, content=b"Date,Time,Systolic,Diastolic,Pulse\n2026-02-01,07:00,120,80,\n"))
+    with home.app.state.database.write() as session:
+        first = session.scalar(select(BloodPressure))
+        session.add(BloodPressure(person_id=first.person_id, file_id=first.file_id, day=first.day,
+                                  time=None, systolic=120, diastolic=80, pulse=60))
+        session.commit()
+    assert ok(owner.post(path, content=table(*(
+        (1, clock, 120, pulse) for clock, pulse in rows))))["added"] == 1
+    with home.app.state.database.read() as session:
+        assert sorted((one.time, one.pulse) for one in session.scalars(select(BloodPressure))
+                      ) == [("07:00", 60), ("07:00", 75), ("08:00", 90)]
+
+
+def test_matching_does_not_depend_on_the_order():
+    """All small mixtures of known and missing times and pulses."""
+    kinds = [(clock, pulse) for clock in ("07:00", None) for pulse in (None, 60, 75)]
+    for saved in itertools.combinations_with_replacement(kinds, 2):
+        before = [reading(1, one[0], pulse=one[1]) for one in saved]
+        for rows in itertools.combinations_with_replacement(kinds, 3):
+            seen = set()
+            for order in itertools.permutations(rows):
+                found = pressure_file.compare(
+                    [reading(1, clock, pulse=pulse) for clock, pulse in order], before)
+                seen.add((
+                    tuple(sorted(str((one.time, one.pulse)) for one in found.fresh)),
+                    tuple(sorted(str((one.time, one.pulse, other.time, other.pulse))
+                                 for one, other in found.known))))
+            assert len(seen) == 1, (saved, rows, seen)
+
+
+def test_morning_and_evening_are_two_readings():
+    morning, evening = (Reading(date(2026, 2, 1), None, 120, 80, part=part)
+                        for part in ("morning", "evening"))
+    assert pressure_file.compare([evening], [morning]).fresh == [evening]
+    late = reading(1, "20:00")
+    assert pressure_file.compare([late], [morning]).fresh == [late]
+    assert pressure_file.compare([late], [evening]).known == [(late, evening)]
+
+
+def test_many_equal_readings_are_no_problem():
+    rows, saved = ([reading(1, None) for _one in range(count)] for count in (3000, 1500))
+    assert len(pressure_file.compare(rows, saved).fresh) == 1500
+
+
+def test_a_shifted_file_adds_missing_pulses(owner, base):
+    path = f"{base}/readings"
+    days = (1, 2, 3)
+    ok(owner.post(path, content=table(*((day, "07:10", 120 + day, "") for day in days))))
+    moved = [(day, "08:10", 120 + day, 64) for day in days]
+    ok(owner.post(path, content=table(*moved, (4, "07:00", 130, 70))))
+    rows = ok(owner.get(f"{path}/list"))["readings"]
+    assert [(one["time"], one["pulse"]) for one in rows] == [("07:00", 70), *[("07:10", 64)] * 3]
+
+
+def test_a_missing_pulse_never_makes_a_double_reading():
+    """The first day holds the reading with and without its pulse, from an older version."""
+    first = Reading(date(2026, 2, 1), "07:10", 121, 80)
+    saved = [BloodPressure(day=first.day, time="07:10", systolic=121, diastolic=80, pulse=pulse,
+                           removed=False) for pulse in (None, 64)]
+    found = pressure_file.Compared(shifted=[(dataclasses.replace(
+        first, time="08:10", pulse=64), saved[0])])
+    pressure_file.complete(found, saved, True)
+    assert [one.pulse for one in saved] == [None, 64]
+
+
 def test_a_clock_that_was_set_differently():
     saved = [reading(day, "23:30", 120 + day) for day in range(1, 5)]
     moved = [Reading(date(2026, 2, day + 1), "00:30", 120 + day, 80) for day in range(1, 5)]
@@ -402,6 +539,24 @@ def test_a_deleted_reading_stays_away(owner, base):
     assert ok(owner.post(f"{path}/preview?removed=keep", content=content))["new"] == 1
     assert ok(owner.post(f"{path}?removed=keep", content=content))["added"] == 1
     assert ok(owner.get(path))["count"] == 2
+
+
+@pytest.mark.parametrize("rows", [1, 2])
+@pytest.mark.parametrize("first_goes", [True, False])
+def test_a_reading_that_came_back_stands_in_both_files(owner, base, rows, first_goes):
+    path = f"{base}/readings"
+    content = table(*((day, "07:00", 120 + day, 60) for day in range(1, rows + 1)))
+    first = ok(owner.post(f"{path}?name=one.csv", content=content))["id"]
+    gone = ok(owner.get(f"{path}/list"))["readings"][0]
+    ok(owner.delete(f"{path}/{gone['id']}"))
+    again = ok(owner.post(f"{path}?name=two.csv&removed=keep", content=content))
+    assert again["added"] == 1
+    files = [first, again["id"]] if first_goes else [again["id"], first]
+    ok(owner.delete(f"{path}/files/{files[0]}"))
+    left = ok(owner.get(path))
+    assert left["count"] == rows and [one["id"] for one in left["files"]] == files[1:]
+    ok(owner.delete(f"{path}/files/{files[1]}"))
+    assert ok(owner.get(path))["count"] == 0
 
 
 def test_a_shifted_file(owner, base):
@@ -461,15 +616,21 @@ def test_the_upgrade_keeps_everything_and_drops_double_readings(tmp_path):
         fill(old, "people", id="p", owner_id="a")
         fill(old, "results", id="r", person_id="p", kind="number", value=4.0, sign=None,
              date_source="sample", report_id=None)
-        fill(old, "reading_files", id="f", person_id="p")
-        for number, pulse in enumerate((60, 60, 61, None, None)):
-            fill(old, "readings", id=number + 1, person_id="p", file_id="f", day="2026-02-01",
+        for file in "fgh":
+            fill(old, "reading_files", id=file, person_id="p")
+        for number, (file, pulse) in enumerate((
+                ("f", 60), ("f", 60), ("f", 61), ("f", None), ("f", None),
+                ("g", 60), ("g", 60), ("h", 60), ("h", 61))):
+            fill(old, "readings", id=number + 1, person_id="p", file_id=file, day="2026-02-01",
                  time="07:00", systolic=120, diastolic=80, pulse=pulse)
     old.close()
     db.migrate(place)
     with sqlite3.connect(place) as new:
         assert new.execute("SELECT id, removed FROM readings ORDER BY id").fetchall() == [
             (1, 0), (3, 0), (4, 0), (5, 0)]
+        # The files of the double ones are remembered.
+        assert new.execute("SELECT * FROM reading_sources ORDER BY 1, 2").fetchall() == [
+            (1, "g"), (1, "h"), (3, "h")]
         assert new.execute("SELECT id, value FROM results").fetchall() == [("r", 4.0)]
         assert new.execute("PRAGMA foreign_key_check").fetchall() == []
     new.close()

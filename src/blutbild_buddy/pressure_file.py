@@ -8,7 +8,7 @@ result before anything is saved.
 import re
 from collections import defaultdict
 from collections.abc import Callable, Iterable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date, datetime, time, timedelta
 
 from pydantic import BaseModel, Field, ValidationError
@@ -418,68 +418,161 @@ class Compared:
 
 def compare(readings: list[Reading], saved: Iterable) -> Compared:
     """What is new, what is saved already or stands twice in the file. Some exports leave out
-    the pulse or the time. Without them it is still the same reading."""
-    found, before, mine, taken = Compared(), defaultdict(list), defaultdict(list), set()
+    the pulse or the time. Without them it is still the same reading. Two different pulses are
+    two readings. The order of the rows makes no difference."""
+    before = defaultdict(list)
     for one in saved:
         before[one.day, one.systolic, one.diastolic].append(one)
+    # The order of the file only counts in what is returned.
+    rows = sorted(enumerate(_once(readings)), key=lambda row: (
+        row[1].time or "", row[1].pulse or 0, row[1].part, row[0]))
 
-    def twin(one, among, fits):
-        same = [other for other in among if fits(other) and (
-            one.pulse == other.pulse or None in (one.pulse, other.pulse))]
-        return min(same, key=lambda other: (other.time != one.time, other.pulse != one.pulse),
-                   default=None)
+    def candidates(one):
+        return before.get((one.day, one.systolic, one.diastolic), ())
 
-    for one in readings:
-        key = one.day, one.systolic, one.diastolic
-        if one.time is None:
-            # Two equal ones without a time can both be real, so each saved one counts once.
-            other = twin(one, before[key], lambda other: id(other) not in taken)
-        else:
-            other = twin(one, before[key], lambda other, one=one: other.time == one.time or (
-                other.time is None and id(other) not in taken))
-        if other is not None:
-            if other.time is None or one.time is None:
-                taken.add(id(other))
-            found.known.append((one, other))
-            mine[key].append(one)
-        elif one.time is None or twin(
-                one, mine[key], lambda other, one=one: other.time == one.time) is None:
-            found.fresh.append(one)
-            mine[key].append(one)
+    twins = _pairs([row for row in rows if row[1].time], candidates)
+    # Two equal ones without a time can both be real, so each saved one counts once. One with
+    # a time counts here as well, even if the file also gives it with its time.
+    taken = {id(other) for other in twins.values() if other.time is None}
+    twins |= _pairs([row for row in rows if not row[1].time], lambda one: [
+        other for other in candidates(one) if id(other) not in taken])
+
+    rows.sort(key=lambda row: row[0])
+    found = Compared(fresh=[one for place, one in rows if place not in twins],
+                     known=[(one, twins[place]) for place, one in rows if place in twins])
     _shifted(found, before)
     return found
+
+
+def _once(readings: list[Reading]) -> list[Reading]:
+    """Without rows that stand twice in the file. One without a pulse says nothing more than
+    the same one with it."""
+    pulses = defaultdict(set)
+    for one in readings:
+        pulses[one.day, one.time, one.systolic, one.diastolic].add(one.pulse)
+    rows, seen = [], set()
+    for one in readings:
+        key = one.day, one.time, one.systolic, one.diastolic
+        if one.time is not None:
+            if (*key, one.pulse) in seen or one.pulse is None and len(pulses[key]) > 1:
+                continue
+            seen.add((*key, one.pulse))
+        rows.append(one)
+    return rows
+
+
+def _doubt(one, other) -> tuple | None:
+    """How uncertain it is that both are the same reading, or None if they cannot be."""
+    if None not in (one.pulse, other.pulse) and one.pulse != other.pulse:
+        return None
+    if None not in (one.time, other.time) and one.time != other.time:
+        return None
+    if {Reading.when.fget(one), Reading.when.fget(other)} == {"morning", "evening"}:
+        return None
+    return one.time != other.time, one.pulse != other.pulse
+
+
+def _pairs(rows: list[tuple[int, Reading]], candidates: Callable) -> dict[int, object]:
+    """The saved reading for each row, by its place. Each saved one stands for one row. Equal
+    ones come first. For the others, a row gives way if there is another saved reading for it,
+    so that as few as possible are left over."""
+    found: dict[int, object] = {}
+    holder: dict[int, int] = {}  # a saved reading, and the place of its row
+    choices: dict[int, list] = {}
+    for place, one in rows:
+        fits = sorted(((doubt, number, other) for number, other in enumerate(candidates(one))
+                       if (doubt := _doubt(one, other)) is not None), key=lambda fit: fit[:2])
+        choices[place] = [other for _doubt_, _number, other in fits]
+        equal = next((other for doubt, _number, other in fits
+                      if doubt == (False, False) and id(other) not in holder), None)
+        if equal is not None:
+            found[place], holder[id(equal)] = equal, place
+    fixed = set(holder)
+    hopeless = set()  # rows like one that found nothing find nothing either
+    for start, one in rows:
+        kind = one.day, one.time, one.systolic, one.diastolic, one.pulse, one.part
+        if start in found or kind in hopeless:
+            continue
+        came_from: dict[int, tuple] = {}  # a saved reading, and the row that would take it
+        waiting, free = [start], None
+        for place in waiting:
+            for other in choices[place]:
+                if id(other) in fixed or id(other) in came_from:
+                    continue
+                came_from[id(other)] = place, other
+                if id(other) not in holder:
+                    free = other
+                    break
+                waiting.append(holder[id(other)])
+            if free is not None:
+                break
+        if free is None:
+            hopeless.add(kind)
+        while free is not None:
+            place, other = came_from[id(free)]
+            free = found.get(place)
+            found[place], holder[id(other)] = other, place
+    return found
+
+
+def _minutes(one) -> int:
+    clock = time.fromisoformat(one.time)
+    return one.day.toordinal() * 1440 + clock.hour * 60 + clock.minute
 
 
 def _shifted(found: Compared, before: dict) -> None:
     """A clock that was set wrong, or another time zone. Three equal readings that are all
     apart by the same full hours are no coincidence."""
-    days = [day for day, *_values in before if before[day, *_values]]
-    inside = [one for one in found.fresh if one.time and days
-              and min(days) - timedelta(1) <= one.day <= max(days) + timedelta(1)]
+    if not before:
+        return
+    days = [day for day, *_values in before]
+    first, last = min(days) - timedelta(1), max(days) + timedelta(1)
+    inside = [(place, one) for place, one in enumerate(found.fresh)
+              if one.time and first <= one.day <= last]
     if len(inside) < 3:
         return
+    inside.sort(key=lambda row: (row[1].day, row[1].time, row[1].pulse or 0))
     known = {id(other) for _one, other in found.known}
-    best: list[tuple] = []
+    clocks = {(_minutes(other), other.systolic, other.diastolic)
+              for line in before.values() for other in line
+              if other.time is not None and id(other) not in known}
+    best: dict[int, object] = {}
     for hours in sorted((*range(-14, 0), *range(1, 15)), key=abs):
-        pairs, used = [], set()
-        for one in inside:
+        hits = [(place, one) for place, one in inside if (
+            _minutes(one) + 60 * hours, one.systolic, one.diastolic) in clocks]
+        if len(hits) <= len(best):
+            continue
+        moved = []
+        for place, one in hits:
             moment = datetime.combine(one.day, time.fromisoformat(one.time)) + timedelta(
                 hours=hours)
-            other = next((other for other in before.get(
-                (moment.date(), one.systolic, one.diastolic), ())
-                if other.time == moment.strftime("%H:%M") and id(other) not in known | used
-                and (one.pulse == other.pulse or None in (one.pulse, other.pulse))), None)
-            if other is not None:
-                used.add(id(other))
-                pairs.append((one, other))
+            moved.append((place, replace(one, day=moment.date(), time=moment.strftime("%H:%M"))))
+        pairs = _pairs(moved, lambda one: [
+            other for other in before[one.day, one.systolic, one.diastolic]
+            if other.time is not None and id(other) not in known])
         if len(pairs) > len(best):
             best, found.hours = pairs, -hours
     if len(best) < 3 or len(best) * 2 < len(inside):
         found.hours = 0
         return
-    found.shifted = best
-    moved = {id(one) for one, _other in best}
-    found.fresh = [one for one in found.fresh if id(one) not in moved]
+    found.shifted = [(one, best[place]) for place, one in enumerate(found.fresh) if place in best]
+    found.fresh = [one for place, one in enumerate(found.fresh) if place not in best]
+
+
+def complete(compared: Compared, saved: Iterable, shifted: bool) -> None:
+    """Adds the pulse or the time that a saved reading did not have. The time of a clock that
+    was set differently is not better than the saved one."""
+    def key(one):
+        return one.day, one.time, one.systolic, one.diastolic, one.pulse
+
+    there = {key(one) for one in saved}
+    for one, row in compared.known + (compared.shifted if shifted else []):
+        clock, pulse = row.time or one.time, row.pulse or one.pulse
+        new = row.day, clock, row.systolic, row.diastolic, pulse
+        if row.removed or new == key(row) or clock and pulse and new in there:
+            continue  # the database takes each reading only once
+        row.time, row.pulse = clock, pulse
+        there.add(new)
 
 
 def only_new(readings: list[Reading], saved: Iterable) -> list[Reading]:

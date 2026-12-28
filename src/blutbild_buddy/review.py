@@ -448,6 +448,10 @@ def import_report(db: Session, person: Person, report: Report, knowledge: Knowle
         if entry.decision == "skip":
             if saved is not None and kind == "result":
                 records.write(db, person, kind, saved.id, {"used": False}, by)
+            elif saved is not None:
+                # A finding has no "not used". It is deleted, which can be undone.
+                records.write(db, person, kind, saved.id, None, by)
+                entry.item_id = None
             continue
         if entry.kind == "value":
             fields = result_fields(knowledge, report, entry) | {"corrected": entry.edited}
