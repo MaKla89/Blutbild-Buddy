@@ -6,14 +6,14 @@ beyond a checked limit, because an average would hide them.
 """
 
 from collections import defaultdict
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, timedelta
 
 from sqlalchemy import select
 
-from blutbild_buddy.assess import ADULT, Profile, Risk, months_before
+from blutbild_buddy.assess import ADULT, Profile, Risk, months_before, range_for
 from blutbild_buddy.knowledge.lookup import Knowledge
-from blutbild_buddy.pressure import Average
+from blutbild_buddy.pressure import Average, charts
 
 CONTEXTS = ("fasting", "before_meal", "after_meal", "bedtime", "random")
 MONTHS = 6
@@ -50,6 +50,16 @@ def readings(db, person) -> list[Reading]:
     return [Reading(*row) for row in rows]
 
 
+def _in_one_unit(group: list[Reading], knowledge: Knowledge) -> list[float] | None:
+    """The values of one context in the unit of the newest reading.
+
+    Nothing if one of them cannot be converted, so that no value is silently dropped.
+    """
+    marker = knowledge.markers[group[-1].marker_id]
+    values = [knowledge.convert(marker, one.value, one.unit, group[-1].unit) for one in group]
+    return None if None in values else values
+
+
 def averages(rows: list[Reading], knowledge: Knowledge, today: date) -> list[Average]:
     """One average per context, over the last six calendar months.
 
@@ -71,14 +81,8 @@ def averages(rows: list[Reading], knowledge: Knowledge, today: date) -> list[Ave
         if marker is None:
             continue
         unit = group[-1].unit
-        converted = []
-        for one in group:
-            value = knowledge.convert(marker, one.value, one.unit, unit)
-            if value is None:
-                break
-            converted.append(value)
-        if len(converted) != len(group):
-            # Do not silently drop a value whose unit cannot be converted.
+        converted = _in_one_unit(group, knowledge)
+        if converted is None:
             continue
         value = converted[0] if len(converted) == 1 else round(
             sum(converted) / len(converted), 2)
@@ -87,6 +91,40 @@ def averages(rows: list[Reading], knowledge: Knowledge, today: date) -> list[Ave
             f"glucose:{context}:{last.day.isoformat()}", marker_id(context), last.day,
             value, unit, group[0].day, len({one.day for one in group}), len(group),
             average_period=f"{MONTHS} months"))
+    return found
+
+
+def _point(group: list[Reading]) -> dict:
+    values = [one.value for one in group]
+    return {"average": round(sum(values) / len(values), 2),
+            "most": round(max(values), 2), "least": round(min(values), 2)}
+
+
+def courses(rows: list[Reading], knowledge: Knowledge, profile: Profile, personal: dict,
+            today: date) -> list[dict]:
+    """What the charts need, for every context on its own: fasting and after a meal differ."""
+    age = profile.age(today)
+    found = []
+    for context in CONTEXTS:
+        group = [one for one in rows if one.context == context]
+        marker = knowledge.markers.get(marker_id(context))
+        values = _in_one_unit(group, knowledge) if group and marker else None
+        if values is None:
+            continue
+        unit = group[-1].unit
+        used, _reason = range_for(
+            knowledge, marker, Average("", marker.id, today, 0, unit, today, 0, 0), profile,
+            personal.get(marker.id))
+        # The same limits that make a single reading a risk. They are for adults.
+        act = {limit.side: knowledge.convert(marker, limit.value, limit.unit, unit)
+               for limit in marker.limits if age is None or age >= ADULT
+               if (limit.level, limit.review.state) == ("act_soon", "checked")}
+        found.append({
+            "context": context, "marker_id": marker.id, "unit": unit, "count": len(group),
+            "target": {"low": used.low, "high": used.high} if used else None,
+            "limits": {"low": act.get("below"), "high": act.get("above")},
+            "charts": charts([replace(one, value=value, unit=unit) for one, value in
+                              zip(group, values, strict=True)], _point)})
     return found
 
 

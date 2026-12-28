@@ -5,7 +5,7 @@ import type { AreaId } from '../BodyMap'
 import { useLoad, usePerson, useTasks } from '../data'
 import { reason, useWords } from '../i18n'
 import { Button, FormDialog, LinkButton, Message, Notice, onSubmit, PageTitle, useAction } from '../ui'
-import { Dot, isHomeGlucose, useValues } from '../values'
+import { Dot, trendPage, useValues } from '../values'
 
 type Conversation = { id: string; title: string; areas: string[]; updated_at: string }
 type Turn = {
@@ -222,7 +222,7 @@ function Answer(props: { turn: Turn }) {
                       {values.name(one)}
                       <span className="flex items-center gap-1.5 text-[13px] text-quiet"><Dot one={one} />{values.status(one)}, {values.when(one)}</span>
                     </span>
-                    <Link to={to(one.average ? (isHomeGlucose(one.marker_id) ? 'results/glucose' : 'results/pressure') : `results?value=${one.id}`)} className="inline-flex min-h-11 items-center font-medium text-accent">{values.withUnit(one)}</Link>
+                    <Link to={to(one.average ? trendPage(one) : `results?value=${one.id}`)} className="inline-flex min-h-11 items-center font-medium text-accent">{values.withUnit(one)}</Link>
                   </>
                 ) : <span className="text-quiet">{/^(average|glucose):/.test(turn.sources[index]!) ? t.pressure.newer : t.assistant.gone}</span>}
               </li>

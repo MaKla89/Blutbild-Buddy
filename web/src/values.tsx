@@ -70,6 +70,14 @@ export function AiMark(props: { silent?: boolean }) {
 /** Averages of the blood glucose at home. They have another page and period than blood pressure. */
 export const isHomeGlucose = (marker: string | null) => Boolean(marker?.startsWith('glucose_home_'))
 
+/** The trends of averages from home, or nothing for other markers. */
+export const homePage = (marker: string) =>
+  isHomeGlucose(marker) ? `trends/glucose/${marker.replace('glucose_home_', '')}`
+  : ['systolic', 'diastolic', 'pulse'].includes(marker) ? 'trends/pressure' : null
+export const markerPage = (marker: string) => `trends/marker/${encodeURIComponent(marker)}`
+/** Where the course of a result is shown. */
+export const trendPage = (one: Result) => (one.average && homePage(rowKey(one))) || markerPage(rowKey(one))
+
 const decimals = (text: string) => text.match(/^\D*\d+[.,](\d+)/)?.[1]?.length ?? 0
 
 /** Everything that turns a result into text. */

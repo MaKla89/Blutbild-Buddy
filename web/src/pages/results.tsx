@@ -1,19 +1,18 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { NavLink, useParams, useSearchParams } from 'react-router'
+import { Navigate, useParams, useSearchParams } from 'react-router'
 import type { Result } from '../api'
 import type { AreaId } from '../BodyMap'
 import { usePerson } from '../data'
 import { useWords } from '../i18n'
-import { Button, LinkButton, Notice, PageTitle } from '../ui'
-import { AiMark, isOff, rowKey, series, statusSign, useValues } from '../values'
+import { Button, LinkButton, Notice, PageTitle, SubTabs } from '../ui'
+import { AiMark, isOff, markerPage, rowKey, series, statusSign, useValues } from '../values'
 import { DataCheck, useCheck } from './check'
 import { Findings } from './findings'
 import { GlucosePage } from './glucose'
 import { PressurePage } from './pressure'
 import { AddResult, CorrectResult } from './result-form'
-import { Trends } from './trends'
 
-const VIEWS = ['', 'pressure', 'glucose', 'trends', 'findings', 'check'] as const
+const VIEWS = ['', 'pressure', 'glucose', 'findings', 'check'] as const
 
 export function Results() {
   const { t } = useWords()
@@ -24,29 +23,23 @@ export function Results() {
   const check = useCheck()
   const review = reports.filter((one) => one.state === 'review').length
   const open = Boolean(id || search.get('value') || search.get('add'))
+  // Trends used to be a part of this page.
+  if (view === 'trends') return <Navigate replace to={to(id ? markerPage(rest.slice('trends/'.length)) : 'trends')} />
   return (
     <>
       {/* On narrow screens the opened entry takes the place of the title. */}
       {open && <h1 className="sr-only lg:hidden">{t.results.title}</h1>}
       <div className={open ? 'max-lg:hidden' : ''}>
         <PageTitle>{t.results.title}</PageTitle>
-        <nav aria-label={t.results.views} className="mt-3 flex flex-wrap gap-x-6 border-b border-line text-quiet max-sm:gap-x-4.5">
-          {VIEWS.map((one) => (
-            <NavLink
-              key={one}
-              end={one === ''}
-              to={to(one ? `results/${one}` : 'results')}
-              className={({ isActive }) =>
-                `flex min-h-11 shrink-0 items-center gap-1.5 ${isActive ? 'font-semibold text-text shadow-[inset_0_-2px_var(--ac)]' : 'hover:text-text'}`
-              }
-            >
-              {t.results.tabs[one || 'all']}
-              {one === 'check' && check.open.length > 0 && (
-                <span className="rounded-full border border-edge px-2 text-[13px] font-normal">{check.open.length}</span>
-              )}
-            </NavLink>
-          ))}
-        </nav>
+        <SubTabs
+          label={t.results.views}
+          tabs={VIEWS.map((one) => ({
+            to: to(one ? `results/${one}` : 'results'),
+            name: t.results.tabs[one || 'all'],
+            open: view === one,
+            count: one === 'check' ? check.open.length : 0,
+          }))}
+        />
         {review > 0 && (
           <Notice className="mt-4 flex flex-wrap items-center justify-between gap-x-6">
             <p>{t.results.review(review)}</p>
@@ -54,8 +47,7 @@ export function Results() {
           </Notice>
         )}
       </div>
-      {view === 'trends' ? <Trends marker={id ? decodeURIComponent(id) : undefined} />
-        : view === 'pressure' ? <PressurePage />
+      {view === 'pressure' ? <PressurePage />
         : view === 'glucose' ? <GlucosePage />
         : view === 'findings' ? <Findings id={id} />
         : view === 'check' ? <DataCheck check={check} />

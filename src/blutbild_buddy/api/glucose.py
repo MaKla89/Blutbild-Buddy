@@ -201,6 +201,8 @@ def summary(access: Viewer, request: Request, db: Db):
     return {
         "count": len(rows),
         "averages": [_average_out(one) for one in glucose.averages(rows, knowledge, date.today())],
+        "courses": glucose.courses(rows, knowledge, records.profile(access.person),
+                                   records.load(db, access.person)[2], date.today()),
         "files": [{"id": file.id, "name": file.name, "at": file.created_at, "by": file.created_by,
                    "readings": counts.get(file.id, [0])[0],
                    "first": counts.get(file.id, [0, None, None])[1],

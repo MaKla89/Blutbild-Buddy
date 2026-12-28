@@ -13,6 +13,7 @@ const page = <K extends string>(load: () => Promise<Record<K, ComponentType>>, n
 const SCREENS: Record<Screen | 'doctor', ComponentType> = {
   overview: Overview,
   risks: page(() => import('./risks'), 'Risks'),
+  trends: page(() => import('./trends'), 'Trends'),
   results: page(() => import('./results'), 'Results'),
   reports: page(() => import('./reports'), 'Reports'),
   assistant: page(() => import('./assistant'), 'Assistant'),

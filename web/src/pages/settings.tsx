@@ -2,6 +2,7 @@ import type { ReactNode } from 'react'
 import { Link, Navigate, NavLink, Route, Routes, useLocation } from 'react-router'
 import { useWords } from '../i18n'
 import { useSignedIn } from '../session'
+import { ThemeIcon, useFlipTheme } from '../Shell'
 import { Notice, PageTitle } from '../ui'
 import { AboutPage } from './about'
 import { AccountPage } from './account'
@@ -18,6 +19,7 @@ const encrypted = window.isSecureContext
 export function SettingsPages() {
   const { t } = useWords()
   const { me } = useSignedIn()
+  const flipTheme = useFlipTheme()
   const { pathname } = useLocation()
   const open = pathname.replace(/\/$/, '') !== '/settings'
   return (
@@ -30,6 +32,11 @@ export function SettingsPages() {
           <Item to="account">{t.settings.account}</Item>
           <Item to="people">{t.settings.people}</Item>
           <Item to="about">{t.settings.about}</Item>
+          {/* A phone has no room for this in the bar at the top. */}
+          <button type="button" onClick={flipTheme} className="flex min-h-11 w-full items-center gap-2.5 rounded-md px-3 text-left hover:bg-surface md:hidden">
+            <ThemeIcon />
+            {t.nav.theme}
+          </button>
         </Group>
         {me.is_admin && (
           <Group title={t.settings.administration} note={t.settings.adminOnly}>

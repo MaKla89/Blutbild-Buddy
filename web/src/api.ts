@@ -384,8 +384,23 @@ export type GlucoseAverage = {
   readings: number
   period: string
 }
+type Bounds = { low: number | null; high: number | null }
+export type GlucosePoint = { day: string; readings: number; average: number; most: number; least: number }
+/** One context over time, in the unit of its newest reading. */
+export type GlucoseCourse = {
+  context: GlucoseContext
+  marker_id: string
+  unit: string
+  count: number
+  /** The personal target from a doctor. */
+  target: Bounds | null
+  /** Beyond these a single reading is a risk. */
+  limits: Bounds
+  charts: Partial<Record<'quarter' | 'year' | 'all', { step: PressureChart['step']; points: GlucosePoint[] }>>
+}
 export type GlucoseSummary = {
   count: number
+  courses: GlucoseCourse[]
   averages: GlucoseAverage[]
   files: {
     id: string; name: string; at: string; by: string; readings: number

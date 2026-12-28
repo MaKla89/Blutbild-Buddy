@@ -6,7 +6,7 @@ import { usePerson } from '../data'
 import { useWords } from '../i18n'
 import { ModelText, WriteTexts } from '../texts'
 import { Button, FormDialog, LinkButton, Message, Notice, PageTitle, TextField, useAction } from '../ui'
-import { Dot, isHomeGlucose, StateIcon, URGENCY_STATE, useValues } from '../values'
+import { Dot, homePage, isHomeGlucose, StateIcon, trendPage, URGENCY_STATE, useValues } from '../values'
 import { FindingCard } from './finding-card'
 import { Check } from './model'
 
@@ -199,7 +199,7 @@ function Detail(props: { risk: Risk }) {
               </span>
               {one.marker_id && (
                 <LinkButton
-                  to={to(`results/trends/${encodeURIComponent(one.marker_id)}`)}
+                  to={to(trendPage(one))}
                   aria-label={`${t.overview.openTrend}: ${values.name(one)}`}
                 >
                   {t.risks.trend}
@@ -211,8 +211,8 @@ function Detail(props: { risk: Risk }) {
       </ul>
       {risk.kind === 'readings' && (
         isGlucoseRisk(risk)
-          ? <LinkButton to={to('results/glucose')}>{t.glucose.open}</LinkButton>
-          : <LinkButton to={to('results/pressure')}>{t.pressure.open}</LinkButton>
+          ? <LinkButton to={to(homePage(risk.markers[0] ?? '') ?? 'trends/glucose')}>{t.glucose.open}</LinkButton>
+          : <LinkButton to={to('trends/pressure')}>{t.pressure.open}</LinkButton>
       )}
       {risk.kind === 'finding' && (
         <LinkButton to={to(`results/findings/${risk.finding}`)}>{t.risks.toFinding}</LinkButton>

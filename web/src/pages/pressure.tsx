@@ -1,51 +1,34 @@
 import { useEffect, useRef, useState } from 'react'
 import {
-  type ColumnRole, get, isActive, post, type Pressure, type PressureSummary, type Reading,
-  type ReadingsPreview, remove,
+  type ColumnRole, get, isActive, post, type PressureSummary, type Reading, type ReadingsPreview,
+  remove,
 } from '../api'
-import { PressureChart } from '../chart'
-import { useLoad, usePerson, useTasks, useUploads } from '../data'
+import { usePerson, useTasks, useUploads } from '../data'
 import { reason, useWords } from '../i18n'
-import { ModelText } from '../texts'
 import {
   Button, FormDialog, Message, Row, Section, SelectField, useAction,
 } from '../ui'
 import { Dot, useValues } from '../values'
-import { PersonalRangeForm } from './result-form'
+import { pair, Saved, TrendLine, usePressure, usePressureNow } from './readings'
 
 const ROLES: ColumnRole[] = [
   '', 'date', 'time', 'systolic', 'diastolic', 'both', 'pulse', 'irregular', 'note',
 ]
-const pair = (one: Pressure | null) => (one ? `${one.systolic}/${one.diastolic}` : '–')
 
 export function PressurePage() {
   const { t, problem } = useWords()
-  const { base, canEdit, everything, update } = usePerson()
-  const { data, error, reload } = useLoad<PressureSummary>(`${base}/readings`)
-  // Somebody else imported something, or the personal target is another one.
-  const stamp = `${everything.readings} ${everything.ranges.map((one) => one.marker_id + one.printed).join()}`
-  const seen = useRef(stamp)
-  useEffect(() => {
-    if (seen.current === stamp) return
-    seen.current = stamp
-    void reload()
-  }, [stamp, reload])
-  const changed = (work: () => Promise<unknown>) => update(async () => { await work(); await reload() })
+  const { canEdit } = usePerson()
+  const { data, error, changed } = usePressure()
   if (!data) return <p className="mt-6 text-quiet">{error ? problem(error) : t.common.loading}</p>
   return (
     <div className="mt-5">
-      {data.count === 0 ? (
-        <>
-          <h2 className="text-[17px] font-semibold">{t.pressure.name}</h2>
-          <p className="mt-1 max-w-[68ch] text-quiet">{canEdit ? t.pressure.empty : t.pressure.emptyView}</p>
-        </>
-      ) : (
-        <Figures data={data} />
-      )}
+      <h2 className="text-[17px] font-semibold">{t.pressure.name}</h2>
+      {data.count === 0
+        ? <p className="mt-1 max-w-[68ch] text-quiet">{canEdit ? t.pressure.empty : t.pressure.emptyView}</p>
+        : <Now data={data} />}
       {canEdit && <Import first={data.count === 0} onImport={changed} />}
       {data.count > 0 && (
         <>
-          <Targets onSaved={reload} />
           <Files data={data} onRemove={changed} />
           <Readings key={data.files.map((one) => one.id).join()} count={data.count} onRemove={changed} />
         </>
@@ -54,162 +37,24 @@ export function PressurePage() {
   )
 }
 
-function Figures(props: { data: PressureSummary }) {
-  const { t, date } = useWords()
-  const { everything, person, text } = usePerson()
+/** One line with the average, so that nobody has to change the page for it. */
+function Now(props: { data: PressureSummary }) {
+  const { t } = useWords()
+  const { main, judged } = usePressureNow(props.data)
   const values = useValues()
-  const { data } = props
-  const names = (Object.keys(data.charts) as (keyof PressureSummary['charts'])[])
-  const [time, setTime] = useState(names.at(-1)!)
-  const chart = data.charts[time] ?? data.charts[names.at(-1)!]!
-  const [upper, lower] = [data.limits.systolic?.high ?? null, data.limits.diastolic?.high ?? null]
-  const newest = (id: string) => everything.results.filter((one) => one.average && one.marker_id === id).at(-1)
-  const main = data.periods.find((one) => one.name === 'month') ?? data.periods[0]!
-  const judged = [newest('systolic'), newest('diastolic')].filter((one) => one !== undefined)
-  const interpretations = (['systolic', 'diastolic', 'pulse'] as const).flatMap((id) => {
-    const one = everything.results.filter(
-      (result) => result.used && result.average && result.marker_id === id).at(-1)
-    return one ? [{ id, name: values.name(one) }] : []
-  })
   return (
-    <>
-      <div className="flex flex-wrap items-end gap-x-12 gap-y-4">
-        <div>
-          <h2 className="font-medium">{t.pressure.name}</h2>
-          <p className="flex items-baseline gap-2">
-            <span className="text-[44px] leading-tight font-medium tracking-[-0.04em]">{pair(main.average)}</span>
-            <span className="text-quiet">mmHg</span>
-          </p>
-          <p className="text-[13px] text-quiet">{t.pressure.averageIn(t.pressure.periods[main.name](main.days))}</p>
-        </div>
-        {main.average.pulse !== null && (
-          <div>
-            <h2 className="font-medium">{t.pressure.pulse}</h2>
-            <p className="flex items-baseline gap-2">
-              <span className="text-[44px] leading-tight font-medium tracking-[-0.04em]">{main.average.pulse}</span>
-              <span className="text-quiet">/min</span>
-            </p>
-            <p className="text-[13px] text-quiet">
-              {newest('pulse') ? values.status(newest('pulse')!) : ' '}
-            </p>
-          </div>
-        )}
-        {judged.length > 0 && (
-          <ul className="pb-0.5">
-            {judged.map((one) => (
-              <li key={one.id} className="flex items-center gap-1.5">
-                <Dot one={one} />
-                {values.name(one)}: {values.status(one)}
-              </li>
-            ))}
-          </ul>
-        )}
-      </div>
-
-      <Section title={t.pressure.overTime}>
-        <div tabIndex={0} role="region" aria-label={t.pressure.overTime} className="relative overflow-x-auto outline-offset-2 focus-visible:outline-2 focus-visible:outline-accent">
-          <table className="w-full min-w-[640px] text-left tabular-nums">
-            <thead className="text-[13px] text-quiet">
-              <tr className="border-b border-edge">
-                {t.pressure.columns.map((one) => <th key={one} scope="col" className="py-1.5 pr-4 font-medium">{one}</th>)}
-              </tr>
-            </thead>
-            <tbody>
-              {data.periods.map((one) => (
-                <tr key={one.name} className="border-b border-line align-top">
-                  <th scope="row" className="py-2 pr-4 font-medium">
-                    {t.pressure.periods[one.name](one.days)}
-                    <span className="block text-[13px] font-normal text-quiet">{t.pressure.count(one.readings, one.days)}</span>
-                  </th>
-                  <td className="py-2 pr-4">
-                    <span className="font-semibold">{pair(one.average)}</span>
-                    {!one.enough && <span className="block text-[13px] text-quiet">{t.pressure.fewDays}</span>}
-                    {one.before && <span className="block text-[13px] text-quiet">{t.pressure.before(pair(one.before))}</span>}
-                  </td>
-                  <td className="py-2 pr-4">{pair(one.morning)}</td>
-                  <td className="py-2 pr-4">{pair(one.evening)}</td>
-                  <td className="py-2 pr-4">{one.average.pulse ?? '–'}</td>
-                  <td className="py-2">{upper === null && lower === null ? '–' : t.pressure.percent(one.high)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-        <p className="mt-2.5 max-w-[80ch] text-[13px] text-quiet">
-          {upper !== null && lower !== null ? t.pressure.limit(`${upper}/${lower}`, data.limits.systolic?.source === 'personal' || data.limits.diastolic?.source === 'personal') : t.pressure.noLimit}
-          {data.blocks.all > 1 && upper !== null && ` ${t.pressure.long(data.blocks.high, data.blocks.all)}`}
-          {data.irregular > 0 && ` ${t.pressure.irregular(data.irregular)}`}
-        </p>
-      </Section>
-
-      <Section title={t.pressure.chart}>
-        {names.length > 1 && (
-          <div role="group" aria-label={t.trends.time} className="mb-3 flex flex-wrap gap-2">
-            {names.map((one) => (
-              <button
-                key={one}
-                type="button"
-                aria-pressed={time === one}
-                onClick={() => setTime(one)}
-                className={`min-h-11 rounded-full border px-3.5 ${time === one ? 'border-text bg-surface font-semibold' : 'border-line'}`}
-              >
-                {t.pressure.periods[one](0)}
-              </button>
-            ))}
-          </div>
-        )}
-        <PressureChart key={time} chart={chart} upper={upper} lower={lower} />
-        <p className="mt-2 text-[13px] text-quiet">{t.pressure.steps[chart.step]}</p>
-        <details className="mt-1">
-          <summary className="min-h-11 cursor-pointer content-center font-medium text-accent">{t.trends.table(chart.points.length)}</summary>
-          <table className="w-full text-left tabular-nums">
-            <thead className="text-[13px] text-quiet">
-              <tr className="border-b border-edge">
-                {[t.pressure.from[chart.step], t.pressure.average, t.pressure.pulse, t.pressure.readings].map((one) => (
-                  <th key={one} scope="col" className="py-1.5 pr-3 font-medium">{one}</th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {[...chart.points].reverse().map((one) => (
-                <tr key={one.day} className="border-b border-line">
-                  <td className="py-1.5 pr-3">{date(one.day)}</td>
-                  <td className="py-1.5 pr-3">{pair(one)}</td>
-                  <td className="py-1.5 pr-3">{one.pulse ?? '–'}</td>
-                  <td className="py-1.5">{one.readings}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </details>
-      </Section>
-
-      <section className="mt-7 rounded-lg bg-surface px-5 py-4.5">
-        <h2 className="text-[17px] font-semibold">{t.trends.meaning}</h2>
-        <p className="mb-2 text-[13px] text-quiet">{t.trends.meaningNote(person.name)}</p>
-        {interpretations.length > 0 ? (
-          <>
-            <div className="flex flex-wrap items-start gap-x-8 gap-y-5">
-              {interpretations.map((one) => (
-                <section key={one.id} className="min-w-0 flex-[1_1_280px]">
-                  <h3 className="mb-2 font-semibold">{one.name}</h3>
-                  <ModelText
-                    kind="interpretation"
-                    textKey={one.id}
-                    name={one.name}
-                    saved={text('interpretation', one.id)}
-                    large
-                  />
-                </section>
-              ))}
-            </div>
-            <p className="mt-3 text-[13px] text-quiet">{t.pressure.fixedRules}</p>
-          </>
-        ) : (
-          <p className="max-w-[72ch] text-[13px] text-quiet">{t.pressure.meaningEmpty}</p>
-        )}
-      </section>
-    </>
+    <TrendLine page="trends/pressure">
+      <span>
+        {t.pressure.averageIn(t.pressure.periods[main.name](main.days))}:{' '}
+        <strong className="font-semibold">{pair(main.average)} mmHg</strong>
+        {main.average.pulse !== null && `, ${t.pressure.pulse} ${main.average.pulse}`}
+      </span>
+      {judged.map((one) => (
+        <span key={one.id} className="inline-flex items-center gap-1.5 text-[13px] text-quiet">
+          <Dot one={one} />{values.name(one)}: {values.status(one)}
+        </span>
+      ))}
+    </TrendLine>
   )
 }
 
@@ -322,7 +167,7 @@ function Import(props: { first: boolean; onImport: (work: () => Promise<unknown>
       </div>
       {busy && !seen && <p role="status" className="mt-3">{t.pressure.reading}</p>}
       <Message text={error} />
-      <Message good text={done} />
+      <Saved text={done} page="trends/pressure" />
       {seen && (
         <div className="mt-4 border-t border-line pt-4">
           {seen.readings > 0 && seen.first && seen.last && seen.average ? (
@@ -439,28 +284,6 @@ function Import(props: { first: boolean; onImport: (work: () => Promise<unknown>
         </div>
       )}
     </section>
-  )
-}
-
-function Targets(props: { onSaved: () => Promise<unknown> }) {
-  const { t } = useWords()
-  const { everything, knowledge, reload } = usePerson()
-  return (
-    <Section title={t.pressure.targets}>
-      {['systolic', 'diastolic'].map((id) => {
-        const personal = everything.ranges.find((one) => one.marker_id === id) ?? null
-        return knowledge.markers.has(id) && (
-          <PersonalRangeForm
-            key={`${id}${JSON.stringify(personal)}`}
-            marker={id}
-            unit="mmHg"
-            title={knowledge.marker(id)}
-            personal={personal}
-            onSaved={async () => { await Promise.all([reload(), props.onSaved()]) }}
-          />
-        )
-      })}
-    </Section>
   )
 }
 

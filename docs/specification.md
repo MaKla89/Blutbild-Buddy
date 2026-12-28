@@ -516,7 +516,7 @@ Series with several readings a day are no lab results. They have their own table
 | Resting pulse | 60 to 100 | MSD Manual |
 | Trend | Only if the average has moved by at least 5% of the limit | Own rule against noise, not a medical limit |
 
-The blood pressure page shows the interpretation of each available pressure or pulse average below the chart, as well as in “Trends”. It is offered only for averages with at least 3 days; single readings are never interpreted. The text uses the same fixed-rule assessment and the same write/update control.
+“Trends: Blood pressure” shows the explanation of each marker and the interpretation of each available pressure or pulse average below the chart. It is offered only for averages with at least 3 days; single readings are never interpreted. The text uses the same fixed-rule assessment and the same write/update control.
 
 **Risks**
 
@@ -551,6 +551,7 @@ Home meter readings are not laboratory results. They have their own tables, impo
 | Beyond a limit once, later readings not | Discuss at your next appointment |
 
 - If the average is beyond the same limit, it is one risk, not two.
+- The chart shows one context at a time, in the unit of its newest reading: averages for each day, week or month, with the lowest and highest reading behind them. Single readings beyond a checked limit stand out, so that an average does not hide them. A personal target is shown as a band. The limits are drawn for adults only, and the upper one only if a reading comes near it.
 - Single readings, imported files and their removal are shown separately from laboratory values. The Excel export has a separate home-glucose sheet.
 
 ## Language model
@@ -656,11 +657,13 @@ This table lists what each screen must do.
 | Screen | Must do |
 | --- | --- |
 | Overview | Summary and links to risks and waiting reviews, then a dividing line, area list, body map and area detail |
+| Trends: Lab values | Choose a marker, chart with range, explanation, interpretation, both batch updates for all markers |
+| Trends: Blood pressure | Average of 30 days, table from the last 7 days to everything, chart, explanations, interpretations, personal target, link to the single readings |
+| Trends: Blood glucose | Six-month averages per context, chart of the chosen context, explanation, interpretation, its personal target, link to the single readings |
 | Risks | List by urgency, then the clarified ones, detail with rule, meaning, consequences, symptoms, next step and links to the results |
 | Results: Lab values | Table by marker and date, search, filters, correction beside the table (closed with a button, Escape or the same value again), Excel export |
-| Results: Blood pressure | Average of 30 days, table from the last 7 days to everything, chart, import with preview, personal target, files and single readings with removal |
-| Results: Blood glucose | Manual readings and CSV/XLSX import with preview, six-month averages per context, personal targets, files and single readings with removal |
-| Results: Trends | Choose a marker, chart with range, explanation, interpretation, both batch updates |
+| Results: Blood pressure | One line with the average of 30 days and a link to the trend, import with preview, files and single readings with removal |
+| Results: Blood glucose | One line with the six-month averages and a link to the trend, manual readings and CSV/XLSX import with preview, files and single readings with removal |
 | Results: Findings | Quotes, area, follow-up, due date, add by hand |
 | Results: Data check | Suggestions with preview, names the app does not know, recent changes with undo |
 | Reports | Upload, progress, waiting reviews, list of all reports, open the original file |
@@ -668,6 +671,8 @@ This table lists what each screen must do.
 | Assistant | Conversations, choice of results, answers with the results behind them, deleting a conversation after a question |
 | Settings, everyone | Account, people and sharing, about |
 | Settings, admins | Users, language model, medical knowledge, background tasks, backup, activity |
+
+“Results” holds single values: what was measured, entered, imported or corrected. “Trends” holds what follows from them over time. After a home reading is saved, a link leads to its trend. Old addresses below `results/trends` lead to the new ones.
 
 **Body map**
 
@@ -678,7 +683,7 @@ This table lists what each screen must do.
 **For all screens**
 
 - German and English. Dates and decimal commas follow the language.
-- Usable from 360 pixels width. On phones, detail views replace the list and the main menu is at the bottom.
+- Usable from 360 pixels width. On phones, detail views replace the list and the main menu is at the bottom. It has room for five entries there, so the assistant is in the bar at the top, and the switch between light and dark is in the settings.
 - Light and dark theme.
 - Status always has an icon and a word, not only a colour. Orange is used only for controls.
 - Fully usable with a keyboard and a screen reader, following WCAG 2.2 level AA.

@@ -9,6 +9,16 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 
 - **Blood glucose from home.** Enter single readings or import the CSV or Excel file of a meter, with the situation of each measurement, such as fasting or after a meal. The averages of the last six months are kept apart from laboratory values. They are on their own page, in the report for the doctor and in the Excel file.
 - **Dangerous single readings stand out.** Readings of the last 30 days below 70 mg/dl or above 20 mmol/l (360 mg/dl) become a risk, even if the average looks fine. No doctor has checked these limits.
+- **A chart for blood glucose from home.** For each situation, such as fasting, it shows the averages over time with the lowest and highest reading, your personal target, and readings that were dangerously low or high.
+
+### Changed
+
+- **“Trends” is now a main tab,** right after the overview. It holds everything that follows from your values over time: charts, averages, explanations and personal targets for blood pressure and blood glucose. “Results” keeps the single values, and is still the place to enter, import, correct and delete them. Old links and bookmarks keep working.
+- **On phones, the assistant has moved to the top bar,** because the bottom bar has room for five entries. You can switch between light and dark in the settings there.
+
+### Fixed
+
+- The chart of the blood pressure no longer cuts off the newest values in German.
 
 ## [v2.3.1] — 2026-12-28
 
