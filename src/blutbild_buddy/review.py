@@ -592,8 +592,11 @@ def hand_over(db: Session, person: Person, knowledge: Knowledge, gone: list, by:
     lost = [one for one in results if one.used]
     hidden = [one for one in rows if not one.used]
     for one in hidden:
-        if any(alike(one, other) and equal(one, other) for other in lost) and not covered(one):
-            records.write(db, person, "result", one.id, {"used": True}, by)
+        same = [other for other in lost if alike(one, other) and equal(one, other)]
+        if same and not covered(one):
+            # What a doctor said about the value goes for its copy as well.
+            said = next((each.clarified for each in (one, *same) if each.clarified), None)
+            records.write(db, person, "result", one.id, {"used": True, "clarified": said}, by)
             count += 1
     # The same sample with another day: see `same_sample`.
     before = _by_day(lost, lambda one: (one.report_id, one.date))
@@ -640,6 +643,8 @@ def hand_over(db: Session, person: Person, knowledge: Knowledge, gone: list, by:
                 # Somebody did not want to use this value. That still counts.
                 source.sort(key=lambda one: not equal(saved, one))  # noqa: B023
                 saved.used = source[0].used
+                if equal(saved, source[0]):
+                    saved.clarified = source[0].clarified
                 rows.append(saved)
             db.add(saved)
             db.flush()

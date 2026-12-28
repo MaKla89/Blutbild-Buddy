@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Link, useParams } from 'react-router'
-import { isIncomplete, put, remove, type Risk, type Urgency } from '../api'
+import { isIncomplete, put, remove, type Result, type Risk, type Urgency } from '../api'
 import type { AreaId } from '../BodyMap'
 import { usePerson } from '../data'
 import { useWords } from '../i18n'
@@ -8,6 +8,7 @@ import { ModelText, WriteTexts } from '../texts'
 import { Button, FormDialog, LinkButton, Message, Notice, PageTitle, TextField, useAction } from '../ui'
 import { Dot, StateIcon, URGENCY_STATE, useValues } from '../values'
 import { FindingCard } from './finding-card'
+import { Check } from './model'
 
 const URGENCIES: Urgency[] = ['act', 'discuss', 'watch']
 
@@ -62,9 +63,9 @@ export function Risks() {
   const { everything, reports, to } = usePerson()
   const { title, areaName } = useRiskWords()
   const { '*': rest = '' } = useParams()
-  const risks = everything.risks
-  const open = risks.find((one) => one.key === rest)
-  const selected = open ?? risks[0]
+  const { risks, settled } = everything
+  const open = [...risks, ...settled].find((one) => one.key === rest)
+  const selected = open ?? risks[0] ?? settled[0]
   const act = risks.filter((one) => one.urgency === 'act').length
   const review = reports.filter(isIncomplete).length
   const list = open ? 'max-lg:hidden' : ''
@@ -76,7 +77,7 @@ export function Risks() {
       {open && <h1 className="sr-only lg:hidden">{t.nav.risks}</h1>}
       <div className={list}>
         <PageTitle>{risks.length ? t.overview.risks(risks.length, act) : empty ? t.risks.empty : t.risks.none}</PageTitle>
-        <p className="mt-2 max-w-[72ch] text-quiet">{risks.length ? t.risks.intro : empty ? t.risks.emptyText : t.risks.noneText}</p>
+        <p className="mt-2 max-w-[72ch] text-quiet">{risks.length ? t.risks.intro : empty ? t.risks.emptyText : settled.length ? t.risks.allClarified : t.risks.noneText}</p>
         {!empty && <LinkButton to={to('doctor')}>{t.doctor.make}</LinkButton>}
         <WriteTexts kinds={['risk']} label={t.texts.writeRisks} />
         {review > 0 && (
@@ -89,14 +90,14 @@ export function Risks() {
       {selected && (
         <div className="mt-6 flex flex-wrap items-start gap-x-12 gap-y-8 max-lg:mt-4">
           <div className={`min-w-0 flex-[1_1_360px] ${list}`}>
-            {URGENCIES.map((urgency) => {
-              const mine = risks.filter((one) => one.urgency === urgency)
+            {([...URGENCIES, 'clarified'] as const).map((group) => {
+              const mine = group === 'clarified' ? settled : risks.filter((one) => one.urgency === group)
               if (!mine.length) return null
               return (
-                <section key={urgency} className="mb-6">
-                  <h2 className="font-semibold">{t.risks.urgency[urgency]}</h2>
+                <section key={group} className="mb-6">
+                  <h2 className="font-semibold">{group === 'clarified' ? t.areaStates.clarified : t.risks.urgency[group]}</h2>
                   <p className="border-b border-edge pb-2 text-[13px] text-quiet">
-                    {t.risks.urgencyMeans[urgency]}
+                    {group === 'clarified' ? t.risks.clarifiedMeans : t.risks.urgencyMeans[group]}
                   </p>
                   <ul>
                     {mine.map((one) => (
@@ -107,14 +108,14 @@ export function Risks() {
                           className={`flex min-h-14 items-start gap-3 border-b border-line px-3 py-2.5 hover:bg-surface ${one === selected ? 'bg-surface' : ''}`}
                         >
                           <span className="pt-0.5">
-                            <StateIcon state={URGENCY_STATE[urgency]} />
+                            <StateIcon state={group === 'clarified' ? 'clarified' : URGENCY_STATE[group]} />
                           </span>
                           <span className="min-w-0 break-words">
                             <strong className="font-semibold">{title(one)}</strong>
                             <span className="block text-[13px] text-quiet">
                               {areaName(one.area)}
                               {one.newest && `, ${date(one.newest)}`}
-                              {one.discussed && ` · ${t.risks.discussedShort}`}
+                              {group !== 'clarified' && one.discussed && ` · ${t.risks.discussedShort}`}
                             </span>
                           </span>
                         </Link>
@@ -142,18 +143,21 @@ function Detail(props: { risk: Risk }) {
   const { title, rule, areaName } = useRiskWords()
   const values = useValues()
   const { risk } = props
+  const settled = everything.settled.includes(risk)
+  const { said, left, earlier } = useClarified(risk)
   const finding = everything.findings.find((one) => one.id === risk.finding)
   const { busy, error, run } = useAction()
   const [marking, setMarking] = useState(false)
+  const [clarifying, setClarifying] = useState<Result[] | null>(null)
   const path = `${base}/risks/${encodeURIComponent(risk.key)}/discussed`
   return (
     <>
       <h2 className="text-2xl leading-tight font-semibold tracking-tight">{title(risk)}</h2>
       <p className="mt-1 flex items-center gap-1.5 text-quiet">
-        <StateIcon state={URGENCY_STATE[risk.urgency]} size={18} />
-        {t.risks.urgency[risk.urgency]}, {areaName(risk.area)}
+        <StateIcon state={settled ? 'clarified' : URGENCY_STATE[risk.urgency]} size={18} />
+        {settled ? t.areaStates.clarified : t.risks.urgency[risk.urgency]}, {areaName(risk.area)}
       </p>
-      {risk.urgency === 'act' && risk.kind !== 'finding' && (
+      {!settled && risk.urgency === 'act' && risk.kind !== 'finding' && (
         <Notice className="mt-4 border border-bad">
           <p className="font-semibold">{t.risks.today}</p>
           <p className="mt-1">{t.risks.emergency}</p>
@@ -161,7 +165,7 @@ function Detail(props: { risk: Risk }) {
       )}
       <h3 className="mt-4 font-semibold">{t.risks.why}</h3>
       <p className="max-w-[64ch]">{rule(risk)}</p>
-      {!risk.urgency_known && <p className="mt-2 max-w-[64ch] text-quiet">{t.risks.unknownUrgency(list(risk.without_limit.map((id) => knowledge.marker(id))))}</p>}
+      {!settled && !risk.urgency_known && <p className="mt-2 max-w-[64ch] text-quiet">{t.risks.unknownUrgency(list(risk.without_limit.map((id) => knowledge.marker(id))))}</p>}
 
       <div className="mt-5 rounded-lg bg-surface px-4.5 py-4">
         <ModelText kind="risk" textKey={risk.key} name={title(risk)} saved={text('risk', risk.key)} />
@@ -201,14 +205,47 @@ function Detail(props: { risk: Risk }) {
         <LinkButton to={to(`results/findings/${risk.finding}`)}>{t.risks.toFinding}</LinkButton>
       )}
 
-      {(risk.discussed || canEdit) && (
+      {(said.length > 0 || earlier || (canEdit && left.length > 0)) && (
+        <section className="mt-5">
+          <h3 className="font-semibold">{t.risks.clarified}</h3>
+          {said.map((one) => (
+            <div key={one.id} className="mt-1">
+              <p>{risk.to_clarify.length > 1 && `${values.name(one)}: `}{t.risks.clarifiedOn(date(one.clarified!.date), one.clarified!.by)}</p>
+              <p className="max-w-[64ch] whitespace-pre-line break-words">{one.clarified!.note}</p>
+              {canEdit && (
+                <div className="mt-2 flex flex-wrap items-center gap-x-5">
+                  <Button aria-label={`${t.common.change}: ${values.name(one)}`} onClick={() => setClarifying([one])}>{t.common.change}</Button>
+                  <Button look="link" disabled={busy} aria-label={`${t.risks.notClarified}: ${values.name(one)}`} onClick={() => run(async () => { await remove(`${base}/results/${one.id}/clarified`); await reload() })}>
+                    {t.risks.notClarified}
+                  </Button>
+                </div>
+              )}
+            </div>
+          ))}
+          {earlier && (
+            <p className="mt-1 max-w-[64ch] whitespace-pre-line break-words">
+              {t.risks.clarifiedBefore(`${values.name(earlier)} ${values.withUnit(earlier)}`, values.when(earlier), date(earlier.clarified!.date))} {earlier.clarified!.note}
+            </p>
+          )}
+          {left.length > 0 && said.length > 0 && <p className="mt-1 max-w-[64ch]">{t.risks.clarifyLeft(list(left.map(values.name)))}</p>}
+          {canEdit && left.length > 0 && (
+            <>
+              <p className="mt-1 max-w-[64ch] text-[13px] text-quiet">{t.risks.clarifyHelp}</p>
+              <Button className="mt-2" onClick={() => setClarifying(left)}>{t.risks.clarify}</Button>
+            </>
+          )}
+          {settled && <p className="mt-2 max-w-[64ch] text-[13px] text-quiet">{t.risks.comesBack}</p>}
+        </section>
+      )}
+
+      {!settled && (risk.discussed || canEdit) && (
         <section className="mt-5">
           <h3 className="font-semibold">{t.risks.discussion}</h3>
           {risk.discussed ? (
             <>
               <p className="mt-1">{t.risks.discussedOn(date(risk.discussed.date), risk.discussed.by)}</p>
               {risk.discussed.note && <p className="mt-1 max-w-[64ch] whitespace-pre-line">{risk.discussed.note}</p>}
-              <p className="mt-1 text-[13px] text-quiet">{t.risks.stays}</p>
+              <p className="mt-1 text-[13px] text-quiet">{risk.to_clarify.length ? t.risks.staysUntil : t.risks.stays}</p>
             </>
           ) : (
             <p className="mt-1 text-[13px] text-quiet">{t.risks.notDiscussed}</p>
@@ -227,7 +264,8 @@ function Detail(props: { risk: Risk }) {
           )}
         </section>
       )}
-      <Message text={marking ? null : error} />
+      <Message text={marking || clarifying ? null : error} />
+      {clarifying && <ClarifyDialog risk={risk} results={clarifying} onClose={() => setClarifying(null)} />}
       {marking && (
         <MarkDialog
           risk={risk}
@@ -240,6 +278,16 @@ function Detail(props: { risk: Risk }) {
       )}
     </>
   )
+}
+
+/** What a doctor said about the newest results behind a risk, and about an older one. */
+function useClarified(risk: Risk) {
+  const { everything } = usePerson()
+  const behind = risk.to_clarify.flatMap((id) => everything.results.find((one) => one.id === id) ?? [])
+  const left = behind.filter((one) => !one.clarified)
+  const earlier = everything.results.findLast((one) =>
+    one.used && one.clarified && !risk.to_clarify.includes(one.id) && left.some((other) => other.marker_id === one.marker_id))
+  return { said: behind.filter((one) => one.clarified), left, earlier }
 }
 
 export const today = () => new Date().toLocaleDateString('sv')
@@ -258,7 +306,7 @@ function MarkDialog(props: {
       open
       onClose={props.onClose}
       title={t.risks.mark}
-      text={t.risks.stays}
+      text={props.risk.to_clarify.length ? t.risks.staysUntil : t.risks.stays}
       button={t.common.save}
       busy={busy}
       error={error}
@@ -268,6 +316,63 @@ function MarkDialog(props: {
     >
       <TextField label={t.values.date} type="date" required max={today()} value={day} onChange={(event) => setDay(event.target.value)} />
       <TextField label={t.values.note} help={t.risks.noteHelp} maxLength={500} value={note} onChange={(event) => setNote(event.target.value)} />
+    </FormDialog>
+  )
+}
+
+/** Only for the results that are chosen. A new result has to be looked at again. */
+function ClarifyDialog(props: { risk: Risk; results: Result[]; onClose: () => void }) {
+  const { t } = useWords()
+  const { base, reload } = usePerson()
+  const values = useValues()
+  const { busy, error, run } = useAction()
+  const { results, risk } = props
+  const [chosen, setChosen] = useState(results.length === 1 ? [results[0]!.id] : [])
+  const [seen, setSeen] = useState(false)
+  const picked = results.filter((one) => chosen.includes(one.id))
+  const from = picked.reduce((day, one) => (one.date > day ? one.date : day), '')
+  // What was noted as discussed need not be typed again, unless it was about an older value.
+  const newest = results.reduce((day, one) => (one.date > day ? one.date : day), '')
+  const known = results.length === 1 && results[0]!.clarified
+    || (risk.discussed && risk.discussed.date >= newest ? risk.discussed : null)
+  const [day, setDay] = useState(known?.date ?? today())
+  const [note, setNote] = useState(known?.note ?? '')
+  const urgent = picked.some((one) => one.act_soon)
+  return (
+    <FormDialog
+      open
+      onClose={props.onClose}
+      title={t.risks.clarify}
+      text={t.risks.clarifyText}
+      button={t.common.save}
+      busy={busy || !picked.length || (urgent && !seen)}
+      error={error}
+      onSubmit={async () => {
+        const done = await run(async () => {
+          for (const one of picked) await put(`${base}/results/${one.id}/clarified`, { date: day, note, confirmed: seen })
+          await reload()
+        })
+        if (done) props.onClose()
+      }}
+    >
+      {results.length === 1 ? (
+        <p>{values.name(results[0]!)} <strong className="font-semibold">{values.withUnit(results[0]!)}</strong>, {values.when(results[0]!)}</p>
+      ) : (
+        <fieldset>
+          <legend className="font-medium">{t.risks.clarifyWhich}</legend>
+          {results.map((one) => (
+            <Check
+              key={one.id}
+              label={`${values.name(one)} ${values.withUnit(one)}, ${values.when(one)}`}
+              checked={chosen.includes(one.id)}
+              onChange={(on) => setChosen(on ? [...chosen, one.id] : chosen.filter((id) => id !== one.id))}
+            />
+          ))}
+        </fieldset>
+      )}
+      <TextField label={t.values.date} type="date" required min={from || undefined} max={today()} value={day} onChange={(event) => setDay(event.target.value)} />
+      <TextField label={t.risks.reason} help={t.risks.reasonHelp} required maxLength={500} value={note} onChange={(event) => setNote(event.target.value)} />
+      {urgent && <Check label={t.risks.doctorKnows} help={t.risks.doctorKnowsHelp} checked={seen} onChange={setSeen} />}
     </FormDialog>
   )
 }

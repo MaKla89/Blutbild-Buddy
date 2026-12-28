@@ -5,6 +5,14 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- **Clarified with the doctor.** If your doctor has explained an unusual value, for example a high CK after weight training, you can now make the alert go away: open the risk, choose *Mark as clarified*, and note the date and the reason.
+  - The value stays marked as outside its range, but in grey and as *Clarified*. Its area no longer stands out, and the risk moves to the section *Clarified*, where you can undo it.
+  - If you marked the risk as discussed before, your note is already filled in.
+  - This only counts for this one result. If the next one is unusual too, the alert comes back, with your earlier note beside it.
+  - The report for your doctor and the Excel file still show the value, together with your note.
+
 ### Changed
 
 - *Not enough data* on the overview is now two different things:

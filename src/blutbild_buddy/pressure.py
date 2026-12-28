@@ -173,6 +173,7 @@ class Average:
     report_id: str | None = None
     page: int | None = None
     note: str = ""
+    clarified: None = None  # every new reading changes it, so nobody can have explained it
 
     @property
     def printed(self) -> dict:

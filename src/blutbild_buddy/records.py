@@ -26,12 +26,14 @@ __all__ = ("judge", "reading")  # used through this module by the addresses
 FIELDS = {
     "result": ("report_id", "page", "marker_id", "name", "date", "time", "date_source", "kind",
                "sign", "value", "word", "titer", "unit", "low", "high", "expected", "highest_titer",
-               "printed", "note", "used", "corrected"),
+               "printed", "note", "used", "corrected", "clarified"),
     "finding": ("report_id", "page", "date", "title", "quote", "area", "follow_up", "due", "note"),
     "range": ("low", "high", "unit", "expected", "highest_titer", "printed", "note"),
 }
 TABLES = {"result": Result, "finding": Finding, "range": PersonalRange}
 _DATES = ("date", "due")
+# What a doctor explained was this value. For another one the explanation does not count.
+_EXPLAINED = ("marker_id", "kind", "sign", "value", "word", "titer", "unit")
 
 
 def read_result(knowledge: Knowledge, marker_id: str | None, value: str, unit: str,
@@ -152,6 +154,9 @@ def write(db: Session, person: Person, kind: str, item_id: str | None, values: d
             setattr(row, "marker_id" if kind == "range" else "id", item_id)
         db.add(row)
     else:
+        if kind == "result" and "clarified" not in values and any(
+                name in values and values[name] != getattr(row, name) for name in _EXPLAINED):
+            values = values | {"clarified": None}
         for name, value in values.items():
             setattr(row, name, value)
     db.flush()

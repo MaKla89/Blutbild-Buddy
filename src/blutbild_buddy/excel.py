@@ -12,7 +12,7 @@ from blutbild_buddy.records import result_value
 HEAD = {
     "en": (("Results", ("Date", "Time", "Marker", "Printed as", "Area", "Result", "Unit", "Range",
                         "Range from", "Status", "Used", "Corrected", "Note",
-                        "Only checked by the AI")),
+                        "Only checked by the AI", "Clarified with a doctor")),
            ("Findings", ("Date", "Finding", "Quote", "Area", "Follow-up", "Due", "Note",
                          "Only checked by the AI")),
            ("Blood pressure", ("Date", "Time", "Upper (mmHg)", "Lower (mmHg)", "Pulse (/min)",
@@ -20,7 +20,7 @@ HEAD = {
     "de": (("Ergebnisse", ("Datum", "Uhrzeit", "Marker", "Name im Bericht", "Bereich", "Ergebnis",
                            "Einheit",
                            "Normbereich", "Quelle des Normbereichs", "Status", "Verwendet",
-                           "Korrigiert", "Notiz", "Nur von der KI geprüft")),
+                           "Korrigiert", "Notiz", "Nur von der KI geprüft", "Ärztlich geklärt")),
            ("Befunde", ("Datum", "Befund", "Zitat", "Bereich", "Kontrolle", "Fällig", "Notiz",
                         "Nur von der KI geprüft")),
            ("Blutdruck", ("Datum", "Uhrzeit", "Systolisch (mmHg)", "Diastolisch (mmHg)",
@@ -70,7 +70,7 @@ def workbook(knowledge, results, findings, assessment, language: str, readings=(
         page = book.create_sheet(title)
         page.freeze_panes = "A2"
         for number, width in enumerate(widths):
-            page.column_dimensions["ABCDEFGHIJKLMN"[number]].width = width
+            page.column_dimensions["ABCDEFGHIJKLMNO"[number]].width = width
         cells = []
         for column in columns:
             cell = WriteOnlyCell(page, column)
@@ -83,7 +83,7 @@ def workbook(knowledge, results, findings, assessment, language: str, readings=(
         found = knowledge.areas.get(area_id)
         return getattr(found.name, language) if found else ""
 
-    page = sheet(0, (12, 8, 30, 26, 24, 14, 16, 18, 20, 20, 11, 11, 30, 24))
+    page = sheet(0, (12, 8, 30, 26, 24, 14, 16, 18, 20, 20, 11, 11, 30, 24, 40))
     for one in results:
         judged, marker = assessment.seen[one.id], knowledge.markers.get(one.marker_id)
         page.append([_text(cell) if not isinstance(cell, (int, float)) else cell for cell in (
@@ -92,7 +92,8 @@ def workbook(knowledge, results, findings, assessment, language: str, readings=(
             result_value(one, knowledge, language), one.unit or "",
             range_text(judged.used, knowledge, language),
             words[judged.used.source] if judged.used else "", words[judged.status],
-            words[one.used], words[one.corrected], one.note, words[bool(one.ai)])])
+            words[one.used], words[one.corrected], one.note, words[bool(one.ai)],
+            f"{one.clarified['date']}: {one.clarified['note']}" if one.clarified else "")])
     page = sheet(1, (12, 40, 60, 24, 12, 12, 30, 24))
     for one in findings:
         page.append([_text(cell) for cell in (

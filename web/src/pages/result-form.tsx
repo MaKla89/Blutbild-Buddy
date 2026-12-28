@@ -297,7 +297,7 @@ type Detail = Result & {
 }
 
 export function CorrectResult(props: { result: Result; onClose: () => void }) {
-  const { t } = useWords()
+  const { t, date } = useWords()
   const { base, canEdit, reload, to } = usePerson()
   const values = useValues()
   const { result } = props
@@ -342,6 +342,9 @@ export function CorrectResult(props: { result: Result; onClose: () => void }) {
         {values.when(result)}, <Dot one={result} /> {values.status(result)}
         {!result.used && `, ${t.results.notUsed}`}
       </p>
+      {result.clarified && (
+        <p className="mt-1 max-w-[64ch] whitespace-pre-line">{t.risks.clarifiedOn(date(result.clarified.date), result.clarified.by)} {result.clarified.note}</p>
+      )}
       {result.ai && <AiNotice path={path} onDone={() => Promise.all([reload(), again()])} />}
       {result.range && (
         <p className="mt-0.5 text-[13px] text-quiet">

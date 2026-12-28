@@ -285,6 +285,8 @@ class Result(Base):
     corrected: Mapped[bool] = mapped_column(default=False)
     # Counts because of an AI review, and no person has confirmed it yet.
     ai: Mapped[bool | None]
+    # A doctor explained why this one value is unusual: date, note, by. The status stays the same.
+    clarified: Mapped[dict | None]
     created_at: Mapped[datetime] = mapped_column(default=now)
 
 
