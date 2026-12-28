@@ -8,6 +8,8 @@ const ICONS: Record<AreaState, [color: string, path: string]> = {
   finding: ['var(--watch)', 'M5 18V2.500M5 3h10.500l-2.500 4 2.500 4H5'],
   watch: ['var(--watch)', 'M10 2.500L18.500 17H1.500ZM10 8v4M10 14.400v.1'],
   fine: ['var(--ok)', 'M10 2a8 8 0 1 0 0 16a8 8 0 1 0 0-16M6.500 10.200l2.500 2.400 4.500-5'],
+  // Something was said about it.
+  clarified: ['var(--none)', 'M3 3.500h14v10.500H9.500L6 17.500V14H3ZM7 8.700l2.200 2.100 3.800-4.200'],
   // An open circle: something is still missing.
   partial: ['var(--ok)', 'M10 2a8 8 0 0 1 8 8M10 18a8 8 0 0 1-8-8M6.500 10.200l2.500 2.400 4.500-5'],
   nothing_open: ['var(--none)', 'M5 18V2.500M5 3h10.500l-2.500 4 2.500 4H5'],
@@ -31,12 +33,12 @@ export const URGENCY_STATE: Record<Urgency, AreaState> = {
   act: 'notable', discuss: 'finding', watch: 'watch',
 }
 
-type Judged = Pick<Result, 'status' | 'notable' | 'harmless'>
+type Judged = Pick<Result, 'status' | 'notable' | 'harmless' | 'clarified'>
 export const isOff = (status: Status) => ['above', 'below', 'unexpected'].includes(status)
 export const statusColor = (one: Judged) =>
   one.status === 'unknown' || one.harmless ? 'var(--none)'
   : !isOff(one.status) ? 'var(--ok)'
-  : one.notable ? 'var(--bad)' : 'var(--watch)'
+  : one.clarified ? 'var(--none)' : one.notable ? 'var(--bad)' : 'var(--watch)'
 /** The sign in front of a value. */
 export const statusSign = (status: Status) =>
   ({ above: '↑', below: '↓', unexpected: '!', within: '', expected: '', unknown: '' })[status]
@@ -95,7 +97,8 @@ export function useValues() {
     if (one.status === 'unknown' && one.reason) return t.values.reasons[one.reason]
     const words = t.values.status[one.status]
     if (one.harmless) return t.values.harmless[one.status as 'above' | 'below']
-    return one.notable && isOff(one.status) ? t.values.clearly(words) : words
+    const all = one.notable && isOff(one.status) ? t.values.clearly(words) : words
+    return one.clarified && isOff(one.status) ? t.values.clarified(all) : all
   }
   const withUnit = (one: Result) => [value(one), one.unit, one.ai && `(${t.review.ai.sign})`].filter(Boolean).join(' ')
   const name = (one: Result) => knowledge.marker(one.marker_id, one.name)

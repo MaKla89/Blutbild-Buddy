@@ -140,6 +140,8 @@ export type Result = {
   corrected: boolean
   /** Only checked by an AI review, not confirmed by a person. */
   ai: boolean
+  /** A doctor explained why this one value is unusual. The status stays the same. */
+  clarified: { date: string; note: string; by: string } | null
   report_id: string | null
   status: Status
   reason: Unknown | ''
@@ -171,10 +173,10 @@ export type Finding = {
   ai: boolean
 }
 export type AreaState =
-  | 'notable' | 'finding' | 'watch' | 'outdated' | 'nothing_open' | 'fine' | 'partial' | 'not_judged' | 'no_data'
+  | 'notable' | 'finding' | 'watch' | 'outdated' | 'nothing_open' | 'fine' | 'clarified' | 'partial' | 'not_judged' | 'no_data'
 export type AreaReason =
   | 'notable' | 'finding' | 'outside' | 'trend' | 'nothing_open' | 'nothing' | 'unknown_names' | 'outdated'
-  | 'was_outside' | 'no_core' | 'core_missing' | 'core_unclear' | 'fine'
+  | 'was_outside' | 'no_core' | 'core_missing' | 'core_unclear' | 'fine' | 'clarified'
   | 'very_high' | 'very_high_once' | 'recent'
 export type Area = {
   id: string
@@ -184,6 +186,8 @@ export type Area = {
   findings: string[]
   results: number
   newest: string | null
+  /** Markers outside the range that a doctor has explained. */
+  clarified: string[]
 }
 export type Urgency = 'act' | 'discuss' | 'watch'
 export type RiskReason =
@@ -206,6 +210,8 @@ export type Risk = {
   /** The numbers behind a risk from single readings. */
   detail: { systolic: number; diastolic: number; day: string; count: number } | null
   discussed: { date: string; note: string; by: string } | null
+  /** The results that a doctor can explain. Once all are, the risk is settled. */
+  to_clarify: string[]
 }
 export type PersonalRange = { marker_id: string; printed: string; unit: string | null; note: string }
 export type Everything = {
@@ -216,7 +222,10 @@ export type Everything = {
   findings: Finding[]
   ranges: PersonalRange[]
   areas: Area[]
+  /** The open ones. */
   risks: Risk[]
+  /** A doctor has explained the results behind them. */
+  settled: Risk[]
 }
 
 export type TaskState = 'waiting' | 'running' | 'no_model' | 'done' | 'failed' | 'stopped'

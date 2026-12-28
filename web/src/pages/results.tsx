@@ -248,7 +248,7 @@ function AllValues(props: { asked: Set<string> }) {
                               aria-label={`${row.name}, ${values.when(result)}: ${values.withUnit(result)}, ${[values.status(result), ...marks].join(', ')}`}
                               className={`min-h-12 w-full rounded px-2.5 text-right whitespace-nowrap tabular-nums hover:bg-surface ${result === chosen ? 'bg-surface shadow-[inset_0_0_0_2px_var(--ac)]' : ''}`}
                             >
-                              <span className="font-semibold" style={{ color: result.notable ? 'var(--bad)' : 'var(--watch)' }}>{sign}</span>
+                              <span className="font-semibold" style={{ color: result.clarified ? 'var(--f2)' : result.notable ? 'var(--bad)' : 'var(--watch)' }}>{sign}</span>
                               {asked && <span className="font-semibold text-quiet"> ?</span>}
                               {result.ai && <> <AiMark silent /></>}
                               {result.corrected && <span className="text-quiet"> ✎</span>}{' '}

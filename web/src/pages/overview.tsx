@@ -12,12 +12,12 @@ import { FindingCard } from './finding-card'
 
 const GROUPS: [name: 'attention' | 'fine' | 'unclear' | 'nothing', states: AreaState[]][] = [
   ['attention', ['notable', 'finding', 'watch']],
-  ['fine', ['fine', 'partial']],
+  ['fine', ['fine', 'clarified', 'partial']],
   ['unclear', ['outdated', 'nothing_open', 'not_judged']],
   ['nothing', ['no_data']],
 ]
 const STATES: AreaState[] = [
-  'notable', 'finding', 'watch', 'fine', 'partial', 'nothing_open', 'outdated', 'not_judged', 'no_data',
+  'notable', 'finding', 'watch', 'fine', 'clarified', 'partial', 'nothing_open', 'outdated', 'not_judged', 'no_data',
 ]
 
 export function Overview() {
@@ -92,7 +92,7 @@ function Filled() {
       <div className={`flex flex-wrap items-start gap-x-10 gap-y-4 ${phone}`}>
         <div className="min-w-0 flex-[1_1_min(420px,100%)]">
           <PageTitle>
-            {t.overview.headline(count('notable'), count('watch', 'finding'), count('fine', 'partial'))}
+            {t.overview.headline(count('notable'), count('watch', 'finding'), count('fine', 'clarified', 'partial'))}
           </PageTitle>
           <p className="mt-2.5 text-quiet text-balance">
             {newest && t.overview.latest(date(newest))} {t.overview.notHealth}
@@ -216,7 +216,7 @@ function Filled() {
 
 /** What stands out first, what is not judged last. */
 const weight = (one: Result) =>
-  one.status === 'unknown' ? 2 : isOff(one.status) && !one.harmless ? 0 : 1
+  one.status === 'unknown' ? 2 : isOff(one.status) && !one.harmless && !one.clarified ? 0 : 1
 
 function AreaDetail(props: { area: Area }) {
   const { t, date, list } = useWords()
@@ -263,6 +263,9 @@ function AreaDetail(props: { area: Area }) {
         {area.status === 'not_judged' && area.reason === 'core_missing' && `${t.overview.noneJudged} `}
         {t.overview.reasons[area.reason](list(area.markers.map((id) => knowledge.marker(id))))}
       </p>
+      {area.status !== 'clarified' && area.clarified.length > 0 && (
+        <p className="mt-1.5 max-w-[60ch]">{t.overview.reasons.clarified(list(area.clarified.map((id) => knowledge.marker(id))))}</p>
+      )}
       {strange.length > 0 && (
         <p className="mt-1.5 max-w-[60ch]">{t.overview.strange(list(strange.map(values.name)))}</p>
       )}

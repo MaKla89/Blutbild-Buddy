@@ -303,6 +303,15 @@ class Seen:
     def area(self) -> str:
         return self.marker.area if self.marker else "other"
 
+    @property
+    def clarified(self) -> bool:
+        """A doctor has explained this one result."""
+        return bool(getattr(self.result, "clarified", None))
+
+    @property
+    def stands_out(self) -> bool:
+        return matters(self) and not self.clarified
+
 
 @dataclass
 class Risk:
@@ -319,18 +328,21 @@ class Risk:
     without_limit: list[str] = field(default_factory=list)  # the markers that are why it is not
     newest: date | None = None
     detail: dict | None = None  # numbers of single blood pressure readings
+    # The results that a doctor can explain. Once all are, the risk is settled.
+    to_clarify: list[str] = field(default_factory=list)
 
 
 @dataclass
 class AreaStatus:
     id: str
-    # notable, finding, watch, outdated, nothing_open, fine, partial, not_judged, no_data
+    # notable, finding, watch, outdated, nothing_open, fine, clarified, partial, not_judged, no_data
     status: str
     reason: str
     markers: list[str] = field(default_factory=list)
     findings: list[str] = field(default_factory=list)
     results: int = 0
     newest: date | None = None
+    clarified: list[str] = field(default_factory=list)  # outside the range, but explained
 
 
 @dataclass
@@ -338,7 +350,8 @@ class Assessment:
     seen: dict[str, Judged]  # by ID of the result
     current: dict[str, Seen]  # by ID of the marker: the newest one, if it is not too old
     areas: list[AreaStatus]
-    risks: list[Risk]
+    risks: list[Risk]  # the open ones
+    settled: list[Risk] = field(default_factory=list)  # a doctor explained the results behind them
 
 
 URGENCY = {"act": 0, "discuss": 1, "watch": 2}
@@ -370,11 +383,28 @@ def assess(knowledge: Knowledge, profile: Profile, results: Iterable, findings: 
         limit = months_before(today, newest.marker.current_months)
         (current if newest.result.date >= limit else outdated)[marker_id] = newest
 
-    risks = _in_order([*_risks(knowledge, series, current, outdated, findings, today), *extra])
+    risks, settled = [], []
+    for one in _in_order([*_risks(knowledge, series, current, outdated, findings, today), *extra]):
+        (settled if _is_settled(one, current) else risks).append(one)
     areas = [_area(area, series, current, outdated, findings,
                    [one for one in risks if one.area == area.id], strange.get(area.id), today)
              for area in knowledge.package.areas]
-    return Assessment(judged, current, areas, risks)
+    return Assessment(judged, current, areas, risks, settled)
+
+
+def _is_settled(risk: Risk, current: dict[str, Seen]) -> bool:
+    """Whether a doctor has explained the newest results that are behind it.
+
+    Older ones do not count, so a new result opens the risk again. Of a pattern, every result
+    outside its range needs an explanation. Averages of the blood pressure cannot get one.
+    """
+    if risk.kind not in ("outside", "trend", "change", "pattern"):
+        return False
+    behind = [current[one] for one in risk.markers]
+    if risk.kind == "pattern":
+        behind = [one for one in behind if one.judged.off] or behind
+    risk.to_clarify = [one.result.id for one in behind if one.marker.material != "body"]
+    return all(one.clarified for one in behind)
 
 
 def in_order(line: list[Seen]) -> list[Seen]:
@@ -596,11 +626,12 @@ def _area(area, series, current, outdated, findings, risks, strange, today) -> A
 
     def is_(status, reason, markers=(), about=()):
         return AreaStatus(area.id, status, reason, list(markers), [one.id for one in about],
-                          count, max(dates, default=None))
+                          count, max(dates, default=None), clarified)
 
     now = {marker_id: seen for marker_id, seen in current.items() if marker_id in mine}
+    clarified = [name for name, seen in now.items() if matters(seen) and seen.clarified]
     open_ = [one for one in own if one.follow_up == "needed"]
-    notable = [name for name, seen in now.items() if seen.judged.notable and matters(seen)]
+    notable = [name for name, seen in now.items() if seen.judged.notable and seen.stands_out]
     notable.sort(key=lambda name: not now[name].judged.act_soon)
     if notable:
         return is_("notable", "notable", notable, open_)
@@ -609,7 +640,7 @@ def _area(area, series, current, outdated, findings, risks, strange, today) -> A
         return is_("notable", "very_high", readings["very_high"].markers, open_)
     if open_:
         return is_("finding", "finding", [], open_)
-    outside = [name for name, seen in now.items() if matters(seen)]
+    outside = [name for name, seen in now.items() if seen.stands_out]
     if outside:
         return is_("watch", "outside", outside)
     if readings:
@@ -634,6 +665,8 @@ def _area(area, series, current, outdated, findings, risks, strange, today) -> A
     unclear = [name for name in area.core or now if name in now and not now[name].judged.fine
                and not now[name].judged.off]
     if area.core and not missing and not unclear:
+        if clarified:
+            return is_("clarified", "clarified", clarified)
         return is_("fine", "fine", area.core)
     # Nothing is wrong, but something is missing. A bad value does not become good with time.
     bad = [name for name in mine if name in outdated and matters(outdated[name])]
@@ -641,6 +674,8 @@ def _area(area, series, current, outdated, findings, risks, strange, today) -> A
         return is_("outdated", "was_outside", bad)
     status = "partial" if any(
         seen.judged.fine or seen.judged.harmless for seen in now.values()) else "not_judged"
+    if clarified and (status == "not_judged" or not area.core):
+        return is_("clarified", "clarified", clarified)
     if missing:
         return is_(status, "core_missing", missing)
     if unclear and (area.core or status == "not_judged"):

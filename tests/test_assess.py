@@ -432,3 +432,54 @@ def test_months():
     assert months_before(date(2026, 3, 31), 1) == date(2026, 2, 28)
     assert months_before(date(2026, 1, 15), 12) == date(2025, 1, 15)
     assert months_before(date(2026, 12, 31), 3) == date(2026, 9, 30)
+
+
+SAID = {"date": "2026-12-01", "note": "Weight training the day before", "by": "Olga"}
+
+
+def test_a_clarified_result_needs_no_attention_but_keeps_its_status():
+    high = result("ck", "1500", "U/l", clarified=SAID)
+    found = look([high])
+    assert (found.seen[high.id].status, found.seen[high.id].act_soon) == ("above", True)
+    assert found.risks == [] and [one.key for one in found.settled] == ["outside:ck"]
+    heart = next(one for one in found.areas if one.id == "heart")
+    assert (heart.status, heart.clarified) == ("clarified", ["ck"])
+    # Without the explanation it is as before.
+    assert risks([result("ck", "1500", "U/l")])["outside:ck"].urgency == "act"
+
+
+def test_a_new_result_brings_the_alert_back():
+    old = result("ck", "600", "U/l", days=30, clarified=SAID)
+    found = look([old, result("ck", "500", "U/l")])
+    assert [(one.key, one.urgency) for one in found.risks] == [("outside:ck", "discuss")]
+    assert found.settled == [] and area("heart", [old, result("ck", "500", "U/l")])[0] == "notable"
+    found = look([old, result("ck", "100", "U/l")])
+    assert found.risks == found.settled == []
+
+
+def test_a_clarified_result_does_not_hide_others():
+    said = result("ck", "600", "U/l", clarified=SAID)
+    assert area("heart", [said, result("ck_mb", "90", "U/l")]) == ("notable", "notable")
+    # What is missing is still named beside it.
+    liver = look([result("ggt", "400", "U/l", clarified=SAID), result("ast", "20", "U/l")]).areas
+    found = next(one for one in liver if one.id == "liver")
+    assert (found.status, found.reason, found.clarified) == ("partial", "core_missing", ["ggt"])
+    # And with all core markers it is not simply "unremarkable".
+    assert area("liver", [LIVER[0], result("ggt", "400", "U/l", clarified=SAID)]) == (
+        "clarified", "clarified")
+
+
+def test_a_pattern_is_settled_when_all_its_unusual_results_are():
+    def pair(ferritin, hemoglobin):
+        return [result("ferritin", "9", "µg/l", clarified=ferritin),
+                result("hemoglobin", "11,5", "g/dl", clarified=hemoglobin)]
+    key = "pattern:ferritin_and_hemoglobin_low"
+    one = risks(pair(SAID, None))[key]
+    assert len(one.to_clarify) == 2
+    found = look(pair(SAID, SAID))
+    assert found.risks == [] and key in [one.key for one in found.settled]
+
+
+def test_blood_pressure_cannot_be_clarified():
+    found = risks([result("systolic", "160", "mmHg"), result("diastolic", "100", "mmHg")])
+    assert found["outside:systolic"].to_clarify == []

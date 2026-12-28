@@ -1166,3 +1166,60 @@ for (const [name, options] of [
     }
   })
 }
+
+demo('a value that the doctor has explained', async ({ open }) => {
+  const page = await open()
+  const base = await signIn(page)
+  const add = (value: string, ago: number) => page.evaluate(async ([path, text, days]) => {
+    const date = new Date(Date.now() - Number(days) * 864e5).toLocaleDateString('sv')
+    const answer = await fetch(`/api${path}/results`.replace('/p/', '/people/'), {
+      method: 'POST', headers: { 'X-Blutbild-Buddy': '1', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ marker_id: 'ck', value: text, unit: 'U/l', range: '< 190', date, confirmed: true }),
+    })
+    if (!answer.ok) throw new Error(await answer.text())
+  }, [base, value, ago] as const)
+  await add('1240', 9)
+  await page.goto(`${base}/risks`)
+  await page.getByRole('link', { name: /^Creatine kinase \(CK\) above the range/ }).click()
+  await expect(page.getByText('Contact your doctor today.')).toBeVisible()
+  await page.getByRole('button', { name: 'Mark as discussed' }).click()
+  await page.getByLabel('Note').fill('Weight training the day before, troponin normal')
+  await page.getByRole('button', { name: 'Save' }).click()
+  await expect(page.getByText('Contact your doctor today.')).toBeVisible()
+
+  // The note need not be typed again. For such a value a doctor must really know it.
+  await page.getByRole('button', { name: 'Mark as clarified' }).click()
+  await expect(page.getByLabel('What the doctor said')).toHaveValue('Weight training the day before, troponin normal')
+  await expect(page.getByRole('button', { name: 'Save' })).toBeDisabled()
+  await page.getByLabel(/^A doctor has seen exactly this value/).check()
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/clarify-dialog.png` })
+  await page.getByRole('button', { name: 'Save' }).click()
+  await expect(page.getByRole('dialog')).toBeHidden()
+  await expect(page.getByText('Contact your doctor today.')).toBeHidden()
+  await expect(page.getByText(/^Clarified on .* Noted by Admin/)).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Clarified', exact: true })).toBeVisible()
+  await checkPage(page)
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/clarified-risk.png`, fullPage: true })
+
+  await page.goto(`${base}/overview?area=heart`)
+  await expect(page.getByText('Outside the range, but clarified with a doctor: Creatine kinase (CK).')).toBeVisible()
+  await expect(page.getByText('Clearly above range, clarified').first()).toBeVisible()
+  await checkPage(page)
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/clarified-overview.png`, fullPage: true })
+  await page.goto(`${base}/doctor`)
+  const sheet = page.getByRole('article', { name: 'Preview of the report' })
+  await expect(sheet).toContainText('Already clarified with a doctor')
+  await expect(sheet).toContainText('troponin normal')
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/clarified-doctor.png`, fullPage: true })
+
+  // A new unusual value brings the alert back, with the earlier note beside it.
+  await add('410', 1)
+  await page.goto(`${base}/risks/outside:ck`)
+  await expect(page.getByText(/^An earlier value \(Creatine kinase \(CK\) 1,?240 U\/l, .*troponin normal$/)).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Mark as clarified' })).toBeVisible()
+  await expect(page.getByText('Not noted yet.')).toBeVisible()
+  await page.getByRole('button', { name: 'Mark as clarified' }).click()
+  await expect(page.getByLabel('What the doctor said')).toHaveValue('')
+  await page.getByRole('button', { name: 'Cancel' }).click()
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/clarified-back.png`, fullPage: true })
+})

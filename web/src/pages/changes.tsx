@@ -10,6 +10,7 @@ type Snapshot = {
   date?: string
   used?: boolean
   corrected?: boolean
+  clarified?: { date: string; note: string; by: string } | null
   printed?: { value: string; unit: string; range: string } | string
   unit?: string | null
   follow_up?: FollowUp
@@ -74,6 +75,8 @@ export function ChangeList(props: {
       : before.used !== after.used ? (after.used ? words.usedAgain : words.leftOut)
       : kind === 'result' && printed(before) !== printed(after) ? words.changed(printed(before), printed(after))
       : renamed({ before, after }) ? words.marker(knowledge.marker(before.marker_id ?? null, before.name), knowledge.marker(after.marker_id ?? null, after.name))
+      : (before.clarified?.date !== after.clarified?.date || before.clarified?.note !== after.clarified?.note)
+        ? (after.clarified ? words.clarified : words.notClarified)
       : words.edited
     return named ? `${name}: ${what}` : what
   }

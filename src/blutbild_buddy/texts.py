@@ -31,6 +31,7 @@ short sentences and everyday words, and explain a medical term when you need one
 Rules:
 - Use only the facts below. Do not invent results, trends, illnesses, habits or medication.
 - The status of every result was decided by fixed rules. Do not contradict it.
+- If a doctor clarified a result, say so calmly. It is not an open problem any more.
 - Copy numbers exactly as they are given. Do not calculate and do not mention any other number.
 - Do not diagnose. Say what a result can mean, not what the person has.
 - Never tell anyone to start, stop or change medication, and never name a dose.
@@ -77,6 +78,7 @@ STATUS = {
 AREA = {
     "notable": "notable", "finding": "open written finding", "watch": "worth watching",
     "outdated": "outdated: the last results are too old", "nothing_open": "nothing open",
+    "clarified": "outside the range, but clarified with a doctor",
     "fine": "unremarkable", "no_data": "no results",
     "not_judged": "there are results, but none that the app can judge",
     "partial": "nothing stands out so far, but the picture is not complete",
@@ -173,6 +175,10 @@ class Facts:
         day = self.day(one.date) + (f", {one.time}" if one.time else "")
         if isinstance(one, pressure.Average):
             day = f"average from {self.day(one.first)} to {day}"
+        if one.clarified:
+            said = one.clarified
+            status += (f", clarified with a doctor on {self.day(date.fromisoformat(said['date']))}"
+                       f' ("{said["note"]}")')
         return f"{day}: {self.value(one)}, {self.range(one)}, {status}"
 
     def marker(self, marker_id: str, most: int = MOST_VALUES) -> list[str]:
@@ -293,6 +299,9 @@ class Facts:
             text += {"core_missing": " (no current result)", "outdated": " (no current result)",
                      "was_outside": " (outside the range last time, no current result)",
                      "core_unclear": " (cannot be judged)"}.get(status.reason, "")
+        if status.clarified and status.status != "clarified":
+            text += "; outside the range, but clarified with a doctor: " + ", ".join(
+                self.marker_name(one) for one in status.clarified)
         return [text]
 
     def area(self, area_id: str) -> str | None:
@@ -330,10 +339,13 @@ class Facts:
             " There is no checked limit, so the urgency cannot be judged for certain.")
 
     def risk(self, key: str) -> str | None:
-        risk = next((one for one in self.assessment.risks if one.key == key), None)
+        found = self.assessment
+        risk = next((one for one in (*found.risks, *found.settled) if one.key == key), None)
         if risk is None:
             return None
         lines = [*self.profile(), "The point:", self._risk(risk)]
+        if risk in found.settled:
+            lines.append("A doctor has clarified it, so nothing is open for these results.")
         for one in risk.markers:
             lines += ["", *self.marker(one, 4)]
         lines += self.pressure(risk.markers)
@@ -349,6 +361,12 @@ class Facts:
                 lines += [f"- {text}" for text in self._area(one)]
         lines += ["", "Points found by the rules, most urgent first:"]
         lines += [f"- {self._risk(one)}" for one in self.assessment.risks[:15]] or ["- none"]
+        if self.assessment.settled:
+            lines += ["", "Clarified with a doctor, not open any more:"]
+            lines += [f"- {self.marker_name(name)}, "
+                      f"{self.line(self.assessment.current[name].result)}"
+                      for name in dict.fromkeys(name for risk in self.assessment.settled
+                                                for name in risk.markers)]
         open_ = [one for one in self.findings if one.follow_up != "none"]
         if open_:
             lines += ["", "Open written findings:", *(self.finding(one) for one in open_)]
