@@ -426,6 +426,76 @@ def test_both_pulses_of_one_minute_are_saved(owner, base):
     assert sorted(one["pulse"] for one in rows) == [60, 75]
 
 
+@pytest.mark.parametrize("rows", list(itertools.permutations(
+    [("07:00", 60), ("07:00", 75), ("08:00", 90)])))
+def test_the_order_of_the_rows_does_not_change_what_is_saved(owner, base, home, rows):
+    """One saved reading has no pulse, the other one no time."""
+    path = f"{base}/readings"
+    ok(owner.post(path, content=b"Date,Time,Systolic,Diastolic,Pulse\n2026-02-01,07:00,120,80,\n"))
+    with home.app.state.database.write() as session:
+        first = session.scalar(select(BloodPressure))
+        session.add(BloodPressure(person_id=first.person_id, file_id=first.file_id, day=first.day,
+                                  time=None, systolic=120, diastolic=80, pulse=60))
+        session.commit()
+    assert ok(owner.post(path, content=table(*(
+        (1, clock, 120, pulse) for clock, pulse in rows))))["added"] == 1
+    with home.app.state.database.read() as session:
+        assert sorted((one.time, one.pulse) for one in session.scalars(select(BloodPressure))
+                      ) == [("07:00", 60), ("07:00", 75), ("08:00", 90)]
+
+
+def test_matching_does_not_depend_on_the_order():
+    """All small mixtures of known and missing times and pulses."""
+    kinds = [(clock, pulse) for clock in ("07:00", None) for pulse in (None, 60, 75)]
+    for saved in itertools.combinations_with_replacement(kinds, 2):
+        before = [reading(1, one[0], pulse=one[1]) for one in saved]
+        for rows in itertools.combinations_with_replacement(kinds, 3):
+            seen = set()
+            for order in itertools.permutations(rows):
+                found = pressure_file.compare(
+                    [reading(1, clock, pulse=pulse) for clock, pulse in order], before)
+                seen.add((
+                    tuple(sorted(str((one.time, one.pulse)) for one in found.fresh)),
+                    tuple(sorted(str((one.time, one.pulse, other.time, other.pulse))
+                                 for one, other in found.known))))
+            assert len(seen) == 1, (saved, rows, seen)
+
+
+def test_morning_and_evening_are_two_readings():
+    morning, evening = (Reading(date(2026, 2, 1), None, 120, 80, part=part)
+                        for part in ("morning", "evening"))
+    assert pressure_file.compare([evening], [morning]).fresh == [evening]
+    late = reading(1, "20:00")
+    assert pressure_file.compare([late], [morning]).fresh == [late]
+    assert pressure_file.compare([late], [evening]).known == [(late, evening)]
+
+
+def test_many_equal_readings_are_no_problem():
+    rows, saved = ([reading(1, None) for _one in range(count)] for count in (3000, 1500))
+    assert len(pressure_file.compare(rows, saved).fresh) == 1500
+
+
+def test_a_shifted_file_adds_missing_pulses(owner, base):
+    path = f"{base}/readings"
+    days = (1, 2, 3)
+    ok(owner.post(path, content=table(*((day, "07:10", 120 + day, "") for day in days))))
+    moved = [(day, "08:10", 120 + day, 64) for day in days]
+    ok(owner.post(path, content=table(*moved, (4, "07:00", 130, 70))))
+    rows = ok(owner.get(f"{path}/list"))["readings"]
+    assert [(one["time"], one["pulse"]) for one in rows] == [("07:00", 70), *[("07:10", 64)] * 3]
+
+
+def test_a_missing_pulse_never_makes_a_double_reading():
+    """The first day holds the reading with and without its pulse, from an older version."""
+    first = Reading(date(2026, 2, 1), "07:10", 121, 80)
+    saved = [BloodPressure(day=first.day, time="07:10", systolic=121, diastolic=80, pulse=pulse,
+                           removed=False) for pulse in (None, 64)]
+    found = pressure_file.Compared(shifted=[(dataclasses.replace(
+        first, time="08:10", pulse=64), saved[0])])
+    pressure_file.complete(found, saved, True)
+    assert [one.pulse for one in saved] == [None, 64]
+
+
 def test_a_clock_that_was_set_differently():
     saved = [reading(day, "23:30", 120 + day) for day in range(1, 5)]
     moved = [Reading(date(2026, 2, day + 1), "00:30", 120 + day, 80) for day in range(1, 5)]
