@@ -32,9 +32,12 @@ All people and results in these pictures are invented.
 
 ## Start with Docker
 
+There is a ready-made image for PCs (amd64) and ARM devices. You only need the file [`compose.yaml`](compose.yaml), in a folder named `blutbild-buddy`:
+
 ```bash
-git clone https://github.com/MaKla89/Blutbild-Buddy.git
-cd Blutbild-Buddy
+mkdir blutbild-buddy
+cd blutbild-buddy
+curl -O https://raw.githubusercontent.com/MaKla89/Blutbild-Buddy/main/compose.yaml
 docker compose up -d
 ```
 
@@ -55,15 +58,19 @@ By default only this computer can open the app. Settings go into a file named `.
 
 For a Synology NAS there is a [separate guide](docs/nas.md).
 
-To update, get the new version and build it again. The data stays. Before an upgrade, the app saves a backup of the database:
+To update, download the new image and start it. The data stays. Before an upgrade, the app saves a backup of the database:
 
 ```bash
-git pull
+docker compose pull
 ```
 
 ```bash
-docker compose up -d --build
+docker compose up -d
 ```
+
+`latest` in `compose.yaml` is always the newest release. To stay on one version, write its number instead, for example `2.1.0`. All versions are on the [page of the image](https://github.com/MaKla89/blutbild-buddy/pkgs/container/blutbild-buddy).
+
+If you built the image yourself before, run `git pull` once in the same folder and then the two commands above. Your data and your `.env` file stay.
 
 ## Start without Docker
 
@@ -168,10 +175,20 @@ To look around without any real data, start the app with invented people and a p
 uv run python tests/demo.py --port 8501
 ```
 
+To try your own changes with Docker, build the image under the name that `compose.yaml` uses, and then start it with `docker compose up -d`:
+
+```bash
+docker build -t ghcr.io/makla89/blutbild-buddy:latest .
+```
+
+Publishing a release on GitHub builds the image for everyone, see [docker.yml](.github/workflows/docker.yml). The tag of the release, such as `v2.1.0`, becomes the version of the image.
+
 `npm run dev` in `web/` starts the interface with live updates beside a running server. The rules for changes are in [AGENTS.md](AGENTS.md). What the app does in detail is in the [specification](docs/specification.md).
 
 ## Licence and credits
 
 Blutbild-Buddy is available under the [MIT License](LICENSE). All parts with their licences are listed in the app under Settings, About.
+
+The Docker image also contains Python and parts of Debian 12, from the image [`python:3.13-slim-bookworm`](https://hub.docker.com/_/python). They have their own licences, some of them the GPL. The licence texts are in the image under `/usr/share/doc`, and the source code is available from [Debian](https://sources.debian.org/).
 
 The look of this app is inspired by the web interface of [Basalt](https://github.com/jesdga95/basalt) by Jesús Gulfo, available under the MIT License. Blutbild-Buddy is a separate project and is not connected with Basalt.
