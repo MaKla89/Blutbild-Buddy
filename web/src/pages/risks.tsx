@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Link, useParams } from 'react-router'
-import { put, remove, type Risk, type Urgency } from '../api'
+import { isIncomplete, put, remove, type Risk, type Urgency } from '../api'
 import type { AreaId } from '../BodyMap'
 import { usePerson } from '../data'
 import { useWords } from '../i18n'
@@ -66,7 +66,7 @@ export function Risks() {
   const open = risks.find((one) => one.key === rest)
   const selected = open ?? risks[0]
   const act = risks.filter((one) => one.urgency === 'act').length
-  const review = reports.filter((one) => one.state === 'review').length
+  const review = reports.filter(isIncomplete).length
   const list = open ? 'max-lg:hidden' : ''
   // Nothing was looked at, so "no risks" would be a false comfort.
   const empty = !everything.results.length && !everything.findings.length && !everything.readings

@@ -7,7 +7,7 @@ import { usePerson } from '../data'
 import { useWords } from '../i18n'
 import { Folded, ModelText, WriteTexts } from '../texts'
 import { Button, LinkButton, PageTitle } from '../ui'
-import { byUnit, chartUnit, Dot, isOff, series, StateIcon, useValues } from '../values'
+import { AiMark, byUnit, chartUnit, Dot, isOff, series, StateIcon, useValues } from '../values'
 import { FindingCard } from './finding-card'
 
 const GROUPS: [name: 'attention' | 'fine' | 'unclear', states: AreaState[]][] = [
@@ -76,8 +76,8 @@ function Filled() {
   const printed = everything.results.filter((one) => !one.average)
   const newest = everything.results.reduce((day, one) => (one.date > day ? one.date : day), '')
   const act = everything.risks.filter((one) => one.urgency === 'act').length
-  const review = reports.filter((one) => one.state === 'review' && one.open > 0).length
-  const finished = reports.filter((one) => one.state === 'review' && one.open === 0)
+  const review = reports.filter((one) => one.state === 'review' && (one.open > 0 || one.live)).length
+  const finished = reports.filter((one) => one.state === 'review' && one.open === 0 && !one.live)
   const last = reports.reduce<Report | null>(
     (found, one) => (one.imported_at && one.imported_at > (found?.imported_at ?? '') ? one : found), null)
   const reading = reports.filter((one) => one.task).length
@@ -295,7 +295,7 @@ function AreaDetail(props: { area: Area }) {
                     </span>
                   </span>
                   <span className="text-right tabular-nums">
-                    {values.value(last)} <span className="text-[13px] text-quiet">{last.unit}</span>
+                    {last.ai && <AiMark />} {values.value(last)} <span className="text-[13px] text-quiet">{last.unit}</span>
                   </span>
                   <Spark line={one} />
                 </button>
@@ -369,6 +369,7 @@ function Current(props: { line: Result[] }) {
             {values.value(now)}
           </span>
           <span className="text-quiet">{now.unit}</span>
+          {now.ai && <AiMark />}
         </div>
       </div>
       <div className="pb-1.5 text-right text-[13px] text-quiet">

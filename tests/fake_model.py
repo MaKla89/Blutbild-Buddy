@@ -5,11 +5,12 @@ real programs do. It copies the invented pages of samples.py.
 """
 
 import json
+import re
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from blutbild_buddy import meaning, samples
+from blutbild_buddy import aireview, meaning, samples
 
 
 def copied(one: samples.Sample, **head) -> dict:
@@ -49,6 +50,9 @@ class FakeModel:
         # What names and words mean, by their printed text. Asked for in a separate request.
         self.meanings: dict[str, str] = {}
         self.asked: list[str] = []
+        # The page as it really is, for the AI review: copied(...). Else the answer from above.
+        self.truth: dict | None = None
+        self.checked: list[str] = []
         self.keys: list[str | None] = []
         self.models = ["sample-model", "second-model"]
         self.key = ""
@@ -91,6 +95,10 @@ class FakeModel:
                 if body["messages"][0]["content"] == meaning.SYSTEM:
                     outer.asked.append(body["messages"][1]["content"])
                     self._stream(json.dumps(outer.meant(outer.asked[-1])))
+                    return
+                if body["messages"][0]["content"] == aireview.SYSTEM:
+                    outer.checked.append(body["messages"][1]["content"][1]["text"])
+                    self._stream(json.dumps(outer.look(outer.checked[-1])))
                     return
                 outer.requests.append(body)
                 if self.path != "/v1/chat/completions":
@@ -142,6 +150,33 @@ class FakeModel:
                 text, ensure_ascii=False) in line), "")}
             for number, line in enumerate(lines.strip().splitlines(), 1) if line != "none"]
             for kind, lines in (("tests", tests), ("words", words))}
+
+    def look(self, question: str) -> dict:
+        """One detail of the page, for the AI review."""
+        page = self.truth or self.otherwise
+        quoted = re.findall(r'"(.*?)"', question)
+        if "begins with" in question:
+            found = next((one for one in page["findings"] if one["quote"].startswith(quoted[0])),
+                         None)
+            return {"quote": found["quote"] if found else "", "about": "patient",
+                    "clear": bool(found)}
+        if "Does it hold measured results" in question:
+            return {"id": "result", "clear": True}
+        if "TESTS (id" in question or "MEANINGS (id" in question:
+            return {"id": self.meanings.get(quoted[0], ""), "clear": True}
+        number = re.search(r"take number (\d+)\)", question.split("column of results")[0])
+        rows = [one for one in page["rows"] if one["name"] == quoted[0]]
+        columns = [one for one in page["columns"] if one["role"] == "result"]
+        if "column of results" in question:
+            header = re.search(r'with the heading "(.*?)"', question)[1]
+            columns = [one for one in columns if one["header"] == header]
+        row = rows[int(number[1]) - 1 if number else 0] if rows else None
+        cell = row and next((one["text"] for one in row["values"]
+                             if one["column"] == columns[0]["index"]), None)
+        if cell is None:
+            return {"value": "", "unit": "", "range": "", "date": "", "clear": False}
+        return {"value": cell, "unit": row["unit"], "range": row["range"],
+                "date": columns[0]["date"] or page["sample_date"], "clear": True}
 
     @property
     def url(self) -> str:

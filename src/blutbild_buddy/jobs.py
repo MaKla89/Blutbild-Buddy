@@ -5,6 +5,7 @@ from dataclasses import asdict, replace
 from sqlalchemy import select
 
 from blutbild_buddy import (
+    aireview,
     assistant,
     columns,
     extract,
@@ -18,7 +19,7 @@ from blutbild_buddy import (
     texts,
     unknown,
 )
-from blutbild_buddy.models import Conversation, Message, Person, Report, Task
+from blutbild_buddy.models import Account, Conversation, Entry, Message, Person, Report, Task
 from blutbild_buddy.worker import Failed, Run
 
 
@@ -68,6 +69,42 @@ def read_report(run: Run) -> dict:
         db.commit()
     empty = [number for number, page, *_rest in pages if not page.rows and not page.findings]
     return {"entries": len(found), "empty_pages": empty}
+
+
+def review_report(run: Run) -> dict:
+    """The language model answers the open questions of a report, one after the other."""
+    with run.database.read() as db:
+        report = db.get(Report, run.report_id)
+        if report is None or report.state != "review":
+            raise llm.Stopped
+        knowledge = run.store.knowledge(db)
+        entries = list(db.scalars(select(Entry).where(Entry.report_id == report.id)
+                                  .order_by(Entry.position)))
+        questions = aireview.plan(knowledge, report, entries).ordered()
+    answers = dict(run.payload.get("answers", {}))  # from before a break
+    run.progress(sum(one.key in answers for one in questions), len(questions))
+    client, page, jpeg = run.client(), None, b""
+    for one in questions:
+        if one.key in answers:
+            continue
+        run.check()
+        if one.page != page:
+            from blutbild_buddy import pages as pictures
+
+            # In another size than at the first reading, see `second_look`.
+            page, jpeg = one.page, pictures.second_look(files.page_file(
+                run.folder, run.report_id, one.page).read_bytes())
+        answers[one.key] = aireview.ask(client, jpeg, one)
+        run.progress(sum(each.key in answers for each in questions), answers=answers)
+    with run.database.write() as db:
+        report = db.get(Report, run.report_id)
+        account = db.get(Account, run.account_id)
+        if report is None or account is None or report.state != "review":
+            raise llm.Stopped
+        outcome = aireview.apply(db, db.get(Person, report.person_id), report,
+                                 run.store.knowledge(db), answers, client.model, account.name)
+        db.commit()
+    return outcome
 
 
 def _meanings(run: Run, client, pages: list, count: int) -> meaning.Meanings:
@@ -245,6 +282,7 @@ def look_at_names(run: Run) -> dict:
             "names": unknown.ask(run.client(), knowledge, rows, start, run.check)}
 
 
-JOBS = {"report": read_report, "columns": find_columns, "names": look_at_names,
+JOBS = {"report": read_report, "review": review_report, "columns": find_columns,
+        "names": look_at_names,
         "texts": write_texts, "question": answer_question, "test": test_model,
         "compare": compare_models}

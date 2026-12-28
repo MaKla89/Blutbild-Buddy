@@ -1,5 +1,5 @@
 import { type ReactNode, useMemo, useState } from 'react'
-import type { Finding, Pressure, PressureSummary, Result, Risk, Urgency } from '../api'
+import { type Finding, isIncomplete, type Pressure, type PressureSummary, type Result, type Risk, type Urgency } from '../api'
 import type { AreaId } from '../BodyMap'
 import { NamesInLanguage, useLoad, usePerson } from '../data'
 import { InLanguage, type Language, useWords } from '../i18n'
@@ -25,7 +25,7 @@ export function DoctorReport() {
   })
   const [without, setWithout] = useState<string[]>([])
   const [questions, setQuestions] = useState('')
-  const open = reports.filter((one) => one.state === 'review').length
+  const open = reports.filter(isIncomplete).length
   const d = t.doctor
   const possible = SECTIONS.filter((one) =>
     one === 'profile' ? person.context !== '' : one === 'pressure' ? everything.readings > 0
@@ -221,6 +221,7 @@ function Sheet(props: SheetProps) {
 
       <footer className="mt-5 border-t border-line pt-2 text-[0.860em] text-quiet">
         {used.length > 0 && <p>{d.sources(used.length, date(used[0]!.date!), date(used.at(-1)!.date!), list(labs))}</p>}
+        {(everything.results.some((one) => one.ai && one.used) || everything.findings.some((one) => one.ai)) && <p>{d.aiNote}</p>}
         <p>{d.note}</p>
       </footer>
     </article>
@@ -280,7 +281,7 @@ function Point(props: { risk: Risk; lines: Result[][]; known: Set<string> }) {
         </p>
       </div>
       <div className="min-w-0 break-words">
-        {finding && <p><q>{finding.quote || finding.title}</q> <span className="text-quiet">({date(finding.date)})</span></p>}
+        {finding && <p><q>{finding.quote || finding.title}</q> {finding.ai && `(${t.review.ai.sign}) `}<span className="text-quiet">({date(finding.date)})</span></p>}
         {lines.flatMap((line) => byUnit(line).map((part, index) => (
           <Values key={`${rowKey(line[0]!)} ${index}`} line={part} short={props.known.has(rowKey(line[0]!))} />
         )))}
@@ -308,7 +309,9 @@ function Values(props: { line: Result[]; short: boolean }) {
           {t.doctor.before(before.map((other) => {
             const same = other.same?.unit === one.unit ? values.plain(Number(other.same!.value.toPrecision(4))) : null
             const shown = same ?? (other.unit === one.unit ? values.value(other) : values.withUnit(other))
-            return `${shown} (${month(other.date)})`
+            // `withUnit` has the mark already.
+            const mark = other.ai && (same !== null || other.unit === one.unit) ? ` (${t.review.ai.sign})` : ''
+            return `${shown}${mark} (${month(other.date)})`
           }).join(', '))}
         </p>
       )}
@@ -317,11 +320,11 @@ function Values(props: { line: Result[]; short: boolean }) {
 }
 
 function FindingLine(props: { finding: Finding }) {
-  const { date } = useWords()
+  const { t, date } = useWords()
   const { finding } = props
   return (
     <li className="break-inside-avoid break-words">
-      {finding.title} <span className="text-quiet">({date(finding.date)})</span>
+      {finding.title} {finding.ai && `(${t.review.ai.sign}) `}<span className="text-quiet">({date(finding.date)})</span>
     </li>
   )
 }

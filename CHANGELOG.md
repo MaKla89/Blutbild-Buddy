@@ -8,6 +8,11 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 ### Added
 
 - The blood pressure page explains what the averages of blood pressure and pulse mean, below the chart. It needs readings from at least 3 days.
+- **AI review.** If you do not want to answer all questions of a review yourself, let the language model do it, for one report or for all of them:
+  - It looks at the page again for each question, without knowing what was read before. Only clear answers count, the rest stays open for you.
+  - These values count right away. They are marked with “AI” everywhere, also in the report for your doctor, until you confirm them.
+  - The review shows the answers of the AI in light blue. You can change each one, or undo the whole AI review of a report.
+  - Some questions always stay with you, for example whose report it is, unclear dates, and every value that would be “Act soon”.
 
 ### Changed
 

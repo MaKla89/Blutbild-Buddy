@@ -211,6 +211,16 @@ class DemoModel(FakeModel):
         self.otherwise = self.reply
         self.meanings = MEANINGS
 
+    def look(self, question: str) -> dict:
+        """The AI review does not say which report it is about, so all of them are searched."""
+        answer = {}
+        for one in (OPEN, LETTER, FRENCH, SHEET, samples.BLOOD, *REPORTS):
+            self.truth = copied(one)
+            answer = super().look(question)
+            if answer["clear"]:
+                break
+        return answer
+
     def reply(self, body: dict) -> str:
         messages = body["messages"]
         question = messages[-1]["content"]

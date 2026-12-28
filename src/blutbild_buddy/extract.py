@@ -615,14 +615,14 @@ def _alike(left: tuple, right: tuple) -> bool:
 
 def _chosen(known: Known) -> dict[str, str]:
     return {name_key(one.printed.get("name") or ""): one.marker_id
-            for one in known.results if one.marker_id} | {
+            for one in known.results if one.marker_id and not one.ai} | {
         name_key(printed): marker for printed, marker, _name in known.answers if marker}
 
 
 def _kept_unknown(known: Known) -> dict[str, str]:
-    """Names that were saved without a marker before, and what they were called then.
+    """Names that a person saved without a marker before, and what they were called then.
     Also the ones that a person typed in, without a report or instead of the printed name."""
-    without = [one for one in known.results if not one.marker_id]
+    without = [one for one in known.results if not one.marker_id and not one.ai]
     pairs = [(one.name, one.name) for one in without] + [
         (one.printed.get("name") or "", one.name) for one in without] + [
         (printed, name) for printed, marker, name in known.answers if not marker]

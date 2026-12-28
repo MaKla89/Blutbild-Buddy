@@ -7,6 +7,7 @@ import {
   Button, Field, LinkButton, Message, Notice, onSubmit, TextField, useAction,
 } from '../ui'
 import { Dot, useValues } from '../values'
+import { AiNotice } from './ai-notice'
 import { type Change, ChangeList } from './changes'
 import { NameHint } from './names'
 import { today } from './risks'
@@ -341,6 +342,7 @@ export function CorrectResult(props: { result: Result; onClose: () => void }) {
         {values.when(result)}, <Dot one={result} /> {values.status(result)}
         {!result.used && `, ${t.results.notUsed}`}
       </p>
+      {result.ai && <AiNotice path={path} onDone={() => Promise.all([reload(), again()])} />}
       {result.range && (
         <p className="mt-0.5 text-[13px] text-quiet">
           {values.range(result.range)} {result.range.unit}, {t.values.sources[result.range.source]}

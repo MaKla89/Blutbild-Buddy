@@ -7,6 +7,8 @@ import { useWords } from '../i18n'
 import {
   Button, Field, FormDialog, LinkButton, Message, onSubmit, SelectField, TextField, useAction,
 } from '../ui'
+import { AiMark } from '../values'
+import { AiNotice } from './ai-notice'
 import { useFollowUp } from './finding-card'
 import { FORM } from './result-form'
 import { today } from './risks'
@@ -47,7 +49,7 @@ export function Findings(props: { id?: string }) {
                       className={`flex min-h-14 flex-wrap justify-between gap-x-5 border-b border-line px-3 py-2.5 hover:bg-surface ${one === selected ? 'bg-surface' : ''}`}
                     >
                       <span className="min-w-0 flex-[1_1_240px] break-words">
-                        <strong className="font-semibold">{one.title}</strong>
+                        <strong className="font-semibold">{one.title}</strong> {one.ai && <AiMark />}
                         <span className="block text-[13px] text-quiet">{date(one.date)}</span>
                       </span>
                       <span className="text-[13px]">
@@ -104,6 +106,7 @@ function FindingForm(props: { finding?: Finding }) {
     <>
       <h2 className="text-2xl leading-tight font-semibold tracking-tight break-words">{finding?.title ?? t.findings.add}</h2>
       {finding && <p className="mt-1 text-quiet">{date(finding.date)}. {followUp(finding)}</p>}
+      {finding?.ai && <AiNotice path={`${base}/findings/${finding.id}`} onDone={reload} />}
       {finding?.quote && (
         <>
           <h3 className="mt-4 mb-1.5 text-[13px] font-medium text-quiet">{t.findings.wording}</h3>

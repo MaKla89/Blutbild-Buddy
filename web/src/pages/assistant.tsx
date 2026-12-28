@@ -1,6 +1,6 @@
 import { type ReactNode, useEffect, useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
-import { post, remove, type TaskState } from '../api'
+import { isIncomplete, post, remove, type TaskState } from '../api'
 import type { AreaId } from '../BodyMap'
 import { useLoad, usePerson, useTasks } from '../data'
 import { reason, useWords } from '../i18n'
@@ -94,7 +94,7 @@ function Talk(props: { opened: Opened | null; locked: boolean; onChange: () => P
       await Promise.all([refresh(), props.onChange()])
     })
   const filled = everything.areas.filter((one) => one.results || one.findings.length)
-  const waiting = reports.filter((one) => one.state === 'review').length
+  const waiting = reports.filter(isIncomplete).length
   return (
     <>
       <div className="flex flex-wrap items-start justify-between gap-x-6">

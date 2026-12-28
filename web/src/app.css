@@ -15,6 +15,9 @@
   --watch: #ebc54a;
   --bad: #ff5c86;
   --none: #7c8893;
+  /* Answers of the language model that nobody has confirmed. Always with the word "AI". */
+  --ai: #7cc7ff;
+  --ai-bg: #0f2231;
 }
 [data-theme='light'],
 .sheet {
@@ -31,6 +34,8 @@
   --watch: #a87400;
   --bad: #c4184c;
   --none: #727d86;
+  --ai: #0b6aa8;
+  --ai-bg: #e4f2fd;
 }
 
 @theme inline {
@@ -44,6 +49,8 @@
   --color-edge: var(--edge);
   --color-ok: var(--ok);
   --color-bad: var(--bad);
+  --color-ai: var(--ai);
+  --color-ai-bg: var(--ai-bg);
 }
 
 @layer base {
@@ -122,6 +129,8 @@
     --watch: #a87400;
     --bad: #c4184c;
     --none: #727d86;
+    --ai: #0b6aa8;
+    --ai-bg: #e4f2fd;
   }
   body {
     font-size: 12px;

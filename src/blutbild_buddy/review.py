@@ -8,7 +8,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from blutbild_buddy import extract, meaning, reading, records
-from blutbild_buddy.assess import Profile
+from blutbild_buddy.assess import Profile, judge
 from blutbild_buddy.knowledge import names
 from blutbild_buddy.knowledge.lookup import Knowledge, name_key
 from blutbild_buddy.models import (
@@ -46,7 +46,7 @@ def known(db: Session, person: Person, report: Report) -> extract.Known:
         for one in db.scalars(select(Entry).join(Report, Report.id == Entry.report_id).where(
             Report.person_id == person.id, Report.id != report.id, Report.state == "review",
             Entry.kind == "value", Entry.decision == "use").order_by(Report.created_at))
-        if _asks_for_name(one))
+        if _asks_for_name(one) and not by_ai(one))
     return extract.Known(
         person.name, person.birth_date, person.sex,
         tuple(one for one in results if one.report_id != report.id), frozenset(people), answers)
@@ -130,7 +130,7 @@ def save_reading(db: Session, report: Report, head: dict, found: list[dict]) -> 
         if before is not None:
             old.remove(before)
             db.delete(before)  # the new entry takes its place
-            entry.item_id = before.item_id
+            entry.item_id, entry.ai = before.item_id, before.ai
             # Not decided yet: a newer version of the app may know more now.
             # Neither is a copy of a value that is saved: that value may be gone by now.
             if _equal(before, new) and not is_copy(before) and (
@@ -143,7 +143,9 @@ def save_reading(db: Session, report: Report, head: dict, found: list[dict]) -> 
                 entry.decision, questions = before.decision, before.questions
                 if entry.decision is None and before.item_id:
                     entry.decision = "use"
-            elif before.item_id:
+            else:
+                entry.ai = None  # the AI has answered about something else
+            if entry.decision is None and before.item_id and not _equal(before, new):
                 questions = [{"code": "differs_from_saved", "saved": before.printed}, *questions]
         elif report.imported_at is not None and new["kind"] == "value":
             questions = questions or [{"code": "new_in_report"}]
@@ -232,12 +234,13 @@ def check_again(db: Session, person: Person, report: Report, entries: list[Entry
 
 
 def settle_name(db: Session, person: Person, entry: Entry, before: str | None,
-                knowledge: Knowledge) -> int:
+                knowledge: Knowledge, by: str = "") -> int:
     """A person said what a name means. The same name is not asked about again, here and in
     the other reports that are not imported yet. `before` is the marker that was suggested.
     Everything else that is unclear about those values stays a question."""
     printed = entry.printed.get("name", "")
-    if entry.kind != "value" or entry.decision != "use" or not _asks_for_name(entry) or (
+    if entry.kind != "value" or entry.decision != "use" or not _asks_for_name(entry) or by_ai(
+            entry) or (
             names.is_generic(printed)):
         return 0
     marker, name = entry.content["marker_id"], entry.content["name"]
@@ -246,13 +249,16 @@ def settle_name(db: Session, person: Person, entry: Entry, before: str | None,
     for other, report in db.execute(select(Entry, Report).join(
             Report, Report.id == Entry.report_id).where(
             Report.person_id == person.id, Report.state == "review", Entry.kind == "value",
-            Entry.id != entry.id, Entry.item_id.is_(None))):
+            Entry.id != entry.id)):
+        if other.item_id and not by_ai(other):
+            continue
         theirs, thing = other.content["marker_id"], other.printed.get("material")
         if not _asks_for_name(other) or name_key(other.printed.get("name", "")) != (
                 name_key(printed)) or thing != material and not (
                 {thing, material} & {"", None, "unknown", "other"}):
             continue
-        if other.decision is None:
+        if other.decision is None or by_ai(other):
+            # What a person says counts more than the answer of the AI.
             if theirs not in (None, before, marker):
                 continue  # something else was suggested there, for example because of the unit
         elif other.decision != "use" or theirs != before or before == marker or any(
@@ -270,15 +276,148 @@ def settle_name(db: Session, person: Person, entry: Entry, before: str | None,
             one.content = one.content | {"marker_id": marker, "name": name}
             one.questions = [each for each in one.questions if each["code"] not in NAMES]
             one.decision = None
+            if one.ai:
+                one.ai = one.ai | {"confirmed": True}
         check_again(db, person, report, others, knowledge)
         _twice_here(db, report, others)
         for one in others:
             if not one.questions and day_of(report, one.content):
                 # Shown as answered, so that it can be changed.
                 one.questions, one.decision = asked[one.id], "use"
+                if one.item_id:
+                    one.questions = [*one.questions, {"code": "correction"}]
+        withdraw(db, person, [one for one in others if one.item_id and one.decision is None
+                              and one.questions], knowledge, by)
         count += len(others)
+        db.flush()
+        go_live(db, person, report, knowledge, by)
     db.flush()
     return count
+
+
+def by_ai(entry: Entry) -> bool:
+    """Answered by the AI review, or let through by it, and not confirmed by a person."""
+    return bool(entry.ai) and entry.ai["state"] != "unsure" and not entry.ai.get("confirmed")
+
+
+def needs_ai(report: Report, entries: list[Entry]) -> bool:
+    """For the AI review of all reports. A single one can be asked about again."""
+    return not is_live(report) and bool(entries)
+
+
+def is_live(report: Report) -> bool:
+    """An AI review was started for it. What is answered counts, although the review is open."""
+    return bool((report.printed or {}).get("ai"))
+
+
+def head_open(report: Report) -> bool:
+    return report.date is None or any(
+        one["code"] != "date_missing" and not one.get("confirmed")
+        for one in (report.printed or {}).get("questions", ()))
+
+
+def _act_soon(knowledge: Knowledge, person: Person, fields: dict) -> bool:
+    return judge(knowledge, SimpleNamespace(**fields), profile(person)).act_soon
+
+
+def go_live(db: Session, person: Person, report: Report, knowledge: Knowledge, by: str) -> int:
+    """After an AI review: saves everything that is answered or was read without doubt, and
+    follows every later answer. Nothing while the person or the day of the report is unclear."""
+    if not is_live(report) or report.state != "review" or head_open(report):
+        return 0
+    saved_meanwhile(db, person, report, knowledge)
+    if head_open(report):
+        return 0  # perhaps the same sample as in another report
+    count, head = 0, dict(report.printed)
+    moved = head.pop("moved_from", None)
+    report.printed = head
+    for entry in list(db.scalars(select(Entry).where(Entry.report_id == report.id)
+                                 .order_by(Entry.position))):
+        if entry.questions and entry.decision is None:
+            continue
+        mine = entry.decision is None or by_ai(entry)  # no person has looked at it
+        if mine and entry.item_id is None and entry.decision != "skip" and entry.kind == "value":
+            try:
+                fields = result_fields(knowledge, report, entry)
+            except Problem:
+                entry.questions = [*entry.questions, {"code": "hard_to_read", "unreadable": True}]
+                entry.decision = None
+                continue
+            if _act_soon(knowledge, person, fields):
+                entry.questions = [*entry.questions, {"code": "urgent"}]
+                entry.decision = None
+                continue
+        if entry.item_id is None and entry.decision != "skip" and entry.ai is None:
+            entry.ai = {"state": "fine"} | ({} if mine else {"confirmed": True})
+        count += _save(db, person, report, entry, knowledge, by, moved, mine)
+    if count and report.imported_at is None:
+        report.imported_at, report.imported_by = now(), by
+    db.flush()
+    return count
+
+
+def withdraw(db: Session, person: Person, entries: list[Entry], knowledge: Knowledge,
+             by: str, unwanted: bool = False) -> None:
+    """Takes back what counts only because of an AI review. `unwanted`: a person left it out,
+    so a copy in another report must not count instead."""
+    gone = []
+    for entry in entries:
+        saved = db.get(SAVED[entry.kind], entry.item_id) if entry.item_id else None
+        entry.item_id = None
+        if saved is not None:
+            if unwanted and entry.kind == "value":
+                saved.used = False
+            gone.append(copy_of(saved, "result" if entry.kind == "value" else "finding"))
+            db.delete(saved)
+    db.flush()
+    if gone:
+        hand_over(db, person, knowledge, gone, by)
+
+
+def take_back(db: Session, person: Person, entry: Entry, knowledge: Knowledge, by: str) -> None:
+    """The answer about one entry is open again, so its value does not count any more."""
+    if entry.ai and entry.item_id and entry.questions:
+        withdraw(db, person, [entry], knowledge, by)
+    if entry.ai and "before" in entry.ai:
+        entry.content, entry.edited = entry.ai["before"], False
+
+
+def confirm_saved(db: Session, saved: Result | Finding) -> None:
+    """A person has confirmed or changed it among the results."""
+    if saved.ai:
+        saved.ai = None
+        for entry in db.scalars(select(Entry).where(Entry.item_id == saved.id)):
+            entry.ai = (entry.ai or {"state": "fine"}) | {"confirmed": True}
+        db.flush()
+
+
+def undo_ai(db: Session, person: Person, report: Report, knowledge: Knowledge, by: str) -> int:
+    """Everything as before the AI review, except what a person has confirmed since."""
+    entries = list(db.scalars(select(Entry).where(Entry.report_id == report.id)))
+    # What was confirmed or corrected among the results is not the answer of the AI any more.
+    mine = [one for one in entries if by_ai(one) and _is_ai(db, one)]
+    withdraw(db, person, mine, knowledge, by)
+    for entry in mine:
+        if entry.ai["state"] == "answered":
+            entry.content = entry.ai.get("before", entry.content)
+            entry.decision, entry.edited = None, False
+    for entry in entries:
+        entry.ai = None
+    head = dict(report.printed or {})
+    head.pop("ai", None)
+    head["questions"] = [{name: value for name, value in one.items()
+                          if name not in ("confirmed", "by_ai")} if one.get("by_ai") else one
+                         for one in head.get("questions", ())]
+    report.printed = head
+    if not any(one.item_id for one in entries):
+        report.imported_at = report.imported_by = None
+    db.flush()
+    return len(mine)
+
+
+def _is_ai(db: Session, entry: Entry) -> bool:
+    saved = db.get(SAVED[entry.kind], entry.item_id) if entry.item_id else None
+    return saved is None or bool(saved.ai)
 
 
 def _twice_here(db: Session, report: Report, entries: list[Entry]) -> None:
@@ -505,6 +644,7 @@ def hand_over(db: Session, person: Person, knowledge: Knowledge, gone: list, by:
             db.add(saved)
             db.flush()
             entry.item_id, entry.decision, entry.questions = saved.id, "use", []
+            saved.ai = any(one.ai for one in gone) or None
             count += 1
     db.flush()
     return count
@@ -512,7 +652,7 @@ def hand_over(db: Session, person: Person, knowledge: Knowledge, gone: list, by:
 
 def copy_of(row, kind: str) -> SimpleNamespace:
     """What `hand_over` needs of a row that is about to be deleted."""
-    return SimpleNamespace(**{name: getattr(row, name) for name in records.FIELDS[kind]})
+    return SimpleNamespace(**{name: getattr(row, name) for name in (*records.FIELDS[kind], "ai")})
 
 
 def _already_there(questions: list[dict]) -> bool:
@@ -565,40 +705,54 @@ def import_report(db: Session, person: Person, report: Report, knowledge: Knowle
     moved = head.pop("moved_from", None)
     report.printed = head
     for entry in entries:
-        kind = "result" if entry.kind == "value" else "finding"
-        saved = db.get(SAVED[entry.kind], entry.item_id) if entry.item_id else None
-        if saved is not None and moved and not entry.content["date"] and (
-                saved.date.isoformat() == moved):  # else somebody corrected it by hand
-            records.write(db, person, kind, saved.id, {"date": report.date} | (
-                {"date_source": report.date_source} if kind == "result" else {}), by)
-            count += 1
-        if entry.decision == "skip":
-            if saved is not None and kind == "result":
-                records.write(db, person, kind, saved.id, {"used": False}, by)
-            elif saved is not None:
-                # A finding has no "not used". It is deleted, which can be undone.
-                records.write(db, person, kind, saved.id, None, by)
-                entry.item_id = None
-            continue
-        if entry.kind == "value":
-            fields = result_fields(knowledge, report, entry) | {"corrected": entry.edited}
-        else:
-            fields = finding_fields(report, entry)
-        if saved is None:
-            saved = SAVED[entry.kind](person_id=person.id, report_id=report.id, **fields)
-            db.add(saved)
-            db.flush()
-            entry.item_id = saved.id
-            count += 1
-        elif any(one["code"] in REPLACES for one in entry.questions):
-            records.write(db, person, kind, saved.id, fields, by)
-            # Done. Another import must not replace what is changed later.
-            entry.questions = [one for one in entry.questions if one["code"] not in REPLACES]
-            count += 1
-        elif kind == "result" and entry.content.get("time") and not reading.sample_time(saved.time):
-            records.write(db, person, kind, saved.id, {"time": entry.content["time"]}, by)
+        count += _save(db, person, report, entry, knowledge, by, moved)
+        if entry.ai:
+            entry.ai = entry.ai | {"confirmed": True}
+    head.pop("ai", None)  # the person has finished the review, so everything is confirmed
+    report.printed = head
     report.state, report.imported_at, report.imported_by = "done", now(), by
     db.flush()
+    return count
+
+
+def _save(db: Session, person: Person, report: Report, entry: Entry, knowledge: Knowledge,
+          by: str, moved: str | None = None, ai: bool = False) -> int:
+    """One answered entry becomes a result or a finding, or changes the one it became before."""
+    kind, count = "result" if entry.kind == "value" else "finding", 0
+    saved = db.get(SAVED[entry.kind], entry.item_id) if entry.item_id else None
+    if saved is not None and moved and not entry.content["date"] and (
+            saved.date.isoformat() == moved):  # else somebody corrected it by hand
+        records.write(db, person, kind, saved.id, {"date": report.date} | (
+            {"date_source": report.date_source} if kind == "result" else {}), by)
+        count += 1
+    if entry.decision == "skip":
+        if saved is not None and kind == "result":
+            records.write(db, person, kind, saved.id, {"used": False}, by)
+            saved.ai = None
+        elif saved is not None:
+            # A finding has no "not used". It is deleted, which can be undone.
+            records.write(db, person, kind, saved.id, None, by)
+            entry.item_id = None
+        return count
+    if entry.kind == "value":
+        fields = result_fields(knowledge, report, entry) | {"corrected": entry.edited}
+    else:
+        fields = finding_fields(report, entry)
+    if saved is None:
+        saved = SAVED[entry.kind](person_id=person.id, report_id=report.id, ai=ai or None, **fields)
+        db.add(saved)
+        db.flush()
+        entry.item_id = saved.id
+        return count + 1
+    if any(one["code"] in REPLACES for one in entry.questions):
+        records.write(db, person, kind, saved.id, fields, by)
+        # Done. Another import must not replace what is changed later.
+        entry.questions = [one for one in entry.questions if one["code"] not in REPLACES]
+        count += 1
+    elif kind == "result" and entry.content.get("time") and not reading.sample_time(saved.time):
+        records.write(db, person, kind, saved.id, {"time": entry.content["time"]}, by)
+    if not ai:
+        saved.ai = None
     return count
 
 

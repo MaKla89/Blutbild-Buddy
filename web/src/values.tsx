@@ -50,6 +50,20 @@ export function Dot(props: { one: Judged }) {
   )
 }
 
+/** Beside everything that only an AI review has checked. `silent`: the name of the button says it. */
+export function AiMark(props: { silent?: boolean }) {
+  const { t } = useWords()
+  return (
+    <span
+      title={t.review.ai.mark}
+      data-sign={props.silent ? t.review.ai.sign : undefined}
+      className={`rounded bg-ai-bg px-1 text-[12px] font-semibold text-ai ${props.silent ? 'before:content-[attr(data-sign)]' : ''}`}
+    >
+      {!props.silent && t.review.ai.sign}
+    </span>
+  )
+}
+
 const decimals = (text: string) => text.match(/^\D*\d+[.,](\d+)/)?.[1]?.length ?? 0
 
 /** Everything that turns a result into text. */
@@ -82,7 +96,7 @@ export function useValues() {
     if (one.harmless) return t.values.harmless[one.status as 'above' | 'below']
     return one.notable && isOff(one.status) ? t.values.clearly(words) : words
   }
-  const withUnit = (one: Result) => [value(one), one.unit].filter(Boolean).join(' ')
+  const withUnit = (one: Result) => [value(one), one.unit, one.ai && `(${t.review.ai.sign})`].filter(Boolean).join(' ')
   const name = (one: Result) => knowledge.marker(one.marker_id, one.name)
   /** The day, or the time that an average is about. */
   const when = (one: Result) =>
