@@ -130,6 +130,7 @@ NAMES = {
 
 WORDS = {
     "en": {
+        "upper": "Upper blood pressure",
         "overall": "Two things stand out: vitamin D is clearly below its range, and LDL "
                    "cholesterol has been rising from report to report. HbA1c is slightly above "
                    "its range and fits this picture.\nKidneys, liver, thyroid and blood count "
@@ -168,6 +169,7 @@ WORDS = {
                     "doctor about them at your next appointment.",
     },
     "de": {
+        "upper": "Systolischer",
         "overall": "Zwei Dinge fallen auf: Vitamin D liegt deutlich unter dem Normbereich, und "
                    "das LDL-Cholesterin ist von Bericht zu Bericht gestiegen. HbA1c liegt leicht "
                    "über dem Normbereich und passt dazu.\nNieren, Leber, Schilddrüse und Blutbild "
@@ -282,7 +284,7 @@ class DemoModel(FakeModel):
                 return found[-1]
             if "belong together" in question or "zusammenhängen" in question:
                 return words["together"].format(
-                    pressure=last("Syst"), fat=last("Triglyceride"), sugar=last("HbA1c"),
+                    pressure=last(words["upper"]), fat=last("Triglyceride"), sugar=last("HbA1c"),
                     hdl=last("HDL"), tsh=last("TSH"), cyst="[F1]",
                     bmi=re.search(r"BMI: ([\d.,]+)", messages[0]["content"])[1])
             vitamin = "Vitamin D"
