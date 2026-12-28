@@ -535,13 +535,22 @@ The blood pressure page shows the interpretation of each available pressure or p
 
 ## Home blood glucose
 
-Home meter readings are not laboratory results. They have their own tables, import and page, and only their averages take part in status, risks, texts and the assistant.
+Home meter readings are not laboratory results. They have their own tables, import and page, and only their averages and the single readings beyond a checked limit take part in status, risks, texts and the assistant.
 
 - A person can enter one reading with a day, an optional time, a note, a value and unit, and one of these contexts: `fasting`, `before_meal`, `after_meal`, `bedtime` or `random`.
-- CSV and Excel (.xlsx) imports use fixed rules for known headings. For unknown headings, a person chooses the columns and sees the preview before confirming. Nothing is saved during the preview. The language model is not needed to read numbers.
-- An imported reading is recognised again only when day, time, context, value and unit agree. Equal values at different times remain different readings. A shared import keeps one reading while another file still contains it. A deleted reading is not silently imported again.
+- CSV and Excel (.xlsx) imports use fixed rules for known headings. If one column names glucose, columns that are only called “Value” are not used, and neither are columns for insulin, carbohydrates, alerts or averages. The unit can stand in its own column, behind the value or in the heading, and the time beside the date. For unknown headings, a person chooses the columns and sees the preview before confirming. Nothing is saved during the preview. The language model is not needed to read numbers.
+- If day and month cannot be told apart in the whole file, the app asks. One clear date decides for all of them. The preview always shows exactly what would be saved with the chosen options.
+- An imported reading is recognised again only when day, time, context, value and unit agree. Equal values at different times remain different readings. A shared import keeps one reading while another file still contains it. A deleted reading is not imported again unless the person asks for it.
 - For each context, the average covers the last six calendar months. The newest reading decides the display unit; a checked knowledge-package conversion makes `mg/dl` and `mmol/l` comparable. With one reading, its value is used directly. Readings outside this period stay saved but do not enter the average.
-- Home-meter and laboratory plasma ranges are not interchangeable. The knowledge package therefore has no universal normal range for these context markers. A checked hypoglycemia limit can still trigger “Act soon”; a personal target from a doctor can be set for each context. Status and urgency always come from fixed rules, never from the language model.
+- Home-meter and laboratory plasma ranges are not interchangeable. The knowledge package therefore has no universal normal range for these context markers. Checked limits can still trigger “Act soon”: below 70 mg/dl (American Diabetes Association) and above 20 mmol/l. The upper one is the limit of laboratories (Campbell and Horvath 2012), used here for meters as well. A personal target from a doctor can be set for each context. Status and urgency always come from fixed rules, never from the language model.
+- An average hides single readings, so these are looked at as well, for all contexts together. The limits are for adults, as in the laboratory:
+
+| Case | Urgency |
+| --- | --- |
+| Beyond a limit in the last 30 days, several times or in the newest reading | Act soon |
+| Beyond a limit once, later readings not | Discuss at your next appointment |
+
+- If the average is beyond the same limit, it is one risk, not two.
 - Single readings, imported files and their removal are shown separately from laboratory values. The Excel export has a separate home-glucose sheet.
 
 ## Language model

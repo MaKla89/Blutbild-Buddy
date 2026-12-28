@@ -1,13 +1,13 @@
 import { type ReactNode, useMemo, useState } from 'react'
-import { type Finding, type GlucoseContext, type GlucoseSummary, isIncomplete, type Pressure, type PressureSummary, type Result, type Risk, type Urgency } from '../api'
+import { type Finding, type GlucoseSummary, isIncomplete, type Pressure, type PressureSummary, type Result, type Risk, type Urgency } from '../api'
 import type { AreaId } from '../BodyMap'
 import { NamesInLanguage, useLoad, usePerson } from '../data'
 import { InLanguage, type Language, useWords } from '../i18n'
 import { age } from '../Shell'
 import { Button, Field, LinkButton, PageTitle, SelectField } from '../ui'
-import { byUnit, isOff, rowKey, series, StateIcon, statusSign, URGENCY_STATE, useValues } from '../values'
+import { byUnit, isHomeGlucose, isOff, rowKey, series, StateIcon, statusSign, URGENCY_STATE, useValues } from '../values'
 import { Check } from './model'
-import { today, useRiskWords } from './risks'
+import { isGlucoseRisk, today, useRiskWords } from './risks'
 
 const SECTIONS = ['profile', 'pressure', 'glucose', 'findings', 'fine', 'table'] as const
 type Section = (typeof SECTIONS)[number]
@@ -141,7 +141,10 @@ function Sheet(props: SheetProps) {
   const used = reports.filter((one) => one.imported_at && one.date).sort((a, b) => a.date!.localeCompare(b.date!))
   const labs = [...new Set(used.map((one) => one.lab).filter(Boolean))]
   const showPressure = sections.pressure && everything.readings > 0 &&
-    !hidden.some((one) => one.kind === 'readings' || keysOf(one).some((key) => lines.get(key)!.at(-1)!.average))
+    !hidden.some((one) => (one.kind === 'readings' && !isGlucoseRisk(one)) ||
+      keysOf(one).some((key) => lines.get(key)!.at(-1)!.average && !isHomeGlucose(key)))
+  const showGlucose = sections.glucose && everything.glucose_readings > 0 &&
+    !hidden.some((one) => isGlucoseRisk(one) || keysOf(one).some(isHomeGlucose))
   const facts = [
     person.birth_date && d.born(date(person.birth_date), age(person.birth_date)),
     person.sex && t.people.sexes[person.sex].toLowerCase(),
@@ -192,7 +195,7 @@ function Sheet(props: SheetProps) {
       )}
 
       {showPressure && <PressurePart base={base} />}
-      {sections.glucose && everything.glucose_readings > 0 && <GlucosePart base={base} />}
+      {showGlucose && <GlucosePart base={base} />}
 
       {outside.length > 0 && (
         <Part title={d.outside}>
@@ -249,20 +252,26 @@ function Part(props: { title: string; children: ReactNode }) {
 
 /** Why something is here, in the short words of a practice. */
 function useWhy() {
-  const { t, date } = useWords()
+  const { t, date, number } = useWords()
   const { knowledge, everything } = usePerson()
   const { why } = t.doctor
   const { rules } = knowledge.catalog
   return (one: Risk, average: boolean): string => {
     const due = everything.findings.find((finding) => finding.id === one.finding)?.due
-    const reading = one.detail ? `${pair({ ...one.detail, pulse: null })} mmHg` : ''
+    const reading = !one.detail ? ''
+      : 'value' in one.detail ? `${number(one.detail.value)} ${one.detail.unit}`
+      : `${pair({ ...one.detail, pulse: null })} mmHg`
     const day = one.detail ? date(one.detail.day) : ''
     switch (one.reason) {
       case 'very_high': return why.very_high(one.detail?.count ?? 0, reading, day)
       case 'very_high_once': return why.very_high_once(reading, day)
       case 'recent': return why.recent(one.detail?.count ?? 0, reading)
+      case 'glucose_low':
+      case 'glucose_high': return why[one.reason](one.detail?.count ?? 0, reading, day)
+      case 'glucose_low_once':
+      case 'glucose_high_once': return why[one.reason](reading, day)
       case 'again': return (average ? why.pressureAgain : why.again)(rules.repeat_reports ?? 2)
-      case 'once': return average ? why.pressureOnce : why.once
+      case 'once': return !average ? why.once : isHomeGlucose(one.markers[0] ?? null) ? why.glucoseOnce : why.pressureOnce
       case 'above':
       case 'below': return why.trend(rules.trend_reports ?? 3)
       case 'rise':
@@ -353,8 +362,8 @@ function GlucosePart(props: { base: string }) {
       <ul>
         {data.averages.map((one) => (
           <li key={one.id}>
-            {knowledge.marker(one.marker_id)} · {t.glucose.contexts[one.marker_id.replace('glucose_home_', '') as GlucoseContext]}:{' '}
-            <strong className="font-semibold">{number(one.value, 2)} {one.unit}</strong>{' '}
+            {knowledge.marker(one.marker_id)}:{' '}
+            <strong className="font-semibold">{number(one.value)} {one.unit}</strong>{' '}
             <span className="text-quiet">
               ({date(one.first)} – {date(one.date)}; {t.glucose.readings(one.readings, one.days)})
             </span>

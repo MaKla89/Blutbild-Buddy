@@ -13,6 +13,7 @@
 | `src/blutbild_buddy/reading.py`, `assess.py`, `datacheck.py` | Rules: reading a value, status and risks, data check |
 | `src/blutbild_buddy/extract.py`, `meaning.py`, `review.py`, `aireview.py`, `cutout.py`, `pages.py` | Reading reports, questions, AI review, import |
 | `src/blutbild_buddy/sheets.py`, `pressure_file.py`, `pressure.py` | Blood pressure: opening a table, its columns, averages and their rules |
+| `src/blutbild_buddy/glucose_file.py`, `glucose.py` | Blood glucose at home: columns of a table, averages and rules for single readings |
 | `src/blutbild_buddy/llm.py`, `texts.py`, `assistant.py`, `tasks.py`, `worker.py` | Language model, texts, background tasks |
 | `src/blutbild_buddy/backup.py`, `maintenance.py` | Backups, and restoring one while the app is running |
 | `src/blutbild_buddy/models.py`, `migrations/` | Tables and their upgrades |

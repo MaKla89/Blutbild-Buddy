@@ -283,7 +283,8 @@ def assessment(db: Session, person: Person, knowledge: Knowledge, today: date) -
     results = [*results, *pressure.averages(rows, pressure.units(knowledge)),
                *glucose.averages(glucose_rows, knowledge, today)]
     limits = pressure.limits(knowledge, about, ranges, today)
-    extra = pressure.risks(knowledge, about, rows, limits, today)
+    extra = [*pressure.risks(knowledge, about, rows, limits, today),
+             *glucose.risks(knowledge, about, glucose_rows, today)]
     return Everything(assess(knowledge, about, results, findings, ranges, today, extra),
                       results, findings, ranges, rows, limits, glucose_rows)
 

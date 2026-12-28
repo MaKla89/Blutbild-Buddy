@@ -14,18 +14,32 @@ from blutbild_buddy.knowledge.lookup import Knowledge
 
 ROLES = ("date", "time", "value", "unit", "context", "note", "")
 _HEADINGS = [(role, re.compile(text, re.IGNORECASE)) for role, text in (
-    ("date", r"\bdat(e|um|a|o)\b|\btag\b|\bday\b|\bjour\b|\bgiorno\b|\bd[ií]a\b|fecha"),
+    ("time", r"\btime of day\b|\btageszeit\b"),
+    ("date", r"time ?stamp|zeitstempel|\bdat(e|um|a|o)\b|\btag\b|\bday\b"
+             r"|\bjour\b|\bgiorno\b|\bd[ií]a\b|fecha"),
     ("time", r"\buhrzeit\b|\bzeit\b|\btime\b|\bheure\b|\bhora\b|\bora\b|\btijd\b"),
-    ("value", r"blutzucker|blood ?glucose|\bglucose\b|\bzucker\b|messwert|\bvalue\b|\breadings?\b"),
+    ("value", r"\bmesswert\b|\bwert\b|\bvalue\b|\breadings?\b"),
     ("unit", r"\beinheit\b|\bunit\b|\beinheiten\b"),
     ("context", r"messsituation|\bkontext\b|\bcontext\b|\bsituation\b|mahlzeit|\bmeal\b"),
     ("note", r"\bnot[aei]|\bnotiz\b|bemerk|kommentar|comment|remark"),
 )]
+_GLUCOSE = re.compile(r"blutzucker|glu[ck]ose|\bzucker\b|blood ?sugar|\bbz\b", re.IGNORECASE)
+# "Insulin Value", "Low Glucose Alert" and "Glucose Rate of Change" are no measured glucose.
+_NOT_GLUCOSE = re.compile(
+    r"insulin|\bcarb|kohlenhydrat|ketone?|alert|alarm|\brate\b|\btype\b|\btyp\b|\bid\b|target|\bziel"
+    r"|average|\bmean\b|durchschnitt|mittelwert", re.IGNORECASE)
+_UNIT_IN_HEADING = re.compile(r"\bmg\s*/\s*dl\b|\bmmol\s*/\s*l\b", re.IGNORECASE)
+_DAY_WITH_HYPHENS = re.compile(r"(?<!\d)(\d{1,2})-(\d{1,2})-(\d{4})(?!\d)")
+_MEAL = (r"(?:(?:dem|der|den|the|a|einer)\s+)?(?:meals?|breakfast|lunch|dinner|supper"
+         r"|(?:haupt)?mahlzeit(?:en)?|essen|frühstück|mittagessen|abendessen|abendbrot)")
+_MEALS = (("before_meal", re.compile(rf"(?:before|vor|pre)[\s-]*{_MEAL}")),
+          ("after_meal", re.compile(rf"(?:after|nach|post)[\s-]*{_MEAL}")))
 _CONTEXT_WORDS = {
     "fasting": ("fasting", "nüchtern", "nuechtern", "fastend"),
     "before_meal": ("before meal", "before meals", "preprandial", "vor mahlzeit", "vor dem essen"),
     "after_meal": ("after meal", "after meals", "postprandial", "nach mahlzeit", "nach dem essen"),
-    "bedtime": ("bedtime", "at bedtime", "schlafenszeit", "zum schlafengehen"),
+    "bedtime": ("bedtime", "at bedtime", "before bed", "schlafenszeit", "zum schlafengehen",
+                "vor dem schlafengehen"),
     "random": ("random", "any time", "beliebig", "zu beliebiger zeit", "unspecified"),
 }
 
@@ -53,6 +67,11 @@ class Found:
 
 def role_of(heading: str) -> str | None:
     text = heading.casefold().strip()
+    if _GLUCOSE.search(text) or re.search(r"value|wert|reading", text):
+        if _NOT_GLUCOSE.search(text):
+            return None
+        if _GLUCOSE.search(text):
+            return "value"
     return next((role for role, words in _HEADINGS if words.search(text)), None)
 
 
@@ -64,11 +83,22 @@ def _padded(row: list[str], width: int) -> list[str]:
     return [*row, *[""] * (width - len(row))]
 
 
+def _roles_of(row: list[str]) -> list[str | None]:
+    """A column that names glucose is better than one that is only called "Value"."""
+    roles = [role_of(one) if one else None for one in row]
+    named = [role == "value" and bool(_GLUCOSE.search(one))
+             for role, one in zip(roles, row, strict=True)]
+    if any(named):
+        roles = [None if role == "value" and not sure else role
+                 for role, sure in zip(roles, named, strict=True)]
+    return roles
+
+
 def layout(rows: list[list[str]]) -> Layout:
     width = _width(rows)
     best = None
     for index, row in enumerate(rows[:40]):
-        roles = [role_of(one) if one else None for one in _padded(row, width)]
+        roles = _roles_of(_padded(row, width))
         known = {one for one in roles if one}
         if {"date", "value"} <= known and (best is None or len(known) > best[1]):
             best = (index, len(known), roles)
@@ -86,11 +116,25 @@ def _context(text: str) -> str | None:
     for context in CONTEXTS:
         if plain in _CONTEXT_WORDS[context]:
             return context
-    return None
+    return next((context for context, words in _MEALS if words.fullmatch(plain)), None)
 
 
 def _cell(row: list[str], index: int | None) -> str:
     return row[index] if index is not None and index < len(row) else ""
+
+
+def _printed_day(text: str) -> str:
+    """With hyphens, "03-04-2026" can be in the American order as well as with slashes."""
+    return _DAY_WITH_HYPHENS.sub(r"\1/\2/\3", text)
+
+
+def _order(cells: list[str]) -> str | None:
+    """One clear date decides for the whole file."""
+    orders = {reading.day_order(_printed_day(one)) for one in cells} - {None}
+    clear = orders - {"either"}
+    if len(clear) == 1:
+        return clear.pop()
+    return "either" if orders else None
 
 
 def _rows(rows: list[list[str]], found: Layout, month_first: bool, today: date,
@@ -99,13 +143,19 @@ def _rows(rows: list[list[str]], found: Layout, month_first: bool, today: date,
     good, bad = [], []
     roles = found.roles
     indexes = {role: roles.index(role) for role in set(roles) if role}
+    values = [index for index, role in enumerate(roles) if role == "value"]
+    head = rows[found.header] if found.header >= 0 else []
+    units = {index: match[0] for index in values
+             if (match := _UNIT_IN_HEADING.search(_cell(head, index)))}
     for number, row in enumerate(rows[found.header + 1:], found.header + 2):
         def refuse(code: str, number=number, row=row) -> None:
             bad.append({"row": number, "code": code,
                         "text": " | ".join(one for one in row if one)[:160]})
 
-        printed_day = _cell(row, indexes.get("date"))
-        if not printed_day.strip():
+        printed_day = _printed_day(_cell(row, indexes.get("date")))
+        # Some meters have one column for each way of measuring. One of them is filled.
+        place = next((one for one in values if _cell(row, one).strip()), None)
+        if not printed_day.strip() and place is None:
             continue
         day = reading.day(printed_day, month_first)
         if day is None:
@@ -126,12 +176,13 @@ def _rows(rows: list[list[str]], found: Layout, month_first: bool, today: date,
         if marker is None:
             refuse("context")
             continue
-        value_text = _cell(row, indexes.get("value"))
+        value_text = _cell(row, place)
         parsed = reading.value(value_text, knowledge, default_unit)
         if parsed.kind != "number" or parsed.value is None or parsed.sign:
             refuse("numbers")
             continue
-        unit_text = _cell(row, indexes.get("unit")) or parsed.rest or default_unit or ""
+        unit_text = _cell(row, indexes.get("unit")) or parsed.rest or units.get(place) or (
+            default_unit or "")
         unit = reading.unit_of(unit_text, knowledge, marker)
         if unit is None or (marker and unit not in marker.units):
             refuse("unit")
@@ -141,7 +192,8 @@ def _rows(rows: list[list[str]], found: Layout, month_first: bool, today: date,
         if in_mg_dl is None or not 0 < in_mg_dl <= 2000:
             refuse("odd")
             continue
-        good.append(Reading(day, reading.clock(_cell(row, indexes.get("time"))) or None,
+        time = reading.clock(_cell(row, indexes.get("time"))) or reading.sample_time(printed_day)
+        good.append(Reading(day, time,
                             context, parsed.value, unit,
                             _cell(row, indexes.get("note"))[:200]))
     return good, bad
@@ -169,11 +221,8 @@ def understand(content: dict, today: date, roles: list[str] | None = None,
                 re.search(r"\d", cell) for cell in rows[0]):
             # Unknown headings are skipped only when they contain no data.
             found.layout.header = 0
-    found.order = next((reading.day_order(row[index])
-                        for row in rows[found.layout.header + 1:]
-                        for index, role in enumerate(found.layout.roles)
-                        if role == "date" and index < len(row) and reading.day_order(row[index])),
-                       None)
+    days = found.layout.roles.index("date") if "date" in found.layout.roles else None
+    found.order = _order([_cell(row, days) for row in rows[found.layout.header + 1:]])
     first = found.order == "month" if month_first is None else month_first
     good, bad = _rows(rows, found.layout, first, today, earliest, knowledge,
                       default_context, default_unit)

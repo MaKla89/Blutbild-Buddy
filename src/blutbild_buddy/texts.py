@@ -120,6 +120,16 @@ REASON = {
                  "shortness of breath, numbness, weakness, or trouble seeing or speaking, it is an "
                  "emergency.",
     "very_high_once": "A single reading at home was very high, and later ones were lower.",
+    "glucose_low": "Several home blood glucose readings, or the newest one, were below the limit "
+                   "for low blood sugar. A doctor should know soon. With confusion, fainting or a "
+                   "seizure, it is an emergency.",
+    "glucose_low_once": "A single home blood glucose reading was below the limit for low blood "
+                        "sugar, and later ones were not.",
+    "glucose_high": "Several home blood glucose readings, or the newest one, were very high. A "
+                    "doctor should know soon. With vomiting, deep breathing, confusion or unusual "
+                    "drowsiness, it is an emergency.",
+    "glucose_high_once": "A single home blood glucose reading was very high, and later ones were "
+                         "not.",
     "recent": "The average of the last days is above the limit, the average of 30 days is not.",
 }
 
@@ -233,10 +243,12 @@ class Facts:
         """Home glucose averages, kept apart from laboratory glucose results."""
         if not self.glucose_readings:
             return []
-        lines = ["", "Home blood glucose, measured with a meter. "
-                 "Averages use the last six calendar months for each measurement context:"]
         averages = [one for one in self.results if isinstance(one, pressure.Average)
                     and one.marker_id.startswith("glucose_home_")]
+        if not averages:
+            return []
+        lines = ["", "Home blood glucose, measured with a meter. "
+                 "Averages use the last six calendar months for each measurement context:"]
         lines += [f"- {self.marker_name(one.marker_id)}: {self.line(one)}" for one in averages]
         lines.append(f"- {len(self.glucose_readings)} single meter readings are kept separately.")
         return lines
@@ -317,6 +329,10 @@ class Facts:
                 one.kind == "readings" and marker_id in one.markers
                 for one in self.assessment.risks):
             return "above"  # single readings or the last days, while the average can be fine
+        single = next((one for one in self.assessment.risks
+                       if one.key.startswith("glucose:") and marker_id in one.markers), None)
+        if single:
+            return "below" if single.key == "glucose:low" else "above"
         if marker_id not in self.by_marker:
             return None
         one = self._newest(marker_id)
@@ -441,8 +457,10 @@ class Facts:
         about = ""
         if risk.detail:
             one = risk.detail
-            about = (f" {self.day(date.fromisoformat(one['day']))}: {one['systolic']}/"
-                     f"{one['diastolic']} mmHg.")
+            what = " ".join((
+                numbers.written(one["value"], self.language), one["unit"])) if "value" in one else (
+                f"{one['systolic']}/{one['diastolic']} mmHg")
+            about = f" {self.day(date.fromisoformat(one['day']))}: {what}."
         return f"{names}. {REASON[risk.reason]}{about} Urgency: {URGENCY[risk.urgency]}." + (
             "" if risk.urgency_known else
             " There is no checked limit, so the urgency cannot be judged for certain.")

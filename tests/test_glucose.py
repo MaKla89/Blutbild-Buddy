@@ -111,3 +111,111 @@ def test_manual_entry_validates_unit_and_day(family):
     refused(owner.post(f"{base}/glucose", json={
         "day": str(date.today()), "context": "fasting", "value": "5.5", "unit": "kg"}), 422,
         "unit_missing")
+
+
+def sugar(owner, base: str) -> tuple:
+    found = ok(owner.get(f"{base}/results"))
+    area = next(one for one in found["areas"] if one["id"] == "sugar")
+    return (area["status"], area["reason"]), {
+        one["key"]: (one["urgency"], one["reason"]) for one in found["risks"]}
+
+
+def test_a_low_reading_is_not_hidden_by_the_average(family):
+    owner, base = family["owner"], f"/api/people/{family['person']}"
+    today = date.today()
+    for ago in range(1, 20):
+        add(owner, base, today - timedelta(days=ago), "110", "mg/dl")
+    assert sugar(owner, base)[1] == {}
+    add(owner, base, today, "40", "mg/dl")
+    assert sugar(owner, base) == (("notable", "glucose_low"), {
+        "glucose:low": ("act", "glucose_low")})
+    risk = ok(owner.get(f"{base}/results"))["risks"][0]
+    assert risk["markers"] == ["glucose_home_fasting"]
+    assert risk["detail"] == {"value": 40, "unit": "mg/dl", "day": str(today), "count": 1}
+    # A later one that is fine, also with another context
+    add(owner, base, today, "6", context="after_meal", time="09:00")
+    assert sugar(owner, base) == (("watch", "glucose_low_once"), {
+        "glucose:low": ("discuss", "glucose_low_once")})
+
+
+def test_very_high_and_limits_of_single_readings(family):
+    owner, base = family["owner"], f"/api/people/{family['person']}"
+    today = date.today()
+    # Exactly at the limits, in both units
+    add(owner, base, today, "70", "mg/dl")
+    add(owner, base, today, "3.9", context="bedtime")
+    add(owner, base, today, "20", context="random")
+    assert sugar(owner, base)[1] == {}
+    # The average is beyond the limit as well, but that is one risk.
+    add(owner, base, today, "550", "mg/dl", "after_meal", "10:00")
+    assert sugar(owner, base)[1] == {"glucose:high": ("act", "glucose_high")}
+
+
+def test_old_single_readings_do_not_alarm(family):
+    owner, base = family["owner"], f"/api/people/{family['person']}"
+    today = date.today()
+    add(owner, base, today - timedelta(days=30), "40", "mg/dl")
+    add(owner, base, today, "150", "mg/dl")
+    assert sugar(owner, base)[1] == {}
+
+
+def seen_of(owner, base: str, text: str, query: str = "") -> dict:
+    return ok(owner.post(f"{base}/glucose/preview{query}", content=text.encode()))
+
+
+def test_files_of_common_meters(family):
+    owner, base = family["owner"], f"/api/people/{family['person']}"
+    for text in (
+            "Date,Time,Glucose (mg/dL)\n2026-03-05,07:30,110\n",
+            "Device Timestamp,Record Type,Historic Glucose mg/dL,Scan Glucose mg/dL\n"
+            "2026-03-05 07:30,1,,110\n",
+            "Timestamp,Glucose Value (mg/dL),Insulin Value (u),Carb Value (grams),Low Glucose Alert"
+            "\n2026-03-05T07:30:00,110,4,20,70\n",
+            "Timestamp,Insulin Value (u),Glucose Value (mg/dL)\n2026-03-05T07:30:00,4,110\n",
+            "Zeitstempel;Glukose;Einheit\n05.03.2026 07:30;110;mg/dl\n",
+            "Datum/Uhrzeit;Blutzucker mg/dl\n05.03.2026 07:30;110\n"):
+        seen = seen_of(owner, base, text)
+        assert [(one["day"], one["time"], one["value"], one["unit"]) for one in seen["examples"]
+                ] == [("2026-03-05", "07:30", 110, "mg/dl")], text
+
+
+def test_contexts_in_words(family):
+    owner, base = family["owner"], f"/api/people/{family['person']}"
+    words = ["Before breakfast", "Vor dem Frühstück", "post-meal", "Nach dem Abendessen",
+             "Nüchtern", "Before bed", "45 g"]
+    text = "Date,Time,Meal,Value,Unit\n" + "".join(
+        f"2026-03-05,{hour + 10}:00,{one},110,mg/dl\n" for hour, one in enumerate(words))
+    seen = ok(owner.post(f"{base}/glucose/import", content=text.encode()))
+    assert seen["added"] == 6
+    rows = ok(owner.get(f"{base}/glucose/list"))["readings"]
+    assert [one["context"] for one in reversed(rows)] == [
+        "before_meal", "before_meal", "after_meal", "after_meal", "fasting", "bedtime"]
+
+
+def test_one_clear_date_decides_the_order(family):
+    owner, base = family["owner"], f"/api/people/{family['person']}"
+    head = "Date,Value,Unit\n"
+    for mark in "/-":
+        unclear = f"03{mark}04{mark}2026,110,mg/dl\n"
+        seen = seen_of(owner, base, head + unclear)
+        assert (seen["order"], seen["first"]) == ("either", "2026-04-03")
+        assert seen_of(owner, base, head + unclear, "?first=month")["first"] == "2026-03-04"
+        seen = seen_of(owner, base, head + unclear + f"03{mark}15{mark}2026,111,mg/dl\n")
+        assert (seen["order"], seen["first"]) == ("month", "2026-03-04")
+
+
+def test_a_deleted_reading_can_be_brought_back(family):
+    owner, base = family["owner"], f"/api/people/{family['person']}"
+    content = table([f"{date.today()},07:00,fasting,5.5,mmol/l,back"])
+    first = ok(owner.post(f"{base}/glucose/import", content=content))["id"]
+    row = ok(owner.get(f"{base}/glucose/list"))["readings"][0]
+    ok(owner.delete(f"{base}/glucose/{row['id']}"))
+    path = f"{base}/glucose/preview"
+    seen = ok(owner.post(path, content=content))
+    assert (seen["new"], seen["removed"]) == (0, 1)
+    assert ok(owner.post(f"{path}?removed=keep", content=content))["new"] == 1
+    done = ok(owner.post(f"{base}/glucose/import?removed=keep", content=content))
+    assert (done["added"], done["known"]) == (1, 0)
+    ok(owner.delete(f"{base}/glucose/files/{first}"))
+    rows = ok(owner.get(f"{base}/glucose/list"))["readings"]
+    assert [(one["note"], one["file_id"]) for one in rows] == [("back", done["id"])]

@@ -125,6 +125,8 @@ IDS = {"link_id": "0" * 16, "device_id": "0" * 16, "kind": "markers", "entry_id"
 
 def ask(client, method, path, person, account="0" * 16, ids=None):
     known = IDS | {"person_id": person, "account_id": account} | (ids or {})
+    if "/glucose" in path:  # its files and readings have IDs of their own
+        known |= {"file_id": known["glucose_file_id"], "reading_id": known["glucose_reading_id"]}
     address = re.sub(r"{(\w+)(:path)?}", lambda one: str(known[one[1]]), path)
     if (method, path) == ("POST", "/api/people/{person_id}/reports"):
         return client.post(address, content=samples.pdf(samples.URINE))
