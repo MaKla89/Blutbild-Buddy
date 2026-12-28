@@ -7,6 +7,10 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- **Three ranges in the medical knowledge were corrected.** A printed or personal range still counts first. No doctor has checked the new limits.
+  - *Free testosterone* no longer has a range of its own. Calculated values are about eight times higher than those of a direct test, so a low result could be shown as too high.
+  - *Troponin I* no longer has a range of its own, because the upper limit differs from test to test. Above 78.5 ng/l, which is beyond the limit of every test compared, it now counts as “Act soon”.
+  - *Lipoprotein (a)* now has limits that fit together in both units: up to 30 mg/dl or 75 nmol/l is within range, and above 50 mg/dl or 125 nmol/l is “Notable”.
 - **The AI review sees more detail.**
   - If the PDF has text, it gets an enlarged picture of the row in question, with the headings of its columns. The page itself is larger as well, also for scans and photos.
   - It knows the German names and other spellings of the markers, and not only the English ones.

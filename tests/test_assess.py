@@ -96,10 +96,32 @@ def test_blood_gases_have_an_area_of_their_own():
     (("ana", "1:320", "", ""), "unknown (no_range)"),
     (("crp", "s. Kommentar", "mg/l", "<5"), "unknown (not_readable)"),
     (("psa", "9", "µg/l", "<4"), "unknown (not_judged)"),
-    (("lipoprotein_a", "30", "mg/dl", ""), "above"),
+    (("lipoprotein_a", "28", "mg/dl", ""), "within"),
+    (("lipoprotein_a", "31", "mg/dl", ""), "above"),
+    (("lipoprotein_a", "0,28", "g/l", ""), "within"),
+    (("lipoprotein_a", "76", "nmol/l", ""), "above"),
+    # The range depends on the test of the laboratory, so only a printed one counts.
+    (("testosterone_free", "50", "pg/ml", ""), "unknown (no_range)"),
+    (("testosterone_free", "50", "pg/ml", "70-180"), "below"),
+    (("troponin_i", "30", "ng/l", ""), "unknown (no_range)"),
+    (("troponin_i", "30", "ng/l", "<26"), "above"),
 ])
 def test_status_of_a_result(args, expected):
     assert status(*args) == expected
+
+
+@pytest.mark.parametrize(("args", "notable", "act_soon"), [
+    (("lipoprotein_a", "45", "mg/dl", ""), False, False),
+    (("lipoprotein_a", "51", "mg/dl", ""), True, False),
+    (("lipoprotein_a", "120", "nmol/l", ""), False, False),
+    (("lipoprotein_a", "126", "nmol/l", ""), True, False),
+    # Above the limit of every test, so it is certain without a printed range.
+    (("troponin_i", "80", "ng/l", ""), True, True),
+    (("troponin_i", "50", "ng/l", "<26"), True, False),
+])
+def test_limits_that_depend_on_the_unit_or_the_test(args, notable, act_soon):
+    found = judge(KNOWLEDGE, result(*args), WOMAN)
+    assert (found.status, found.notable, found.act_soon) == ("above", notable, act_soon)
 
 
 def test_the_gray_zone_of_an_antibody_is_no_range():
@@ -352,7 +374,7 @@ def test_each_unit_has_its_own_trend():
 
 def test_the_trend_of_an_old_unit_is_over():
     old = [result("lipoprotein_a", value, "nmol/l", days=days)
-           for value, days in (("96", 300), ("99", 200), ("102", 100))]
+           for value, days in (("69", 300), ("71", 200), ("73", 100))]
     assert list(risks(old)) == ["trend:lipoprotein_a"]
     assert risks([*old, result("lipoprotein_a", "10", "mg/dl")]) == {}
 

@@ -165,6 +165,13 @@ def test_age_changes_on_the_birthday():
     ("markers", "potassium", {"range": []}, "wrong_field"),
     ("markers", "potassium", {"limits": [{"level": "act_soon", "side": "above", "value": 4,
                                         "unit": "mmol/l"}]}, "limit_order"),
+    # A second limit is only fine for a unit that cannot be converted.
+    ("markers", "lipoprotein_a", {"limits": [
+        {"level": "notable", "side": "above", "value": value, "unit": unit}
+        for value, unit in ((50, "mg/dl"), (0.6, "g/l"))]}, "limit_twice"),
+    ("markers", "estradiol", {"limits": [
+        {"level": "notable", "side": "above", "value": value, "unit": unit}
+        for value, unit in ((900, "ng/l"), (4000, "pmol/l"))]}, "limit_twice"),
     ("markers", "potassium", {"ranges": [{"low": 3, "high": 5, "unit": "mmol/l",
                                         "review": {"state": "checked"}}]}, "review_incomplete"),
     ("markers", "potassium", {"conversions": [{"from": "mmol/l", "to": "mmol/l", "factor": 2}]},

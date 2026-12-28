@@ -1,6 +1,6 @@
 {
  "format": 1,
- "version": "2026.12.11",
+ "version": "2026.12.12",
  "date": "2026-12-28",
  "notes": {
   "de": "Normbereiche, Grenzen und Umrechnungen mit veröffentlichten Quellen abgeglichen, aber nicht ärztlich geprüft.",
@@ -1315,21 +1315,32 @@
    "units": ["mg/dl", "nmol/l", "mg/l", "g/l"],
    "ranges": [
     {
-     "high": 105.0,
+     "high": 75.0,
      "unit": "nmol/l",
      "age_from": 18.0,
-     "review": {
-      "state": "checked",
-      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
-      "reviewer": "source-check",
-      "date": "2026-12-26"
-     }
+     "review": {"state": "checked", "source": "European Atherosclerosis Society 2022, consensus on lipoprotein(a): below 30 mg/dl or 75 nmol/l rules out a risk (PMC9639807)", "reviewer": "source-check", "date": "2026-12-28"}
     },
     {
-     "high": 0.25,
-     "unit": "g/l",
+     "high": 30.0,
+     "unit": "mg/dl",
      "age_from": 18.0,
-     "review": {"state": "checked", "source": "gesundheit.gv.at, Laborwerte (26.12.2026)", "reviewer": "source-check", "date": "2026-12-26"}
+     "review": {"state": "checked", "source": "European Atherosclerosis Society 2022, consensus on lipoprotein(a): below 30 mg/dl or 75 nmol/l rules out a risk (PMC9639807)", "reviewer": "source-check", "date": "2026-12-28"}
+    }
+   ],
+   "limits": [
+    {
+     "level": "notable",
+     "side": "above",
+     "value": 125.0,
+     "unit": "nmol/l",
+     "review": {"state": "checked", "source": "European Atherosclerosis Society 2022, consensus on lipoprotein(a): above 50 mg/dl or 125 nmol/l confirms a risk (PMC9639807)", "reviewer": "source-check", "date": "2026-12-28"}
+    },
+    {
+     "level": "notable",
+     "side": "above",
+     "value": 50.0,
+     "unit": "mg/dl",
+     "review": {"state": "checked", "source": "European Atherosclerosis Society 2022, consensus on lipoprotein(a): above 50 mg/dl or 125 nmol/l confirms a risk (PMC9639807)", "reviewer": "source-check", "date": "2026-12-28"}
     }
    ],
    "direction": "high",
@@ -3353,62 +3364,6 @@
      "to": "pmol/l",
      "factor": 3.4672,
      "review": {"state": "checked", "source": "Calculated from the molar mass", "reviewer": "source-check", "date": "2026-12-26"}
-    }
-   ],
-   "ranges": [
-    {
-     "low": 1.0,
-     "high": 28.28,
-     "unit": "ng/l",
-     "sex": "male",
-     "age_from": 19.0,
-     "age_to": 56.0,
-     "review": {
-      "state": "checked",
-      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
-      "reviewer": "source-check",
-      "date": "2026-12-26"
-     }
-    },
-    {
-     "low": 0.7,
-     "high": 21.45,
-     "unit": "ng/l",
-     "sex": "male",
-     "age_from": 56.0,
-     "review": {
-      "state": "checked",
-      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
-      "reviewer": "source-check",
-      "date": "2026-12-26"
-     }
-    },
-    {
-     "low": 0.04,
-     "high": 2.85,
-     "unit": "ng/l",
-     "sex": "female",
-     "age_from": 19.0,
-     "age_to": 56.0,
-     "review": {
-      "state": "checked",
-      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
-      "reviewer": "source-check",
-      "date": "2026-12-26"
-     }
-    },
-    {
-     "low": 0.04,
-     "high": 1.56,
-     "unit": "ng/l",
-     "sex": "female",
-     "age_from": 56.0,
-     "review": {
-      "state": "checked",
-      "source": "Medizinische Hochschule Hannover, Zentrallabor: Referenzbereiche, Version 7.0 (18.06.2025)",
-      "reviewer": "source-check",
-      "date": "2026-12-26"
-     }
     }
    ],
    "area": "hormones"
@@ -6262,12 +6217,13 @@
    "spellings": ["hs-Troponin I", "TnI", "cTnI", "Troponin I hs", "TnI-hs", "Trop I"],
    "unit": "ng/l",
    "units": ["ng/l"],
-   "ranges": [
+   "limits": [
     {
-     "high": 45.0,
+     "level": "act_soon",
+     "side": "above",
+     "value": 78.5,
      "unit": "ng/l",
-     "age_from": 18.0,
-     "review": {"state": "checked", "source": "gesundheit.gv.at, Laborwerte (26.12.2026)", "reviewer": "source-check", "date": "2026-12-26"}
+     "review": {"state": "checked", "source": "NICE guideline DG40, high-sensitivity troponin tests: highest 99th percentile of all troponin I tests listed", "reviewer": "source-check", "date": "2026-12-28"}
     }
    ],
    "direction": "high",
