@@ -12,7 +12,7 @@ from pydantic import BaseModel, Field, StringConstraints
 from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
-from blutbild_buddy import bloodgas, files, records, review, tasks
+from blutbild_buddy import bloodgas, extract, files, records, review, tasks
 from blutbild_buddy.access import Db, Editor, Viewer
 from blutbild_buddy.api.results import Day, FindingIn, Note, Short, Time, finding_fields
 from blutbild_buddy.models import Entry, Finding, Person, Report, Result, Task
@@ -175,21 +175,41 @@ class HeadIn(BaseModel):
                           Field(max_length=100)] = []
     # Arterial or venous, by the name of the sample.
     blood: Annotated[dict[str, Literal["arterial", "venous"]], Field(max_length=100)] = {}
+    # The right day for samples whose own day cannot be right.
+    days: Annotated[list["RightDay"], Field(max_length=100)] = []
+
+
+class RightDay(BaseModel):
+    id: Annotated[str, StringConstraints(max_length=120)]
+    was: date
+    date: Day
 
 
 @router.put("/{report_id}")
 def change_head(report_id: str, body: HeadIn, access: Editor, request: Request, db: Db):
     report = find(db, access.person, report_id)
     in_review(report)
+    for day in (body.date, *(one.date for one in body.days)):
+        records.check_day(access.person, day)
     moved = report.date != body.date
-    report.date, report.date_source, report.lab = body.date, body.date_source, body.lab
+    review.set_head_day(report, body.date, body.date_source)
+    report.lab = body.lab
+    days = {(one.id, one.was.isoformat()): one.date.isoformat() for one in body.days}
     head = dict(report.printed or {})
-    head["questions"] = [one | ({"confirmed": True} if body.confirmed else {})
-                         for one in head.get("questions", ())]
+    # Whether two reports are of the same sample has its own answer. And no sample
+    # is imported with a day that cannot be right.
+    head["questions"] = [one | ({"confirmed": True} if body.confirmed and (
+        one["code"] != "same_sample" and (one["code"] != "day_odd" or all(
+            (each["id"], each["date"]) in days or each["id"] in body.no_results
+            for each in one["samples"]))) else {})
+        for one in head.get("questions", ())]
     report.printed = head
     changed = set()
     for entry in _entries(db, report):
         sample = entry.printed.get("sample", "")
+        if day := days.get((sample, entry.content["date"])):
+            entry.content = entry.content | {"date": day}
+            changed.add(entry.id)
         if sample and sample in body.no_results:
             entry.decision = "skip"
         time = body.times.get(sample)
@@ -204,21 +224,39 @@ def change_head(report_id: str, body: HeadIn, access: Editor, request: Request, 
     if moved or changed:
         # Another day or marker: what is a duplicate, and which range fits, may change.
         knowledge = request.app.state.knowledge.knowledge(db)
-        for entry in _entries(db, report):
-            if entry.kind == "value" and entry.decision is None and (
-                    entry.id in changed or moved and not entry.content["date"]):
-                kept = [one for one in entry.questions if one["code"] in KEPT]
-                entry.questions = kept + [
-                    one for one in review.recheck(db, access.person, report, entry, knowledge)
-                    if one["code"] not in KEPT]
+        db.flush()
+        review.check_again(db, access.person, report, [
+            one for one in _entries(db, report)
+            if one.id in changed or moved and not one.content["date"]], knowledge)
+        db.flush()
+        review.ask_same_sample(db, access.person, report, knowledge)
     db.commit()
     return {"ok": True}
 
 
-# Questions about the page itself. Another date does not answer them.
-KEPT = ("readings_differ", "not_in_text", "columns", "marker_unknown", "marker_unclear",
-        "marker_meant", "marker_likely", "word_meant",
-        "differs_from_saved", "correction", "new_in_report", "not_read_again", "hard_to_read")
+class SameSampleIn(BaseModel):
+    report: Annotated[str, StringConstraints(max_length=16)]
+    day: date
+    other_day: date
+    same: bool
+
+
+@router.put("/{report_id}/same_sample")
+def same_sample(report_id: str, body: SameSampleIn, access: Editor, request: Request, db: Db):
+    """Two reports with nearly the same values: one sample with two days, or two samples."""
+    report = find(db, access.person, report_id)
+    in_review(report)
+    question = next((one for one in (report.printed or {}).get("questions", ())
+                     if one["code"] == "same_sample" and (
+                         one["report"], one["day"], one["other_day"]) == (
+                         body.report, body.day.isoformat(), body.other_day.isoformat())), None)
+    if question is None:
+        raise not_found()
+    review.answer_same_sample(db, access.person, report,
+                              request.app.state.knowledge.knowledge(db), question, body.same,
+                              access.me.account.name)
+    db.commit()
+    return {"ok": True}
 
 
 def _iso(value: date | None) -> str | None:
@@ -248,9 +286,22 @@ class EntryIn(BaseModel):
     decision: Literal["use", "skip"] | None = None
     value: ValueContent | None = None
     finding: FindingContent | None = None
+    # A person has seen the doubts about what was typed in and wants to keep it.
+    confirmed: bool = False
 
 
-def _content(knowledge, report: Report, kind: str, body: EntryIn) -> dict | None:
+def _ask_first(db: Session, person: Person, report: Report, knowledge, content: dict,
+               item_id: str | None = None) -> None:
+    """Typing errors. What is saved already is a question of its own before the import."""
+    doubts = [one for one in extract.check_value(
+        knowledge, content, review.day_of(report, content),
+        review.known(db, person, report), item_id) if one["code"] in ("decimal_point", "unlikely")]
+    if doubts:
+        raise Problem(409, "please_confirm", doubts=doubts)
+
+
+def _content(knowledge, person: Person, report: Report, kind: str,
+             body: EntryIn) -> dict | None:
     """Checked like something typed in by hand."""
     part = body.value if kind == "value" else body.finding
     if part is None:
@@ -258,6 +309,7 @@ def _content(knowledge, report: Report, kind: str, body: EntryIn) -> dict | None
     day = part.date or report.date
     if day is None or day > date.today():
         raise Problem(422, "date_missing_first")
+    records.check_day(person, day)
     if kind == "value":
         records.result_fields(knowledge, part.model_dump() | {
             "date": day, "date_source": report.date_source}, strict=False)
@@ -275,8 +327,11 @@ def decide(report_id: str, entry_id: str, body: EntryIn, access: Editor, request
     if entry is None or entry.report_id != report.id:
         raise not_found()
     knowledge = request.app.state.knowledge.knowledge(db)
-    content = _content(knowledge, report, entry.kind, body)
+    content = _content(knowledge, access.person, report, entry.kind, body)
     if content is not None and content != entry.content:
+        if entry.kind == "value" and not body.confirmed and any(
+                content[one] != entry.content.get(one) for one in ("marker_id", "value", "unit")):
+            _ask_first(db, access.person, report, knowledge, content, entry.item_id)
         entry.content = content
         # A chosen marker or area is an answer, not a correction of the text.
         entry.edited = entry.kind == "value" and any(
@@ -338,9 +393,11 @@ def add_entry(report_id: str, body: EntryNew, access: Editor, request: Request, 
     in_review(report)
     knowledge = request.app.state.knowledge.knowledge(db)
     kind = "value" if body.value else "finding"
-    content = _content(knowledge, report, kind, body)
+    content = _content(knowledge, access.person, report, kind, body)
     if content is None:
         raise Problem(422, "invalid", fields=["value"])
+    if kind == "value" and not body.confirmed:
+        _ask_first(db, access.person, report, knowledge, content)
     last = db.scalar(select(func.max(Entry.position)).where(Entry.report_id == report.id)) or 0
     entry = Entry(report_id=report.id, reading=0, page=body.page, position=last + 1, kind=kind,
                   printed={}, content=content, questions=[], decision="use")
@@ -416,9 +473,14 @@ def stop_reading(report_id: str, access: Editor, db: Db):
 def delete_report(report_id: str, access: Editor, request: Request, db: Db):
     """With its results and findings. The interface says how many."""
     report = find(db, access.person, report_id)
+    gone = [review.copy_of(one, kind) for kind, table in records.TABLES.items() if kind != "range"
+            for one in db.scalars(select(table).where(table.report_id == report.id))]
     records.forget(db, access.person, report.id)
     db.execute(delete(Report).where(Report.id == report.id))
+    # What another report holds as well stays, and belongs to that one now.
+    kept = review.hand_over(db, access.person, request.app.state.knowledge.knowledge(db), gone,
+                            access.me.account.name)
     db.commit()
-    files.remove(request.app.state.database.folder, report.id)
-    return {"ok": True}
+    files.remove(request.app.state.database.folder, report_id)
+    return {"ok": True, "kept": kept}
 

@@ -183,6 +183,9 @@ function Figures(props: { data: PressureSummary }) {
 
 // Import
 
+type Also = { shifted: 'skip' | 'keep'; removed: 'skip' | 'keep' }
+const NOTHING_ELSE: Also = { shifted: 'skip', removed: 'skip' }
+
 function Import(props: { first: boolean; onImport: (work: () => Promise<unknown>) => Promise<void> }) {
   const { t, date } = useWords()
   const { base, person } = usePerson()
@@ -193,14 +196,15 @@ function Import(props: { first: boolean; onImport: (work: () => Promise<unknown>
   const [file, setFile] = useState<File | null>(null)
   const [seen, setSeen] = useState<ReadingsPreview | null>(null)
   const [first, setFirst] = useState<'' | 'day' | 'month'>('')
+  const [also, setAlso] = useState(NOTHING_ELSE)
   const [asked, setAsked] = useState<string | null>(null)
   const [source, setSource] = useState<'' | 'model' | 'person'>('')
   const [done, setDone] = useState<string | null>(null)
 
-  const query = (columns: ColumnRole[] | null, order: string) =>
-    new URLSearchParams({ ...(columns && { columns: columns.join(',') }), ...(order && { first: order }) })
-  const look = async (from: File, columns: ColumnRole[] | null, order: string) => {
-    const found = await post<ReadingsPreview>(`${base}/readings/preview?${query(columns, order)}`, from)
+  const query = (columns: ColumnRole[] | null, order: string, more: Also) =>
+    new URLSearchParams({ ...(columns && { columns: columns.join(',') }), ...(order && { first: order }), ...more })
+  const look = async (from: File, columns: ColumnRole[] | null, order: string, more = also) => {
+    const found = await post<ReadingsPreview>(`${base}/readings/preview?${query(columns, order, more)}`, from)
     setSeen(found)
     return found
   }
@@ -211,8 +215,9 @@ function Import(props: { first: boolean; onImport: (work: () => Promise<unknown>
       setAsked(null)
       setSource('')
       setFirst('')
+      setAlso(NOTHING_ELSE)
       setDone(null)
-      const found = await look(picked, null, '')
+      const found = await look(picked, null, '', NOTHING_ELSE)
       if (found.certain || found.kind === 'pdf' || !model) return
       // Unknown headings: the language model works out what they mean.
       setAsked((await post<{ task: string }>(`${base}/readings/columns`, picked)).task)
@@ -244,7 +249,7 @@ function Import(props: { first: boolean; onImport: (work: () => Promise<unknown>
   const save = () =>
     run(async () => {
       if (!file || !seen) return
-      const more = query(seen.columns, first)
+      const more = query(seen.columns, first, also)
       more.set('name', file.name)
       await props.onImport(async () => {
         const saved = await post<{ added: number; known: number }>(`${base}/readings?${more}`, file)
@@ -252,6 +257,14 @@ function Import(props: { first: boolean; onImport: (work: () => Promise<unknown>
         setDone(t.pressure.added(saved.added, saved.known))
       })
     })
+  const include = (part: Partial<Also>) => {
+    const more = { ...also, ...part }
+    setAlso(more)
+    void run(() => look(file!, seen!.columns, first, more))
+  }
+  const left = seen
+    ? seen.readings - seen.new - (also.shifted === 'skip' ? (seen.shifted?.count ?? 0) : 0) - (also.removed === 'skip' ? seen.removed : 0)
+    : 0
   const width = Math.max(seen?.headings.length ?? 0, ...(seen?.rows.map((one) => one.length) ?? []))
   return (
     <section ref={box} aria-label={t.pressure.import} className="mt-7 rounded-lg border border-edge px-5 py-4.5">
@@ -287,7 +300,27 @@ function Import(props: { first: boolean; onImport: (work: () => Promise<unknown>
                 {t.pressure.average}: {pair(seen.average)}
                 {seen.average.pulse !== null && `, ${t.pressure.pulse} ${seen.average.pulse}`}
               </p>
-              {seen.new < seen.readings && <p className="mt-0.5">{t.pressure.known(seen.readings - seen.new)}</p>}
+              {left > 0 && <p className="mt-0.5">{t.pressure.known(left)}</p>}
+              {seen.shifted && (
+                <SelectField
+                  className="mt-3 max-w-[60ch]"
+                  label={t.pressure.shifted(seen.shifted.count, seen.shifted.hours)}
+                  value={also.shifted}
+                  disabled={busy}
+                  onPick={(shifted) => include({ shifted })}
+                  options={[['skip', t.pressure.shiftedSkip], ['keep', t.pressure.shiftedKeep]]}
+                />
+              )}
+              {seen.removed > 0 && (
+                <SelectField
+                  className="mt-3 max-w-[60ch]"
+                  label={t.pressure.removed(seen.removed)}
+                  value={also.removed}
+                  disabled={busy}
+                  onPick={(removed) => include({ removed })}
+                  options={[['skip', t.pressure.removedSkip], ['keep', t.pressure.removedKeep]]}
+                />
+              )}
             </>
           ) : (
             <p className="font-semibold">{t.pressure.nothing}</p>

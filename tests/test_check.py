@@ -81,7 +81,7 @@ def test_which_duplicate_stays(owner, base):
     def value(name="", marker="tsh", **more):
         return ok(owner.post(f"{base}/results", json={
             "marker_id": marker, "name": name, "value": "2", "unit": "mU/l", "range": "",
-            "date": "2026-11-02"} | more))["id"]
+            "date": "2026-11-02", "confirmed": True} | more))["id"]
 
     first, second = value(time="00:00"), value()
     third, last = value(time="08:10", range="0,4-4,0"), value(time="14:30")

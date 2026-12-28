@@ -1,6 +1,8 @@
 """From a reading to saved results: comparing with an older reading, and the import."""
 
-from datetime import date
+from collections import defaultdict
+from datetime import date, timedelta
+from types import SimpleNamespace
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -8,12 +10,18 @@ from sqlalchemy.orm import Session
 from blutbild_buddy import extract, reading, records
 from blutbild_buddy.assess import Profile
 from blutbild_buddy.knowledge.lookup import Knowledge, name_key
-from blutbild_buddy.models import Entry, Finding, Person, Report, Result, now
+from blutbild_buddy.models import Dismissal, Entry, Finding, Person, Report, Result, now
 from blutbild_buddy.problems import Problem
 
+# Questions about the columns, which come up with every reading.
+COLUMNS = ("same_values", "day_odd")
 SAVED = {"value": Result, "finding": Finding}
 # The import changes a result that was saved before: read differently, or corrected in the review.
 REPLACES = ("differs_from_saved", "correction")
+# Questions about the page itself. Another date does not answer them.
+KEPT = ("readings_differ", "not_in_text", "columns", "marker_unknown", "marker_unclear",
+        "marker_meant", "marker_likely", "word_meant",
+        "differs_from_saved", "correction", "new_in_report", "not_read_again", "hard_to_read")
 
 
 def known(db: Session, person: Person, report: Report) -> extract.Known:
@@ -84,8 +92,8 @@ def save_reading(db: Session, report: Report, head: dict, found: list[dict]) -> 
         # The person and the date were confirmed. What is new are columns that look wrong.
         report.printed = (report.printed or {}) | {"columns": head["columns"], "questions": [
             *(one for one in (report.printed or {}).get("questions", ())
-              if one["code"] != "same_values"),
-            *(one for one in head["questions"] if one["code"] == "same_values")]}
+              if one["code"] not in COLUMNS),
+            *(one for one in head["questions"] if one["code"] in COLUMNS)]}
     matches = _matches(old, found, report.date)
     for position, (new, before) in enumerate(zip(found, matches, strict=True)):
         entry = Entry(report_id=report.id, reading=report.reading, position=position, **new)
@@ -95,7 +103,9 @@ def save_reading(db: Session, report: Report, head: dict, found: list[dict]) -> 
             db.delete(before)  # the new entry takes its place
             entry.item_id = before.item_id
             # Not decided yet: a newer version of the app may know more now.
-            if _equal(before, new) and (before.edited or before.decision or before.item_id):
+            # Neither is a copy of a value that is saved: that value may be gone by now.
+            if _equal(before, new) and not is_copy(before) and (
+                    before.edited or before.decision or before.item_id):
                 # What was decided before the app knew times gets the one that is printed.
                 entry.content = {"time": new["content"].get("time")} | before.content
                 if not reading.sample_time(entry.content["time"]) and new["content"].get("time"):
@@ -156,7 +166,232 @@ def saved_meanwhile(db: Session, person: Person, report: Report, knowledge: Know
             entry.questions = [*entry.questions, *found]
             entry.decision = "skip" if found[0]["same"] else None
             asks = asks or entry.decision is None
-    return asks
+    db.flush()
+    return ask_same_sample(db, person, report, knowledge) or asks
+
+
+def is_copy(entry: Entry) -> bool:
+    """Left out because the same value was saved from somewhere else."""
+    return entry.decision == "skip" and entry.item_id is None and any(
+        one["code"] == "duplicate" and one["same"] and not one.get("here")
+        for one in entry.questions)
+
+
+def check_again(db: Session, person: Person, report: Report, entries: list[Entry],
+                knowledge: Knowledge) -> None:
+    """The day, the marker or the saved values are others now: what is a duplicate, and which
+    range fits, may have changed. What a person decided stays."""
+    around = known(db, person, report)
+    for entry in entries:
+        copy = is_copy(entry)
+        if entry.decision is not None and not copy:
+            continue
+        if entry.kind == "finding":
+            if copy:
+                entry.decision, entry.questions = None, [
+                    one for one in entry.questions if one["code"] != "duplicate"]
+            continue  # the import compares the sentences
+        questions = [one for one in entry.questions if one["code"] in KEPT
+                     or one["code"] == "duplicate" and one.get("here")]
+        seen = {one["code"] for one in questions}
+        questions += [one for one in extract.check_value(
+            knowledge, entry.content, day_of(report, entry.content), around, entry.item_id)
+            if one["code"] not in {*KEPT, *seen}]
+        entry.questions = questions
+        entry.decision = "skip" if _already_there(questions) else None
+
+
+def _by_day(rows, day_of_row) -> dict:
+    found = defaultdict(list)
+    for one in rows:
+        found[day_of_row(one)].append(one)
+    return found
+
+
+def same_samples(db: Session, person: Person, report: Report, knowledge: Knowledge) -> list[dict]:
+    """Imported reports with nearly the same values, but another day. Asked about once."""
+    own = defaultdict(list)
+    for entry in db.scalars(select(Entry).where(
+            Entry.report_id == report.id, Entry.kind == "value", Entry.item_id.is_(None))):
+        day = day_of(report, entry.content)
+        if entry.decision == "skip" or day is None:
+            continue
+        try:
+            own[day].append(SimpleNamespace(**result_fields(knowledge, report, entry)))
+        except Problem:
+            continue  # not readable. There is a question about it
+    if not own:
+        return []
+    others = _by_day(db.scalars(select(Result).where(
+        Result.person_id == person.id, Result.used, Result.report_id.is_not(None),
+        Result.report_id != report.id)), lambda one: (one.report_id, one.date))
+    answered = set(db.scalars(select(Dismissal.key).where(Dismissal.person_id == person.id)))
+    found = []
+    for day, mine in own.items():
+        for (other, other_day), theirs in others.items():
+            if day == other_day or abs(day - other_day) > timedelta(extract.SAMPLE_DAYS) or (
+                    extract.sample_key(report.id, day, other, other_day) in answered):
+                continue
+            same = extract.same_sample(knowledge, mine, theirs)
+            if same:
+                # The day of a sample is better than the one on which a report was printed.
+                better = report.date_source == "sample" and all(
+                    one.date_source == "report" for _own, one in same)
+                found.append({"code": "same_sample", "report": other, "day": day.isoformat(),
+                              "other_day": other_day.isoformat(), "count": len(same),
+                              "use": (day if better else other_day).isoformat()})
+    return found
+
+
+def ask_same_sample(db: Session, person: Person, report: Report, knowledge: Knowledge) -> bool:
+    """True if there is a new question."""
+    head = dict(report.printed or {})
+    before = [one for one in head.get("questions", ()) if one["code"] == "same_sample"]
+    found = same_samples(db, person, report, knowledge)
+    head["questions"] = [one for one in head.get("questions", ())
+                         if one["code"] != "same_sample"] + found
+    report.printed = head
+    return any(one not in before for one in found)
+
+
+def answer_same_sample(db: Session, person: Person, report: Report, knowledge: Knowledge,
+                       question: dict, same: bool, by: str) -> None:
+    day, other_day, use = (date.fromisoformat(question[one])
+                           for one in ("day", "other_day", "use"))
+    if not same:
+        db.merge(Dismissal(person_id=person.id, key=extract.sample_key(
+            report.id, day, question["report"], other_day)))
+    else:
+        if use == day:
+            _move_saved(db, person, question["report"], other_day, day, by)
+        else:
+            entries = list(db.scalars(select(Entry).where(Entry.report_id == report.id)))
+            if report.date == day:
+                other = db.get(Report, question["report"])
+                set_head_day(report, use, other.date_source if other else "sample")
+            _move_entries(entries, day, use)
+        db.flush()
+        check_again(db, person, report, list(db.scalars(select(Entry).where(
+            Entry.report_id == report.id))), knowledge)
+    db.flush()
+    ask_same_sample(db, person, report, knowledge)
+
+
+def _move_entries(entries: list[Entry], old: date, new: date) -> None:
+    for entry in entries:
+        if entry.content.get("date") == old.isoformat():
+            entry.content = entry.content | {"date": new.isoformat()}
+
+
+def _move_saved(db: Session, person: Person, report_id: str, old: date, new: date,
+                by: str) -> None:
+    """The day of a sample that was imported before was wrong."""
+    for kind, table in SAVED.items():
+        for one in list(db.scalars(select(table).where(
+                table.person_id == person.id, table.report_id == report_id, table.date == old))):
+            records.write(db, person, "result" if kind == "value" else "finding", one.id,
+                          {"date": new} | ({"date_source": "sample"} if kind == "value" else {}),
+                          by)
+    report = db.get(Report, report_id)
+    if report is not None and report.date == old:
+        report.date, report.date_source = new, "sample"
+    _move_entries(list(db.scalars(select(Entry).where(Entry.report_id == report_id))), old, new)
+
+
+def set_head_day(report: Report, day: date, source: str) -> None:
+    """Remembers the day before, because the import also moves what was saved with it."""
+    if report.imported_at is not None and report.date and (
+            day, source) != (report.date, report.date_source):
+        report.printed = {"moved_from": report.date.isoformat()} | (report.printed or {})
+    report.date, report.date_source = day, source
+
+
+def hand_over(db: Session, person: Person, knowledge: Knowledge, gone: list, by: str) -> int:
+    """Values were deleted. Another report or a hidden copy can hold them as well, and was only
+    left out because of them. Those count now. `gone` are copies of the deleted rows."""
+    db.expire_all()
+    results = [one for one in gone if hasattr(one, "marker_id")]
+    quotes = {(one.date, name_key(one.quote)) for one in gone
+              if not hasattr(one, "marker_id") and one.quote}
+    rows = list(db.scalars(select(Result).where(Result.person_id == person.id)
+                           .order_by(Result.created_at, Result.id)))
+    count = 0
+
+    def alike(one, other) -> bool:
+        return (one.date == other.date and (one.marker_id or name_key(one.name)) == (
+            other.marker_id or name_key(other.name))
+            and not extract.other_sample(one.time, other.time))
+
+    def equal(one, other) -> bool:
+        return extract.same_value(knowledge, knowledge.markers.get(one.marker_id or ""), one, other)
+
+    def covered(one) -> bool:
+        return any(other.used and other is not one and alike(one, other) and equal(one, other)
+                   for other in rows)
+
+    lost = [one for one in results if one.used]
+    hidden = [one for one in rows if not one.used]
+    for one in hidden:
+        if any(alike(one, other) and equal(one, other) for other in lost) and not covered(one):
+            records.write(db, person, "result", one.id, {"used": True}, by)
+            count += 1
+    # The same sample with another day: see `same_sample`.
+    before = _by_day(lost, lambda one: (one.report_id, one.date))
+    for (report_id, day), copies in _by_day(
+            [one for one in hidden if one.report_id and not one.used],
+            lambda one: (one.report_id, one.date)).items():
+        for (other, other_day), theirs in before.items():
+            if other and other != report_id and 0 < abs((day - other_day).days) <= (
+                    extract.SAMPLE_DAYS):
+                for one, _other in extract.same_sample(knowledge, copies, theirs):
+                    if not one.used and not covered(one):
+                        records.write(db, person, "result", one.id, {"used": True}, by)
+                        count += 1
+
+    left = defaultdict(list)
+    for entry, report in db.execute(select(Entry, Report).join(
+            Report, Report.id == Entry.report_id).where(
+            Report.person_id == person.id, Entry.decision == "skip", Entry.item_id.is_(None))):
+        if is_copy(entry):
+            left[report].append(entry)
+    for report, entries in left.items():
+        if report.imported_at is None:
+            if report.state == "review":
+                check_again(db, person, report, entries, knowledge)
+            continue
+        for entry in entries:
+            if entry.kind == "finding":
+                key = day_of(report, entry.content), name_key(entry.content["quote"])
+                if key not in quotes:
+                    continue
+                quotes.remove(key)
+                saved = Finding(person_id=person.id, report_id=report.id,
+                                **finding_fields(report, entry))
+            else:
+                try:
+                    fields = result_fields(knowledge, report, entry)
+                except Problem:
+                    continue
+                saved = Result(person_id=person.id, report_id=report.id, **fields,
+                               corrected=entry.edited, used=True)
+                source = [one for one in results if alike(saved, one)]
+                if not source or covered(saved):
+                    continue
+                # Somebody did not want to use this value. That still counts.
+                source.sort(key=lambda one: not equal(saved, one))  # noqa: B023
+                saved.used = source[0].used
+                rows.append(saved)
+            db.add(saved)
+            db.flush()
+            entry.item_id, entry.decision, entry.questions = saved.id, "use", []
+            count += 1
+    db.flush()
+    return count
+
+
+def copy_of(row, kind: str) -> SimpleNamespace:
+    """What `hand_over` needs of a row that is about to be deleted."""
+    return SimpleNamespace(**{name: getattr(row, name) for name in records.FIELDS[kind]})
 
 
 def _already_there(questions: list[dict]) -> bool:
@@ -199,10 +434,17 @@ def import_report(db: Session, person: Person, report: Report, knowledge: Knowle
         raise Problem(409, "not_in_review")
     if open_questions(report, entries):
         raise Problem(409, "questions_open")
-    count = 0
+    head, count = dict(report.printed or {}), 0
+    moved = head.pop("moved_from", None)
+    report.printed = head
     for entry in entries:
         kind = "result" if entry.kind == "value" else "finding"
         saved = db.get(SAVED[entry.kind], entry.item_id) if entry.item_id else None
+        if saved is not None and moved and not entry.content["date"] and (
+                saved.date.isoformat() == moved):  # else somebody corrected it by hand
+            records.write(db, person, kind, saved.id, {"date": report.date} | (
+                {"date_source": report.date_source} if kind == "result" else {}), by)
+            count += 1
         if entry.decision == "skip":
             if saved is not None and kind == "result":
                 records.write(db, person, kind, saved.id, {"used": False}, by)
@@ -233,15 +475,6 @@ def as_read(entry: Entry) -> dict:
     """The texts as printed, or what the words of another language mean."""
     return {one: entry.printed.get(one, "") for one in ("value", "unit", "range")} | (
         entry.printed.get("meant") or {})
-
-
-def recheck(db: Session, person: Person, report: Report, entry: Entry,
-            knowledge: Knowledge) -> list[dict]:
-    """The questions about a value after somebody changed it."""
-    if entry.kind != "value":
-        return []
-    return extract.check_value(knowledge, entry.content, day_of(report, entry.content),
-                               known(db, person, report), entry.item_id)
 
 
 def profile(person: Person) -> Profile:

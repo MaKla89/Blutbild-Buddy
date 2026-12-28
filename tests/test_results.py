@@ -20,9 +20,10 @@ def owner(family):
 
 
 def add(client, base, marker, value, unit="", range_="", day="2026-11-02", **more):
+    """As with "Save anyway": these tests type in what the app would ask about first."""
     return ok(client.post(f"{base}/results", json={
         "marker_id": marker, "value": value, "unit": unit, "range": range_, "date": day,
-        **more}))["id"]
+        "confirmed": True, **more}))["id"]
 
 
 def one(client, base, result_id):

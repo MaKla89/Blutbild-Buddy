@@ -4,8 +4,9 @@ import hashlib
 import itertools
 from collections import defaultdict
 from dataclasses import dataclass, field
+from datetime import date
 
-from blutbild_buddy import extract, reading, unknown
+from blutbild_buddy import extract, reading, records, unknown
 from blutbild_buddy.assess import Assessment, Profile, in_unit
 from blutbild_buddy.knowledge import names
 from blutbild_buddy.knowledge.lookup import Knowledge, name_key
@@ -14,8 +15,8 @@ from blutbild_buddy.knowledge.lookup import Knowledge, name_key
 @dataclass
 class Suggestion:
     key: str
-    # duplicate, copied, jump, units, unit_unknown, marker_known, same_name, range_far,
-    # range_missing, profile
+    # duplicate, copied, same_sample, day_odd, jump, units, unit_unknown, marker_known,
+    # same_name, range_far, range_missing, profile
     kind: str
     results: list[str]
     marker: str | None = None
@@ -25,6 +26,7 @@ class Suggestion:
     every: bool = False
     by_model: bool = False
     range: tuple[float | None, float | None] | None = None
+    day: date | None = None  # of the same sample in another report
 
 
 def look(knowledge: Knowledge, results: list, assessment: Assessment, profile: Profile,
@@ -50,6 +52,9 @@ def look(knowledge: Knowledge, results: list, assessment: Assessment, profile: P
         else:
             by_name[name_key(one.name)].append(one)
     found += _copied(used, places, confirmed)
+    found += _same_samples(knowledge, used)
+    found += [Suggestion(f"day:{one.id}:{one.date}", "day_odd", [one.id], one.marker_id)
+              for one in used if not records.possible_day(one.date, profile.birth_date)]
     found += _names(knowledge, used, answers or {})
     for marker_id, line in by_marker.items():
         found += _duplicates(knowledge, marker_id, line, places)
@@ -138,6 +143,32 @@ def _copied(used: list, places: dict[str, tuple], confirmed: set[tuple]) -> list
             if len(both) >= 3 and len(same) >= 0.8 * len(both):
                 found.append(Suggestion(
                     f"copied:{report}:{number}:{_short(left + '|' + right)}", "copied", same))
+    return found
+
+
+def _same_samples(knowledge: Knowledge, used: list) -> list[Suggestion]:
+    """One sample that two reports give another day, so all its values count twice."""
+    samples = defaultdict(list)
+    for one in used:
+        if one.report_id:
+            samples[one.date, one.report_id].append(one)
+    found, order = [], sorted(samples)
+    for place, (day, report) in enumerate(order):
+        for other_day, other in order[place + 1:]:
+            if (other_day - day).days > extract.SAMPLE_DAYS:
+                break
+            if other == report or other_day == day:
+                continue
+            same = extract.same_sample(knowledge, samples[day, report], samples[other_day, other])
+            if not same:
+                continue
+            # The day of the sample is better than the day of the report. Else the first one.
+            later = not all(one.date_source == "report" and twin.date_source == "sample"
+                            for one, twin in same)
+            found.append(Suggestion(
+                extract.sample_key(report, day, other, other_day), "same_sample",
+                [pair[later].id for pair in same], None, {"used": False}, every=True,
+                day=day if later else other_day))
     return found
 
 

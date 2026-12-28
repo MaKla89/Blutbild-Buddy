@@ -63,6 +63,8 @@ def read_report(run: Run) -> dict:
         head, found = extract.entries(knowledge, pages, review.known(db, person, report),
                                       meant)
         review.save_reading(db, report, head, found)
+        db.flush()
+        review.ask_same_sample(db, person, report, knowledge)
         db.commit()
     empty = [number for number, page, *_rest in pages if not page.rows and not page.findings]
     return {"entries": len(found), "empty_pages": empty}

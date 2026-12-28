@@ -10,7 +10,7 @@ import {
 } from '../ui'
 import { FindingFields, type FindingText } from './findings'
 import { Progress, reportName, skip } from './reports'
-import { FORM, Printed, ResultFields, type ResultText, TimeField } from './result-form'
+import { Doubts, FORM, Printed, ResultFields, type ResultText, TimeField, useSave } from './result-form'
 import { today } from './risks'
 
 type Printing = { name?: string; value: string; unit: string; range: string; quote?: string; column?: string; sample?: string }
@@ -37,8 +37,13 @@ type Question = {
   marker?: string
   value?: string
   range?: string
+  /** The same sample in another report, with another day. */
+  report?: string
+  day?: string
+  other_day?: string
+  use?: string
   samples?: {
-    id: string; header: string; examples?: string[]
+    id: string; header: string; examples?: string[]; date?: string
     said?: Blood | null; ranges?: Blood | null; values?: Blood | null
   }[]
 }
@@ -410,7 +415,7 @@ function Review(props: { report: Detail; reload: () => Promise<void> }) {
               </span>
             )}
           </div>
-          {selected === HEAD ? <Head key={`${HEAD}${answeredNow}`} report={report} path={path} answered={answeredNow} onNext={goOn} onDone={answered} />
+          {selected === HEAD ? <Head key={`${HEAD}${answeredNow}${report.date}`} report={report} path={path} answered={answeredNow} onNext={goOn} onDone={answered} />
             : entry ? <EntryPanel key={`${entry.id}${entry.decision}`} entry={entry} report={report} path={path} answered={answeredNow} onNext={goOn} onDone={answered} onKept={again} />
             : <NewEntry key={selected} kind={selected === NEW.finding ? 'finding' : 'value'} page={page} path={path} onDone={again} />}
           <div className="mt-5 flex flex-wrap gap-x-6">
@@ -495,13 +500,13 @@ const TITLE = 'mt-1 text-2xl leading-tight font-semibold tracking-tight break-wo
 
 function Head(props: { report: Detail; path: string; answered: boolean; onNext?: () => void; onDone: () => Promise<void> }) {
   const { t, date } = useWords()
-  const { person } = usePerson()
+  const { person, reports } = usePerson()
   const { report } = props
   const [day, setDay] = useState(report.date ?? '')
   const [source, setSource] = useState(report.date_source)
   const [lab, setLab] = useState(report.lab)
   const [changing, setChanging] = useState(false)
-  const { busy, error, run } = useAction()
+  const { busy, error, run, save, doubts: typing, forget } = useSave()
   const doubts = (report.head?.questions ?? []).filter((one) => one.code !== 'date_missing' && !one.confirmed)
   const of = (code: string) => doubts.flatMap((one) => (one.code === code ? (one.samples ?? []) : []))
   const [samples, doubtful, gases] = [of('same_day'), of('column_role'), of('blood_kind')]
@@ -514,17 +519,42 @@ function Head(props: { report: Detail; path: string; answered: boolean; onNext?:
   const twinValues = (question: Question) => report.items.filter((one) =>
     one.page === question.page && 'value' in one.content && (one.decision !== 'skip' || one.questions.length > 0) &&
     (question.samples ?? []).some((sample) => sample.id === one.printed.sample))
-  const correctTwins = async () => {
+  const correctTwins = async (confirmed: boolean) => {
     for (const one of twins.flatMap(twinValues)) {
       const value = typed[one.id]?.trim()
       if (!value || !('value' in one.content) || value === one.content.value || references.includes(one.printed.sample ?? '')) continue
       // A question about something else, such as the marker, stays open.
       const answers = one.item_id || one.questions.every((question) => ABOUT_THE_VALUE.includes(question.code))
-      await put(`${props.path}/entries/${one.id}`, { decision: answers ? 'use' : null, value: { ...one.content, value } })
+      await put(`${props.path}/entries/${one.id}`, { decision: answers ? 'use' : null, value: { ...one.content, value }, confirmed })
     }
   }
-  const wrongPerson = doubts.some((one) => !['date_order', 'text_differs', 'same_values', 'same_day', 'column_role', 'blood_kind'].includes(one.code))
+  // Samples whose own day cannot be right, and reports that may be of the same sample.
+  const odd = of('day_odd')
+  const [days, setDays] = useState<Record<string, string>>({})
+  const oddKey = (one: { id: string; date?: string }) => `${one.id} ${one.date}`
+  const same = doubts.filter((one) => one.code === 'same_sample')
+  const [dateToo, setDateToo] = useState(false)
+  const answerSame = async (one: Question, isSame: boolean) => {
+    if (await run(() => put(`${props.path}/same_sample`, { report: one.report, day: one.day, other_day: one.other_day, same: isSame })))
+      await props.onDone()
+  }
+  const send = async (confirmed: boolean) => {
+    const done = await save(async (sure) => {
+      await correctTwins(sure)
+      await put(props.path, {
+        date: day, date_source: source, lab, confirmed: true, no_results: references,
+        times: Object.fromEntries(Object.entries(times).filter(([, time]) => time)),
+        blood: Object.fromEntries(Object.entries(blood).filter(([, kind]) => kind === 'arterial' || kind === 'venous')),
+        days: odd.flatMap((one) => (days[oddKey(one)] ? [{ id: one.id, was: one.date, date: days[oddKey(one)] }] : [])),
+      })
+    }, confirmed)
+    if (!done) return
+    setChanging(false)
+    await props.onDone()
+  }
+  const wrongPerson = doubts.some((one) => !['date_order', 'text_differs', 'same_values', 'same_day', 'column_role', 'blood_kind', 'day_odd', 'same_sample'].includes(one.code))
   const compare = !wrongPerson && doubts.some((one) => one.code === 'text_differs')
+  const onlySame = same.length > 0 && same.length === doubts.length && Boolean(report.date) && !dateToo
   if (props.answered && !changing)
     return (
       <>
@@ -534,23 +564,33 @@ function Head(props: { report: Detail; path: string; answered: boolean; onNext?:
     )
   return (
     <>
-      <h2 className={TITLE}>{wrongPerson ? t.review.whose(person.name) : compare ? t.review.compare : twins.length ? t.review.sameValues : gases.length ? t.review.blood.title : doubtful.length ? t.review.columnRole : samples.length ? t.review.sameDay(samples.length) : t.review.dateAndLab}</h2>
-      {doubts.map((one) => (
+      <h2 className={TITLE}>{wrongPerson ? t.review.whose(person.name) : compare ? t.review.compare : twins.length ? t.review.sameValues : gases.length ? t.review.blood.title : doubtful.length ? t.review.columnRole : samples.length ? t.review.sameDay(samples.length) : odd.length ? t.review.dayOdd : same.length ? t.review.sameSample : t.review.dateAndLab}</h2>
+      {same.map((one) => {
+        const other = reports.find((each) => each.id === one.report)
+        return (
+          <div key={`${one.report}${one.day}${one.other_day}`} className="mt-3 rounded-lg border border-edge px-4 py-3">
+            <p className="max-w-[60ch]">{t.review.sameSampleText(one.count ?? 0, other?.file_name ?? '', date(one.day!), date(one.other_day!))}</p>
+            <div className="mt-2.5 flex flex-wrap gap-2.5">
+              <Button look="primary" disabled={busy} onClick={() => void answerSame(one, true)}>{t.review.sameSampleYes(date(one.use!))}</Button>
+              <Button disabled={busy} onClick={() => void answerSame(one, false)}>{t.review.sameSampleNo}</Button>
+            </div>
+          </div>
+        )
+      })}
+      {onlySame && (
+        <>
+          <Message text={error} />
+          <Button look="link" onClick={() => setDateToo(true)}>{t.review.dayWrong}</Button>
+        </>
+      )}
+      {doubts.filter((one) => one.code !== 'same_sample').map((one) => (
         <p key={`${one.code}${one.page ?? ''}`} className="mt-1.5 max-w-[60ch]">
-          {one.code === 'name_differs' ? t.review.nameDiffers(one.printed ?? '') : one.code === 'date_order' ? t.review.dateOrder : one.code === 'same_values' ? t.review.sameValuesText(one.page ?? 1) : one.code === 'same_day' ? t.review.sameDayText : one.code === 'column_role' ? t.review.columnRoleText : one.code === 'blood_kind' ? t.review.blood.text : one.code === 'text_differs' ? t.review.textDiffers(one.page ?? 1, one.count ?? 0) : t.review.birthDiffers(one.printed ? date(one.printed) : '')}
+          {one.code === 'name_differs' ? t.review.nameDiffers(one.printed ?? '') : one.code === 'date_order' ? t.review.dateOrder : one.code === 'same_values' ? t.review.sameValuesText(one.page ?? 1) : one.code === 'same_day' ? t.review.sameDayText : one.code === 'day_odd' ? t.review.dayOddText : one.code === 'column_role' ? t.review.columnRoleText : one.code === 'blood_kind' ? t.review.blood.text : one.code === 'text_differs' ? t.review.textDiffers(one.page ?? 1, one.count ?? 0) : t.review.birthDiffers(one.printed ? date(one.printed) : '')}
         </p>
       ))}
       {wrongPerson && <p className="mt-1.5 max-w-[60ch] text-[13px] text-quiet">{t.review.wrongPerson}</p>}
       {!report.date && <p className="mt-1.5 max-w-[60ch]">{t.review.noDate}</p>}
-      <form
-        className={FORM}
-        onSubmit={onSubmit(async () => {
-          if (await run(async () => { await correctTwins(); return put(props.path, { date: day, date_source: source, lab, confirmed: true, times: Object.fromEntries(Object.entries(times).filter(([, time]) => time)), no_results: references, blood: Object.fromEntries(Object.entries(blood).filter(([, kind]) => kind === 'arterial' || kind === 'venous')) }) })) {
-            setChanging(false)
-            await props.onDone()
-          }
-        })}
-      >
+      {!onlySame && <form className={FORM} onSubmit={onSubmit(() => send(false))} onChange={forget}>
         {twins.map((question) => {
           const entries = twinValues(question)
           const [first, ...others] = (question.samples ?? []).map((sample) => entries.filter((one) => one.printed.sample === sample.id))
@@ -641,6 +681,28 @@ function Head(props: { report: Detail; path: string; answered: boolean; onNext?:
             options={[['result', t.review.roles.result], ['range', t.review.roles.rangeSkip]]}
           />
         ))}
+        {odd.map((one, index) => (
+          <div key={oddKey(one)} className="col-span-full grid grid-cols-2 items-start gap-3">
+            <TextField
+              label={t.review.sampleDayOf(index + 1, one.header)}
+              help={t.review.dayRead(date(one.date!))}
+              type="date"
+              required={!references.includes(one.id)}
+              disabled={references.includes(one.id)}
+              max={today()}
+              value={days[oddKey(one)] ?? ''}
+              onChange={(event) => setDays({ ...days, [oddKey(one)]: event.target.value })}
+            />
+            {one.id && (
+              <SelectField
+                label={t.review.sampleName(index + 1, one.header)}
+                value={references.includes(one.id) ? 'skip' : 'use'}
+                onPick={(role) => setReferences(role === 'skip' ? [...references, one.id] : references.filter((id) => id !== one.id))}
+                options={[['use', t.review.sampleThere], ['skip', t.review.sampleNotThere]]}
+              />
+            )}
+          </div>
+        ))}
         {samples.map((one, index) => (
           <TextField
             key={one.id}
@@ -655,9 +717,10 @@ function Head(props: { report: Detail; path: string; answered: boolean; onNext?:
         <TextField className="col-span-full" label={t.review.lab} maxLength={120} value={lab} onChange={(event) => setLab(event.target.value)} />
         <div className="col-span-full grid justify-items-start gap-3">
           <Message text={error} />
+          <Doubts doubts={typing} busy={busy} onSave={() => void send(true)} />
           <Button type="submit" look="primary" disabled={busy}>{wrongPerson ? t.review.belongs(person.name) : compare || twins.length ? t.review.compared : t.common.save}</Button>
         </div>
-      </form>
+      </form>}
     </>
   )
 }
@@ -706,13 +769,15 @@ function EntryPanel(props: { entry: Entry; report: Detail; path: string; answere
     suggestion && 'value' in entry.content ? { ...entry.content, value: suggestion.value } : entry.content)
   const [content, setContent] = useState(start)
   const [changing, setChanging] = useState(false)
-  const { busy, error, run } = useAction()
+  const { busy, error, run, save, doubts, forget } = useSave()
+  const [sent, setSent] = useState(start)
   const path = `${props.path}/entries/${entry.id}`
   const similar = entry.questions.flatMap((one) => one.similar ?? []).filter((id) => knowledge.markers.has(id))
   const changed = JSON.stringify(content) !== JSON.stringify(start)
-  const decide = async (decision: Entry['decision'], now = content) => {
+  const decide = async (decision: Entry['decision'], now = content, confirmed = false) => {
     const body = { decision, [entry.kind]: decision === 'use' ? now : null }
-    if (!(await run(() => put(path, body)))) return
+    setSent(now)
+    if (!(await save((sure) => put(path, { ...body, confirmed: sure }), confirmed))) return
     setChanging(false)
     await (decision ? props.onDone() : props.onKept())
   }
@@ -766,7 +831,7 @@ function EntryPanel(props: { entry: Entry; report: Detail; path: string; answere
           ))}
         </div>
       )}
-      {!closed && <form className={FORM} onSubmit={onSubmit(() => decide('use'))}>
+      {!closed && <form className={FORM} onSubmit={onSubmit(() => decide('use'))} onChange={forget}>
         {'value' in content
           ? <ResultFields text={content} onChange={(one) => setContent({ ...content, ...one })} />
           : <FindingFields text={content as FindingText} onChange={(one) => setContent({ ...content, ...one })} withQuote />}
@@ -778,6 +843,7 @@ function EntryPanel(props: { entry: Entry; report: Detail; path: string; answere
         )}
         <div className="col-span-full grid gap-3">
           <Message text={error} />
+          <Doubts doubts={doubts} value={'value' in sent ? sent.value : ''} busy={busy} onSave={() => void decide('use', sent, true)} />
           <div className="flex flex-wrap items-center gap-2.5">
             {suggestion && !changed && 'value' in saved ? (
               <>
@@ -807,11 +873,11 @@ function NewEntry(props: { kind: 'value' | 'finding'; page: number; path: string
   const [value, setValue] = useState<ResultText>(empty)
   const [finding, setFinding] = useState<FindingText>({ title: '', quote: '', area: 'other', follow_up: 'none', due: null, note: '' })
   const [saved, setSaved] = useState(false)
-  const { busy, error, run } = useAction()
+  const { busy, error, save, doubts, forget } = useSave()
   const isValue = props.kind === 'value'
-  const send = async () => {
+  const send = async (confirmed: boolean) => {
     setSaved(false)
-    const ok = await run(() => post(`${props.path}/entries`, { page: props.page, [props.kind]: isValue ? value : finding }))
+    const ok = await save((sure) => post(`${props.path}/entries`, { page: props.page, [props.kind]: isValue ? value : finding, confirmed: sure }), confirmed)
     if (!ok) return
     setValue(empty)
     setFinding({ ...finding, title: '', quote: '' })
@@ -822,10 +888,11 @@ function NewEntry(props: { kind: 'value' | 'finding'; page: number; path: string
     <>
       <h2 className={TITLE}>{isValue ? t.review.addValue : t.review.addFinding}</h2>
       <p className="mt-1.5 text-quiet">{t.review.addText}</p>
-      <form className={FORM} onSubmit={onSubmit(send)}>
+      <form className={FORM} onSubmit={onSubmit(() => send(false))} onChange={forget}>
         {isValue ? <ResultFields text={value} onChange={(one) => { setValue(one); setSaved(false) }} /> : <FindingFields text={finding} onChange={setFinding} withQuote />}
         <div className="col-span-full grid justify-items-start gap-3">
           <Message text={error} />
+          <Doubts doubts={doubts} value={value.value} busy={busy} onSave={() => void send(true)} />
           <Message good text={saved ? t.results.added : null} />
           <Button type="submit" look="primary" disabled={busy}>{t.review.add}</Button>
         </div>

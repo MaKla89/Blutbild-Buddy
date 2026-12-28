@@ -12,6 +12,8 @@ from sqlalchemy import (
     Text,
     TypeDecorator,
     UniqueConstraint,
+    false,
+    text,
     types,
 )
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
@@ -219,7 +221,11 @@ class Entry(Base):
     """One line of a report, as read, with questions and the decision."""
 
     __tablename__ = "entries"
-    __table_args__ = (Index("ix_entries_report_id", "report_id"),)
+    __table_args__ = (
+        Index("ix_entries_report_id", "report_id"),
+        CheckConstraint("kind IN ('value', 'finding')", name="ck_entries_kind"),
+        CheckConstraint("decision IN ('use', 'skip')", name="ck_entries_decision"),
+    )
 
     id: Mapped[str] = mapped_column(String(16), primary_key=True, default=new_id)
     report_id: Mapped[str] = mapped_column(ForeignKey("reports.id", ondelete="CASCADE"))
@@ -240,8 +246,14 @@ class Result(Base):
     """One value of one marker on one day."""
 
     __tablename__ = "results"
-    __table_args__ = (Index("ix_results_person_id", "person_id", "marker_id", "date"),
-                      Index("ix_results_report_id", "report_id"))
+    __table_args__ = (
+        Index("ix_results_person_id", "person_id", "marker_id", "date"),
+        Index("ix_results_report_id", "report_id"),
+        CheckConstraint("kind IN ('number', 'words', 'titer', 'none')", name="ck_results_kind"),
+        CheckConstraint("kind != 'number' OR value IS NOT NULL", name="ck_results_value"),
+        CheckConstraint("sign IN ('<', '>')", name="ck_results_sign"),
+        CheckConstraint("date_source IN ('sample', 'report')", name="ck_results_date_source"),
+    )
 
     id: Mapped[str] = mapped_column(String(16), primary_key=True, default=new_id)
     person_id: Mapped[str] = _person_id()
@@ -312,8 +324,14 @@ class BloodPressure(Base):
     """One reading at home: blood pressure in mmHg, pulse in beats per minute."""
 
     __tablename__ = "readings"
-    __table_args__ = (Index("ix_readings_person_id", "person_id", "day"),
-                      Index("ix_readings_file_id", "file_id"))
+    __table_args__ = (
+        Index("ix_readings_person_id", "person_id", "day"),
+        Index("ix_readings_file_id", "file_id"),
+        # Without a time, two equal readings of one day can both be real.
+        Index("uq_readings_once", "person_id", "day", "time", "systolic", "diastolic", "pulse",
+              unique=True, sqlite_where=text("time IS NOT NULL")),
+        CheckConstraint("systolic > diastolic", name="ck_readings_order"),
+    )
 
     id: Mapped[int] = mapped_column(primary_key=True)
     person_id: Mapped[str] = _person_id()
@@ -326,6 +344,21 @@ class BloodPressure(Base):
     pulse: Mapped[int | None]
     irregular: Mapped[bool] = mapped_column(default=False)
     note: Mapped[str] = mapped_column(String(200), default="")
+    # Deleted by a person. It is kept until its file is removed, so that the next import
+    # does not bring it back.
+    removed: Mapped[bool] = mapped_column(default=False, server_default=false())
+
+
+class ReadingSource(Base):
+    """Another imported file that holds the same reading."""
+
+    __tablename__ = "reading_sources"
+    __table_args__ = (Index("ix_reading_sources_file_id", "file_id"),)
+
+    reading_id: Mapped[int] = mapped_column(
+        ForeignKey("readings.id", ondelete="CASCADE"), primary_key=True)
+    file_id: Mapped[str] = mapped_column(
+        ForeignKey("reading_files.id", ondelete="CASCADE"), primary_key=True)
 
 
 class Change(Base):

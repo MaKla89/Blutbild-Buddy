@@ -2,6 +2,15 @@
 
 export type Fault = { code: string; entry: string; detail: string }
 
+/** Why something that was typed in may be wrong. */
+export type Doubt = {
+  code: 'duplicate' | 'decimal_point' | 'unlikely'
+  same?: boolean
+  text?: string
+  unit?: string | null
+  usual?: number | null
+}
+
 export class Refusal extends Error {
   constructor(
     readonly code: string,
@@ -11,6 +20,7 @@ export class Refusal extends Error {
       reason?: string
       report?: string
       faults?: Fault[]
+      doubts?: Doubt[]
     } = {},
   ) {
     super(code)
@@ -311,11 +321,15 @@ export type ReadingsPreview = {
   rows: string[][]
   readings: number
   new: number
+  /** Deleted here before. */
+  removed: number
+  /** Probably saved already, with a clock that differs by so many hours. */
+  shifted: { count: number; hours: number } | null
   first: string | null
   last: string | null
   examples: Omit<Reading, 'id'>[]
   average: Pressure | null
-  problems: { row: number; code: 'numbers' | 'date' | 'future' | 'odd'; text: string; sheet: string }[]
+  problems: { row: number; code: 'numbers' | 'date' | 'future' | 'early' | 'odd'; text: string; sheet: string }[]
   problem_count: number
   skipped: string[]
 }

@@ -6,10 +6,10 @@ result before anything is saved.
 """
 
 import re
-from collections import Counter, defaultdict
+from collections import defaultdict
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
-from datetime import date
+from datetime import date, datetime, time, timedelta
 
 from pydantic import BaseModel, Field, ValidationError
 
@@ -240,7 +240,7 @@ def _groups(roles: list[str], parts: list[str]) -> list[dict[str, int]]:
     return groups
 
 
-def _rows(rows, found: Layout, month_first: bool, today: date
+def _rows(rows, found: Layout, month_first: bool, today: date, earliest: date | None = None
           ) -> tuple[list[Reading], list[dict]]:
     good: list[Reading] = []
     bad: list[dict] = []
@@ -280,6 +280,8 @@ def _rows(rows, found: Layout, month_first: bool, today: date
                 refuse(number, row, "date")
             elif last > today:
                 refuse(number, row, "future")
+            elif earliest and last < earliest:
+                refuse(number, row, "early")
             elif not _possible(systolic, diastolic, pulse):
                 refuse(number, row, "odd")
             else:
@@ -369,8 +371,9 @@ def tables(content: dict) -> list[tuple[str, list[list[str]]]]:
 
 
 def understand(content: dict, today: date, roles: list[str] | None = None,
-               month_first: bool | None = None) -> Found | None:
-    """All readings of a file. `roles`: what a person or the language model said."""
+               month_first: bool | None = None, earliest: date | None = None) -> Found | None:
+    """All readings of a file. `roles`: what a person or the language model said.
+    `earliest`: the date of birth."""
     sheets = [(name, rows, layout(rows)) for name, rows in tables(content) if rows]
     if not sheets:
         return None
@@ -396,31 +399,91 @@ def understand(content: dict, today: date, roles: list[str] | None = None,
             continue
         if not own.usable:
             continue
-        good, bad = _rows(rows, own, first, today)
+        good, bad = _rows(rows, own, first, today, earliest)
         found.readings += good
         found.problems += [one | {"sheet": name} for one in bad]
     found.readings.sort(key=lambda one: (one.day, one.time or one.part.replace("evening", "z")))
     return found
 
 
-def only_new(readings: list[Reading], saved: Iterable) -> list[Reading]:
-    """Without what is saved already or stands twice in the file."""
-    timed, plain, count = set(), defaultdict(int), Counter()
+@dataclass
+class Compared:
+    fresh: list[Reading] = field(default_factory=list)
+    # A reading of the file, and the saved one that is the same.
+    known: list[tuple] = field(default_factory=list)
+    # The same readings as saved ones, but so many hours later or earlier.
+    shifted: list[tuple] = field(default_factory=list)
+    hours: int = 0
+
+
+def compare(readings: list[Reading], saved: Iterable) -> Compared:
+    """What is new, what is saved already or stands twice in the file. Some exports leave out
+    the pulse or the time. Without them it is still the same reading."""
+    found, before, mine, taken = Compared(), defaultdict(list), defaultdict(list), set()
     for one in saved:
-        key = (one.day, one.systolic, one.diastolic, one.pulse)
-        timed.add((one.time, *key))
-        plain[key] += 1
-    fresh: list[Reading] = []
+        before[one.day, one.systolic, one.diastolic].append(one)
+
+    def twin(one, among, fits):
+        same = [other for other in among if fits(other) and (
+            one.pulse == other.pulse or None in (one.pulse, other.pulse))]
+        return min(same, key=lambda other: (other.time != one.time, other.pulse != one.pulse),
+                   default=None)
+
     for one in readings:
-        key = (one.day, one.systolic, one.diastolic, one.pulse)
+        key = one.day, one.systolic, one.diastolic
         if one.time is None:
-            count[key] += 1
-            if count[key] > plain[key]:
-                fresh.append(one)
-        elif (one.time, *key) not in timed and (None, *key) not in timed:
-            timed.add((one.time, *key))
-            fresh.append(one)
-    return fresh
+            # Two equal ones without a time can both be real, so each saved one counts once.
+            other = twin(one, before[key], lambda other: id(other) not in taken)
+        else:
+            other = twin(one, before[key], lambda other, one=one: other.time == one.time or (
+                other.time is None and id(other) not in taken))
+        if other is not None:
+            if other.time is None or one.time is None:
+                taken.add(id(other))
+            found.known.append((one, other))
+            mine[key].append(one)
+        elif one.time is None or twin(
+                one, mine[key], lambda other, one=one: other.time == one.time) is None:
+            found.fresh.append(one)
+            mine[key].append(one)
+    _shifted(found, before)
+    return found
+
+
+def _shifted(found: Compared, before: dict) -> None:
+    """A clock that was set wrong, or another time zone. Three equal readings that are all
+    apart by the same full hours are no coincidence."""
+    days = [day for day, *_values in before if before[day, *_values]]
+    inside = [one for one in found.fresh if one.time and days
+              and min(days) - timedelta(1) <= one.day <= max(days) + timedelta(1)]
+    if len(inside) < 3:
+        return
+    known = {id(other) for _one, other in found.known}
+    best: list[tuple] = []
+    for hours in sorted((*range(-14, 0), *range(1, 15)), key=abs):
+        pairs, used = [], set()
+        for one in inside:
+            moment = datetime.combine(one.day, time.fromisoformat(one.time)) + timedelta(
+                hours=hours)
+            other = next((other for other in before.get(
+                (moment.date(), one.systolic, one.diastolic), ())
+                if other.time == moment.strftime("%H:%M") and id(other) not in known | used
+                and (one.pulse == other.pulse or None in (one.pulse, other.pulse))), None)
+            if other is not None:
+                used.add(id(other))
+                pairs.append((one, other))
+        if len(pairs) > len(best):
+            best, found.hours = pairs, -hours
+    if len(best) < 3 or len(best) * 2 < len(inside):
+        found.hours = 0
+        return
+    found.shifted = best
+    moved = {id(one) for one, _other in best}
+    found.fresh = [one for one in found.fresh if id(one) not in moved]
+
+
+def only_new(readings: list[Reading], saved: Iterable) -> list[Reading]:
+    return compare(readings, saved).fresh
 
 
 # The language model says what unknown columns mean
