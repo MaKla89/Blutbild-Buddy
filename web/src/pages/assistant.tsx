@@ -1,11 +1,11 @@
-import { type ReactNode, useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
 import { isIncomplete, post, remove, type TaskState } from '../api'
 import type { AreaId } from '../BodyMap'
+import { Cited, GeneralNote, Sources } from '../cited'
 import { useLoad, usePerson, useTasks } from '../data'
 import { reason, useWords } from '../i18n'
 import { Button, FormDialog, LinkButton, Message, Notice, onSubmit, PageTitle, useAction } from '../ui'
-import { Dot, trendPage, useValues } from '../values'
 
 type Conversation = { id: string; title: string; areas: string[]; updated_at: string }
 type Turn = {
@@ -192,56 +192,16 @@ function Talk(props: { opened: Opened | null; locked: boolean; onChange: () => P
   )
 }
 
-/** The answer. [1] leads to the first result under it, and {below 30} is no value of the person. */
+/** The answer. [1] leads to the first result under it. */
 function Answer(props: { turn: Turn }) {
-  const { t, date } = useWords()
-  const { everything, to } = usePerson()
-  const values = useValues()
+  const { t } = useWords()
   const { turn } = props
-  const known = turn.sources.map((id) => everything.results.find((one) => one.id === id))
-  const findings = turn.sources.map((id) => everything.findings.find((one) => `finding:${one.id}` === id))
-  const parts = (text: string): ReactNode[] =>
-    text.split(/(\[\d+(?:, ?\d+)*\]|\{[^{}\n]+\})/).map((part, index) =>
-      index % 2 === 0 ? part
-        : part.startsWith('{') ? <span key={index} className="text-quiet">({part.slice(1, -1)}*)</span>
-          : <sup key={index} className="px-0.5 text-[11px] text-quiet">{part}</sup>,
-    )
   return (
     <article className="max-w-[72ch]">
       <span className="sr-only">{t.assistant.answer}: </span>
-      <div className="grid gap-2.5 text-base leading-[1.55] break-words">
-        {turn.text.split(/\n+/).filter(Boolean).map((one, index) => <p key={index}>{parts(one)}</p>)}
-      </div>
-      {/\{[^{}\n]+\}/.test(turn.text) && <p className="mt-2.5 text-[13px] text-quiet">{t.assistant.general}</p>}
-      {known.length > 0 && (
-        <details className="mt-2.5 border-t border-line" open={known.length <= 4}>
-          <summary className="min-h-11 cursor-pointer content-center text-[13px] text-quiet">{t.assistant.sources(known.length)}</summary>
-          <ol>
-            {known.map((one, index) => (
-              <li key={turn.sources[index]} className="flex min-h-11 items-center gap-3 border-b border-line py-1">
-                <span className="text-[13px] text-quiet">[{index + 1}]</span>
-                {one ? (
-                  <>
-                    <span className="min-w-0 flex-1 break-words">
-                      {values.name(one)}
-                      <span className="flex items-center gap-1.5 text-[13px] text-quiet"><Dot one={one} />{values.status(one)}, {values.when(one)}</span>
-                    </span>
-                    <Link to={to(one.average ? trendPage(one) : `results?value=${one.id}`)} className="inline-flex min-h-11 items-center font-medium text-accent">{values.withUnit(one)}</Link>
-                  </>
-                ) : findings[index] ? (
-                  <>
-                    <span className="min-w-0 flex-1 break-words">
-                      {findings[index].title}
-                      <span className="block text-[13px] text-quiet">{t.assistant.finding}, {date(findings[index].date)}</span>
-                    </span>
-                    <Link to={to(`results/findings/${findings[index].id}`)} aria-label={t.assistant.openFinding(findings[index].title)} className="inline-flex min-h-11 items-center font-medium text-accent">{t.assistant.open}</Link>
-                  </>
-                ) : <span className="text-quiet">{/^(average|glucose):/.test(turn.sources[index]!) ? t.pressure.newer : t.assistant.gone}</span>}
-              </li>
-            ))}
-          </ol>
-        </details>
-      )}
+      <Cited text={turn.text} className="text-base leading-[1.55]" />
+      <GeneralNote texts={[turn.text]} />
+      <Sources ids={turn.sources} label={t.assistant.sources(turn.sources.length)} />
     </article>
   )
 }

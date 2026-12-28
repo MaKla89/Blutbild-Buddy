@@ -420,6 +420,25 @@ demo('texts, assistant and the test of the model', async ({ open }) => {
   await expect(page.getByText('This address is outside your home network')).toBeVisible()
 })
 
+demo('the holistic analysis: from the overview to its sources', async ({ open }) => {
+  const page = await open()
+  const base = await signIn(page)
+  await page.getByRole('link', { name: 'Holistic Analysis: what could belong together?' }).click()
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Holistic Analysis')
+  await page.getByRole('button', { name: 'Start the analysis' }).click()
+  await expect(page.getByRole('heading', { name: '3 possible connections' })).toBeVisible()
+  await expect(page.getByText('Rather unlikely, but worth ruling out')).toBeVisible()
+  await expect(page.getByText('(5.7 to 6.4 %*)')).toBeVisible()
+  await page.getByText(/^Values and findings behind this analysis/).click()
+  await page.getByRole('link', { name: 'Open the finding “Kleine Zyste in der linken Niere”' }).click()
+  await expect(page).toHaveURL(/results\/findings\//)
+  await page.goto(`${base}/overview`)
+  await expect(page.getByRole('link', { name: 'Holistic Analysis: 3 possible connections' })).toBeVisible()
+  await page.goto(`${base}/risks`)
+  await page.getByRole('navigation', { name: 'Views of the risks' }).getByRole('link', { name: 'Holistic Analysis' }).click()
+  await expect(page.getByRole('heading', { name: 'The big picture' })).toBeVisible()
+})
+
 demo('texts: why one was not written, and only about this person', async ({ open }) => {
   const page = await open()
   const base = await signIn(page)
@@ -1147,11 +1166,14 @@ for (const [name, options] of [
     const foreign = await page.evaluate(
       (path) => fetch(`/api${path}/reports`).then((one) => one.json()).then((list) => list[0].id),
       robin.replace('/p/', '/people/'))
+    await page.goto(`${base}/risks/holistic`)
+    await page.getByRole('button', { name: /^(Start the analysis|Analyse starten)/ }).click()
+    await expect(page.getByRole('heading', { level: 3 })).toHaveCount(3)
     // The first risk, opened.
     await page.goto(`${base}/risks`)
     const risk = await page.getByRole('main').getByRole('link', { name: /LDL/ }).first().getAttribute('href')
     for (const place of [
-      'overview', 'overview?area=lipids', 'overview?area=kidneys', 'risks', risk!, 'results',
+      'overview', 'overview?area=lipids', 'overview?area=kidneys', 'risks', risk!, 'risks/holistic', 'results',
       'results?add=1', 'trends', 'trends/marker/ldl_cholesterol', 'trends/pressure',
       'trends/glucose', 'results/pressure', 'results/glucose', 'overview?area=heart', 'doctor', 'results/findings',
       'results/findings/new', 'results/check', 'reports', `reports/${review}`, `reports/${done}`,

@@ -567,6 +567,7 @@ The language model reads reports and writes explanations. It never decides a sta
 | Summary of an area | Results, findings and status of the area | Short text | No |
 | Overall summary | Status, risks and area summaries | Short text for the overview | No |
 | Risk text | One risk with its results, consequences and symptoms from the knowledge package | Meaning, why it matters, what one might notice, what to do | No |
+| Holistic Analysis | Everything that the assistant knows | The big picture, up to five possible connections, and what is missing | No |
 | Assistant | Question, selected results and written findings, profile, blood pressure, points found by the rules | Answer with the results and findings behind it, calculations, and possible causes as ideas | No |
 
 **Rules for all texts**
@@ -591,6 +592,15 @@ The language model reads reports and writes explanations. It never decides a sta
 - If the facts show no pattern, it is told to say so instead of making one up.
 - These ideas come from the memory of the model and are not checked. Below every conversation it says that they are ideas and not a diagnosis.
 - Every statement names the results and findings behind it. A reference that does not exist is refused like a wrong number.
+
+**The Holistic Analysis** (German: “Holistische Analyse”) is a view of the risks, beside the points found by the fixed rules.
+
+- It runs only when a person who may edit starts it. It is not part of any batch. Like every text, it is marked as outdated when something behind it changes.
+- The model gets the same facts as the assistant: all results, trends, findings, blood pressure, points of the rules, and the whole profile.
+- It writes the big picture, up to five possible connections, and what is missing for a clearer picture. Each connection says how certain it is (fits well, possible, or rather unlikely but worth ruling out), what fits, what speaks against it, and what would clarify it. “No connections found” is a valid result.
+- Every number and reference is checked like in an answer of the assistant. Each connection has to name at least one result or finding. After a second failure, a connection with a mistake is left out. If the big picture has one, or no connection is left, nothing is shown.
+- It never changes a status, a risk or an urgency. If something is “Clear up soon”, the page says first that this comes before all ideas. The report for the doctor does not contain the analysis.
+- The overview only says how many connections were found, and names none.
 
 **Calculations.** The app does the maths, never the model.
 

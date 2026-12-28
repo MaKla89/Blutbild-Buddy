@@ -56,6 +56,8 @@ export function ModelText(props: {
   /** The person may not write or change this text. */
   locked?: boolean
   large?: boolean
+  /** Words of the button for the first text. */
+  start?: string
 }) {
   const { t, date } = useWords()
   const writing = useWriting()
@@ -93,12 +95,12 @@ export function ModelText(props: {
         </p>
         {mayWrite && !task && (
           <Button
-            look="link"
+            look={!saved && props.start ? 'primary' : 'link'}
             disabled={writing.busy}
             onClick={go}
-            aria-label={`${saved ? t.texts.update : t.texts.write}: ${props.name}`}
+            aria-label={`${saved ? t.texts.update : props.start ?? t.texts.write}: ${props.name}`}
           >
-            {saved ? t.texts.update : t.texts.write}
+            {saved ? t.texts.update : props.start ?? t.texts.write}
           </Button>
         )}
       </div>

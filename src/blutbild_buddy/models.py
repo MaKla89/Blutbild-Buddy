@@ -519,7 +519,7 @@ class WrittenText(Base):
     id: Mapped[str] = mapped_column(String(16), primary_key=True, default=new_id)
     person_id: Mapped[str | None] = _person_id()
     kind: Mapped[str] = mapped_column(String(12))
-    # explanation, interpretation, area, overall, risk
+    # explanation, interpretation, area, overall, risk, holistic
     key: Mapped[str] = mapped_column(String(80))
     language: Mapped[str] = mapped_column(String(2))
     content: Mapped[dict]

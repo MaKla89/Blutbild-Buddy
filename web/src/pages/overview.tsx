@@ -108,6 +108,7 @@ function Filled() {
               </LinkButton>
             )}
             <LinkButton to={to('risks')}>{t.overview.risks(everything.risks.length, act)}</LinkButton>
+            <LinkButton to={to('risks/holistic')}>{t.holistic.teaser(text('holistic', '')?.content.connections?.length)}</LinkButton>
             <LinkButton to={to('doctor')}>{t.doctor.make}</LinkButton>
             {review > 0 && (
               <LinkButton to={to('reports')}>{t.overview.review(review)}</LinkButton>

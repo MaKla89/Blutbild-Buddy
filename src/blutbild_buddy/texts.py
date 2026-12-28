@@ -18,7 +18,7 @@ from blutbild_buddy.knowledge.model import Effect
 from blutbild_buddy.models import Person, WrittenText
 
 VERSION = 1  # a new one makes all texts count as outdated
-KINDS = ("interpretation", "area", "risk", "overall")
+KINDS = ("interpretation", "area", "risk", "overall", "holistic")
 MOST_VALUES = 12  # per marker, the newest ones
 PERIOD = {"week": "Last {days} days with readings", "month": "Last 30 days",
           "quarter": "Last 3 months", "year": "Last 12 months", "all": "All readings"}
@@ -525,11 +525,17 @@ class Facts:
         lines += self.pressure()
         return "\n".join(lines)
 
+    def holistic(self, _key: str = "") -> str | None:
+        """Everything that the assistant knows. Written in holistic.py."""
+        from blutbild_buddy import assistant  # needs this module itself
+
+        return assistant.facts(self, [])[0] if self.by_marker or self.findings else None
+
     def about(self, kind: str, key: str) -> str | None:
         return getattr(self, kind)(key)
 
     def everything(self, kinds) -> list[tuple[str, str]]:
-        """All texts that make sense for this person now, the overall summary last."""
+        """All texts that make sense for this person now, those about everything last."""
         keys = {
             "interpretation": lambda: list(self.by_marker),
             "area": lambda: [one.id for one in self.assessment.areas
@@ -538,6 +544,7 @@ class Facts:
                                                  *self.assessment.settled)],
             "overall": lambda: [""] if self.by_marker or self.findings or self.readings
                                or self.glucose_readings else [],
+            "holistic": lambda: [""] if self.by_marker or self.findings else [],
         }
         return [(kind, key) for kind in KINDS if kind in kinds for key in keys[kind]()]
 

@@ -5,9 +5,10 @@ import type { AreaId } from '../BodyMap'
 import { usePerson } from '../data'
 import { useWords } from '../i18n'
 import { ModelText, WriteTexts } from '../texts'
-import { Button, FormDialog, LinkButton, Message, Notice, PageTitle, TextField, useAction } from '../ui'
+import { Button, FormDialog, LinkButton, Message, Notice, PageTitle, SubTabs, TextField, useAction } from '../ui'
 import { Dot, homePage, isHomeGlucose, StateIcon, trendPage, URGENCY_STATE, useValues } from '../values'
 import { FindingCard } from './finding-card'
+import { Holistic } from './holistic'
 import { Check } from './model'
 
 const URGENCIES: Urgency[] = ['act', 'discuss', 'watch']
@@ -69,7 +70,36 @@ export function useRiskWords() {
   return { title, rule, areaName }
 }
 
+/** The points of the fixed rules, and beside them the ideas of the language model. */
 export function Risks() {
+  const { t } = useWords()
+  const { '*': rest = '' } = useParams()
+  if (rest !== 'holistic') return <Points />
+  return (
+    <>
+      <PageTitle>{t.holistic.title}</PageTitle>
+      <Views />
+      <Holistic />
+    </>
+  )
+}
+
+function Views() {
+  const { t } = useWords()
+  const { to } = usePerson()
+  const { '*': rest = '' } = useParams()
+  return (
+    <SubTabs
+      label={t.risks.views}
+      tabs={[
+        { to: to('risks'), name: t.risks.points, open: rest !== 'holistic' },
+        { to: to('risks/holistic'), name: t.holistic.title, open: rest === 'holistic' },
+      ]}
+    />
+  )
+}
+
+function Points() {
   const { t, date } = useWords()
   const { everything, reports, to } = usePerson()
   const { title, areaName } = useRiskWords()
@@ -88,7 +118,8 @@ export function Risks() {
       {open && <h1 className="sr-only lg:hidden">{t.nav.risks}</h1>}
       <div className={list}>
         <PageTitle>{risks.length ? t.overview.risks(risks.length, act) : empty ? t.risks.empty : t.risks.none}</PageTitle>
-        <p className="mt-2 max-w-[72ch] text-quiet">{risks.length ? t.risks.intro : empty ? t.risks.emptyText : settled.length ? t.risks.allClarified : t.risks.noneText}</p>
+        <Views />
+        <p className="mt-4 max-w-[72ch] text-quiet">{risks.length ? t.risks.intro : empty ? t.risks.emptyText : settled.length ? t.risks.allClarified : t.risks.noneText}</p>
         {!empty && <LinkButton to={to('doctor')}>{t.doctor.make}</LinkButton>}
         <WriteTexts kinds={['risk']} label={t.texts.writeRisks} />
         {review > 0 && (
