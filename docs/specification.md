@@ -263,6 +263,7 @@ The app always keeps what the report printed. Everything else, such as a cleaned
 **Corrections**
 
 - Every correction keeps the original reading and the report page, and can be undone.
+- If somebody else changed the same result, finding or personal range since the page was opened, nothing is saved, and the app asks to reload the page. This goes for every field, also the date and the note.
 - “Don’t use this value” removes a result from charts, status, risks and texts, but not from the report.
 - Corrections and review decisions survive when a report is read again.
 - A person can have a personal range for a marker, for example set by their doctor. It then counts before the printed one.

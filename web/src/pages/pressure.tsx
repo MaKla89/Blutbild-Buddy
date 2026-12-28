@@ -451,7 +451,7 @@ function Targets(props: { onSaved: () => Promise<unknown> }) {
         const personal = everything.ranges.find((one) => one.marker_id === id) ?? null
         return knowledge.markers.has(id) && (
           <PersonalRangeForm
-            key={`${id}${personal?.printed}`}
+            key={`${id}${JSON.stringify(personal)}`}
             marker={id}
             unit="mmHg"
             title={knowledge.marker(id)}

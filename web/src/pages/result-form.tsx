@@ -326,7 +326,7 @@ export function CorrectResult(props: { result: Result; onClose: () => void }) {
   const correct = async (confirmed: boolean) => {
     setSaved(false)
     const done = await save(async (sure) => {
-      await put(path, { ...text, date: day, time, date_source: data?.date_source, seen: data?.printed, confirmed: sure })
+      await put(path, { ...text, date: day, time, date_source: data?.date_source, seen: data, confirmed: sure })
       await Promise.all([reload(), again(), reloadChanges()])
     }, confirmed)
     if (done) setSaved(true)
@@ -411,7 +411,7 @@ export function CorrectResult(props: { result: Result; onClose: () => void }) {
       )}
       {result.marker_id && (
         <>
-          <PersonalRangeForm key={data.personal?.printed ?? ''} marker={result.marker_id} unit={result.unit} personal={data.personal} onSaved={() => Promise.all([reload(), again(), reloadChanges()])} />
+          <PersonalRangeForm key={JSON.stringify(data.personal)} marker={result.marker_id} unit={result.unit} personal={data.personal} onSaved={() => Promise.all([reload(), again(), reloadChanges()])} />
           <LinkButton to={to(`results/trends/${encodeURIComponent(result.marker_id)}`)}>{t.overview.openTrend}</LinkButton>
         </>
       )}
@@ -461,7 +461,7 @@ export function PersonalRangeForm(props: {
       <p className="text-[13px] text-quiet">{t.results.personalText}</p>
       <form
         className={FORM}
-        onSubmit={onSubmit(() => run(async () => { await put(path, { range, unit, note }); await props.onSaved() }))}
+        onSubmit={onSubmit(() => run(async () => { await put(path, { range, unit, note, seen: personal }); await props.onSaved() }))}
       >
         <TextField label={t.values.range} help={t.results.rangeHelp} required maxLength={100} value={range} onChange={(event) => setRange(event.target.value)} />
         <TextField label={t.values.unit} maxLength={40} value={unit} onChange={(event) => setUnit(event.target.value)} />
