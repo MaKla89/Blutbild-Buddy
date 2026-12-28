@@ -51,8 +51,11 @@ def person_texts(access: Viewer, request: Request, db: Db, language: Language = 
     wanted = about.everything(texts.KINDS)
     found = [_out(one, about.about(*key)) for key, one in saved.items()]
     current = {(one["kind"], one["key"]) for one in found if not one["outdated"]}
-    # Old texts about something that is gone are not shown any more.
-    return {"texts": [one for one in found if (one["kind"], one["key"]) in set(wanted)],
+    # Old texts about something that is gone are not shown any more. Nor is an old warning about
+    # what a doctor has clarified since.
+    settled = {("risk", one.key) for one in about.assessment.settled}
+    shown = (set(wanted) - settled) | current
+    return {"texts": [one for one in found if (one["kind"], one["key"]) in shown & set(wanted)],
             "missing": [{"kind": kind, "key": key} for kind, key in wanted
                         if (kind, key) not in current]}
 

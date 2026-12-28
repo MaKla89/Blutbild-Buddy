@@ -154,6 +154,8 @@ Everything medical lives in one versioned knowledge package, separate from the p
 
 The package also holds the areas, the risk rules, the list of checked medical connections and the related markers that the language model gets as context.
 
+**Consequences and symptoms.** The package says for many results above or below the range what can follow if they last, and what a person may notice. Each entry is in German and English, has a source and a review state, and contains no numbers. Only *checked* entries are used. One entry can belong to several markers, such as creatinine above and eGFR below the range.
+
 **Review state.** Every range, factor, limit and rule is either *unchecked*, *checked* or *rejected*.
 
 - New entries start as *unchecked*.
@@ -435,7 +437,7 @@ Trends and clear changes are looked for in each unit on its own if units cannot 
 
 **Rules for the risk list**
 
-- Every risk shows its rule, the results behind it, what it means, what can happen if nothing is done, and what the user can do.
+- Every risk shows its rule, the results behind it, what it means, why it matters if nothing is done, what the user might notice, and what the user can do.
 - A risk stays visible even if the language model has not written a text.
 - Several results with the same cause are grouped. Nothing is hidden because a maximum number is reached.
 - A risk is open until its rule no longer applies or the results behind it were clarified with a doctor. A user can also mark it as “discussed”, with a date and a note. That alone changes nothing.
@@ -452,7 +454,7 @@ Sometimes a doctor explains an unusual result, such as a high CK after weight tr
 - Results beyond the limit for “Act soon” can be clarified as well, because a doctor may know the reason. The person has to confirm that a doctor has seen exactly this value.
 - Averages and readings of blood pressure, missing checks and written findings cannot be clarified. Blood pressure changes with every reading, so a personal target fits better. A finding has its own follow-up.
 - If the value, its unit or its marker is corrected, the note no longer counts, because it was about another value. Clarifying is a change like every other: it is in the history and can be undone.
-- The report for the doctor lists clarified results with their values and the note, apart from the main points. The Excel file has a column for them. The language model gets the note with the result.
+- The report for the doctor lists clarified results with their values and the note, apart from the main points. The Excel file has a column for them. The language model gets the note with the result, and no background about consequences and symptoms for it.
 
 ### Names the app does not know
 
@@ -533,10 +535,10 @@ The language model reads reports and writes explanations. It never decides a sta
 | Read a page | Image of one page | Entries and quotes, then checked by rules | No |
 | AI review | Image of one page and one question about it | One detail, then compared with the first reading by rules | No |
 | Explanation of a marker | Entry in the knowledge package | What the marker is, in general | With everyone |
-| Interpretation of a marker | This person’s results, related markers, profile | What the results mean | No |
+| Interpretation of a marker | This person’s results, related markers, profile, consequences and symptoms from the knowledge package | What the results mean, and why it matters if they stay like this | No |
 | Summary of an area | Results, findings and status of the area | Short text | No |
 | Overall summary | Status, risks and area summaries | Short text for the overview | No |
-| Risk text | One risk with its results | Meaning, possible consequences, what to do | No |
+| Risk text | One risk with its results, consequences and symptoms from the knowledge package | Meaning, why it matters, what one might notice, what to do | No |
 | Assistant | Question, selected results | Answer with the results behind it | No |
 
 **Rules for all texts**
@@ -545,6 +547,9 @@ The language model reads reports and writes explanations. It never decides a sta
 - Every text shows its date and that it comes from the language model.
 - A text is marked as outdated when newer results exist, when a result behind it was corrected, or when the marker entry changed.
 - Texts never contain a diagnosis or an instruction about medication. They may suggest talking to a doctor.
+- Risk texts and interpretations explain results and do not only repeat the value, range and status, which stand beside them.
+- Consequences and symptoms come from the knowledge package, not from the memory of the model. The text names their source, and that no doctor has checked them. If the package has nothing about a result, the model is told to name no illnesses and to say that a doctor can judge it.
+- Fixed rules decide whether there is something to warn about: a result outside its range in the direction that matters, a trend towards a limit, or high single readings of blood pressure. For all other results the model is told to name no dangers and no symptoms. For a trend that is still within the range, it is told so.
 - Every number in a text must match a result, range or calculated value that the model was given, with its sign. The sign of a change in percent does not matter. Small whole numbers in normal language, such as “two of 3 values”, are fine. Doses, such as “2 tablets”, are not, unless they were given. If not, the text is written again, and after a second failure it is not shown.
 - Only active results are used that a person or an AI review has checked.
 - A shared explanation is created without any personal data.
@@ -624,7 +629,7 @@ This table lists what each screen must do.
 | Screen | Must do |
 | --- | --- |
 | Overview | Summary and links to risks and waiting reviews, then a dividing line, area list, body map and area detail |
-| Risks | List by urgency, then the clarified ones, detail with rule, meaning, consequences, next step and links to the results |
+| Risks | List by urgency, then the clarified ones, detail with rule, meaning, consequences, symptoms, next step and links to the results |
 | Results: Lab values | Table by marker and date, search, filters, correction beside the table (closed with a button, Escape or the same value again), Excel export |
 | Results: Blood pressure | Average of 30 days, table from the last 7 days to everything, chart, import with preview, personal target, files and single readings with removal |
 | Results: Trends | Choose a marker, chart with range, explanation, interpretation, both batch updates |

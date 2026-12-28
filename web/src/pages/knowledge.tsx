@@ -1,6 +1,6 @@
 import { useMemo, useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
-import { type Name, post, put, Refusal, remove } from '../api'
+import { type Catalog, type Name, post, put, Refusal, remove } from '../api'
 import type { AreaId } from '../BodyMap'
 import { useLoad } from '../data'
 import { useWords } from '../i18n'
@@ -57,8 +57,10 @@ type Overview = {
   patterns: Line[]
   areas: Line[]
   rules: (Line & { value: number })[]
+  effects: (Line & { results: EffectPart[] })[]
 }
-type Kind = 'markers' | 'patterns' | 'areas' | 'rules'
+type Kind = 'markers' | 'patterns' | 'areas' | 'rules' | 'effects'
+type EffectPart = { marker: string; state: 'above' | 'below' }
 
 export function KnowledgePage() {
   const { kind, entryId } = useParams()
@@ -70,6 +72,7 @@ const STATE = { checked: 'fine', unchecked: 'no_data', rejected: 'notable', noth
 function List() {
   const { t, date, dateTime, language, number } = useWords()
   const { data, reload } = useLoad<Overview>('/admin/knowledge')
+  const effects = (data?.effects ?? []).map((one) => ({ ...one, name: effectName(data!.markers, one.results, t) }))
   const [query, setQuery] = useState('')
   const [only, setOnly] = useState<'all' | 'changed' | 'unchecked'>('all')
   const word = query.trim().toLowerCase()
@@ -79,7 +82,7 @@ function List() {
   const order = data?.areas.map((one) => one.id) ?? []
   const markers = (data?.markers ?? []).filter(fits)
     .sort((a, b) => order.indexOf(a.area) - order.indexOf(b.area) || a.name![language].localeCompare(b.name![language], language))
-  const conflicts = data ? [...data.markers, ...data.patterns, ...data.areas, ...data.rules].filter((one) => one.conflict) : []
+  const conflicts = data ? [...data.markers, ...data.patterns, ...data.areas, ...data.rules, ...effects].filter((one) => one.conflict) : []
   const k = t.knowledge
   return (
     <>
@@ -125,6 +128,10 @@ function List() {
             <p className="text-quiet">{k.patternsText}</p>
             <ul>{data.patterns.filter(fits).map((one) => <EntryLine key={one.id} kind="patterns" line={one} />)}</ul>
           </Section>
+          <Section title={k.effects}>
+            <p className="text-quiet">{k.effectsText}</p>
+            <ul>{effects.filter(fits).map((one) => <EntryLine key={one.id} kind="effects" line={one} />)}</ul>
+          </Section>
           <Section title={k.rules}>
             <p className="text-quiet">{k.rulesText}</p>
             <ul>
@@ -145,7 +152,18 @@ function List() {
 type RuleId = keyof Texts['knowledge']['ruleNames']
 
 const kindOf = (data: Overview, line: Line): Kind =>
-  (['markers', 'patterns', 'areas', 'rules'] as const).find((kind) => (data[kind] as Line[]).includes(line))!
+  (['markers', 'patterns', 'areas', 'rules'] as const).find((kind) => (data[kind] as Line[]).includes(line)) ?? 'effects'
+
+/** They have no name of their own: "Above the range: LDL cholesterol". */
+function effectName(markers: { id: string; name: Name | null }[], results: EffectPart[], t: Texts): Name {
+  const name = (language: 'de' | 'en') =>
+    (['above', 'below'] as const).flatMap((state) => {
+      const names = results.filter((one) => one.state === state)
+        .map((one) => markers.find((marker) => marker.id === one.marker)?.name?.[language] ?? one.marker)
+      return names.length ? [`${t.knowledge.effectState[state]}: ${names.join(', ')}`] : []
+    }).join('; ')
+  return { de: name('de'), en: name('en') }
+}
 
 function EntryLine(props: { kind: Kind; line: Line; detail?: string }) {
   const { t, language } = useWords()
@@ -271,6 +289,7 @@ function Entry(props: { kind: Kind; id: string }) {
   const { kind, id } = props
   const path = `/admin/knowledge/${kind}/${id}`
   const { data, reload, error: missing } = useLoad<EntryData>(path)
+  const { data: catalog } = useLoad<Catalog>(kind === 'effects' ? '/knowledge' : null)
   const { busy, error, setError, run } = useAction()
   const navigate = useNavigate()
   const [deleting, setDeleting] = useState(false)
@@ -285,7 +304,7 @@ function Entry(props: { kind: Kind; id: string }) {
       : run(async () => { await remove(path); navigate('/settings/knowledge', { replace: true }) })
   const save = (content: object) => change(() => put(path, { content, seen: data?.changed_at ?? null }))
   if (!data) return <p className="text-quiet">{missing ? problem(missing) : t.common.loading}</p>
-  const name = data.content.name as Name | undefined
+  const name = kind === 'effects' ? effectName(catalog?.markers ?? [], data.content.results as EffectPart[], t) : data.content.name as Name | undefined
   const title = kind === 'rules' ? k.ruleNames[id as RuleId] : (name?.[language] ?? id)
   return (
     <>
@@ -303,6 +322,7 @@ function Entry(props: { kind: Kind; id: string }) {
       )}
       {kind === 'markers' && <MarkerForm key={data.changed_at ?? 'package'} content={data.content as unknown as MarkerEntry} busy={busy} onSave={save} />}
       {kind === 'rules' && <RuleForm key={data.changed_at ?? 'package'} content={data.content as { value: number }} busy={busy} onSave={save} />}
+      {kind === 'effects' && <Effect content={data.content as unknown as EffectEntry} />}
       {kind === 'patterns' && <Source review={{ ...UNCHECKED, ...(data.content.review as Partial<Review>) }} />}
       <div className="mt-3 grid gap-2">
         <Message text={deleting ? null : error} />
@@ -371,6 +391,24 @@ function Source(props: { review: Review }) {
       {review.reviewer && `. ${review.reviewer === 'source-check' ? k.byAi : k.by(review.reviewer)}`}
       {review.source && ` ${k.source}: ${review.source}`}
     </p>
+  )
+}
+
+type EffectEntry = { results: EffectPart[]; risk: Name; symptoms: Name; review?: Partial<Review> }
+
+function Effect(props: { content: EffectEntry }) {
+  const { t, language } = useWords()
+  const { content } = props
+  return (
+    <div className="grid max-w-[72ch] gap-3">
+      {(['risk', 'symptoms'] as const).map((part) => (
+        <div key={part}>
+          <h2 className="font-semibold">{t.risks[part === 'risk' ? 'consequences' : 'symptoms']}</h2>
+          <p>{content[part][language]}</p>
+        </div>
+      ))}
+      <Source review={{ ...UNCHECKED, ...content.review }} />
+    </div>
   )
 }
 

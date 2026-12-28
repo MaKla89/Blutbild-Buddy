@@ -247,7 +247,8 @@ export const en = {
   },
   texts: {
     by: (date: string) => `Written by the language model on ${date}. It can be wrong.`,
-    outdated: 'The results have changed since then.',
+    outdated: 'The results or the medical knowledge have changed since then.',
+    sources: (names: string) => `Consequences and symptoms are based on: ${names}. Compared with the source by an AI, not checked by a doctor.`,
     writing: 'Being written…',
     waits: 'Waiting for the language model. It starts by itself as soon as the model can be reached.',
     none: 'There is no text yet.',
@@ -311,7 +312,8 @@ export const en = {
     mark: 'Mark as discussed',
     noteHelp: 'For example what was agreed.',
     meaning: 'What it can mean',
-    consequences: 'What could follow',
+    consequences: 'Why it matters',
+    symptoms: 'What you might notice',
     next_step: 'What you can do',
     missingTitle: (area: string) => `${area}: values are too old`,
     outside: {
@@ -1147,6 +1149,9 @@ export const en = {
     states: { checked: 'Compared', unchecked: 'Not compared', rejected: 'Not to be used', nothing: 'No range' },
     patterns: 'Connections',
     patternsText: 'Results that mean more together than alone.',
+    effects: 'Consequences and symptoms',
+    effectsText: 'Background that the language model gets for its texts about risks and trends.',
+    effectState: { above: 'Above the range', below: 'Below the range' },
     rules: 'General rules',
     rulesText: 'Numbers that the rules for assessment and risks use.',
     ruleNames: {
@@ -1212,6 +1217,7 @@ export const en = {
       unknown_marker: 'Unknown marker',
       core_elsewhere: 'An important marker belongs to another area',
       marker_twice: 'A marker appears twice',
+      effect_twice: 'Consequences for the same result appear twice',
       rule_missing: 'A rule is missing',
       rule_unknown: 'Unknown rule',
       range_unclear: 'A range needs exactly one kind of limit',

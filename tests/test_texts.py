@@ -76,7 +76,7 @@ def test_interpretation_and_when_it_is_outdated(owner, base, home, model):
     ok(write(owner, base, "interpretation", key="ldl_cholesterol"))
     home.work()
     found = texts(owner, base)["interpretation", "ldl_cholesterol"]
-    assert found["content"] == {"text": "Dein LDL ist mit 168 mg/dl höher als 116."}
+    assert found["content"]["text"] == "Dein LDL ist mit 168 mg/dl höher als 116."
     assert (found["model"], found["outdated"]) == ("sample-model", False)
     question = model.requests[0]["messages"][1]["content"]
     assert "02.11.2026: 168 mg/dl, range up to 116, above its range, clearly" in question
@@ -117,16 +117,111 @@ def test_a_batch_that_cannot_go_on_names_all_texts_that_are_missing(owner, base,
 
 def test_risk_text(owner, base, home, model):
     risk = ok(owner.get(f"{base}/results"))["risks"][0]["key"]
-    model.answers = ["no JSON", {"meaning": "A", "consequences": "B", "next_step": "C"}]
+    model.answers = ["no JSON", {"meaning": "A", "consequences": "B", "symptoms": "S",
+                                "next_step": "C"}]
     ok(write(owner, base, "risk", key=risk))
     home.work()
     assert texts(owner, base)["risk", risk]["content"]["next_step"] == "C"
 
 
+def asked(model):
+    return model.requests[-1]["messages"][1]["content"]
+
+
+def test_consequences_come_from_the_medical_knowledge(owner, base, home, model):
+    model.otherwise = {"meaning": "A", "consequences": "B", "symptoms": "S", "next_step": "C"}
+    risk = ok(owner.get(f"{base}/results"))["risks"][0]["key"]
+    ok(write(owner, base, "risk", key=risk))
+    home.work()
+    assert "Background for LDL-Cholesterin, if this stays above the range:" in asked(model)
+    assert "Achillessehne" in asked(model)
+    assert "Dyslipidemia" in texts(owner, base)["risk", risk]["content"]["sources"][0]
+    model.otherwise = "Dein LDL ist zu hoch."
+    ok(write(owner, base, "interpretation", key="ldl_cholesterol"))
+    home.work()
+    assert "What a person may notice:" in asked(model)
+    assert texts(owner, base)["interpretation", "ldl_cholesterol"]["content"]["sources"]
+
+
+@pytest.mark.parametrize(("marker", "values", "unit", "printed", "expected"), [
+    ("sodium", ["140"], "mmol/l", "135-145", "No reason for a warning"),
+    # A low LDL means nothing bad.
+    ("ldl_cholesterol", ["40"], "mg/dl", "50-116", "No reason for a warning"),
+    ("sodium", ["128"], "mmol/l", "135-145", "if this stays below the range"),
+    ("vitamin_d", ["45", "38", "31"], "ng/ml", "30-100", "still within the range, so only if"),
+    # Nothing is known about it: the model must not fill the gap.
+    ("ldh", ["400"], "U/l", "<250", "There is no background about consequences"),
+])
+def test_background_fits_the_result(family, base, home, model, marker, values, unit, printed,
+                                    expected):
+    for month, value in enumerate(values, 9):
+        add(family["owner"], base, marker, value, unit, printed, day=f"2026-{month:02}-02")
+    model.otherwise = "Ein Text."
+    ok(write(family["owner"], base, "interpretation", key=marker))
+    home.work()
+    assert expected in asked(model)
+    found = texts(family["owner"], base)["interpretation", marker]["content"]
+    assert ("sources" in found) == ("Background for" in asked(model))
+
+
+def test_blood_in_the_urine_is_too_much_and_not_too_little(family, base, home, model):
+    add(family["owner"], base, "urine_blood", "positiv", "", "negativ")
+    model.otherwise = "Ein Text."
+    ok(write(family["owner"], base, "interpretation", key="urine_blood"))
+    home.work()
+    assert "if this stays above the range" in asked(model)
+
+
+def clarify(client, base, result_id):
+    ok(client.put(f"{base}/results/{result_id}/clarified",
+                  json={"date": "2026-11-20", "note": "Bekannt"}))
+
+
+def test_no_warning_about_what_a_doctor_clarified(owner, base, home, model):
+    found = ok(owner.get(f"{base}/results"))
+    risk = found["risks"][0]["key"]
+    model.otherwise = lambda body: (
+        {"meaning": "A", "consequences": "B", "symptoms": "S", "next_step": "C"}
+        if "response_format" in body else "Ein Text.")
+    ok(write(owner, base, "risk", key=risk))
+    home.work()
+    clarify(owner, base, max(found["results"], key=lambda one: one["date"])["id"])
+    assert ("risk", risk) not in texts(owner, base)  # the old warning
+    for kind, key in (("risk", risk), ("interpretation", "ldl_cholesterol")):
+        ok(write(owner, base, kind, key=key))
+        home.work()
+        assert "A doctor clarified LDL-Cholesterin." in asked(model)
+        assert "No reason for a warning: nothing else is open here." in asked(model)
+        assert "What can follow" not in asked(model)
+        assert "sources" not in texts(owner, base)[kind, key]["content"]
+    # The next result outside the range is a new matter.
+    add(owner, base, "ldl_cholesterol", "171", "mg/dl", "<116", day="2026-11-21")
+    ok(write(owner, base, "interpretation", key="ldl_cholesterol"))
+    home.work()
+    assert "What can follow" in asked(model) and "A doctor clarified" not in asked(model)
+
+
+def test_the_rest_of_a_pattern_keeps_its_background(owner, base, home, model):
+    add(owner, base, "ferritin", "9", "µg/l", "15-150")
+    add(owner, base, "hemoglobin", "11,5", "g/dl", "12-16")
+    found = ok(owner.get(f"{base}/results"))
+    clarify(owner, base, next(one["id"] for one in found["results"]
+                              if one["marker_id"] == "ferritin"))
+    risk = next(one["key"] for one in ok(owner.get(f"{base}/results"))["risks"]
+                if one["kind"] == "pattern")
+    model.otherwise = {"meaning": "A", "consequences": "B", "symptoms": "S", "next_step": "C"}
+    ok(write(owner, base, "risk", key=risk))
+    home.work()
+    assert "A doctor clarified Ferritin." in asked(model)
+    assert "Background for Hämoglobin, if this stays below" in asked(model)
+    assert "No reason for a warning" not in asked(model)
+
+
 def test_all_at_once_keeps_what_is_finished(owner, base, home, model):
     model.answers = ["Erster Text.", (503, "Loading model")]
     model.otherwise = lambda body: (
-        {"meaning": "A", "consequences": "B", "next_step": "C"} if "response_format" in body
+        {"meaning": "A", "consequences": "B", "symptoms": "S", "next_step": "C"}
+        if "response_format" in body
         else "Weiterer Text.")
     started = ok(write(owner, base, "interpretation", "area", "risk", "overall"))
     assert started["count"] == 4  # LDL, its area, the risk, overall

@@ -250,7 +250,8 @@ export const de: Texts = {
   },
   texts: {
     by: (date) => `Vom Sprachmodell geschrieben am ${date}. Es kann sich irren.`,
-    outdated: 'Seitdem haben sich die Ergebnisse geändert.',
+    outdated: 'Seitdem haben sich die Ergebnisse oder die Wissensdatenbank geändert.',
+    sources: (names) => `Folgen und Beschwerden beruhen auf: ${names}. Von einer KI mit der Quelle abgeglichen, nicht ärztlich geprüft.`,
     writing: 'Wird geschrieben …',
     waits: 'Wartet auf das Sprachmodell. Es geht von selbst weiter, sobald das Modell erreichbar ist.',
     none: 'Es gibt noch keinen Text.',
@@ -314,7 +315,8 @@ export const de: Texts = {
     mark: 'Als besprochen eintragen',
     noteHelp: 'Zum Beispiel, was vereinbart wurde.',
     meaning: 'Was es bedeuten kann',
-    consequences: 'Mögliche Folgen',
+    consequences: 'Warum es wichtig ist',
+    symptoms: 'Was du bemerken könntest',
     next_step: 'Was du tun kannst',
     missingTitle: (area) => `${area}: Werte sind zu alt`,
     outside: {
@@ -1149,6 +1151,9 @@ export const de: Texts = {
     states: { checked: 'Mit Quelle abgeglichen', unchecked: 'Nicht abgeglichen', rejected: 'Nicht verwenden', nothing: 'Kein Normbereich' },
     patterns: 'Zusammenhänge',
     patternsText: 'Ergebnisse, die zusammen mehr bedeuten als allein.',
+    effects: 'Folgen und Beschwerden',
+    effectsText: 'Hintergrundwissen, das das Sprachmodell für seine Texte über Risiken und Trends bekommt.',
+    effectState: { above: 'Zu hoch', below: 'Zu niedrig' },
     rules: 'Allgemeine Regeln',
     rulesText: 'Zahlen, die die Regeln für Bewertung und Risiken verwenden.',
     ruleNames: {
@@ -1214,6 +1219,7 @@ export const de: Texts = {
       unknown_marker: 'Unbekannter Marker',
       core_elsewhere: 'Ein wichtiger Marker gehört zu einem anderen Bereich',
       marker_twice: 'Ein Marker kommt doppelt vor',
+      effect_twice: 'Folgen für dasselbe Ergebnis kommen doppelt vor',
       rule_missing: 'Eine Regel fehlt',
       rule_unknown: 'Unbekannte Regel',
       range_unclear: 'Ein Normbereich braucht genau eine Art von Grenze',

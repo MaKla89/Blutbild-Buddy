@@ -279,7 +279,7 @@ export const isIncomplete = (one: Report) => one.state === 'review' && (!one.liv
 export type SavedText = {
   kind: 'explanation' | 'interpretation' | 'area' | 'risk' | 'overall'
   key: string
-  content: { text?: string; meaning?: string; consequences?: string; next_step?: string }
+  content: { text?: string; meaning?: string; consequences?: string; symptoms?: string; next_step?: string; sources?: string[] }
   model: string
   created_at: string
   outdated: boolean

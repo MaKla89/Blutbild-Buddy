@@ -181,18 +181,22 @@ def _write_text(run: Run, kind: str, key: str, language: str) -> None:
                 return
             facts = texts.marker_facts(knowledge, key, language)
             name, person_id = getattr(knowledge.markers[key].name, language), None
+            sources = []
         else:
             person = db.get(Person, run.person_id)
             if person is None:
                 raise llm.Stopped
             person_id = person.id
-            facts = texts.facts_of(db, person, knowledge, language).about(kind, key)
+            about = texts.facts_of(db, person, knowledge, language)
+            facts, sources = about.about(kind, key), about.sources(kind, key)
             if facts is None:
                 return  # the result or the risk is gone in the meantime
             names = {"interpretation": knowledge.markers, "area": knowledge.areas}.get(kind, {})
             name = getattr(names[key].name, language) if key in names else ""
     client = run.client(writing=True)
     content = texts.write(client, kind, name, language, facts, texts.marker_names(knowledge))
+    if sources:
+        content["sources"] = sources
     with run.database.write() as db:
         if person_id is None or db.get(Person, person_id) is not None:
             texts.save(db, person_id, kind, key, language, content, facts, client.model)

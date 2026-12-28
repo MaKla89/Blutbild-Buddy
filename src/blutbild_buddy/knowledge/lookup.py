@@ -61,6 +61,8 @@ class Knowledge:
         self.units = {one.id: one for one in package.units}
         self.words = {one.id: one for one in package.words}
         self.areas = {one.id: one for one in package.areas}
+        self.effects = {(part.marker, part.state): one for one in package.effects
+                        if one.review.state == "checked" for part in one.results}
         self._names = {
             (marker.material, name_key(name)): marker
             for marker in package.markers
