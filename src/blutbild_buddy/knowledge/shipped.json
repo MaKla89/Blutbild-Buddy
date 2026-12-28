@@ -1,6 +1,6 @@
 {
  "format": 1,
- "version": "2026.12.9",
+ "version": "2026.12.10",
  "date": "2026-12-28",
  "notes": {
   "de": "Normbereiche, Grenzen und Umrechnungen mit veröffentlichten Quellen abgeglichen, aber nicht ärztlich geprüft.",
@@ -6588,6 +6588,27 @@
    "spellings": ["HBs-Antikörper", "Hepatitis-B-Impftiter", "HBs-AK", "Anti-HBs quantitativ", "HBs-Ak-Titer"],
    "unit": "IU/l",
    "units": ["IU/l"],
+   "area": "immunity",
+   "judged": false
+  },
+  {
+   "id": "hepatitis_a_antibodies",
+   "name": {"de": "Anti-HAV gesamt", "en": "Hepatitis A antibodies (total)"},
+   "spellings": [
+    "Anti-HAV", "HAV-AK gesamt", "Hepatitis A antibodies", "Hepatitis-A-Antikörper gesamt", "Hepatitis-A-Virus-Antikörper",
+    "Hepatitis-A-Virus-Antikörper gesamt"
+   ],
+   "results": ["words", "number"],
+   "area": "immunity",
+   "judged": false
+  },
+  {
+   "id": "hbc_antibodies",
+   "name": {"de": "Anti-HBc gesamt", "en": "Hepatitis B core antibodies (total)"},
+   "spellings": [
+    "Anti-HBc", "HBc-AK gesamt", "Hepatitis B core antibodies", "Hepatitis-B-core-Antikörper gesamt", "Hepatitis B c-Antikörper"
+   ],
+   "results": ["words", "number"],
    "area": "immunity",
    "judged": false
   },

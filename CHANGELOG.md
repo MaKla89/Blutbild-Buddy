@@ -5,6 +5,17 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+
+- *Not enough data* on the overview is now two different things:
+  - **Not judged:** there are recent results, but none that the app can judge, for example only antibodies against infections.
+  - **No data:** nothing was measured. These areas have their own group at the end of the list.
+- The list of areas names the important values that are missing, for example *Missing: HbA1c*.
+
+### Fixed
+
+- A positive hepatitis A antibody test (Anti-HAV) was shown as *Not as expected*, although it usually means that you are immune. The app now knows Anti-HAV and Anti-HBc (total) and does not judge them, like the other antibodies against infections. For values that are already saved, the data check asks once whether you want to assign them.
+
 ## [v2.2.0] — 2026-12-28
 
 *AI review, fewer questions in the review, and blood pressure averages explained.*

@@ -705,6 +705,9 @@ demo('antibodies belong to the immune system, and names nobody knows are not ove
   await page.goto(`${base}/overview?area=immunity`)
   await expect(page.getByRole('button', { name: /^Borrelia antibodies IgG Not judged by this app/ })).toBeVisible()
   await expect(page.getByRole('button', { name: /^Anti-Invented Ig Not judged: for antibodies/ })).toBeVisible()
+  // The demo has old CRP values, so this area is outdated. Only names that nobody knows are not judged.
+  await expect(page.getByRole('region', { name: 'Unclear' }).getByRole('button', { name: /^Other Not judged$/ })).toBeVisible()
+  await expect(page.getByRole('region', { name: 'No data' }).getByRole('button', { name: /^Hormones No data$/ })).toBeVisible()
   await page.goto(`${base}/overview?area=digestion`)
   await expect(page.getByRole('button', { name: /^Diamine oxidase .*Above range, but only low values count/ })).toBeVisible()
   await page.goto(`${base}/overview?area=other`)

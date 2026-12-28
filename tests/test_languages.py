@@ -339,3 +339,15 @@ def test_old_mistakes_are_found_by_the_data_check(owner, base):  # noqa: F811
         "value": "35", "unit": "U/ml"}))
     found = [one for one in ok(owner.get(f"{base}/check")) if one["kind"] == "marker_known"]
     assert [one["marker"] for one in found] == ["borrelia_igg"]
+
+
+def test_antibodies_against_hepatitis_a_and_the_core_of_hepatitis_b():
+    for name, marker in (("Anti-HAV ges.", "hepatitis_a_antibodies"),
+                         ("HAV-Antikörper", "hepatitis_a_antibodies"),
+                         ("Anti-HBc gesamt", "hbc_antibodies"), ("HBc-Ak", "hbc_antibodies"),
+                         ("Anti-HBs", "hbs_antibodies")):
+        assert extract.find_marker(KNOWLEDGE, name, "blood") == (marker, None), name
+    # IgM means a fresh infection. It must not disappear in the total amount.
+    assert extract.find_marker(KNOWLEDGE, "Anti-HBc IgM", "blood") == (None, "marker_unknown")
+    assert extract.find_marker(KNOWLEDGE, "Anti-HBc (IgM)", "blood")[1] == "marker_unclear"
+    assert extract.find_marker(KNOWLEDGE, "CMV-Antikörper (IgM)", "blood") == ("cmv_igm", None)
