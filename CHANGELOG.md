@@ -5,6 +5,15 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [v2.3.1] — 2026-12-28
+
+*Corrected limits for three markers, a sharper AI review, and no more unnoticed overwriting when two people edit the same entry.*
+
+### Please read before updating
+
+- **A status can change without new results,** because three limits in the medical knowledge were corrected, see below. This concerns free testosterone, troponin I and lipoprotein (a). Texts about them can be marked as outdated.
+- The database stays as it is.
+
 ### Changed
 
 - **Three ranges in the medical knowledge were corrected.** A printed or personal range still counts first. No doctor has checked the new limits.
@@ -19,6 +28,10 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 ### Fixed
 
 - **Two people who edit the same entry no longer overwrite each other unnoticed.** Until now the app only noticed if the value, unit or range of a result was changed in the meantime. A new date or note was silently replaced by the old one. Now it checks every field, also of doctor's findings and personal targets, and asks you to reload the page.
+
+### Tests
+
+- 829 server tests and 45 tests in a real browser, 0 failures.
 
 ## [v2.3.0] — 2026-12-28
 
@@ -350,6 +363,7 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 
 The changes up to v1.0.0 are in the [changelog of version 1](https://github.com/MaKla89/Blutbild-Buddy/blob/v1.0.0/CHANGELOG.md).
 
+[v2.3.1]: https://github.com/MaKla89/Blutbild-Buddy/compare/v2.3.0...v2.3.1
 [v2.3.0]: https://github.com/MaKla89/Blutbild-Buddy/compare/v2.2.1...v2.3.0
 [v2.2.1]: https://github.com/MaKla89/Blutbild-Buddy/compare/v2.2.0...v2.2.1
 [v2.2.0]: https://github.com/MaKla89/Blutbild-Buddy/compare/v2.1.0...v2.2.0

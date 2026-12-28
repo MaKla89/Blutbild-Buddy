@@ -7,7 +7,7 @@ A private, self-hosted web app that turns lab and doctor’s reports into an und
 
 ![The overview: a body map, the status of every health area, and the newest results of one area](docs/images/overview.webp)
 
-> **New in version 2.3.** If your doctor has explained an unusual value, you can mark it as clarified, and it no longer raises an alert. Texts about risks and trends now say what a result can lead to and what you might notice. The [changelog](CHANGELOG.md) lists everything and says what to do before updating.
+> **New in version 2.3.** If your doctor has explained an unusual value, you can mark it as clarified, and it no longer raises an alert. Texts about risks and trends now say what a result can lead to and what you might notice. Version 2.3.1 corrects the limits of three markers and gives the AI review a closer look at the page. The [changelog](CHANGELOG.md) lists everything and says what to do before updating.
 
 > **Coming from version 1?** Version 2 was written from scratch. Data of [version 1](https://github.com/MaKla89/Blutbild-Buddy/releases/tag/v1.0.0) cannot be taken over. Version 2 is in use on a Synology DS720+, with real reports and Mistral 5 Nano as a local language model. Reports from other laboratories, other devices and other models can still cause surprises, so keep your original reports.
 
@@ -72,7 +72,7 @@ docker compose pull
 docker compose up -d
 ```
 
-`latest` in `compose.yaml` is always the newest release. To stay on one version, write its number instead, for example `2.3.0`. All versions are on the [page of the image](https://github.com/MaKla89/blutbild-buddy/pkgs/container/blutbild-buddy).
+`latest` in `compose.yaml` is always the newest release. To stay on one version, write its number instead, for example `2.3.1`. All versions are on the [page of the image](https://github.com/MaKla89/blutbild-buddy/pkgs/container/blutbild-buddy).
 
 If you built the image yourself before, run `git pull` once in the same folder and then the two commands above. Your data and your `.env` file stay.
 
