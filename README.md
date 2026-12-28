@@ -178,11 +178,13 @@ To look around without any real data, start the app with invented people and a p
 uv run python tests/demo.py --port 8501
 ```
 
-To try your own changes with Docker, build the image under the name that `compose.yaml` uses, and then start it with `docker compose up -d`:
+To try your own changes with Docker, add `compose.build.yaml`. It builds the image from your folder instead of downloading it, and names it `blutbild-buddy:local`:
 
 ```bash
-docker build -t ghcr.io/makla89/blutbild-buddy:latest .
+docker compose -f compose.yaml -f compose.build.yaml up -d --build
 ```
+
+This replaces a running Blutbild-Buddy from the same folder and uses its data. For invented data only, set `BLUTBILD_DATA` to another folder first. `docker compose up -d` goes back to the published image, but that one cannot open a database that your build has already upgraded.
 
 Publishing a release on GitHub builds the image for everyone, see [docker.yml](.github/workflows/docker.yml). The tag of the release, such as `v2.1.0`, becomes the version of the image.
 

@@ -1,0 +1,8 @@
+# Only for trying your own changes: builds the image from this folder.
+# Start: docker compose -f compose.yaml -f compose.build.yaml up -d --build
+# Everything else comes from compose.yaml.
+
+services:
+  blutbild-buddy:
+    build: .
+    image: blutbild-buddy:local
