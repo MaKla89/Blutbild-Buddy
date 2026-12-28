@@ -311,7 +311,11 @@ A missing range is a note beside the value and not a question, because a person 
 
 **AI review.** A person with the right to edit can hand the open questions to the language model, for one report or for all that wait for a review. Without that click it never runs.
 
-- The model gets one small question at a time, together with the image of the page: copy this row, which marker of the list is it, what does this word mean, does this column hold results, copy this sentence. It is not told what was read before.
+- The model gets one small question at a time, together with pictures of the page: copy this row, which marker of the list is it, what does this word mean, does this column hold results, copy this sentence. It is not told what was read before.
+- It sees the whole page, made from the original again and about 15 % larger than at the first reading (about 230 instead of 200 DPI for A4). If the PDF has text, it also gets an enlarged cutout: the row with two rows above and below, under the headings of the columns, at up to 400 DPI and 2400 pixels wide. The text of the PDF only says where the row stands, and is not sent to the model. If the place is not certain, for example because the name stands there more often than it was read, there is no cutout. Photos, and scans without text, never have one.
+- Some programs accept only one picture, or have little room. Then the review goes on with the page alone, and if that is still too much, with a smaller one.
+- For an unknown name, the list of markers has all names that the medical knowledge has, in German, English and other spellings. If the context of the model is too small for all of them, or not known, each marker gets fewer, with English and German first.
+- The date of a sample is only asked for if it is in question.
 - Fixed rules compare its answer with the first reading. It counts only if the model says that it saw the place clearly, both readings agree (or it agrees with the second reading or the suggested decimal point), and no rule has a doubt left. Otherwise the question stays open and shows what the model read and why that was not enough.
 - These always stay with a person: whose report it is, a missing or unclear date and the times of samples, arterial or venous blood, the same sample in two reports, a value that differs from a saved one, and every value that would be “Act soon”.
 - What is answered, and what was read without doubt, counts right away, while the review stays open. As long as a question about the whole report is open, nothing from it counts.
@@ -534,7 +538,7 @@ The language model reads reports and writes explanations. It never decides a sta
 | Task | Input | Result | Shared |
 | --- | --- | --- | --- |
 | Read a page | Image of one page | Entries and quotes, then checked by rules | No |
-| AI review | Image of one page and one question about it | One detail, then compared with the first reading by rules | No |
+| AI review | Image of one page, an enlarged part of it if possible, and one question about it | One detail, then compared with the first reading by rules | No |
 | Explanation of a marker | Entry in the knowledge package | What the marker is, in general | With everyone |
 | Interpretation of a marker | This person’s results, related markers, profile, consequences and symptoms from the knowledge package | What the results mean, and why it matters if they stay like this | No |
 | Summary of an area | Results, findings and status of the area | Short text | No |

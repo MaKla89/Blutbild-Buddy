@@ -11,7 +11,7 @@
 | `src/blutbild_buddy/app.py` | Protection that applies to every request |
 | `src/blutbild_buddy/knowledge/` | Medical knowledge as data, with its checks |
 | `src/blutbild_buddy/reading.py`, `assess.py`, `datacheck.py` | Rules: reading a value, status and risks, data check |
-| `src/blutbild_buddy/extract.py`, `meaning.py`, `review.py`, `aireview.py`, `pages.py` | Reading reports, questions, AI review, import |
+| `src/blutbild_buddy/extract.py`, `meaning.py`, `review.py`, `aireview.py`, `cutout.py`, `pages.py` | Reading reports, questions, AI review, import |
 | `src/blutbild_buddy/sheets.py`, `pressure_file.py`, `pressure.py` | Blood pressure: opening a table, its columns, averages and their rules |
 | `src/blutbild_buddy/llm.py`, `texts.py`, `assistant.py`, `tasks.py`, `worker.py` | Language model, texts, background tasks |
 | `src/blutbild_buddy/backup.py`, `maintenance.py` | Backups, and restoring one while the app is running |

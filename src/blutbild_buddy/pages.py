@@ -14,6 +14,7 @@ from pypdfium2 import raw
 
 DPI = 200
 LONGEST = 2400  # pixels; more costs time and context of the model, but shows no more
+CLOSER = 1.15  # times as large, for the AI review
 QUALITY = 85
 MOST_PAGES = 60
 MOST_BYTES = 110_000_000  # of an opened picture. A coloured A4 scan with 600 DPI fits
@@ -28,25 +29,25 @@ class FileProblem(Exception):
         self.code = code
 
 
-def _shrink(image: Image.Image) -> None:
-    if max(image.size) > LONGEST:
-        image.thumbnail((LONGEST, LONGEST), Image.Resampling.LANCZOS)
+def _shrink(image: Image.Image, longest: int = LONGEST) -> None:
+    if max(image.size) > longest:
+        image.thumbnail((longest, longest), Image.Resampling.LANCZOS)
 
 
-def _photo(image: Image.Image) -> bytes:
+def _photo(image: Image.Image, longest: int = LONGEST) -> bytes:
     """Phones make photos that would need more memory than a small NAS can give."""
     progressive = bool(image.info.get("progressive"))
     if image.format == "JPEG" and not progressive:
-        image.draft("RGB", (LONGEST, LONGEST))
+        image.draft("RGB", (longest, longest))
     # Progressive ones are kept a second time while they are opened.
     if image.width * image.height * len(image.getbands()) * (1 + progressive) > MOST_BYTES:
         raise FileProblem("picture_too_large")
-    _shrink(image)
-    return _jpeg(ImageOps.exif_transpose(image))
+    _shrink(image, longest)
+    return _jpeg(ImageOps.exif_transpose(image), longest)
 
 
-def _jpeg(image: Image.Image) -> bytes:
-    _shrink(image)
+def _jpeg(image: Image.Image, longest: int = LONGEST) -> bytes:
+    _shrink(image, longest)
     stream = io.BytesIO()
     # Without the metadata, where a phone notes the place and time of a photo.
     image.convert("RGB").save(stream, "JPEG", quality=QUALITY)
@@ -61,11 +62,36 @@ def second_look(jpeg: bytes) -> bytes:
     """
     with Image.open(io.BytesIO(jpeg)) as image:
         scale = 0.85 if max(image.size) > 1800 else 1.2  # small ones must stay readable
-        width, height = (round(side * scale) for side in image.size)
-        paper = Image.new("RGB", (width + width // 25, height + height // 40), "white")
-        paper.paste(image.resize((width, height), Image.Resampling.LANCZOS),
-                    (width // 25, height // 40))
-    return _jpeg(paper)
+        return _jpeg(_moved(image, scale))
+
+
+def _moved(image: Image.Image, scale: float) -> Image.Image:
+    width, height = (round(side * scale) for side in image.size)
+    paper = Image.new("RGB", (width + width // 25, height + height // 40), "white")
+    paper.paste(image.resize((width, height), Image.Resampling.LANCZOS),
+                (width // 25, height // 40))
+    return paper
+
+
+def closer_look(file: Path, kind: str, number: int, jpeg: bytes) -> bytes:
+    """A page for the AI review: made from the original again, larger than at the first reading.
+    It is moved a little as well, see `second_look`. `jpeg` is the page of the first reading."""
+    with Image.open(io.BytesIO(jpeg)) as first:
+        longest = round(max(first.size) * CLOSER)
+    try:
+        if kind == "pdf":
+            with pdfium.PdfDocument(file) as document:
+                page = document[number - 1]
+                bitmap = page.render(scale=longest / (max(page.get_size()) or 1))
+                image = bitmap.to_pil().convert("RGB")
+                bitmap.close()
+        else:
+            with Image.open(file) as original:
+                image = Image.open(io.BytesIO(_photo(original, longest)))
+    except (pdfium.PdfiumError, FileProblem, OSError, ValueError):
+        return second_look(jpeg)  # the first reading could open it, so this is rare
+    # A small photo has nothing more to show, but the squares fall on other places.
+    return _jpeg(_moved(image, longest / max(image.size)), 2 * LONGEST)
 
 
 def _scale(page) -> float:

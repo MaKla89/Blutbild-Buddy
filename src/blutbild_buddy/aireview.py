@@ -46,7 +46,7 @@ class _Cell(BaseModel):
     value: extract._text(200) = ""
     unit: extract._text(40) = ""
     range: extract._text(200) = ""
-    date: extract._text(40) = ""
+    date: extract._text(40) = ""  # only asked for if it matters
     clear: bool
 
 
@@ -70,7 +70,8 @@ def _schema(**fields) -> dict:
 
 
 KINDS = {
-    "cell": (_Cell, _schema(value=_TEXT, unit=_TEXT, range=_TEXT, date=_TEXT, clear=_FLAG)),
+    "cell": (_Cell, _schema(value=_TEXT, unit=_TEXT, range=_TEXT, clear=_FLAG)),
+    "dated": (_Cell, _schema(value=_TEXT, unit=_TEXT, range=_TEXT, date=_TEXT, clear=_FLAG)),
     "name": (_Choice, _schema(id=_TEXT, clear=_FLAG)),
     "word": (_Choice, _schema(id=_TEXT, clear=_FLAG)),
     "column": (_Choice, _schema(id={"type": "string", "enum": ["result", "reference", ""]},
@@ -81,11 +82,33 @@ KINDS = {
 
 
 @dataclass(frozen=True)
+class Spot:
+    """Where a question looks at a page, to enlarge this place. See cutout.py."""
+
+    text: str  # the name of the row, or the beginning of the sentence
+    number: int = 0  # which one of the rows with this name
+    count: int = 1  # how many there are
+    headings: tuple[str, ...] = ()  # of the columns
+    sentence: bool = False
+    length: int = 0  # of the sentence, in signs
+
+
+@dataclass(frozen=True)
 class Question:
     key: str  # the same question is only asked once
     kind: str
     page: int
     text: str
+    spot: Spot | None = None
+    # (id, all known names, material) of the tests to choose from
+    tests: tuple[tuple[str, tuple[str, ...], str], ...] = ()
+
+    def full_text(self, most_names: int = 1000) -> str:
+        if self.kind != "name":
+            return self.text
+        return self.text + "\n".join(
+            f"{one}: {' | '.join(names[:most_names])}; {material}"
+            for one, names, material in self.tests) + ("" if self.tests else "none")
 
 
 @dataclass
@@ -109,12 +132,24 @@ def _quoted(text: str) -> str:
     return '"' + re.sub(r'["\s]+', " ", text).strip() + '"'
 
 
+def _same_name(entry: Entry, entries: list[Entry]) -> list[Entry]:
+    """The rows of the page with the same name."""
+    printed = entry.printed
+    return [one for one in entries if one.kind == "value" and one.page == entry.page
+            and one.printed.get("name") == printed.get("name")
+            and one.printed.get("sample", "") == printed.get("sample", "")]
+
+
+def _spot(entry: Entry, entries: list[Entry], headings: dict) -> Spot:
+    same = _same_name(entry, entries)
+    return Spot(entry.printed.get("name", ""), same.index(entry), len(same), tuple(
+        one["header"] for one in headings.get(str(entry.page), ())))
+
+
 def _place(entry: Entry, entries: list[Entry]) -> str:
     """Where a value stands, without saying what was read there."""
     printed = entry.printed
-    same = [one for one in entries if one.kind == "value" and one.page == entry.page
-            and one.printed.get("name") == printed.get("name")
-            and one.printed.get("sample", "") == printed.get("sample", "")]
+    same = _same_name(entry, entries)
     text = f"the row of the test {_quoted(printed.get('name', ''))}"
     if len(same) > 1:
         text += f" (it is on this page {len(same)} times: take number {same.index(entry) + 1})"
@@ -127,35 +162,46 @@ def _place(entry: Entry, entries: list[Entry]) -> str:
     return text
 
 
-def _cell(entry: Entry, entries: list[Entry]) -> Question:
-    return Question(f"cell:{entry.id}", "cell", entry.page, (
+def _cell(entry: Entry, entries: list[Entry], spot: Spot) -> Question:
+    # An unreadable date must not make a value unclear that has nothing to do with it.
+    dated = any(one["code"] == "columns" for one in entry.questions)
+    return Question(f"cell:{entry.id}", "dated" if dated else "cell", entry.page, (
         f"Find {_place(entry, entries)}. Copy the result into \"value\", without a flag such as H "
         "or an arrow that only marks it as abnormal. Copy the unit and the reference range of this "
-        'row into "unit" and "range", or "" if none is printed. Copy the date of the sample that '
-        'stands above this column or at the top of the page into "date", or "".'))
+        'row into "unit" and "range", or "" if none is printed.' + (
+            ' Copy the date of the sample that stands above this column or at the top of the page '
+            'into "date", or "".' if dated else "")), spot)
 
 
-def _name(knowledge: Knowledge, entry: Entry, entries: list[Entry]) -> Question:
+def _names(marker) -> tuple[str, ...]:
+    """English and German first, then the other spellings. Each one once."""
+    found = {}
+    for one in (marker.name.en, marker.name.de, *marker.spellings):
+        found.setdefault(name_key(one), one)
+    return tuple(found.values())
+
+
+def _name(knowledge: Knowledge, entry: Entry, entries: list[Entry], spot: Spot) -> Question:
     row = review._row(entry)
     fitting = [one for one in knowledge.package.markers if meaning.fits(knowledge, one.id, row)
                and extract.fits_class(knowledge, one.id, row.name, entry.content)]
-    listed = "\n".join(f"{one.id}: {one.name.en}; {one.material}" for one in fitting)
     key = "|".join(("name", str(entry.page), name_key(row.name), row.material, row.unit,
                     str(entry.content["marker_id"])))
     return Question(key, "name", entry.page, (
         f"Find {_place(entry, entries)}. Look at the headings and the rows around it. Which test "
         'of the list below is exactly this one? Answer with its id in "id", or with "" if the list '
         "does not have it. A related test is not the same test: free and total, IgG and IgM, blood "
-        "and urine, a ratio and its parts are always different.\n\nTESTS (id: name; material)\n"
-        f"{listed or 'none'}"))
+        "and urine, a ratio and its parts are always different.\n\n"
+        "TESTS (id: names; material)\n"), spot,
+        tuple((one.id, _names(one), one.material) for one in fitting))
 
 
-def _word(knowledge: Knowledge, entry: Entry, printed: str) -> Question:
+def _word(knowledge: Knowledge, entry: Entry, printed: str, spot: Spot) -> Question:
     listed = "\n".join(f"{one.id}: {one.name.en}" for one in knowledge.package.words)
     return Question(f"word|{entry.page}|{name_key(printed)}", "word", entry.page, (
         f"On this page, {_quoted(printed)} is printed as a result or as a reference. What does it "
         'mean? Answer with the id of a meaning from the list in "id", or with "" if none is right.'
-        f"\n\nMEANINGS (id: meaning)\n{listed}"))
+        f"\n\nMEANINGS (id: meaning)\n{listed}"), spot)
 
 
 def _beginning(quote: str) -> str:
@@ -169,11 +215,13 @@ def _sentence(entry: Entry) -> Question:
         '. Copy the whole statement into "quote", exactly as printed and up to the end of its last '
         'sentence. Say in "about" whether it is a finding, an assessment, a diagnosis or a '
         'recommendation for this patient ("patient") or a general note, a method or an address '
-        '("general").'))
+        '("general").'), Spot(_beginning(entry.printed["quote"]), sentence=True,
+                              length=len(name_key(entry.printed["quote"]))))
 
 
 def plan(knowledge: Knowledge, report: Report, entries: list[Entry]) -> Plan:
     found = Plan()
+    headings = (report.printed or {}).get("columns", {})
     head = [one for one in (report.printed or {}).get("questions", ()) if not one.get("confirmed")]
     again = set()  # entries that have no question of their own, but their page has one
     for one in head:
@@ -202,26 +250,74 @@ def plan(knowledge: Knowledge, report: Report, entries: list[Entry]) -> Plan:
         if entry.kind == "finding":
             found.entries[entry.id] = [found.add(_sentence(entry))]
             continue
-        keys = []
+        keys, spot = [], _spot(entry, entries, headings)
         if codes & set(review.NAMES) and is_open:
-            keys.append(found.add(_name(knowledge, entry, entries)))
+            keys.append(found.add(_name(knowledge, entry, entries, spot)))
         if "word_meant" in codes and is_open:
-            keys += [found.add(_word(knowledge, entry, entry.printed[one])) for one in (
+            keys += [found.add(_word(knowledge, entry, entry.printed[one], spot)) for one in (
                 "value", "range") if one in entry.printed.get("meant", {})]
         if entry.id in again or codes - set(review.NAMES) - {"word_meant"}:
-            keys.append(found.add(_cell(entry, entries)))
+            keys.append(found.add(_cell(entry, entries, spot)))
         found.entries[entry.id] = keys
     return found
 
 
-def ask(client: llm.Client, jpeg: bytes, question: Question) -> dict | None:
+TWO_PICTURES = """\
+You get two pictures. The first one is the whole page. The second one is a part of the same page, \
+enlarged, with the headings of the columns on top if they stand further up. Read the characters in \
+the second picture, and use the first one to see where they belong.
+
+"""
+UNKNOWN_CONTEXT = 16384  # what the settings recommend at least
+
+
+def _ask_with(client: llm.Client, pictures: list[bytes], question: Question) -> str:
+    # The pages first: they are the same for all questions about a page.
+    images = [llm.Image(one).part() for one in pictures]
+    note = TWO_PICTURES if len(pictures) > 1 else ""
+    room = (client.context or UNKNOWN_CONTEXT) - MAX_TOKENS
+    for most in (1000, 8, 4, 2, 1):  # as many names of each marker as there is room for
+        content = [*images, {"type": "text", "text": note + question.full_text(most)}]
+        if llm.tokens([{"content": SYSTEM}, {"content": content}]) <= room:
+            break
+    return client.chat(SYSTEM, content, KINDS[question.kind][1], MAX_TOKENS, thinking=False)
+
+
+class Pictures:
+    """What the model gets to see. Some programs take one picture only, or have little room:
+    then it gets less, and that stays like this for the rest of the review."""
+
+    def __init__(self):
+        self.less = 0
+
+    def choose(self, page: bytes, small: bytes, cutout: bytes | None) -> list[bytes]:
+        if self.less == 0 and cutout:
+            return [page, cutout]
+        return [page if self.less < 2 else small]
+
+
+def ask(client: llm.Client, pictures: Pictures, page: bytes, small: bytes, cutout: bytes | None,
+        question: Question) -> dict | None:
     """None if there is no usable answer. Then a person decides."""
-    model, schema = KINDS[question.kind]
-    # The picture first: it is the same for all questions about a page.
-    content = [llm.Image(jpeg).part(), {"type": "text", "text": question.text}]
+    model = KINDS[question.kind][0]
+    before = pictures.less
+    while True:
+        shown = pictures.choose(page, small, cutout)
+        try:
+            return _usable(model, client, shown, question)
+        except llm.ModelError as error:
+            # The key, the address, or a busy program: fewer pictures do not help.
+            if not error.status or error.status in (401, 403, 404, 429, 502, 503, 504) or (
+                    shown == [small]):
+                pictures.less = before
+                raise
+            pictures.less = 1 if len(shown) > 1 else 2
+
+
+def _usable(model, client: llm.Client, pictures: list[bytes], question: Question) -> dict | None:
     try:
-        return model.model_validate(llm.find_json(client.chat(
-            SYSTEM, content, schema, MAX_TOKENS, thinking=False))).model_dump()
+        return model.model_validate(llm.find_json(
+            _ask_with(client, pictures, question))).model_dump()
     except ValidationError:
         return None
     except llm.ModelError as error:
