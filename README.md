@@ -7,7 +7,7 @@ A private, self-hosted web app that turns lab and doctor’s reports into an und
 
 ![The overview: a body map, the status of every health area, and the newest results of one area](docs/images/overview.webp)
 
-> **New in version 2.1.** There is a [ready-made Docker image](#start-with-docker), so nobody has to build the app any more. The app recognises more duplicates, asks about dates and values that can hardly be right, and its German texts were reworded. The [changelog](CHANGELOG.md) lists everything and says what to do before updating.
+> **New in version 2.2.** The language model can now answer the review questions for you (marked with “AI” until you confirm them), the review asks fewer questions, and the blood pressure page explains its averages. The [changelog](CHANGELOG.md) lists everything.
 
 > **Coming from version 1?** Version 2 was written from scratch. Data of [version 1](https://github.com/MaKla89/Blutbild-Buddy/releases/tag/v1.0.0) cannot be taken over. Version 2 is in use on a Synology DS720+, with real reports and Mistral 5 Nano as a local language model. Reports from other laboratories, other devices and other models can still cause surprises, so keep your original reports.
 

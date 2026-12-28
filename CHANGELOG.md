@@ -5,6 +5,10 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [v2.2.0] — 2026-12-28
+
+*AI review, fewer questions in the review, and blood pressure averages explained.*
+
 ### Added
 
 - The blood pressure page explains what the averages of blood pressure and pulse mean, below the chart. It needs readings from at least 3 days.
