@@ -10,7 +10,7 @@ import { type Names, UnknownNames, useBounds } from './names'
 export type Suggestion = {
   key: string
   kind:
-    | 'duplicate' | 'copied' | 'jump' | 'units' | 'unit_unknown' | 'marker_known' | 'same_name' | 'range_far'
+    | 'duplicate' | 'copied' | 'same_sample' | 'day_odd' | 'jump' | 'units' | 'unit_unknown' | 'marker_known' | 'same_name' | 'range_far'
     | 'range_missing' | 'profile'
   results: string[]
   marker: string | null
@@ -20,6 +20,8 @@ export type Suggestion = {
   every: boolean
   by_model: boolean
   range: [number | null, number | null] | null
+  /** Of the same sample in another report. */
+  day: string | null
   dismissed: boolean
 }
 
@@ -118,7 +120,7 @@ function Item(props: {
   busy: boolean
   onDo: (action: 'accept' | 'dismiss' | 'show_again') => void
 }) {
-  const { t, number, list } = useWords()
+  const { t, date, number, list } = useWords()
   const bounds = useBounds()
   const { everything, knowledge, canEdit, person, to } = usePerson()
   const values = useValues()
@@ -133,12 +135,14 @@ function Item(props: {
   const title =
     kind === 'profile' ? t.check.profile
     : kind === 'copied' ? t.check.copied(values.when(first!))
+    : kind === 'same_sample' ? t.check.sameSample
     : kind === 'marker_known' ? t.check.marker_known(first!.name, name)
     : kind === 'same_name' ? t.check.same_name(first!.name, change.name ?? '')
     : t.check[kind](name)
   const why =
     kind === 'duplicate' ? (acts ? t.check.duplicateSame : t.check.duplicateOther)
     : kind === 'copied' ? t.check.copiedWhy(results.length)
+    : kind === 'same_sample' ? t.check.sameSampleWhy(results.length, date(first!.date), date(props.suggestion.day ?? first!.date))
     : kind === 'jump' ? t.check.jumpWhy(usual === null ? '' : `${number(usual)} ${first!.unit ?? ''}`)
     : kind === 'units' ? t.check.unitsWhy(list([...new Set(results.map((one) => one.unit ?? '–'))]))
     : kind === 'range_far' ? t.check.rangeFarWhy(bounds(props.suggestion.range?.[0] ?? null, props.suggestion.range?.[1] ?? null, first!.unit) ?? '')
@@ -147,9 +151,9 @@ function Item(props: {
     <section className={`border-t border-line py-4 ${dismissed ? 'opacity-80' : ''}`}>
       <h2 className="text-[17px] font-semibold">{title}</h2>
       <p className="max-w-[68ch]">
-        {why} {props.suggestion.every && results.length > 1 && t.check.all(results.length)} {props.suggestion.by_model && t.check.byModel}
+        {why} {props.suggestion.every && kind !== 'same_sample' && results.length > 1 && t.check.all(results.length)} {props.suggestion.by_model && t.check.byModel}
       </p>
-      {first && kind !== 'profile' && kind !== 'copied' && (
+      {first && !['profile', 'copied', 'same_sample'].includes(kind) && (
         <div className="mt-3 flex flex-wrap items-center gap-x-8 gap-y-2 rounded-lg bg-surface px-4 py-3">
           <span>
             <span className="block text-[13px] text-quiet">{values.when(first)}</span>
@@ -176,17 +180,17 @@ function Item(props: {
       <div className="mt-2 flex flex-wrap items-center gap-x-5 gap-y-2">
         {canEdit && acts && !dismissed && (
           <Button look="primary" disabled={props.busy} onClick={() => props.onDo('accept')}>
-            {change.used === false ? t.check.leaveOut : change.marker_id ? t.check.assign : change.name ? t.check.combine : t.check.accept}
+            {kind === 'same_sample' ? t.check.leaveOutAll(results.length) : change.used === false ? t.check.leaveOut : change.marker_id ? t.check.assign : change.name ? t.check.combine : t.check.accept}
           </Button>
         )}
         {canEdit && (
           <Button disabled={props.busy} onClick={() => props.onDo(dismissed ? 'show_again' : 'dismiss')}>
-            {dismissed ? t.check.again : kind === 'marker_known' || kind === 'same_name' ? t.check.different : t.check.fine}
+            {dismissed ? t.check.again : kind === 'same_sample' ? t.check.twoSamples : kind === 'marker_known' || kind === 'same_name' ? t.check.different : t.check.fine}
           </Button>
         )}
         {kind === 'profile'
           ? <LinkButton to={`/settings/people/${person.id}`}>{t.check.toProfile}</LinkButton>
-          : kind === 'copied' && first!.report_id
+          : (kind === 'copied' || kind === 'same_sample') && first!.report_id
           ? <LinkButton to={to(`reports/${first!.report_id}`)}>{t.check.toReport}</LinkButton>
           : <LinkButton to={to(`results?value=${first!.id}`)}>{t.check.open}</LinkButton>}
       </div>

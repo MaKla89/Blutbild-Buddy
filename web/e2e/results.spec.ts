@@ -188,6 +188,13 @@ demo('correct a value, undo it, and answer the data check', async ({ open }) => 
   await page.getByRole('button', { name: /^TSH,/ }).last().click()
   await page.getByLabel('Value', { exact: true }).fill('182')
   await page.getByRole('button', { name: 'Save correction' }).click()
+  // The app asks back once, and another number takes the question away.
+  await expect(page.getByRole('alert').filter({ hasText: 'The decimal point may be missing.' })).toBeVisible()
+  await page.getByLabel('Value', { exact: true }).fill('18')
+  await expect(page.getByText('Please check this value once more')).toHaveCount(0)
+  await page.getByLabel('Value', { exact: true }).fill('182')
+  await page.getByRole('button', { name: 'Save correction' }).click()
+  await page.getByRole('button', { name: 'It is right, save it' }).click()
   await expect(page.getByRole('button', { name: /^TSH, .*: 182 mU\/l, Clearly above range.*corrected/ })).toBeVisible()
 
   await page.getByRole('link', { name: /^Data check/ }).click()
@@ -211,13 +218,18 @@ demo('leave out values that are saved twice, all at once', async ({ open }) => {
   const page = await open()
   const base = await signIn(page)
   await page.goto(`${base}/results?add=1`)
-  for (const [name, value, unit] of [['Ferritin', '81', 'µg/l'], ['Ferritin', '81', 'µg/l'], ['Natrium', '139', 'mmol/l'], ['Natrium', '139', 'mmol/l']]) {
+  for (const [name, value, unit, again] of [['Ferritin', '81', 'µg/l'], ['Ferritin', '81', 'µg/l', 'again'], ['Natrium', '139', 'mmol/l'], ['Natrium', '139', 'mmol/l', 'again']]) {
     await page.getByLabel('Date of the sample').fill('2026-01-05')
     await page.getByLabel('Name of the marker').fill(name!)
     await expect(page.getByText(/^The app knows this as/)).toBeVisible()
     await page.getByLabel('Value', { exact: true }).fill(value!)
     await page.getByLabel('Unit', { exact: true }).fill(unit!)
     await page.getByRole('button', { name: 'Save', exact: true }).click()
+    if (again) {
+      await expect(page.getByText('The same value is already saved for this day.')).toBeVisible()
+      await checkPage(page)
+      await page.getByRole('button', { name: 'It is right, save it' }).click()
+    }
     await expect(page.getByText('Saved. You can add the next one.')).toBeVisible()
   }
   await page.goto(`${base}/results`)
@@ -297,7 +309,7 @@ demo('every unit that cannot be converted has its own chart', async ({ open }) =
   const base = await signIn(page)
   const add = async (marker_id: string, value: string, unit: string, range: string, date: string) =>
     expect((await page.request.post(`/api/people/${base.split('/')[2]}/results`, {
-      headers: { 'x-blutbild-buddy': '1' }, data: { marker_id, value, unit, range, date },
+      headers: { 'x-blutbild-buddy': '1' }, data: { marker_id, value, unit, range, date, confirmed: true },
     })).ok()).toBe(true)
   // The laboratory changed the unit.
   await add('lipoprotein_a', '38', 'mg/dl', '<30', '2024-02-01')
@@ -638,6 +650,36 @@ demo('blood pressure: import, unknown headings, averages, removal', async ({ ope
   await page.getByRole('button', { name: 'Cancel' }).click()
   await expect(page.getByText('All single readings (457)')).toBeVisible()
 
+  // What was deleted here stays out, and a clock that was set differently is recognized.
+  await page.goto(`${base}/results/pressure`)
+  const choose = async (name: string, hour: number) => {
+    await expect(page.getByRole('button', { name: 'Choose a file' })).toBeEnabled()
+    await page.getByTestId('readings').setInputFiles(file(name,
+      'Date,Time,Systolic,Diastolic,Pulse\n' + [1, 2, 3].map((one) => `0${one} Mar 2022,0${hour}:10,12${one},8${one},64\n`).join('')))
+  }
+  await choose('march.csv', 7)
+  await page.getByRole('button', { name: 'Save 3 readings' }).click()
+  await expect(page.getByText('3 readings saved.')).toBeVisible()
+  await choose('march-utc.csv', 6)
+  const shifted = page.getByLabel(/^3 readings are the same as saved ones, only 1 hour earlier/)
+  await expect(shifted).toHaveValue('skip')
+  await expect(page.getByRole('button', { name: 'Nothing new to save' })).toBeDisabled()
+  await checkPage(page)
+  await shifted.selectOption({ label: 'They are other readings, save them too' })
+  await expect(page.getByRole('button', { name: 'Save 3 readings' })).toBeEnabled()
+  await page.getByRole('button', { name: 'Cancel' }).click()
+  await page.getByText('All single readings (460)').click()
+  const last = page.getByRole('button', { name: /^Delete: .*122\/82/ })
+  while (!(await last.count())) await page.getByRole('button', { name: /more/i }).click()
+  await last.first().click()
+  await expect(page.getByText('All single readings (459)')).toBeVisible()
+  await choose('march.csv', 7)
+  const deleted = page.getByLabel('1 reading was deleted here before.')
+  await expect(deleted).toHaveValue('skip')
+  await deleted.selectOption({ label: 'Save them again' })
+  await page.getByRole('button', { name: 'Save 1 reading' }).click()
+  await expect(page.getByText('All single readings (460)')).toBeVisible()
+
   // The averages belong to the heart.
   await page.goto(`${base}/overview?area=heart`)
   await page.getByRole('link', { name: 'Open blood pressure and pulse' }).click()
@@ -747,6 +789,66 @@ demo('two samples that were read with the same values', async ({ open }) => {
   await expect(page.getByRole('button', { name: /^Lactate.*08:10: 2.6 mmol/ })).toBeVisible()
   await expect(page.getByRole('button', { name: /^Lactate.*14:30: 1.4 mmol/ })).toBeVisible()
   await expect(page.getByRole('button', { name: /^pH \(blood\).*14:30: 7.40/ })).toBeVisible()
+})
+
+demo('one sample in two reports with different dates', async ({ open }) => {
+  const page = await open()
+  const base = await signIn(page)
+  // Any upright picture: the pretend model always copies the same page.
+  const upload = async (height: number) => {
+    const picture = await page.screenshot({ clip: { x: 0, y: 0, width: 400, height } })
+    await page.getByTestId('upload').setInputFiles({ name: `page-${height}.png`, mimeType: 'image/png', buffer: picture })
+    await page.goto(`${base}/reports`)
+    await page.getByRole('link', { name: /^Review.*2 May 2024/ }).click()
+  }
+  await upload(600)
+  await page.getByRole('button', { name: 'Yes, it belongs to Alex Sample' }).click()
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Ready to import')
+  await page.getByRole('button', { name: /^Import \d+ entries/ }).click()
+  await expect(page.getByText(/entries saved\./)).toBeVisible()
+  const values = async () => ((await (await page.request.get(`/api/people/${base.split('/')[2]}/results`)).json()).results as unknown[]).length
+  const before = await values()
+
+  await upload(601)
+  await page.getByLabel('Date', { exact: true }).fill('2024-05-10')
+  await page.getByRole('button', { name: 'Yes, it belongs to Alex Sample' }).click()
+  await expect(page.getByRole('heading', { name: 'The same sample as in another report?' })).toBeVisible()
+  await expect(page.getByText(/values are the same as in “page-600.png”.*here it is 10 May 2024, there it is 2 May 2024/)).toBeVisible()
+  await expect(page.getByRole('button', { name: /^Import/ })).toBeDisabled()
+  for (const width of [390, 1280]) {
+    await page.setViewportSize({ width, height: 900 })
+    await checkPage(page)
+    if (SHOTS) await page.screenshot({ path: `${SHOTS}/same-${width}.png`, fullPage: true })
+  }
+  await page.getByRole('button', { name: 'Two different samples' }).click()
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Ready to import')
+  // Another day is another question. This time it is one sample.
+  await page.getByRole('button', { name: 'Change answer' }).click()
+  await page.getByLabel('Date', { exact: true }).fill('2024-05-11')
+  await page.getByRole('button', { name: 'Save', exact: true }).click()
+  await page.getByRole('button', { name: 'One sample, from 2 May 2024' }).click()
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Ready to import')
+  await page.getByRole('button', { name: 'Import 0 entries' }).click()
+  await expect(page.getByRole('link', { name: 'Go to the overview' })).toBeVisible()
+  expect(await values()).toBe(before)
+})
+
+demo('a sample with a date that cannot be right', async ({ open }) => {
+  const page = await open()
+  const base = await signIn(page)
+  const picture = await page.screenshot({ clip: { x: 0, y: 0, width: 900, height: 500 } })
+  // The sheet is from June 2026. For somebody born later, that is a reading error.
+  expect((await page.request.patch(`/api/people/${base.split('/')[2]}`, {
+    headers: { 'x-blutbild-buddy': '1' }, data: { birth_date: '2026-07-01' },
+  })).ok()).toBe(true)
+  await page.reload()
+  await page.getByTestId('upload').setInputFiles({ name: 'sheet.png', mimeType: 'image/png', buffer: picture })
+  await page.goto(`${base}/reports`)
+  await page.getByRole('link', { name: /^Review.*sheet/ }).click()
+  await expect(page.getByText('The date of at least one sample is in the future or before the date of birth.')).toBeVisible()
+  await expect(page.getByText('Read as 9 June 2026')).toHaveCount(2)
+  await checkPage(page)
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/odd.png`, fullPage: true })
 })
 
 test('without a language model: enter the values of a report by hand', async ({ server, open }) => {

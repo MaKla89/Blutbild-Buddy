@@ -83,6 +83,8 @@ def result_fields(knowledge: Knowledge, text: dict, printed_name: str | None = N
     fields["printed"]["name"] = printed_name or fields["name"]
     if fields["kind"] == "none":
         raise Problem(422, "value_unreadable", fields=["value"])
+    if fields["kind"] == "number" and fields["value"] < 0 and not _below_zero(marker, fields):
+        raise Problem(422, "value_negative", fields=["value"])
     if strict and text["range"] and all(fields[name] is None for name in (
             "low", "high", "expected", "highest_titer")):
         raise Problem(422, "range_unreadable", fields=["range"])
@@ -90,6 +92,24 @@ def result_fields(knowledge: Knowledge, text: dict, printed_name: str | None = N
         raise Problem(422, "unit_missing", fields=["unit"])
     return fields | {"date": text["date"], "time": text.get("time"),
                      "date_source": text["date_source"], "note": text["note"]}
+
+
+def _below_zero(marker, fields: dict) -> bool:
+    """Only a few results can be negative, such as base excess. Their ranges show it."""
+    if marker is None or (fields["low"] or 0) < 0:
+        return True
+    ranges = [one for one in marker.ranges if one.kind == "number"]
+    return not ranges or any((one.low or 0) < 0 for one in ranges)
+
+
+def possible_day(day: date, birth_date: date | None) -> bool:
+    """The one rule for the day of a result, wherever it comes from."""
+    return (birth_date or date(1900, 1, 1)) <= day <= date.today()
+
+
+def check_day(person: Person, day: date) -> None:
+    if person.birth_date and day < person.birth_date:
+        raise Problem(422, "before_birth", fields=["date"])
 
 
 def snapshot(kind: str, row) -> dict:
@@ -226,7 +246,7 @@ def readings(db: Session, person: Person) -> list[pressure.Reading]:
     one = BloodPressure
     return [pressure.Reading(*row) for row in db.execute(
         select(one.day, one.time, one.systolic, one.diastolic, one.pulse, one.part, one.irregular)
-        .where(one.person_id == person.id)
+        .where(one.person_id == person.id, one.removed.is_(False))
         .order_by(one.day, one.time.is_(None), one.time, one.part.desc(), one.id))]
 
 

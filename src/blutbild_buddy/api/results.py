@@ -8,11 +8,12 @@ from typing import Annotated, Literal
 from fastapi import APIRouter, Request, Response
 from pydantic import AfterValidator, BaseModel, Field, StringConstraints
 from sqlalchemy import select
+from sqlalchemy.orm import Session
 
-from blutbild_buddy import pressure, records
+from blutbild_buddy import extract, pressure, records, review
 from blutbild_buddy.access import Db, Editor, Viewer
 from blutbild_buddy.assess import Judged, Seen, area_of, comparable, in_order, in_unit
-from blutbild_buddy.models import Change, Report, Result, RiskMark
+from blutbild_buddy.models import Change, Person, Report, Result, RiskMark
 from blutbild_buddy.problems import Problem
 
 router = APIRouter(prefix="/api/people/{person_id}")
@@ -124,6 +125,26 @@ class ResultIn(BaseModel):
     unit: Annotated[Short, StringConstraints(max_length=40)] = ""
     range: Short = ""
     note: Note = ""
+    # A person has seen the doubts about this value and wants to save it all the same.
+    confirmed: bool = False
+
+
+# What is asked about while somebody types in a value. The page explains everything else.
+DOUBTS = ("duplicate", "decimal_point", "unlikely")
+
+
+def ask_first(db: Session, person: Person, knowledge, body: ResultIn,
+              item_id: str | None = None) -> None:
+    """The same rules as in the review of a report."""
+    if body.confirmed:
+        return
+    known = extract.Known(person.name, person.birth_date, person.sex, tuple(
+        db.scalars(select(Result).where(Result.person_id == person.id).order_by(Result.date))))
+    doubts = [one for one in extract.check_value(
+        knowledge, body.model_dump(exclude={"date", "confirmed", "seen"}), body.date, known,
+        item_id) if one["code"] in DOUBTS]
+    if doubts:
+        raise Problem(409, "please_confirm", doubts=doubts)
 
 
 def result_fields(knowledge, body: ResultIn, printed_name: str | None = None) -> dict:
@@ -133,8 +154,10 @@ def result_fields(knowledge, body: ResultIn, printed_name: str | None = None) ->
 @router.post("/results")
 def add_result(body: ResultIn, access: Editor, request: Request, db: Db):
     knowledge = request.app.state.knowledge.knowledge(db)
-    row = records.write(db, access.person, "result", None, result_fields(knowledge, body),
-                        access.me.account.name)
+    records.check_day(access.person, body.date)
+    fields = result_fields(knowledge, body)
+    ask_first(db, access.person, knowledge, body)
+    row = records.write(db, access.person, "result", None, fields, access.me.account.name)
     db.commit()
     return {"id": row.id}
 
@@ -170,7 +193,12 @@ def correct_result(result_id: str, body: ResultChange, access: Editor, request: 
     if body.seen is not None and body.seen != one.printed:
         raise Problem(409, "changed_meanwhile")
     knowledge = request.app.state.knowledge.knowledge(db)
+    records.check_day(access.person, body.date)
     fields = result_fields(knowledge, body, one.printed.get("name"))
+    if any(fields[name] != getattr(one, name) for name in (
+            "marker_id", "name", "date", "time", "kind", "sign", "value", "word", "titer",
+            "unit")):
+        ask_first(db, access.person, knowledge, body, one.id)  # not for a new note
     records.write(db, access.person, "result", one.id, fields | {"corrected": True},
                   access.me.account.name)
     db.commit()
@@ -191,11 +219,15 @@ def use_result(result_id: str, body: UsedIn, access: Editor, db: Db):
 
 
 @router.delete("/results/{result_id}")
-def delete_result(result_id: str, access: Editor, db: Db):
+def delete_result(result_id: str, access: Editor, request: Request, db: Db):
     """Only for what was typed in. A value from a report can only be left unused."""
-    if records.get(db, access.person, "result", result_id).report_id:
+    row = records.get(db, access.person, "result", result_id)
+    if row.report_id:
         raise Problem(409, "from_report")
+    gone = review.copy_of(row, "result")
     records.write(db, access.person, "result", result_id, None, access.me.account.name)
+    review.hand_over(db, access.person, request.app.state.knowledge.knowledge(db), [gone],
+                     access.me.account.name)
     db.commit()
     return {"ok": True}
 
@@ -255,6 +287,7 @@ def finding_fields(knowledge, body: FindingIn) -> dict:
 
 @router.post("/findings")
 def add_finding(body: FindingIn, access: Editor, request: Request, db: Db):
+    records.check_day(access.person, body.date)
     fields = finding_fields(request.app.state.knowledge.knowledge(db), body)
     row = records.write(db, access.person, "finding", None, fields, access.me.account.name)
     db.commit()
@@ -264,6 +297,7 @@ def add_finding(body: FindingIn, access: Editor, request: Request, db: Db):
 @router.put("/findings/{finding_id}")
 def change_finding(finding_id: str, body: FindingIn, access: Editor, request: Request, db: Db):
     records.get(db, access.person, "finding", finding_id)
+    records.check_day(access.person, body.date)
     fields = finding_fields(request.app.state.knowledge.knowledge(db), body)
     records.write(db, access.person, "finding", finding_id, fields, access.me.account.name)
     db.commit()
@@ -287,8 +321,16 @@ def list_changes(access: Viewer, db: Db):
 
 
 @router.post("/changes/{change_id}/undo")
-def undo_change(change_id: int, access: Editor, db: Db):
+def undo_change(change_id: int, access: Editor, request: Request, db: Db):
+    change = db.get(Change, change_id)
+    # Taking back a typed value is the same as deleting it.
+    added = change is not None and change.before is None and change.kind == "result"
+    row = db.get(Result, change.item_id) if added else None
+    gone = [review.copy_of(row, "result")] if row is not None else []
     records.undo(db, access.person, change_id, access.me.account.name)
+    if gone:
+        review.hand_over(db, access.person, request.app.state.knowledge.knowledge(db), gone,
+                         access.me.account.name)
     db.commit()
     return {"ok": True}
 

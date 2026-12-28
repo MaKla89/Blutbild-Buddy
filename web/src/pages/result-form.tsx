@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { post, put, remove, type PersonalRange, type Result } from '../api'
+import { type Doubt, post, put, Refusal, remove, type PersonalRange, type Result } from '../api'
 import type { AreaId } from '../BodyMap'
 import { useLoad, usePerson } from '../data'
 import { useWords } from '../i18n'
 import {
-  Button, Field, LinkButton, Message, onSubmit, TextField, useAction,
+  Button, Field, LinkButton, Message, Notice, onSubmit, TextField, useAction,
 } from '../ui'
 import { Dot, useValues } from '../values'
 import { type Change, ChangeList } from './changes'
@@ -189,6 +189,52 @@ export function TimeField(props: { value: string | null; onChange: (time: string
   )
 }
 
+/** Saves something typed in. The server asks back once if it may be a mistake or a duplicate. */
+export function useSave() {
+  const { busy, error, run } = useAction()
+  const [doubts, setDoubts] = useState<Doubt[]>([])
+  const save = async (send: (confirmed: boolean) => Promise<unknown>, confirmed = false) => {
+    let asked: Doubt[] = []
+    const done = await run(async () => {
+      try {
+        await send(confirmed)
+      } catch (caught) {
+        if (!(caught instanceof Refusal) || caught.code !== 'please_confirm') throw caught
+        asked = caught.details.doubts ?? []
+      }
+    })
+    setDoubts(asked)
+    return done && asked.length === 0
+  }
+  return { busy, error, run, save, doubts, forget: () => setDoubts([]) }
+}
+
+export function Doubts(props: { doubts: Doubt[]; value?: string; busy: boolean; onSave: () => void }) {
+  const { t, number } = useWords()
+  const words = t.review.questions
+  const explain = (one: Doubt) => {
+    if (one.code === 'duplicate')
+      return one.same ? words.duplicateSame : words.duplicateOther([one.text, one.unit].filter(Boolean).join(' '))
+    if (one.code === 'decimal_point')
+      return typeof one.usual === 'number' && props.value
+        ? words.decimal(props.value, `${number(one.usual)} ${one.unit ?? ''}`.trim()) : words.decimalNew
+    return words.unlikely
+  }
+  return (
+    <div role="alert">
+      {props.doubts.length > 0 && (
+        <Notice>
+          <p className="font-semibold">{t.results.doubts}</p>
+          <ul className="mt-1 mb-2.5 grid max-w-[60ch] gap-1.5">
+            {props.doubts.map((one) => <li key={one.code}>{explain(one)}</li>)}
+          </ul>
+          <Button disabled={props.busy} onClick={props.onSave}>{t.results.saveAnyway}</Button>
+        </Notice>
+      )}
+    </div>
+  )
+}
+
 export const FORM = 'mt-4 grid grid-cols-2 items-start gap-3'
 const EMPTY: ResultText = { marker_id: null, name: '', value: '', unit: '', range: '', note: '' }
 
@@ -199,13 +245,13 @@ export function AddResult(props: { onDone: () => void }) {
   const [day, setDay] = useState(today())
   const [time, setTime] = useState<string | null>(null)
   const [saved, setSaved] = useState(false)
-  const { busy, error, run } = useAction()
-  const send = async () => {
+  const { busy, error, save, doubts, forget } = useSave()
+  const send = async (confirmed: boolean) => {
     setSaved(false)
-    const done = await run(async () => {
-      await post(`${base}/results`, { ...text, date: day, time })
+    const done = await save(async (sure) => {
+      await post(`${base}/results`, { ...text, date: day, time, confirmed: sure })
       await reload()
-    })
+    }, confirmed)
     if (done) {
       setText({ ...EMPTY, marker_id: null })
       setSaved(true)
@@ -215,7 +261,7 @@ export function AddResult(props: { onDone: () => void }) {
     <>
       <h2 className="text-2xl leading-tight font-semibold tracking-tight">{t.results.add}</h2>
       <p className="mt-1 text-quiet">{t.results.addText}</p>
-      <form onSubmit={onSubmit(send)} className={FORM}>
+      <form onSubmit={onSubmit(() => send(false))} onChange={forget} className={FORM}>
         <TextField
           label={t.results.day}
           type="date"
@@ -228,6 +274,7 @@ export function AddResult(props: { onDone: () => void }) {
         <ResultFields text={text} onChange={(one) => { setText(one); setSaved(false) }} />
         <div className="col-span-full grid gap-3">
           <Message text={error} />
+          <Doubts doubts={doubts} value={text.value} busy={busy} onSave={() => void send(true)} />
           <Message good text={saved ? t.results.added : null} />
           <div className="flex flex-wrap gap-2.5">
             <Button type="submit" look="primary" disabled={busy}>{t.common.save}</Button>
@@ -260,7 +307,7 @@ export function CorrectResult(props: { result: Result; onClose: () => void }) {
   const [day, setDay] = useState(result.date)
   const [time, setTime] = useState(result.time)
   const [saved, setSaved] = useState(false)
-  const { busy, error, run } = useAction()
+  const { busy, error, run, save, doubts, forget } = useSave()
   const { problem } = useWords()
   useEffect(() => {
     if (!data) return
@@ -275,6 +322,14 @@ export function CorrectResult(props: { result: Result; onClose: () => void }) {
       await action()
       await Promise.all([reload(), again(), reloadChanges()])
     })
+  const correct = async (confirmed: boolean) => {
+    setSaved(false)
+    const done = await save(async (sure) => {
+      await put(path, { ...text, date: day, time, date_source: data?.date_source, seen: data?.printed, confirmed: sure })
+      await Promise.all([reload(), again(), reloadChanges()])
+    }, confirmed)
+    if (done) setSaved(true)
+  }
   if (!data || !text)
     return <p className="text-quiet">{missing ? problem(missing) : t.common.loading}</p>
   const original = data.first ?? data.printed
@@ -307,10 +362,8 @@ export function CorrectResult(props: { result: Result; onClose: () => void }) {
       {canEdit && (
         <form
           className={FORM}
-          onSubmit={onSubmit(async () => {
-            if (await change(() => put(path, { ...text, date: day, time, date_source: data.date_source, seen: data.printed })))
-              setSaved(true)
-          })}
+          onSubmit={onSubmit(() => correct(false))}
+          onChange={forget}
         >
           <TextField
             label={t.results.day}
@@ -331,6 +384,7 @@ export function CorrectResult(props: { result: Result; onClose: () => void }) {
           />
           <div className="col-span-full grid gap-3">
             <Message text={error} />
+            <Doubts doubts={doubts} value={text.value} busy={busy} onSave={() => void correct(true)} />
             <Message good text={saved ? t.common.saved : null} />
             <div className="flex flex-wrap gap-2.5">
               <Button type="submit" look="primary" disabled={busy}>{t.results.save}</Button>

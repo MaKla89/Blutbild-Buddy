@@ -200,7 +200,7 @@ def test_questions(owner, base, home, model):
         "Kreatinin": ["decimal_point"], "Kalium": ["unit_unknown"], "TSH": ["range_odd"],
         "Natrium": ["unit_unusual"], "CRP": ["hard_to_read"], "Thrombozyten": ["words"],
         "Erfundener Faktor": ["marker_unknown"], "Hämoglobin": ["hard_to_read"],
-        "Hämatokrit": ["not_in_text"]}
+        "Hämatokrit": ["not_in_text", "unlikely"]}
     creatinine = next(one for one in found["items"] if one["content"]["name"] == "Kreatinin")
     assert creatinine["questions"][0]["suggest"] == {"value": "0,94"}
     assert found["open"] == 9
@@ -434,6 +434,11 @@ def test_the_data_check_looks_inside_a_report(owner, base, home, model):
     for one in get(owner, base, report)["items"]:
         ok(owner.put(f"{base}/reports/{report}/entries/{one['id']}", json={
             "decision": "use" if one["page"] == 1 else "skip"}))
+    # Nearly the same values as the day before: here they are two samples.
+    [question] = [one for one in get(owner, base, report)["head"]["questions"]
+                  if one["code"] == "same_sample"]
+    ok(owner.put(f"{base}/reports/{report}/same_sample", json={
+        name: question[name] for name in ("report", "day", "other_day")} | {"same": False}))
     ok(owner.post(f"{base}/reports/{report}/import"))
     with home.app.state.database.write() as db:
         copied_ids = []

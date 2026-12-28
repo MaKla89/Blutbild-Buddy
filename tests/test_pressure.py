@@ -258,6 +258,10 @@ def test_import_and_removal(person):
     assert [one["time"] for one in rows] == ["07:00", "21:40", "07:12"]
     ok(owner.delete(f"{base}/readings/{rows[0]['id']}"))
     ok(owner.delete(f"{base}/readings/files/{file['id']}"))
+    # The second file holds the readings of the first one as well, so they stay.
+    found = ok(owner.get(f"{base}/readings"))
+    assert [(one["name"], one["readings"]) for one in found["files"]] == [("readings", 2)]
+    ok(owner.delete(f"{base}/readings/files/{found['files'][0]['id']}"))
     assert ok(owner.get(f"{base}/readings"))["count"] == 0
     refused(owner.delete(f"{base}/readings/{rows[0]['id']}"), 404, "not_found")
 

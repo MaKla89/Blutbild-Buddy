@@ -10,12 +10,13 @@ import re
 from collections import Counter, defaultdict
 from dataclasses import dataclass
 from datetime import date
+from types import SimpleNamespace
 from typing import Annotated, Literal
 
 from pydantic import BaseModel, BeforeValidator, Field, ValidationError, model_validator
 
 from blutbild_buddy import bloodgas, llm, meaning, reading, records
-from blutbild_buddy.assess import in_unit
+from blutbild_buddy.assess import Profile, in_unit, judge
 from blutbild_buddy.knowledge import names
 from blutbild_buddy.knowledge.lookup import Knowledge, name_key
 from blutbild_buddy.problems import Problem
@@ -465,13 +466,96 @@ def check_value(knowledge: Knowledge, content: dict, day: date | None, known: Kn
                                                            if one.date != day])
         if doubt:
             questions.append(doubt)
-    for one in saved:
-        if one.date == day and not other_sample(one.time, content.get("time")):
-            same = same_value(knowledge, marker, one, fields)
-            questions.append(_question("duplicate", same=same, text=one.printed["value"],
-                                       unit=one.unit))
-            break
+        elif unlikely(knowledge, marker, fields, day or date.today(), known, saved):
+            questions.append(_question("unlikely"))
+    # Several samples can be of this day. One with the same value is enough.
+    same_day = [(same_value(knowledge, marker, one, fields), one) for one in saved
+                if one.date == day and not other_sample(one.time, content.get("time"))
+                and not _other_count(knowledge, marker, one, fields)]
+    if same_day:
+        same, one = next((pair for pair in same_day if pair[0]), same_day[0])
+        questions.append(_question("duplicate", same=same, text=one.printed["value"],
+                                   unit=one.unit))
     return questions
+
+
+FAR_OUTSIDE = 10
+
+
+def unlikely(knowledge: Knowledge, marker, fields: dict, day: date, known: Known,
+             saved: list) -> bool:
+    """So far outside that a reading error is as likely as an illness: beyond the checked limit
+    for "act soon", or without one, ten times beyond the range. Not if a value like this one
+    was saved before."""
+    if marker is None or fields["kind"] != "number":
+        return False
+    value, unit = fields["value"], fields["unit"]
+    for one in saved:
+        before = one.kind == "number" and in_unit(knowledge, marker, one.value, one.unit, unit)
+        if before and 4 / 5 <= value / before <= 5 / 4:
+            return False
+    judged = judge(knowledge, SimpleNamespace(**fields | {"date": day}),
+                   Profile(known.birth_date, known.sex))
+    if judged.act_soon:
+        return True
+    if judged.used is None or not judged.off or judged.urgency_known or fields["sign"]:
+        return False
+    low, high = judged.used.low, judged.used.high
+    return bool(high and high > 0 and value > high * FAR_OUTSIDE
+                or low and low > 0 and value * FAR_OUTSIDE < low)
+
+
+SAMPLE_DAYS = 60
+
+
+def same_sample(knowledge: Knowledge, left: list, right: list) -> list[tuple]:
+    """The equal values of two reports, if nearly all of them are equal. Then it is the same
+    sample, even if the reports give another day: one may only print the day of the report."""
+    def numbers(line):
+        return [one for one in line if one.kind == "number" and not one.sign]
+
+    def key(one):
+        return one.marker_id or name_key(one.name)
+
+    others = defaultdict(list)
+    for one in numbers(right):
+        others[key(one)].append(one)
+    both, same = 0, []
+    for one in numbers(left):
+        marker = knowledge.markers.get(one.marker_id or "")
+        fits = [other for other in others[key(one)] if in_unit(
+            knowledge, marker, other.value, other.unit, one.unit) is not None]
+        both += bool(fits)
+        equal = next((other for other in fits if same_value(knowledge, marker, one, other)), None)
+        if equal is not None:
+            others[key(one)].remove(equal)
+            same.append((one, equal))
+    if len(same) < 3 or len(same) < both and (both < 5 or len(same) < 0.8 * both):
+        return []
+    # Then the results in words and those with "<" belong to it as well.
+    rest = [one for one in right if one.kind != "number" or one.sign]
+    for one in left:
+        if one.kind != "number" or one.sign:
+            marker = knowledge.markers.get(one.marker_id or "")
+            equal = next((other for other in rest if key(other) == key(one)
+                          and same_value(knowledge, marker, one, other)), None)
+            if equal is not None:
+                rest.remove(equal)
+                same.append((one, equal))
+    return same
+
+
+def sample_key(report: str, day: date, other: str, other_day: date) -> str:
+    """For the answer that two reports are not of the same sample."""
+    first, second = sorted(((report, day.isoformat()), (other, other_day.isoformat())))
+    return ":".join(("same_sample", *first, *second))
+
+
+def _other_count(knowledge: Knowledge, marker, one, fields: dict) -> bool:
+    """"%" and absolute numbers of the same cells stand side by side. They are no duplicate."""
+    return one.kind == fields["kind"] == "number" and {one.unit, fields["unit"]} <= (
+        knowledge.units.keys()) and in_unit(
+        knowledge, marker, one.value, one.unit, fields["unit"]) is None
 
 
 def other_sample(left: str | None, right: str | None) -> bool:
@@ -739,8 +823,29 @@ def entries(knowledge: Knowledge, pages: list[tuple[int, Page, Page | None, str]
         head["questions"].append(_question("column_role", samples=list(doubtful.values())))
     if unclear:
         head["questions"].append(_question("same_day", samples=list(unclear.values())))
+    odd = _odd_days(found, known.birth_date)
+    if len(odd) == 1 and report_day is None and {
+            one["content"]["date"] for one in found} <= {odd[0]["date"], None}:
+        # The day of the whole report cannot be right. The review asks for that one anyway.
+        for one in found:
+            if one["content"]["date"] == odd[0]["date"]:
+                one["content"]["date"] = None
+    elif odd:
+        head["questions"].append(_question("day_odd", samples=odd))
     _repeated(found, set(unclear))
     return head, found
+
+
+def _odd_days(found: list[dict], birth_date: date | None) -> list[dict]:
+    """Samples whose own day cannot be right. They are asked about once, not for every value."""
+    odd: dict[tuple, dict] = {}
+    for one in found:
+        day = one["content"]["date"]
+        if day and not records.possible_day(date.fromisoformat(day), birth_date):
+            sample = one["printed"].get("sample", "")
+            odd.setdefault((sample, day), {
+                "id": sample, "header": one["printed"].get("column", ""), "date": day})
+    return list(odd.values())
 
 
 @dataclass(frozen=True)
@@ -849,7 +954,7 @@ def _head(pages, known: Known, american: bool | None = False) -> dict:
     if day and not samples and not dated:
         head["date_source"] = "report"
     questions = []
-    if day is None or day > date.today():
+    if day is None or not records.possible_day(day, known.birth_date):
         questions.append(_question("date_missing"))
         day = None
     head["date"] = day.isoformat() if day else None

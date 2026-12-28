@@ -57,6 +57,8 @@ EXAMPLES = {
     ("POST", "/api/people/{person_id}/conversations/{conversation_id}/again"): {
         "language": "de"},
     ("PUT", "/api/people/{person_id}/reports/{report_id}"): {"date": "2026-01-02"},
+    ("PUT", "/api/people/{person_id}/reports/{report_id}/same_sample"): {
+        "report": "none", "day": "2026-01-02", "other_day": "2026-01-03", "same": True},
     ("POST", "/api/people/{person_id}/reports/{report_id}/entries"): {"value": CONTENT},
     ("PUT", "/api/people/{person_id}/reports/{report_id}/entries/{entry_id}"): {
         "decision": "use"},
