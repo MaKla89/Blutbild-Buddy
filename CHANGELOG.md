@@ -3,6 +3,16 @@
 All notable changes to Blutbild-Buddy are documented here.
 This project adheres to [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- The blood pressure page explains what the averages of blood pressure and pulse mean, below the chart. It needs readings from at least 3 days.
+
+### Changed
+
+- The tab *All values* is now called *Lab values*, because blood pressure readings have their own tab.
+
 ## [v2.1.0] — 2026-12-28
 
 *A ready-made Docker image, every sample counts once, and the German version reads naturally.*

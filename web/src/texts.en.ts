@@ -600,7 +600,7 @@ export const en = {
     readings: 'Readings',
     blocks: 'Every value is the average of up to 30 days. Single readings go up and down too much to be judged alone.',
     meaningEmpty: 'An interpretation needs averages from at least 3 days with readings. Single readings are not interpreted.',
-    mayBeWrong: 'The interpretations come from the language model and can be wrong. The assessment (in range, above, below) comes from fixed rules.',
+    fixedRules: 'The assessment (in range, above, below) comes from fixed rules.',
     newer: 'This average is a newer one by now.',
     overTime: 'From the last days to the long view',
     columns: ['Time', 'Average', 'Mornings', 'Evenings', 'Pulse', 'Readings above the limit'],

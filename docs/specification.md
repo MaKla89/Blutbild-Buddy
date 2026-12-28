@@ -475,7 +475,7 @@ Series with several readings a day are no lab results. They have their own table
 | Resting pulse | 60 to 100 | MSD Manual |
 | Trend | Only if the average has moved by at least 5% of the limit | Own rule against noise, not a medical limit |
 
-The blood pressure page shows the interpretation of each available pressure or pulse average here as well as in “Trends”. It is offered only for averages with at least 3 days; single readings are never interpreted. The text uses the same fixed-rule assessment and the same write/update control.
+The blood pressure page shows the interpretation of each available pressure or pulse average below the chart, as well as in “Trends”. It is offered only for averages with at least 3 days; single readings are never interpreted. The text uses the same fixed-rule assessment and the same write/update control.
 
 **Risks**
 
