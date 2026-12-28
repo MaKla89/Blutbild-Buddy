@@ -3,12 +3,13 @@
 All notable changes to Blutbild-Buddy are documented here.
 This project adheres to [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [v2.1.0] — 2026-12-28
 
-*The German version reads naturally, and every sample counts once.*
+*A ready-made Docker image, every sample counts once, and the German version reads naturally.*
 
 ### Please read before updating
 
+- **With Docker, the way to update has changed.** Run `git pull` once more in your folder, then `docker compose pull` and `docker compose up -d`. From then on, the last two are enough. On a NAS, follow the [guide](docs/nas.md#4-backup-and-updates). Your data and your `.env` file stay.
 - **Open the data check once.** It now finds reports that are probably of the same sample but have different dates, so that all their values count twice. It also finds dates that cannot be right.
 - The database gets new rules. As always, a copy is saved before the upgrade. Blood pressure readings that are saved twice with the same time, values and pulse are reduced to one.
 - For blood pressure files that were imported before this version, the app does not know which readings stood in several files. If you remove such an import, import the other file again.
@@ -27,6 +28,7 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 - A blood pressure reading that you deleted stays away when you import the same file again. The import shows this, and you can take it back in.
 - The database itself refuses impossible kinds of entries and the same blood pressure reading twice.
 - About 200 German texts are reworded. Some words are now the same everywhere: *Normbereich* for a range of values (*Bereich* only means an area such as the liver), *nicht verwenden* instead of *auslassen*, *abklären* instead of *klären*, *Wissensdatenbank* for the medical knowledge, and *einlesen* for reading a report.
+- Settings, About no longer calls the app a preview.
 - The columns of the German Excel file have clearer names, such as *Normbereich*, *Name im Bericht* and *Systolisch (mmHg)*.
 - Upper and lower blood pressure have new German names in the medical knowledge. Texts about them can be marked as outdated once.
 
@@ -46,7 +48,7 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [v2.0.5] — 2026-12-27
 
-*Clearly high blood pressure is no longer shown too mildly.*
+*Clearly high blood pressure is no longer shown too mildly. This version had no release of its own; its changes are part of v2.1.0.*
 
 ### Changed
 
@@ -259,7 +261,8 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 
 The changes up to v1.0.0 are in the [changelog of version 1](https://github.com/MaKla89/Blutbild-Buddy/blob/v1.0.0/CHANGELOG.md).
 
-[v2.0.5]: https://github.com/MaKla89/Blutbild-Buddy/compare/v2.0.4...v2.0.5
+[v2.1.0]: https://github.com/MaKla89/Blutbild-Buddy/compare/v2.0.4...v2.1.0
+[v2.0.5]: https://github.com/MaKla89/Blutbild-Buddy/compare/v2.0.4...7ac69c1
 [v2.0.4]: https://github.com/MaKla89/Blutbild-Buddy/compare/v2.0.3...v2.0.4
 [v2.0.3]: https://github.com/MaKla89/Blutbild-Buddy/compare/v2.0.2...v2.0.3
 [v2.0.2]: https://github.com/MaKla89/Blutbild-Buddy/compare/v2.0.1...v2.0.2
