@@ -27,6 +27,16 @@ _DOSE = re.compile(
     r"|tabletten?|pillen?|kapseln?|tropfen|hub|hübe|beutel|ampullen?|spritzen?|(?:tee|ess)löffel"
     r"|units of insulin|(?:insulin-?)?einheiten insulin))(?!\w)", re.IGNORECASE)
 
+# An amount of something to take. "30 mg/dl" is a result, but "30 mg", "30 mg/kg" are not.
+_AMOUNT = re.compile(r"\d\s?(?:mg|µg|μg|mcg|ug|g|ml|iu|ie|i\.\s?e\.)(?!\w)"
+                     r"(?!\s?/\s?(?:[dmµnf]?l|g|m?mol)\b)", re.IGNORECASE)
+
+
+def dose_in(text: str, start_before: int) -> bool:
+    """Whether a dose begins in the first part of the text."""
+    return any(match.start() < start_before
+               for pattern in (_AMOUNT, _DOSE) for match in pattern.finditer(text))
+
 
 def _values(text: str) -> set[float]:
     """1.234 can be read in two ways. Either one may be meant."""
