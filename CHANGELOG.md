@@ -37,7 +37,7 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 - If you corrected a wrong date in the review, values that had been left out as duplicates of the wrong day stayed left out. Now they are compared again.
 - A date that was corrected after *Read again* did not reach the values that were saved before. Now they move along, except those whose date you changed yourself.
 - With several samples of one day, a duplicate was only recognised if it was one of the first sample.
-- Blood pressure readings were saved twice if one of two exports left out the pulse or the time.
+- Blood pressure readings were saved twice if one of two exports left out the pulse or the time. Now they are saved once, and a missing pulse or time is filled in from the other file.
 - If you chose *Don’t import* after *Read again* for a finding that was already saved, it stayed saved. Now it is deleted. You can undo this under *Data check*.
 - Values below zero were accepted for markers that cannot be negative.
 - German sentences with the number 1, such as “1 Messungen an 1 Tagen”, and the sentence that says which areas the assistant uses.
@@ -45,7 +45,7 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Tests
 
-- 728 server tests and 40 tests in a real browser, 0 failures.
+- 739 server tests and 40 tests in a real browser, 0 failures.
 
 ## [v2.0.5] — 2026-12-27
 
