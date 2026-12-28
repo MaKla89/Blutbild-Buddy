@@ -7,7 +7,7 @@ only names a formula.
 
 import re
 
-from blutbild_buddy import calculate, llm, numbers, records, texts
+from blutbild_buddy import calculate, llm, numbers, records, suggest, texts
 from blutbild_buddy.assess import in_unit
 from blutbild_buddy.texts import AREA, BASE, LANGUAGE, Facts
 
@@ -194,10 +194,17 @@ def named_in(text: str) -> list[str]:
 
 
 def answer(client: llm.Client, about: Facts, areas: list[str], history: list[tuple[str, str]],
-           question: str) -> tuple[str, list[str]]:
-    """(text, results and findings behind it). In the text, [1] means the first of them."""
+           question: str, may_edit: bool = False,
+           decided: list[dict] = ()) -> tuple[str, list[str], list[dict]]:
+    """(text, results and findings behind it, suggested changes).
+
+    In the text, [1] means the first of the results. `decided`: see suggest.read.
+    """
+    extra = suggest.offer(about, areas, {}).text() if may_edit else suggest.ONLY_LOOKING
     known, refs = fitting(client, about, areas, [
-        SYSTEM + question, *(text for _role, text in history[-MESSAGES_BEFORE:])])
+        SYSTEM + extra + question, *(text for _role, text in history[-MESSAGES_BEFORE:])])
+    offer = suggest.offer(about, areas, refs) if may_edit else None
+    known += offer.text() if offer else extra
     system = SYSTEM.replace("{language}", LANGUAGE[about.language]) + known
     before = [{"role": role, "content": re.sub(r"\s?\[\d+(?:, ?\d+)*\]", "", text)}
               for role, text in history[-MESSAGES_BEFORE:]]
@@ -206,7 +213,10 @@ def answer(client: llm.Client, about: Facts, areas: list[str], history: list[tup
                                           for role, text in history)])
     own = numbers.in_text("\n".join([question, *(text for role, text in history
                                                  if role == "user")]))
+    said = [question, *(text for role, text in reversed(history[-MESSAGES_BEFORE:])
+                        if role == "user")]
     values, names = _values(about, refs), about.names()
+    kept = None  # a good answer with a suggestion that the app could not use
     done: dict[calculate.Request, calculate.Result | None] = {}
     asked, rounds, wrong = question, 0, 0
     while True:
@@ -218,7 +228,10 @@ def answer(client: llm.Client, about: Facts, areas: list[str], history: list[tup
             rounds += 1
             asked = _calculated(wanted[:MOST_CALCULATIONS], values, own, about.language, done)
             continue
-        text = texts.plain(calculate.without_requests(written))
+        changes, faults = suggest.read(written, offer, said, decided) if offer else ([], [])
+        text = texts.plain(suggest.without_lines(calculate.without_requests(written)))
+        if changes and not text:
+            text = suggest.READY[about.language]
         results = [one for one in done.values() if one]
         strange = wrong_in(text, "\n".join([given, *(one.ways() for one in results)]), refs, names)
         if text and not strange:
@@ -226,11 +239,21 @@ def answer(client: llm.Client, about: Facts, areas: list[str], history: list[tup
             used = [calculate.written(one, values, about.language) for one in results
                     if numbers.in_text(one.ways()) & shown]
             sources: list[str] = []
-            return numbered("\n".join([text, *(f"{CALCULATED[about.language]}: {one}"
-                                               for one in used)]), refs, sources), sources
+            shown = numbered("\n".join([text, *(f"{CALCULATED[about.language]}: {one}"
+                                                for one in used)]), refs, sources)
+            if not faults:
+                return shown, sources, changes
+            kept = shown, sources, [*changes, suggest.UNCLEAR]
         wrong += 1
         if wrong == 2:
+            if kept:
+                return kept
             raise texts.NumbersWrong
+        if text and not strange:
+            asked = "\n".join([
+                "The app cannot use these lines:", *(f"- {one}" for one in faults),
+                "Write the whole answer again, with correct CHANGE lines or without them."])
+            continue
         asked = ("These are not in the facts: " + ", ".join(strange[:10]) + ". "
                  if strange else "This is no answer yet. ")
         if strange and rounds < ROUNDS:

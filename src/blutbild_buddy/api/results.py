@@ -237,12 +237,15 @@ def correct_result(result_id: str, body: ResultChange, access: Editor, request: 
 
 class UsedIn(BaseModel):
     used: bool
+    reason: Note = ""  # added to the note
 
 
 @router.put("/results/{result_id}/used")
 def use_result(result_id: str, body: UsedIn, access: Editor, db: Db):
     one = records.get(db, access.person, "result", result_id)
-    records.write(db, access.person, "result", result_id, {"used": body.used},
+    # What was noted before stays. If there is no room, the reason is cut.
+    more = {"note": "; ".join(filter(None, (one.note, body.reason)))[:500]} if body.reason else {}
+    records.write(db, access.person, "result", result_id, {"used": body.used} | more,
                   access.me.account.name)
     review.confirm_saved(db, one)
     db.commit()

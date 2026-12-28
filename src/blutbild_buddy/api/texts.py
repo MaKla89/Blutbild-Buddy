@@ -197,6 +197,7 @@ def get_conversation(conversation_id: str, access: Viewer, db: Db):
     def out(one: Message) -> dict:
         task = active.get(one.task_id)
         return {"id": one.id, "role": one.role, "text": one.text, "sources": one.sources or [],
+                "suggestions": (one.suggestions or []) if access.role != "view" else [],
                 "created_at": one.created_at,
                 "state": "done" if one.text else task.state if task else "failed",
                 "error": task.error if task else None, "task_id": one.task_id}
@@ -241,6 +242,33 @@ def ask_again(conversation_id: str, body: AgainIn, access: Viewer, request: Requ
     _answer(db, access, conversation, body.language)
     db.commit()
     request.app.state.worker.wake()
+    return {"ok": True}
+
+
+class DecidedIn(BaseModel):
+    state: Literal["done", "declined"]
+    # Those that the person has chosen, if there were several.
+    results: Annotated[list[Annotated[str, Field(max_length=16)]], Field(max_length=300)] = []
+
+
+@router.put("/people/{person_id}/conversations/{conversation_id}/messages/{message_id}"
+            "/suggestions/{number}")
+def decide(conversation_id: str, message_id: int, number: int, body: DecidedIn, access: Editor,
+           db: Db):
+    """Only remembers it below the answer. The change itself is made like on the normal pages."""
+    conversation = _conversation(db, access, conversation_id)
+    message = db.get(Message, message_id)
+    if message is None or message.conversation_id != conversation.id:
+        raise not_found()
+    all_of_them = list(message.suggestions or ())
+    if not 0 <= number < len(all_of_them) or all_of_them[number]["state"] != "open":
+        raise not_found()
+    one = all_of_them[number]
+    if not set(body.results) <= set(one.get("results", ())):
+        raise Problem(422, "invalid", fields=["results"])
+    all_of_them[number] = one | {"state": body.state, "chosen": body.results}
+    message.suggestions = all_of_them
+    db.commit()
     return {"ok": True}
 
 

@@ -33,7 +33,7 @@ export function GeneralNote(props: { texts: string[] }) {
 /** The results and findings that [1], [2] and so on stand for. */
 export function Sources(props: { ids: string[]; label: string; open?: boolean }) {
   const { t, date } = useWords()
-  const { everything, to } = usePerson()
+  const { canEdit, everything, to } = usePerson()
   const values = useValues()
   if (!props.ids.length) return null
   const link = 'inline-flex min-h-11 items-center font-medium text-accent'
@@ -45,7 +45,7 @@ export function Sources(props: { ids: string[]; label: string; open?: boolean })
           const one = everything.results.find((result) => result.id === id)
           const finding = everything.findings.find((found) => `finding:${found.id}` === id)
           return (
-            <li key={id} className="flex min-h-11 items-center gap-3 border-b border-line py-1">
+            <li key={id} className="flex min-h-11 flex-wrap items-center gap-x-3 border-b border-line py-1">
               <span className="text-[13px] text-quiet">[{index + 1}]</span>
               {one ? (
                 <>
@@ -54,6 +54,9 @@ export function Sources(props: { ids: string[]; label: string; open?: boolean })
                     <span className="flex items-center gap-1.5 text-[13px] text-quiet"><Dot one={one} />{values.status(one)}, {values.when(one)}</span>
                   </span>
                   <Link to={to(one.average ? trendPage(one) : `results?value=${one.id}`)} className={link}>{values.withUnit(one)}</Link>
+                  {canEdit && !one.average && (
+                    <Link to={to(`results?value=${one.id}`)} aria-label={`${t.assistant.edit}: ${values.name(one)}, ${values.when(one)}`} className={link}>{t.assistant.edit}</Link>
+                  )}
                 </>
               ) : finding ? (
                 <>

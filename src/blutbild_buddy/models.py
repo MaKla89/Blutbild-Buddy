@@ -553,5 +553,7 @@ class Message(Base):
     role: Mapped[str] = mapped_column(String(9))  # user, assistant
     text: Mapped[str] = mapped_column(Text, default="")
     sources: Mapped[list | None]  # results behind the answer
+    # Changes that the assistant offers, and what became of them. See suggest.py.
+    suggestions: Mapped[list | None]
     task_id: Mapped[str | None] = mapped_column(String(16))
     created_at: Mapped[datetime] = mapped_column(default=now)

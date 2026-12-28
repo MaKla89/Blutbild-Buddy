@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
-import { isIncomplete, post, remove, type TaskState } from '../api'
+import { isIncomplete, post, remove, type Suggestion, type TaskState } from '../api'
 import type { AreaId } from '../BodyMap'
 import { Cited, GeneralNote, Sources } from '../cited'
 import { useLoad, usePerson, useTasks } from '../data'
 import { reason, useWords } from '../i18n'
 import { Button, FormDialog, LinkButton, Message, Notice, onSubmit, PageTitle, useAction } from '../ui'
+import { SuggestionCard } from './suggestion'
 
 type Conversation = { id: string; title: string; areas: string[]; updated_at: string }
 type Turn = {
@@ -13,6 +14,7 @@ type Turn = {
   role: 'user' | 'assistant'
   text: string
   sources: string[]
+  suggestions: Suggestion[]
   state: TaskState
   error: string | null
   task_id: string | null
@@ -138,7 +140,7 @@ function Talk(props: { opened: Opened | null; locked: boolean; onChange: () => P
               {one.text}
             </p>
           ) : one.text ? (
-            <Answer key={one.id} turn={one} />
+            <Answer key={one.id} turn={one} path={`${base}/conversations/${opened!.id}/messages/${one.id}/suggestions`} onChange={props.onChange} />
           ) : (
             <div key={one.id}>
               <p className="text-quiet">
@@ -193,14 +195,18 @@ function Talk(props: { opened: Opened | null; locked: boolean; onChange: () => P
 }
 
 /** The answer. [1] leads to the first result under it. */
-function Answer(props: { turn: Turn }) {
+function Answer(props: { turn: Turn; path: string; onChange: () => Promise<void> }) {
   const { t } = useWords()
+  const { canEdit } = usePerson()
   const { turn } = props
   return (
     <article className="max-w-[72ch]">
       <span className="sr-only">{t.assistant.answer}: </span>
       <Cited text={turn.text} className="text-base leading-[1.55]" />
       <GeneralNote texts={[turn.text]} />
+      {canEdit && turn.suggestions.map((one, index) => (
+        <SuggestionCard key={index} one={one} path={`${props.path}/${index}`} onChange={props.onChange} />
+      ))}
       <Sources ids={turn.sources} label={t.assistant.sources(turn.sources.length)} />
     </article>
   )

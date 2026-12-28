@@ -59,6 +59,12 @@ def in_text(text: str) -> set[float]:
     return {value for one in _NUMBER.findall(_DATE.sub(" ", text)) for value in _values(one)}
 
 
+def after(text: str, value: float) -> list[str]:
+    """What follows this number, everywhere in the text."""
+    text = _DATE.sub(" ", text)
+    return [text[one.end():] for one in _NUMBER.finditer(text) if value in _values(one[0])]
+
+
 def strange(text: str, given: str, names: Iterable[str] = ()) -> list[str]:
     """The numbers and dates in `text` that are not in `given`.
 
