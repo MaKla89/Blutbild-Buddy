@@ -287,7 +287,7 @@ export function AddResult(props: { onDone: () => void }) {
   )
 }
 
-type Detail = Result & {
+export type Detail = Result & {
   printed: { name?: string; value: string; unit: string; range: string }
   note: string
   page: number | null

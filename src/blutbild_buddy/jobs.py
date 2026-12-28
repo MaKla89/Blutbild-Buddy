@@ -20,7 +20,16 @@ from blutbild_buddy import (
     texts,
     unknown,
 )
-from blutbild_buddy.models import Account, Conversation, Entry, Message, Person, Report, Task
+from blutbild_buddy.models import (
+    Account,
+    Conversation,
+    Entry,
+    Message,
+    Person,
+    Report,
+    Share,
+    Task,
+)
 from blutbild_buddy.worker import Failed, Run
 
 
@@ -221,14 +230,20 @@ def answer_question(run: Run) -> dict:
             .order_by(Message.id)))
         about = texts.facts_of(db, person, run.store.knowledge(db), run.payload["language"])
         areas = conversation.areas
+        may_edit = person.owner_id == run.account_id or db.scalar(select(Share.role).where(
+            Share.person_id == person.id, Share.account_id == run.account_id)) == "edit"
     question = earlier.pop()
     client = run.client(writing=True)
-    text, sources = assistant.answer(
-        client, about, areas, [(one.role, one.text) for one in earlier], question.text)
+    decided = [one for message in earlier for one in message.suggestions or ()
+               if one["state"] != "open"]
+    text, sources, suggestions = assistant.answer(
+        client, about, areas, [(one.role, one.text) for one in earlier], question.text,
+        may_edit, decided)
     with run.database.write() as db:
         message = db.get(Message, run.payload["message"])
         if message is not None:
             message.text, message.sources = text, sources
+            message.suggestions = suggestions or None
             db.commit()
     return {}
 

@@ -5,6 +5,15 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- **Change values from the chat.** Tell the assistant that a value was a measurement error, what the right number is, or that your doctor has explained it. A card with the change appears below the answer, and nothing happens until you press the button. Changes of values are in the list of changes and can be undone there. If you mean several values, you tick the right ones, and for very high ones you confirm that a doctor has seen exactly this value.
+- **Edit a value right from an answer.** Every result below an answer of the assistant or the Holistic Analysis has a link to edit it.
+
+### Changed
+
+- The database gets one new column for these suggestions. An older version cannot open the database afterwards.
+
 ## [v2.4.0] — 2026-12-28
 
 *The assistant connects the dots and can calculate, a Holistic Analysis looks at everything together, blood glucose from home has its place, and trends are a main tab.*

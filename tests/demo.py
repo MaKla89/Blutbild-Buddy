@@ -128,8 +128,21 @@ NAMES = {
     "Bone-Gla-Protein": {"en": "Osteocalcin", "de": "Osteocalcin", "area": "vitamins",
                          "low": 14, "high": 42, "same_as": "Osteocalcin"}}
 
+# Parts of a question, and what the pretend model suggests then.
+CHANGES = (
+    ("Messfehler", 'CHANGE NOT_USED {value} "{said}"'),
+    ("measurement error", 'CHANGE NOT_USED {value} "{said}"'),
+    ("Tippfehler", 'CHANGE CORRECT {value} = {number} "{said}"'),
+    ("typing error", 'CHANGE CORRECT {value} = {number} "{said}"'),
+    ("sind in Ordnung", 'CHANGE CLARIFIED {open} "{said}"'),
+    ("are fine", 'CHANGE CLARIFIED {open} "{said}"'),
+    ("Praxis besprochen", 'CHANGE DISCUSSED [P1] "{said}"'),
+    ("talked to my doctor", 'CHANGE DISCUSSED [P1] "{said}"'))
+
 WORDS = {
     "en": {
+        "change": "Good that you asked your doctor. You can check and accept my suggestion "
+                  "below. Until then everything stays as it is.",
         "upper": "Upper blood pressure",
         "overall": "Two things stand out: vitamin D is clearly below its range, and LDL "
                    "cholesterol has been rising from report to report. HbA1c is slightly above "
@@ -198,6 +211,8 @@ WORDS = {
                        "help most."},
     },
     "de": {
+        "change": "Gut, dass du nachgefragt hast. Unten kannst du meinen Vorschlag prüfen und "
+                  "übernehmen. Bis dahin bleibt alles, wie es ist.",
         "upper": "Systolischer",
         "overall": "Zwei Dinge fallen auf: Vitamin D liegt deutlich unter dem Normbereich, und "
                    "das LDL-Cholesterin ist von Bericht zu Bericht gestiegen. HbA1c liegt leicht "
@@ -356,6 +371,15 @@ class DemoModel(FakeModel):
                                        for one in found["connections"]]}, ensure_ascii=False)
             if "belong together" in question or "zusammenhängen" in question:
                 return filled(words["together"])
+            for hint, line in CHANGES:
+                if hint in question:
+                    open_ = re.search(r"can be CLARIFIED: (.*)", messages[0]["content"])
+                    number = re.findall(r"\d+(?:[.,]\d+)?", question)
+                    about = next((one for one in ("Kalium", "Potassium") if one in question),
+                                 "Vitamin D")
+                    return words["change"] + "\n" + line.format(
+                        value=last(about), open=open_ and open_[1],
+                        number=number[-1] if number else "", said=question)
             vitamin = "Vitamin D"
             return words["answer"].format(ldl=last("LDL"), vitamin=last(vitamin))
         follow, notice = (re.findall(rf"^- {start}: (.*)", question, re.MULTILINE)

@@ -309,7 +309,7 @@ function Detail(props: { risk: Risk }) {
         </section>
       )}
       <Message text={marking || clarifying ? null : error} />
-      {clarifying && <ClarifyDialog risk={risk} results={clarifying} onClose={() => setClarifying(null)} />}
+      {clarifying && <ClarifyDialog discussed={risk.discussed} results={clarifying} onClose={() => setClarifying(null)} />}
       {marking && (
         <MarkDialog
           risk={risk}
@@ -336,15 +336,16 @@ function useClarified(risk: Risk) {
 
 export const today = () => new Date().toLocaleDateString('sv')
 
-function MarkDialog(props: {
+export function MarkDialog(props: {
   risk: Risk
+  start?: { date: string | null; note: string }
   onClose: () => void
   onSave: (body: { date: string; note: string }) => Promise<void>
 }) {
   const { t } = useWords()
   const { busy, error, run } = useAction()
-  const [day, setDay] = useState(props.risk.discussed?.date ?? today())
-  const [note, setNote] = useState(props.risk.discussed?.note ?? '')
+  const [day, setDay] = useState((props.start ?? props.risk.discussed)?.date ?? today())
+  const [note, setNote] = useState((props.start ?? props.risk.discussed)?.note ?? '')
   return (
     <FormDialog
       open
@@ -365,12 +366,18 @@ function MarkDialog(props: {
 }
 
 /** Only for the results that are chosen. A new result has to be looked at again. */
-function ClarifyDialog(props: { risk: Risk; results: Result[]; onClose: () => void }) {
+export function ClarifyDialog(props: {
+  results: Result[]
+  discussed?: Risk['discussed']
+  note?: string
+  onSaved?: (chosen: string[]) => Promise<void>
+  onClose: () => void
+}) {
   const { t } = useWords()
   const { base, reload } = usePerson()
   const values = useValues()
   const { busy, error, run } = useAction()
-  const { results, risk } = props
+  const { results, discussed } = props
   const [chosen, setChosen] = useState(results.length === 1 ? [results[0]!.id] : [])
   const [seen, setSeen] = useState(false)
   const picked = results.filter((one) => chosen.includes(one.id))
@@ -378,9 +385,9 @@ function ClarifyDialog(props: { risk: Risk; results: Result[]; onClose: () => vo
   // What was noted as discussed need not be typed again, unless it was about an older value.
   const newest = results.reduce((day, one) => (one.date > day ? one.date : day), '')
   const known = results.length === 1 && results[0]!.clarified
-    || (risk.discussed && risk.discussed.date >= newest ? risk.discussed : null)
+    || (discussed && discussed.date >= newest ? discussed : null)
   const [day, setDay] = useState(known?.date ?? today())
-  const [note, setNote] = useState(known?.note ?? '')
+  const [note, setNote] = useState(props.note ?? known?.note ?? '')
   const urgent = picked.some((one) => one.act_soon)
   return (
     <FormDialog
@@ -394,6 +401,7 @@ function ClarifyDialog(props: { risk: Risk; results: Result[]; onClose: () => vo
       onSubmit={async () => {
         const done = await run(async () => {
           for (const one of picked) await put(`${base}/results/${one.id}/clarified`, { date: day, note, confirmed: seen })
+          await props.onSaved?.(picked.map((one) => one.id))
           await reload()
         })
         if (done) props.onClose()

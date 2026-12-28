@@ -593,6 +593,19 @@ The language model reads reports and writes explanations. It never decides a sta
 - These ideas come from the memory of the model and are not checked. Below every conversation it says that they are ideas and not a diagnosis.
 - Every statement names the results and findings behind it. A reference that does not exist is refused like a wrong number.
 
+**Changes that the assistant suggests**
+
+- If a person says in a conversation that a value was wrong, should count again or was explained by a doctor, a card with the change appears below the answer. Nothing happens until the person presses its button. The change then goes through the same addresses and checks as on the normal pages.
+- It can suggest to stop using a value, to use it again, to correct a number, to mark results as clarified with a doctor, and to mark a risk as discussed. It cannot suggest anything about averages of readings at home, findings, the profile or personal targets.
+- The model has to quote the words of the person. The app looks for the quote in their messages and refuses it if it is not there, or if it is only a question. The quote is shown as the reason and saved with the change. For values that are used or not used or corrected it is added to the note. The model is told never to bring up itself that a value might be an error.
+- A corrected number must stand in the same message of the person. Results in words, titers, another unit and numbers that can be read in two ways can only be corrected on the page of the value.
+- Only results that are behind an open risk can be suggested as clarified. If there are several, none is ticked beforehand. A value beyond the limit for “Act soon” needs the confirmation that a doctor has seen exactly this one, also before it is left out from the chat.
+- If the app cannot use a suggestion, the model is asked once more. After that, the answer is shown with a hint how to make the change by hand.
+- A card is about the value as it was. If the value has changed since, the card offers nothing any more. A declined suggestion only comes back if the person says it again.
+- Changes of results are in the list of changes and can be undone there. The mark “discussed” can be removed at the risk.
+- Accounts that may only view get no suggestions, and the model is told so.
+- Below every answer, each result has a link to edit it. This works with every model.
+
 **The Holistic Analysis** (German: “Holistische Analyse”) is a view of the risks, beside the points found by the fixed rules.
 
 - It runs only when a person who may edit starts it. It is not part of any batch. Like every text, it is marked as outdated when something behind it changes.
@@ -696,7 +709,7 @@ This table lists what each screen must do.
 | Results: Data check | Suggestions with preview, names the app does not know, recent changes with undo |
 | Reports | Upload, progress, waiting reviews, list of all reports, open the original file |
 | Review | Page beside questions, suggestion, correct as read, don’t import, skip for now |
-| Assistant | Conversations, choice of results, answers with the results behind them, deleting a conversation after a question |
+| Assistant | Conversations, choice of results, answers with the results behind them and links to edit them, cards with suggested changes, deleting a conversation after a question |
 | Settings, everyone | Account, people and sharing, about |
 | Settings, admins | Users, language model, medical knowledge, background tasks, backup, activity |
 

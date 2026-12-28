@@ -218,6 +218,22 @@ export type Risk = {
   /** The results that a doctor can explain. Once all are, the risk is settled. */
   to_clarify: string[]
 }
+/** A change that the assistant suggests below an answer. */
+export type Suggestion =
+  | { kind: 'unclear'; state: 'open' }
+  | {
+      kind: 'not_used' | 'use_again' | 'correct' | 'clarified' | 'discussed'
+      state: 'open' | 'done' | 'declined'
+      /** The words of the person. */
+      reason: string
+      results?: string[]
+      /** The results as they were, in the same order. */
+      was?: { text: string; unit: string | null }[]
+      risk?: string
+      value?: string
+      /** Those that the person ticked. */
+      chosen?: string[]
+    }
 export type PersonalRange = { marker_id: string; printed: string; unit: string | null; note: string }
 export type Everything = {
   /** Ends with the averages of home readings. */

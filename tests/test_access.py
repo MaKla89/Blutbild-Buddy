@@ -63,6 +63,8 @@ EXAMPLES = {
         "language": "de", "text": "Question"},
     ("POST", "/api/people/{person_id}/conversations/{conversation_id}/again"): {
         "language": "de"},
+    ("PUT", "/api/people/{person_id}/conversations/{conversation_id}/messages/{message_id}"
+            "/suggestions/{number}"): {"state": "declined"},
     ("PUT", "/api/people/{person_id}/reports/{report_id}"): {"date": "2026-01-02"},
     ("PUT", "/api/people/{person_id}/reports/{report_id}/same_sample"): {
         "report": "none", "day": "2026-01-02", "other_day": "2026-01-03", "same": True},
@@ -120,6 +122,7 @@ def test_every_address_has_exactly_one_rule(routes):
 IDS = {"link_id": "0" * 16, "device_id": "0" * 16, "kind": "markers", "entry_id": "potassium",
        "marker_id": "potassium", "page": 1, "key": "outside:potassium",
        "conversation_id": "0" * 16, "task_id": "0" * 16, "name": "some.zip",
+       "message_id": 0, "number": 0,
        "glucose_file_id": "0" * 16, "glucose_reading_id": 0}
 
 
