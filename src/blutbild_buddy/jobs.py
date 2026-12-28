@@ -10,6 +10,7 @@ from blutbild_buddy import (
     columns,
     extract,
     files,
+    holistic,
     llm,
     meaning,
     modeltest,
@@ -196,7 +197,10 @@ def _write_text(run: Run, kind: str, key: str, language: str) -> None:
             names = {"interpretation": knowledge.markers, "area": knowledge.areas}.get(kind, {})
             name = getattr(names[key].name, language) if key in names else ""
     client = run.client(writing=True)
-    content = texts.write(client, kind, name, language, facts, texts.marker_names(knowledge))
+    if kind == "holistic":
+        content = holistic.write(client, about)
+    else:
+        content = texts.write(client, kind, name, language, facts, texts.marker_names(knowledge))
     if sources:
         content["sources"] = sources
     with run.database.write() as db:

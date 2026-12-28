@@ -11,11 +11,8 @@ from blutbild_buddy import calculate, llm, numbers, records, texts
 from blutbild_buddy.assess import in_unit
 from blutbild_buddy.texts import AREA, BASE, LANGUAGE, Facts
 
-SYSTEM = BASE + """
-You are a well-read, curious partner for thinking about health, and answer questions about the \
-results of one person. The facts below hold what is known about them, their results, each with a \
-reference such as [R3], and what doctors wrote, such as [F1].
-
+# For everything that may look for connections, see also holistic.py.
+THINKING = """\
 How you think:
 - Use all of your medical knowledge: how the body works, which results typically change together, \
 how illnesses, medication, food, sport and age act on them, and what doctors look at next.
@@ -27,6 +24,23 @@ mean more together than each one alone. Think of rarer causes too, not only of t
 - Take a position. Say first what you think is most likely, and why. Say how sure you are: likely, \
 possible, or unlikely but worth ruling out. Say openly what speaks against it. Never sound surer \
 than the facts allow, and if they show no pattern, say so instead of making one up.
+"""
+WRITING = """\
+How you write:
+- Put the reference behind every statement that is based on a result or a written finding, for \
+example "slightly raised [R3]" or "the cyst [F1]". Use only references from the facts.
+- Copy the numbers of the person exactly as they are given.
+- Put a number from your general medical knowledge, such as a usual limit, in braces with its \
+unit: "iron stores count as low {below 30 µg/l}". The app marks it as general knowledge. Only use \
+numbers that are well established. Never put a value of the person, a dose, or the probability of \
+an illness in braces.
+"""
+SYSTEM = BASE + """
+You are a well-read, curious partner for thinking about health, and answer questions about the \
+results of one person. The facts below hold what is known about them, their results, each with a \
+reference such as [R3], and what doctors wrote, such as [F1].
+
+""" + THINKING + """\
 - For questions about causes or connections, name up to 4 possible explanations, the most likely \
 first. Say for each one what fits, what does not fit or is missing, and which test or question \
 would clarify it. Call them ideas.
@@ -36,14 +50,7 @@ something is missing: say what the facts show, and then what else would help.
 or strong symptoms, say first that they should call a doctor or the emergency number now.
 - For questions that have nothing to do with health or these results, say that you cannot help.
 
-How you write:
-- Put the reference behind every statement that is based on a result or a written finding, for \
-example "slightly raised [R3]" or "the cyst [F1]". Use only references from the facts.
-- Copy the numbers of the person exactly as they are given.
-- Put a number from your general medical knowledge, such as a usual limit, in braces with its \
-unit: "iron stores count as low {below 30 µg/l}". The app marks it as general knowledge. Only use \
-numbers that are well established. Never put a value of the person, a dose, or the probability of \
-an illness in braces.
+""" + WRITING + """\
 - If a calculation helps, do not do it yourself. Answer only with one line for each calculation, \
 and nothing else. The app sends you the results, and then you write the answer. For example:
 CALC HOMA-IR = [R4] * [R7] / 405
@@ -161,18 +168,36 @@ def _values(about: Facts, refs: dict[str, str]) -> dict[str, calculate.Value]:
     return found
 
 
-def answer(client: llm.Client, about: Facts, areas: list[str], history: list[tuple[str, str]],
-           question: str) -> tuple[str, list[str]]:
-    """(text, results and findings behind it). In the text, [1] means the first of them."""
+def fitting(client: llm.Client, about: Facts, areas: list[str],
+            said: list[str]) -> tuple[str, dict[str, str]]:
+    """As many facts as there is room for, beside everything else that is `said`."""
     known, refs = facts(about, areas)
     if client.context:
         # Half of the room is for the answer. Newer results are worth more than older ones.
-        said = [{"content": SYSTEM + question}, *({"content": text}
-                                                  for _role, text in history[-MESSAGES_BEFORE:])]
         for most in (120, 60, 0):
-            if llm.tokens([*said, {"content": known}]) <= client.context // 2:
+            if llm.tokens([{"content": one} for one in (*said, known)]) <= client.context // 2:
                 break
             known, refs = facts(about, areas, most)
+    return known, refs
+
+
+def wrong_in(text: str, given: str, refs: dict[str, str], names: list[str]) -> list[str]:
+    """Numbers and references that the model may not use."""
+    strange = numbers.strange(_REFERENCES.sub(" ", _GENERAL.sub(" ", text)), given,
+                              [*names, *UNITS])
+    return [*_misused(text), *strange, *(one for one in named_in(text) if one not in refs)]
+
+
+def named_in(text: str) -> list[str]:
+    return [name for group in _REFERENCES.findall(text)
+            for name in re.findall(r"[RF]\d+", group)]
+
+
+def answer(client: llm.Client, about: Facts, areas: list[str], history: list[tuple[str, str]],
+           question: str) -> tuple[str, list[str]]:
+    """(text, results and findings behind it). In the text, [1] means the first of them."""
+    known, refs = fitting(client, about, areas, [
+        SYSTEM + question, *(text for _role, text in history[-MESSAGES_BEFORE:])])
     system = SYSTEM.replace("{language}", LANGUAGE[about.language]) + known
     before = [{"role": role, "content": re.sub(r"\s?\[\d+(?:, ?\d+)*\]", "", text)}
               for role, text in history[-MESSAGES_BEFORE:]]
@@ -181,7 +206,7 @@ def answer(client: llm.Client, about: Facts, areas: list[str], history: list[tup
                                           for role, text in history)])
     own = numbers.in_text("\n".join([question, *(text for role, text in history
                                                  if role == "user")]))
-    values, names = _values(about, refs), [*about.names(), *UNITS]
+    values, names = _values(about, refs), about.names()
     done: dict[calculate.Request, calculate.Result | None] = {}
     asked, rounds, wrong = question, 0, 0
     while True:
@@ -195,22 +220,19 @@ def answer(client: llm.Client, about: Facts, areas: list[str], history: list[tup
             continue
         text = texts.plain(calculate.without_requests(written))
         results = [one for one in done.values() if one]
-        strange = _misused(text) + numbers.strange(
-            _REFERENCES.sub(" ", _GENERAL.sub(" ", text)),
-            "\n".join([given, *(one.ways() for one in results)]), names)
-        unknown = [name for group in _REFERENCES.findall(text)
-                   for name in re.findall(r"[RF]\d+", group) if name not in refs]
-        if text and not strange and not unknown:
+        strange = wrong_in(text, "\n".join([given, *(one.ways() for one in results)]), refs, names)
+        if text and not strange:
             shown = numbers.in_text(text)
             used = [calculate.written(one, values, about.language) for one in results
                     if numbers.in_text(one.ways()) & shown]
-            return _numbered("\n".join([text, *(f"{CALCULATED[about.language]}: {one}"
-                                                for one in used)]), refs)
+            sources: list[str] = []
+            return numbered("\n".join([text, *(f"{CALCULATED[about.language]}: {one}"
+                                               for one in used)]), refs, sources), sources
         wrong += 1
         if wrong == 2:
             raise texts.NumbersWrong
-        asked = ("These are not in the facts: " + ", ".join([*strange, *unknown][:10]) + ". "
-                 if strange or unknown else "This is no answer yet. ")
+        asked = ("These are not in the facts: " + ", ".join(strange[:10]) + ". "
+                 if strange else "This is no answer yet. ")
         if strange and rounds < ROUNDS:
             asked += ("If you calculated one of them, answer only with its CALC line, and the app "
                       "does it. Otherwise write the whole answer again without them. ")
@@ -225,6 +247,11 @@ def _misused(text: str) -> list[str]:
     return [match[1] for match in _GENERAL.finditer(text)
             if _REFERENCES.search(match[1])
             or numbers.dose_in(match[1] + text[match.end():match.end() + 30], len(match[1]))]
+
+
+def without_marks(text: str) -> str:
+    """For a heading: no references and no braces."""
+    return " ".join(re.sub(r"[{}]", "", _REFERENCES.sub("", text)).split())
 
 
 def _about_person(text: str) -> str:
@@ -257,9 +284,8 @@ def _calculated(wanted: list[calculate.Request], values: dict[str, calculate.Val
                       "CALC lines. The person sees the formulas below it, so do not repeat them."])
 
 
-def _numbered(text: str, refs: dict[str, str]) -> tuple[str, list[str]]:
-    sources: list[str] = []
-
+def numbered(text: str, refs: dict[str, str], sources: list[str]) -> str:
+    """[R3] becomes [1], the first of the sources. New ones are added to them."""
     def replace(match) -> str:
         shown = []
         for name in re.findall(r"[RF]\d+", match[1]):
@@ -268,4 +294,4 @@ def _numbered(text: str, refs: dict[str, str]) -> tuple[str, list[str]]:
             shown.append(str(sources.index(refs[name]) + 1))
         return f"[{', '.join(dict.fromkeys(shown))}]"
 
-    return _REFERENCES.sub(replace, text), sources
+    return _REFERENCES.sub(replace, text)

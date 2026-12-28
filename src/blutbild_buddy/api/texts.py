@@ -62,8 +62,8 @@ def person_texts(access: Viewer, request: Request, db: Db, language: Language = 
 
 class WriteIn(BaseModel):
     language: Language
-    kinds: Annotated[list[Literal["interpretation", "area", "risk", "overall"]],
-                     Field(min_length=1, max_length=4)]
+    kinds: Annotated[list[Literal["interpretation", "area", "risk", "overall", "holistic"]],
+                     Field(min_length=1, max_length=5)]
     key: Annotated[str, Field(max_length=80)] | None = None  # just this one
     only_needed: bool = True
 

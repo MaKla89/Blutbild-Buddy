@@ -270,7 +270,31 @@ export const de: Texts = {
     writeEverything: (count) => `Alle Texte zu Werten, Bereichen, Risiken und die Zusammenfassung schreiben (${count})`,
     batch: (done, total) => `Texte werden geschrieben, ${done} von ${total} fertig. Du kannst die Seite verlassen.`,
   },
+  holistic: {
+    title: 'Holistische Analyse',
+    intro: 'Das Sprachmodell betrachtet alles zusammen: Ergebnisse und ihren Verlauf, Befunde und das Profil mit Vorerkrankungen und Medikamenten. Es sucht nach Zusammenhängen, die einzelne Werte nicht zeigen.',
+    empty: 'Es gibt noch nichts zu analysieren. Lade einen Bericht hoch und prüfe ihn, oder trag selbst Werte ein.',
+    act: 'Etwas sollte bald abgeklärt werden. Das geht vor, egal was in diesen Ideen steht.',
+    start: 'Analyse starten',
+    summary: 'Das Gesamtbild',
+    found: (count) => (count === 1 ? 'Ein möglicher Zusammenhang' : `${count} mögliche Zusammenhänge`),
+    ideas: 'Ideen des Sprachmodells für das Gespräch in der Praxis, keine Diagnosen. Sie können falsch sein.',
+    nothing: 'Keine Zusammenhänge gefunden',
+    nothingText: 'Das heißt nicht, dass alles in Ordnung ist. Das Sprachmodell kann etwas übersehen, und es kennt nur, was hier gespeichert ist.',
+    certainty: { likely: 'Passt gut zu den Werten', possible: 'Möglich', rule_out: 'Eher unwahrscheinlich, aber einen Ausschluss wert' },
+    fits: 'Was dazu passt',
+    against: 'Was dagegen spricht',
+    clarify: 'Was es klären würde',
+    missing: 'Was für ein klareres Bild fehlt',
+    sources: (count) => `Werte und Befunde hinter dieser Analyse (${count})`,
+    teaser: (count) =>
+      count === undefined ? 'Holistische Analyse: Was könnte zusammenhängen?'
+        : count === 0 ? 'Holistische Analyse: keine Zusammenhänge gefunden'
+          : `Holistische Analyse: ${count === 1 ? 'ein möglicher Zusammenhang' : `${count} mögliche Zusammenhänge`}`,
+  },
   risks: {
+    views: 'Ansichten der Risiken',
+    points: 'Einzelne Punkte',
     none: 'Keine offenen Risiken',
     empty: 'Noch keine Ergebnisse zum Prüfen',
     emptyText: 'Risiken lassen sich nur in gespeicherten Ergebnissen finden. Lade einen Bericht hoch und prüfe ihn, oder trag Werte selbst ein.',

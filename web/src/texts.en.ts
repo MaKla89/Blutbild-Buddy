@@ -267,7 +267,31 @@ export const en = {
     writeEverything: (count: number) => `Write all texts for values, areas, risks and the summary (${count})`,
     batch: (done: number, total: number) => `Writing texts, ${done} of ${total} done. You can leave this page.`,
   },
+  holistic: {
+    title: 'Holistic Analysis',
+    intro: 'The language model looks at everything together: results and their trends, findings, and the profile with conditions and medication. It searches for connections that single values do not show.',
+    empty: 'There is nothing to analyse yet. Upload a report and review it, or add values yourself.',
+    act: 'Something should be cleared up soon. That comes before these ideas, whatever they say.',
+    start: 'Start the analysis',
+    summary: 'The big picture',
+    found: (count: number) => (count === 1 ? 'One possible connection' : `${count} possible connections`),
+    ideas: 'Ideas of the language model to discuss with your doctor, not diagnoses. They can be wrong.',
+    nothing: 'No connections found',
+    nothingText: 'This does not mean that everything is fine. The language model can miss something, and it only knows what is saved here.',
+    certainty: { likely: 'Fits well with the values', possible: 'Possible', rule_out: 'Rather unlikely, but worth ruling out' },
+    fits: 'What fits',
+    against: 'What speaks against it',
+    clarify: 'What would clarify it',
+    missing: 'What is missing for a clearer picture',
+    sources: (count: number) => `Values and findings behind this analysis (${count})`,
+    teaser: (count: number | undefined) =>
+      count === undefined ? 'Holistic Analysis: what could belong together?'
+        : count === 0 ? 'Holistic Analysis: no connections found'
+          : `Holistic Analysis: ${count === 1 ? 'one possible connection' : `${count} possible connections`}`,
+  },
   risks: {
+    views: 'Views of the risks',
+    points: 'Single points',
     none: 'No open risks',
     empty: 'No results to check yet',
     emptyText: 'Risks can only be found in saved results. Upload a report and review it, or add values yourself.',

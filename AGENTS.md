@@ -14,7 +14,7 @@
 | `src/blutbild_buddy/extract.py`, `meaning.py`, `review.py`, `aireview.py`, `cutout.py`, `pages.py` | Reading reports, questions, AI review, import |
 | `src/blutbild_buddy/sheets.py`, `pressure_file.py`, `pressure.py` | Blood pressure: opening a table, its columns, averages and their rules |
 | `src/blutbild_buddy/glucose_file.py`, `glucose.py` | Blood glucose at home: columns of a table, averages and rules for single readings |
-| `src/blutbild_buddy/llm.py`, `texts.py`, `assistant.py`, `calculate.py`, `tasks.py`, `worker.py` | Language model, texts, background tasks |
+| `src/blutbild_buddy/llm.py`, `texts.py`, `assistant.py`, `holistic.py`, `calculate.py`, `tasks.py`, `worker.py` | Language model, texts, background tasks |
 | `src/blutbild_buddy/backup.py`, `maintenance.py` | Backups, and restoring one while the app is running |
 | `src/blutbild_buddy/models.py`, `migrations/` | Tables and their upgrades |
 | `web/src/` | Interface, built into `src/blutbild_buddy/web/` |
@@ -35,7 +35,7 @@
 - Nothing from a report counts before a person has confirmed it, or an AI review that a person started has checked it. What only the AI has checked is marked everywhere, also for the doctor, until a person confirms it.
 - In an AI review the model never learns what was read before, and fixed rules decide whether its answer counts. Whose report it is, dates, arterial or venous blood, the same sample in two reports, and every value that would be “Act soon” stay with a person.
 - Medical ranges, limits, factors and patterns need a source and a date to be `checked`. Without them they stay unchecked and are not used for “Notable” or “Act soon”. A comparison by an AI is marked as `source-check`, never as a check by a doctor.
-- What the language model writes is only shown if every number in it was given to it. The app does all calculations (`calculate.py`). The model may only name a formula, with references instead of measured values. Only the assistant may add numbers from general knowledge, in braces, and the interface marks them.
+- What the language model writes is only shown if every number in it was given to it. The app does all calculations (`calculate.py`). The model may only name a formula, with references instead of measured values. Only the assistant and the holistic analysis may add numbers from general knowledge, in braces, and the interface marks them.
 - The language model may connect facts and name possible causes, as an idea and never as a diagnosis. That never changes a status, an urgency or a warning.
 - Consequences and symptoms in texts come from `effects` in the knowledge package, with a source, never from the memory of the language model.
 - New parts need a licence from `src/blutbild_buddy/allowed_licences.json`. GPL, LGPL and AGPL are not allowed.

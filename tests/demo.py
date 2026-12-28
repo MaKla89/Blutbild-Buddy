@@ -167,6 +167,35 @@ WORDS = {
                     "speaks against it. The cyst in the kidney {cyst} usually has nothing to do "
                     "with this, but it still needs its check-up.\nBoth are only ideas. Ask your "
                     "doctor about them at your next appointment.",
+        "holistic": {
+            "summary": "The most important thing is a slow change over years: blood pressure "
+                       "{pressure}, blood lipids {ldl} and blood sugar {sugar} all move in the "
+                       "same direction. Your BMI of {bmi} and your father's diabetes fit this. "
+                       "Kidneys, liver, thyroid and blood count look good.",
+            "connections": [
+                {"title": "Beginning metabolic syndrome", "certainty": "likely",
+                 "explanation": "If the body reacts less to insulin, blood sugar, triglycerides "
+                                "and blood pressure rise together, and HDL cholesterol falls.",
+                 "fits": "Triglycerides {fat} and HbA1c {sugar} rise, HDL falls {hdl}, and blood "
+                         "pressure is above its range {pressure}.",
+                 "against": "HbA1c is only just in the range before diabetes {{5.7 to 6.4 %}}. "
+                            "The waist measurement is not known.",
+                 "clarify": "Fasting glucose and insulin, and measuring the waist."},
+                {"title": "Pronounced vitamin D deficiency", "certainty": "possible",
+                 "explanation": "Vitamin D has fallen clearly. This is common in winter, and more "
+                                "body weight can lower the level as well.",
+                 "fits": "Vitamin D is far below its range {vitamin}, and the sample is from "
+                         "December.",
+                 "against": "It does not explain blood pressure and blood lipids.",
+                 "clarify": "Ask about calcium and parathyroid hormone, and a new test in spring."},
+                {"title": "Raised blood pressure because of the kidneys", "certainty": "rule_out",
+                 "explanation": "Rarely, a change in the kidney is behind rising blood pressure.",
+                 "fits": "There is a cyst in the left kidney {cyst}, and blood pressure is rising "
+                         "{pressure}.",
+                 "against": "The report calls the cyst probably harmless.",
+                 "clarify": "The check-up of the cyst that is due, with albumin in the urine."}],
+            "missing": "Fasting glucose, insulin, waist measurement, and whether you smoke, would "
+                       "help most."},
     },
     "de": {
         "upper": "Systolischer",
@@ -208,6 +237,38 @@ WORDS = {
                     "dagegen spricht. Die Zyste in der Niere {cyst} hat damit meist nichts zu "
                     "tun, muss aber noch kontrolliert werden.\nBeides sind nur Ideen. Sprich "
                     "beim nächsten Termin mit deiner Ärztin oder deinem Arzt darüber.",
+        "holistic": {
+            "summary": "Am wichtigsten ist eine langsame Veränderung über Jahre: Blutdruck "
+                       "{pressure}, Blutfette {ldl} und Blutzucker {sugar} bewegen sich in "
+                       "dieselbe Richtung. Dein BMI von {bmi} und der Diabetes deines Vaters "
+                       "passen dazu. Nieren, Leber, Schilddrüse und Blutbild sehen gut aus.",
+            "connections": [
+                {"title": "Beginnendes metabolisches Syndrom", "certainty": "likely",
+                 "explanation": "Wenn der Körper schwächer auf Insulin reagiert, steigen "
+                                "Blutzucker, Triglyceride und Blutdruck gemeinsam, und das "
+                                "HDL-Cholesterin sinkt.",
+                 "fits": "Triglyceride {fat} und HbA1c {sugar} steigen, HDL sinkt {hdl}, und der "
+                         "Blutdruck liegt über dem Normbereich {pressure}.",
+                 "against": "HbA1c liegt nur knapp im Bereich vor einem Diabetes "
+                            "{{5,7 bis 6,4 %}}. Der Bauchumfang ist nicht bekannt.",
+                 "clarify": "Nüchternglukose und Insulin, und den Bauchumfang messen."},
+                {"title": "Ausgeprägter Vitamin-D-Mangel", "certainty": "possible",
+                 "explanation": "Vitamin D ist deutlich gesunken. Das ist im Winter häufig, und "
+                                "auch mehr Körpergewicht kann den Wert senken.",
+                 "fits": "Vitamin D liegt weit unter dem Normbereich {vitamin}, und die Probe ist "
+                         "aus dem Dezember.",
+                 "against": "Blutdruck und Blutfette erklärt das nicht.",
+                 "clarify": "Frag nach Calcium und Parathormon, und nach einer neuen Messung im "
+                            "Frühling."},
+                {"title": "Blutdruck steigt wegen der Nieren", "certainty": "rule_out",
+                 "explanation": "Selten steckt eine Veränderung der Niere hinter steigendem "
+                                "Blutdruck.",
+                 "fits": "In der linken Niere ist eine Zyste {cyst}, und der Blutdruck steigt "
+                         "{pressure}.",
+                 "against": "Der Bericht nennt die Zyste vermutlich harmlos.",
+                 "clarify": "Die fällige Kontrolle der Zyste, zusammen mit Albumin im Urin."}],
+            "missing": "Nüchternglukose, Insulin, der Bauchumfang und ob du rauchst, würden am "
+                       "meisten helfen."},
     },
 }
 
@@ -282,11 +343,19 @@ class DemoModel(FakeModel):
                 block = messages[0]["content"].split(f"\n{name}", 1)[1].split(":\n- ", 1)[1]
                 found = re.findall(r"\[R\d+\]", re.split(r"\n[^-]", block)[0])
                 return found[-1]
-            if "belong together" in question or "zusammenhängen" in question:
-                return words["together"].format(
+            def filled(text):
+                return text.format(
                     pressure=last(words["upper"]), fat=last("Triglyceride"), sugar=last("HbA1c"),
-                    hdl=last("HDL"), tsh=last("TSH"), cyst="[F1]",
-                    bmi=re.search(r"BMI: ([\d.,]+)", messages[0]["content"])[1])
+                    hdl=last("HDL"), ldl=last("LDL"), tsh=last("TSH"), vitamin=last("Vitamin D"),
+                    cyst="[F1]", bmi=re.search(r"BMI: ([\d.,]+)", messages[0]["content"])[1])
+            if "holistic analysis" in question:
+                found = words["holistic"]
+                return json.dumps(
+                    {one: filled(found[one]) for one in ("summary", "missing")}
+                    | {"connections": [{part: filled(text) for part, text in one.items()}
+                                       for one in found["connections"]]}, ensure_ascii=False)
+            if "belong together" in question or "zusammenhängen" in question:
+                return filled(words["together"])
             vitamin = "Vitamin D"
             return words["answer"].format(ldl=last("LDL"), vitamin=last(vitamin))
         follow, notice = (re.findall(rf"^- {start}: (.*)", question, re.MULTILINE)

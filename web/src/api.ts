@@ -283,10 +283,19 @@ export type Report = {
 /** Something of this report is still missing in the results. */
 export const isIncomplete = (one: Report) => one.state === 'review' && (!one.live || one.open > 0)
 
+export type Connection = {
+  title: string; certainty: 'likely' | 'possible' | 'rule_out'
+  explanation: string; fits: string; against: string; clarify: string
+}
+
 export type SavedText = {
-  kind: 'explanation' | 'interpretation' | 'area' | 'risk' | 'overall'
+  kind: 'explanation' | 'interpretation' | 'area' | 'risk' | 'overall' | 'holistic'
   key: string
-  content: { text?: string; meaning?: string; consequences?: string; symptoms?: string; next_step?: string; sources?: string[] }
+  content: {
+    text?: string; meaning?: string; consequences?: string; symptoms?: string; next_step?: string; sources?: string[]
+    // The holistic analysis. `behind`: results, and findings as "finding:…".
+    summary?: string; connections?: Connection[]; missing?: string; behind?: string[]
+  }
   model: string
   created_at: string
   outdated: boolean
