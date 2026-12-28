@@ -119,7 +119,8 @@ export const de: Texts = {
     nothing_open: 'Nichts offen',
     fine: 'Unauffällig',
     partial: 'Bisher unauffällig',
-    no_data: 'Zu wenige Daten',
+    not_judged: 'Nicht bewertet',
+    no_data: 'Keine Daten',
   },
   values: {
     time: 'Uhrzeit der Probe',
@@ -183,7 +184,7 @@ export const de: Texts = {
       notable ? `${notable} ${notable === 1 ? 'Bereich ist' : 'Bereiche sind'} auffällig${watch ? `, ${watch} zu beobachten` : ''}`
       : watch ? `${watch} ${watch === 1 ? 'Bereich ist' : 'Bereiche sind'} zu beobachten`
       : fine ? 'Gerade fällt nichts auf'
-      : 'Es gibt zu wenige aktuelle Daten',
+      : 'Gerade lässt sich nichts bewerten',
     latest: (date) => `Neuestes Ergebnis vom ${date}.`,
     updating: 'Wird mit den neuesten Werten aktualisiert …',
     included: (used, count) => used < count ? `${used} von ${count} gespeicherten Werten sind berücksichtigt, die übrigen werden nicht verwendet.` : `${count === 1 ? 'Der eine gespeicherte Wert ist' : `Alle ${count} gespeicherten Werte sind`} berücksichtigt.`,
@@ -204,12 +205,15 @@ export const de: Texts = {
       partial: 'Nichts fällt auf, aber für ein vollständiges Bild fehlt noch etwas.',
       nothing_open: 'Es liegen Befunde vor, aber keiner muss abgeklärt werden.',
       outdated: 'Die letzten Ergebnisse sind zu alt, um aussagekräftig zu sein.',
-      no_data: 'Es gibt keine Ergebnisse oder keine, die sich bewerten lassen.',
+      not_judged: 'Es gibt aktuelle Ergebnisse, aber keine, die die App bewerten kann.',
+      no_data: 'Es gibt keine Ergebnisse.',
     },
-    groups: { attention: 'Braucht Aufmerksamkeit', fine: 'Unauffällig', unclear: 'Unklar' },
+    groups: { attention: 'Braucht Aufmerksamkeit', fine: 'Unauffällig', unclear: 'Unklar', nothing: 'Keine Daten' },
     selected: 'Ausgewählter Bereich',
     back: 'Zurück zur Übersicht',
     soFar: 'In den aktuellen Werten fällt nichts auf.',
+    noneJudged: 'Es gibt aktuelle Ergebnisse, aber keine, die die App bewerten kann.',
+    missing: (names) => `Fehlt noch: ${names}`,
     reasons: {
       notable: (names) => `Deutlich außerhalb des Normbereichs: ${names}.`,
       finding: () => 'Ein Befund muss noch abgeklärt werden.',
@@ -217,6 +221,7 @@ export const de: Texts = {
       trend: (names) => `Noch im Normbereich, die Werte nähern sich aber einem Grenzwert: ${names}.`,
       nothing_open: () => 'Es liegen Befunde vor, aber keiner muss abgeklärt werden.',
       nothing: () => 'Für diesen Bereich gibt es keine Ergebnisse.',
+      unknown_names: () => 'Die App kennt die Namen dieser Ergebnisse nicht und kann den Bereich deshalb nicht beurteilen.',
       outdated: () => 'Die neuesten Ergebnisse sind zu alt, um etwas über heute zu sagen.',
       was_outside: (names) => `Beim letzten Mal außerhalb des Normbereichs und zu alt, um etwas über heute zu sagen: ${names}.`,
       no_core: () => 'Dieser Bereich lässt sich mit Laborwerten nie vollständig beurteilen. Die Aussage gilt nur für die gemessenen Werte.',
@@ -234,7 +239,6 @@ export const de: Texts = {
         findings && (findings === 1 ? '1 Befund' : `${findings} Befunde`),
         `neuester Wert vom ${date}`,
       ].filter(Boolean).join(', '),
-    onlyStrange: 'Die App kennt die Namen dieser Ergebnisse nicht und kann den Bereich deshalb nicht beurteilen.',
     strange: (names) => `Außerhalb des Normbereichs, aber die App kennt diese Namen nicht und lässt sie beim Status weg: ${names}.`,
     allMarkers: (count) => `Alle ${count} Marker zeigen`,
     openTrend: 'Verlauf und Erklärung',

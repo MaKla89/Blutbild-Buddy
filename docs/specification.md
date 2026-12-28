@@ -396,16 +396,18 @@ Fixed rules decide every status and every urgency. The numbers in this section a
 | 5 | Nothing open | No lab results, but findings without an open follow-up |
 | 6 | Unremarkable | All core markers are current and within range, and nothing else is open |
 | 7 | Fine so far | At least one current value is within range and nothing stands out, but core markers are missing, outdated or not assessed, or the area has no core markers. The app names what is missing. Green with its own sign |
-| 8 | Not enough data | Everything else: no results at all, or none that can be assessed |
+| 8 | Not judged | There are current results, but none that the app can judge, for example only antibodies against infections or only names that it does not know |
+| 9 | No data | There are no results at all |
 
 - “Breathing and blood gases” has no core markers, because nobody needs them for a check-up. It holds pH, bicarbonate, base excess, oxygen, carbon dioxide and lactate.
 - Tumour markers, drug levels and LDH belong to “Other”: they say little about one organ.
 - Antibodies against infections and vaccinations belong to “Inflammation and immunity”, like the autoimmune ones that concern no single organ. Antibodies against one organ stay there, such as TPO at the thyroid. They say little without a doctor, so the ones about infections are not judged.
-- Names that the app does not know belong to “Other”, antibodies among them to “Inflammation and immunity”. They do not change a status. If one is outside its printed range, the area says so.
+- Names that the app does not know belong to “Other”, antibodies among them to “Inflammation and immunity”. They do not change a status, but an area that has nothing else is “Not judged”, or “Outdated” after 12 months. If one is outside its printed range, the area says so.
 - For antibodies, laboratories often print the borderline zone. A result inside or below such numbers is “Not judged”.
 - If only high or only low values mean something for a marker, a result outside on the other side is shown without a warning colour.
 - An area with a notable result and an open finding shows “Notable” and also names the finding.
 - An area is never “Unremarkable” while data is missing, only “Fine so far”.
+- The list beside the body map has four groups: “Needs attention” (1 to 3), “Unremarkable” (6 and 7), “Unclear” (4, 5 and 8) and “No data” (9). If core markers are missing, the list names them below the area.
 - There is no score and no overall grade for a person.
 - If one sample has a marker in two units, the worse status counts. If both are the same, the main unit of the marker counts.
 - Every status comes with one sentence that names its reason, written by a rule.

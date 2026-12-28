@@ -117,8 +117,12 @@ class Knowledge:
         if not inside:
             return None, False
         if outside and (found := self._whole(outside, material)):
-            return found, all(names.says_nothing(one) or self._whole(one, material) is found
-                              for one in inside)
+            # IgM means a fresh infection. "Anti-HBc (IgM)" is not the total amount.
+            fresh = names.is_antibody(outside) and any(
+                names.classes(one) == {"igm"} for one in inside) and "igm" not in names.classes(
+                found.name.en)
+            return found, not fresh and all(
+                names.says_nothing(one) or self._whole(one, material) is found for one in inside)
         for one in inside:
             # "Borrelien-Antikörper (IgG)" is not immunoglobulin G.
             if not names.is_generic(one) and (found := self._whole(one, material)):

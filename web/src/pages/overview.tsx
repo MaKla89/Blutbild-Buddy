@@ -10,13 +10,14 @@ import { Button, LinkButton, PageTitle } from '../ui'
 import { AiMark, byUnit, chartUnit, Dot, isOff, series, StateIcon, useValues } from '../values'
 import { FindingCard } from './finding-card'
 
-const GROUPS: [name: 'attention' | 'fine' | 'unclear', states: AreaState[]][] = [
+const GROUPS: [name: 'attention' | 'fine' | 'unclear' | 'nothing', states: AreaState[]][] = [
   ['attention', ['notable', 'finding', 'watch']],
   ['fine', ['fine', 'partial']],
-  ['unclear', ['outdated', 'nothing_open', 'no_data']],
+  ['unclear', ['outdated', 'nothing_open', 'not_judged']],
+  ['nothing', ['no_data']],
 ]
 const STATES: AreaState[] = [
-  'notable', 'finding', 'watch', 'fine', 'partial', 'nothing_open', 'outdated', 'no_data',
+  'notable', 'finding', 'watch', 'fine', 'partial', 'nothing_open', 'outdated', 'not_judged', 'no_data',
 ]
 
 export function Overview() {
@@ -138,7 +139,7 @@ function Filled() {
             {sorted.map(
               (group) =>
                 group.items.length > 0 && (
-                  <section key={group.name} className="mb-3.5">
+                  <section key={group.name} aria-label={t.overview.groups[group.name]} className="mb-3.5">
                     <h2 className="border-b border-line px-3 pb-1.5 text-[13px] font-medium text-quiet">
                       {t.overview.groups[group.name]}
                     </h2>
@@ -153,7 +154,14 @@ function Filled() {
                         className={`flex min-h-11 w-full items-center gap-3 border-b border-line px-3 py-1.5 text-left hover:bg-surface ${one.id === active ? 'bg-surface' : ''} ${one.id === selected.id ? 'font-semibold' : ''}`}
                       >
                         <StateIcon state={one.status} />
-                        <span className="min-w-0 flex-1">{t.areas[one.id as AreaId] ?? knowledge.area(one.id)}</span>
+                        <span className="min-w-0 flex-1">
+                          {t.areas[one.id as AreaId] ?? knowledge.area(one.id)}
+                          {one.reason === 'core_missing' && (
+                            <span className="block text-[13px] font-normal text-quiet">
+                              {t.overview.missing(one.markers.map((id) => knowledge.marker(id)).join(', '))}
+                            </span>
+                          )}
+                        </span>
                         <span className="text-right text-[13px] font-normal text-quiet">
                           {t.areaStates[one.status]}
                         </span>
@@ -252,9 +260,8 @@ function AreaDetail(props: { area: Area }) {
       </div>
       <p className="mt-1.5 max-w-[60ch]">
         {area.status === 'partial' && `${t.overview.soFar} `}
-        {area.reason === 'nothing' && lines.length > 0
-          ? t.overview.onlyStrange
-          : t.overview.reasons[area.reason](list(area.markers.map((id) => knowledge.marker(id))))}
+        {area.status === 'not_judged' && area.reason === 'core_missing' && `${t.overview.noneJudged} `}
+        {t.overview.reasons[area.reason](list(area.markers.map((id) => knowledge.marker(id))))}
       </p>
       {strange.length > 0 && (
         <p className="mt-1.5 max-w-[60ch]">{t.overview.strange(list(strange.map(values.name)))}</p>

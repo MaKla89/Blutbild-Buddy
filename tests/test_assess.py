@@ -87,6 +87,8 @@ def test_blood_gases_have_an_area_of_their_own():
     (("urine_protein", "nicht bestimmbar", "", "negativ"), "unknown (undetermined)"),
     # "Positive" is never bad by itself.
     (("hbs_antibodies", "positiv", "", "positiv"), "unknown (not_judged)"),
+    (("hepatitis_a_antibodies", "positiv", "", "negativ"), "unknown (not_judged)"),
+    (("hbc_antibodies", "negativ", "", "negativ"), "unknown (not_judged)"),
     (("ana", "1:320", "", "<1:80"), "unexpected"),
     (("ana", "1:40", "", "<1:80"), "expected"),
     (("ana", "1:80", "", "<1:80"), "unexpected"),
@@ -201,13 +203,13 @@ def test_area_unremarkable():
     assert area("liver", unclear) == ("partial", "core_unclear")
     unused = [LIVER[0], result("ggt", "20", "U/l", used=False)]
     assert area("liver", unused) == ("partial", "core_missing")
-    assert area("liver", unclear[1:]) == ("no_data", "core_missing")
+    assert area("liver", unclear[1:]) == ("not_judged", "core_missing")
 
 
 def test_area_without_core_markers_is_fine_so_far():
     assert area("hormones", [result("prolactin", "10", "ng/ml")]) == ("partial", "no_core")
     assert area("hormones", [result("prolactin", "s. Kommentar", "ng/ml")]) == (
-        "no_data", "core_unclear")
+        "not_judged", "core_unclear")
 
 
 def test_old_values_in_an_area_with_new_ones():
@@ -248,13 +250,31 @@ def test_area_outdated():
 
 def test_a_result_that_is_not_judged_does_not_change_an_area():
     borrelia = result("borrelia_igg", "4", "U/ml", "<10")
-    assert area("immunity", [borrelia]) == ("no_data", "core_missing")
+    assert area("immunity", [borrelia]) == ("not_judged", "core_missing")
     assert area("immunity", [borrelia, result("crp", "1", "mg/l", "<5", days=900)]) == (
         "outdated", "outdated")
     assert area("immunity", [borrelia, result("crp", "1", "mg/l", "<5")]) == ("fine", "fine")
     # Above the range, but only low values mean something here.
     assert area("digestion", [result("diamine_oxidase", "30", "U/ml", "3-10")]) == (
         "partial", "no_core")
+
+
+def test_names_that_nobody_knows_are_not_judged_but_they_are_data():
+    def strange(name, days=0):
+        return result(None, "positiv", "", "negativ", days=days, name=name)
+    assert area("immunity", [strange("Anti-Invented Ig")]) == ("not_judged", "unknown_names")
+    assert area("other", [strange("Invented enzyme")]) == ("not_judged", "unknown_names")
+    assert area("immunity", [strange("Invented enzyme")]) == ("no_data", "nothing")
+    unused = result(None, "1", name="Invented enzyme", used=False)
+    assert area("other", [unused]) == ("no_data", "nothing")
+    # Old ones say nothing about today, and new ones do not hide old results.
+    assert area("other", [strange("Invented enzyme", 400)]) == ("outdated", "outdated")
+    crp = result("crp", "1", "mg/l", "<5", days=900)
+    assert area("immunity", [strange("Anti-Invented Ig"), crp]) == ("outdated", "outdated")
+    borrelia = result("borrelia_igg", "4", "U/ml", "<10", days=900)
+    assert area("immunity", [borrelia]) == ("outdated", "outdated")
+    assert area("immunity", [borrelia, strange("Anti-Invented Ig")]) == (
+        "not_judged", "unknown_names")
 
 
 def test_area_nothing_open():

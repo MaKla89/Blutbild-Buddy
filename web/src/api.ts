@@ -171,9 +171,9 @@ export type Finding = {
   ai: boolean
 }
 export type AreaState =
-  | 'notable' | 'finding' | 'watch' | 'outdated' | 'nothing_open' | 'fine' | 'partial' | 'no_data'
+  | 'notable' | 'finding' | 'watch' | 'outdated' | 'nothing_open' | 'fine' | 'partial' | 'not_judged' | 'no_data'
 export type AreaReason =
-  | 'notable' | 'finding' | 'outside' | 'trend' | 'nothing_open' | 'nothing' | 'outdated'
+  | 'notable' | 'finding' | 'outside' | 'trend' | 'nothing_open' | 'nothing' | 'unknown_names' | 'outdated'
   | 'was_outside' | 'no_core' | 'core_missing' | 'core_unclear' | 'fine'
   | 'very_high' | 'very_high_once' | 'recent'
 export type Area = {

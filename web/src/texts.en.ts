@@ -116,7 +116,8 @@ export const en = {
     nothing_open: 'Nothing open',
     fine: 'Unremarkable',
     partial: 'Fine so far',
-    no_data: 'Not enough data',
+    not_judged: 'Not judged',
+    no_data: 'No data',
   },
   values: {
     time: 'Time of the sample',
@@ -180,7 +181,7 @@ export const en = {
       notable ? `${notable} ${notable === 1 ? 'area is' : 'areas are'} notable${watch ? `, ${watch} worth watching` : ''}`
       : watch ? `${watch} ${watch === 1 ? 'area is' : 'areas are'} worth watching`
       : fine ? 'Nothing stands out right now'
-      : 'There is not enough recent data',
+      : 'Nothing can be judged right now',
     latest: (date: string) => `Newest result from ${date}.`,
     updating: 'Updating with the newest values…',
     included: (used: number, count: number) => used < count ? `${used} of ${count} saved values are included, the others are left out.` : `${count === 1 ? 'The 1 saved value is' : `All ${count} saved values are`} included.`,
@@ -201,12 +202,15 @@ export const en = {
       partial: 'Nothing stands out, but something is missing for a full picture.',
       nothing_open: 'There are findings, but nothing to follow up.',
       outdated: 'The last results are too old to say anything.',
-      no_data: 'There are no results, or none that can be judged.',
+      not_judged: 'There are recent results, but none that the app can judge.',
+      no_data: 'There are no results.',
     },
-    groups: { attention: 'Needs attention', fine: 'Unremarkable', unclear: 'Unclear' },
+    groups: { attention: 'Needs attention', fine: 'Unremarkable', unclear: 'Unclear', nothing: 'No data' },
     selected: 'Selected area',
     back: 'Back to the overview',
     soFar: 'Nothing stands out in the current values.',
+    noneJudged: 'There are recent results, but none that the app can judge.',
+    missing: (names: string) => `Missing: ${names}`,
     reasons: {
       notable: (names: string) => `Clearly outside the range: ${names}.`,
       finding: () => 'A finding still needs a follow-up.',
@@ -214,6 +218,7 @@ export const en = {
       trend: (names: string) => `Still in range, but moving towards a limit: ${names}.`,
       nothing_open: () => 'There are findings, but nothing to follow up.',
       nothing: () => 'There are no results for this area.',
+      unknown_names: () => 'The app does not know the names of these results, so it cannot judge the area.',
       outdated: () => 'The newest results are too old to say anything about today.',
       was_outside: (names: string) => `Outside the range last time, and too old to say anything about today: ${names}.`,
       no_core: () => 'No fixed set of lab values covers this area completely, so this only applies to what was measured.',
@@ -231,7 +236,6 @@ export const en = {
         findings && (findings === 1 ? '1 finding' : `${findings} findings`),
         `newest from ${date}`,
       ].filter(Boolean).join(', '),
-    onlyStrange: 'The app does not know the names of these results, so it cannot judge the area.',
     strange: (names: string) => `Outside the range, but the app does not know these names and leaves them out of the status: ${names}.`,
     allMarkers: (count: number) => `Show all ${count} markers`,
     openTrend: 'Trend and explanation',

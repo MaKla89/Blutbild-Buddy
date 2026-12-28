@@ -77,7 +77,8 @@ STATUS = {
 AREA = {
     "notable": "notable", "finding": "open written finding", "watch": "worth watching",
     "outdated": "outdated: the last results are too old", "nothing_open": "nothing open",
-    "fine": "unremarkable", "no_data": "not enough data",
+    "fine": "unremarkable", "no_data": "no results",
+    "not_judged": "there are results, but none that the app can judge",
     "partial": "nothing stands out so far, but the picture is not complete",
 }
 URGENCY = {"act": "act soon", "discuss": "discuss at the next appointment",

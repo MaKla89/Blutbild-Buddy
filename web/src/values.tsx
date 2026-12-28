@@ -12,6 +12,7 @@ const ICONS: Record<AreaState, [color: string, path: string]> = {
   partial: ['var(--ok)', 'M10 2a8 8 0 0 1 8 8M10 18a8 8 0 0 1-8-8M6.500 10.200l2.500 2.400 4.500-5'],
   nothing_open: ['var(--none)', 'M5 18V2.500M5 3h10.500l-2.500 4 2.500 4H5'],
   outdated: ['var(--none)', 'M10 2a8 8 0 1 0 0 16a8 8 0 1 0 0-16M10 5.500V10l3 2'],
+  not_judged: ['var(--none)', 'M10 2a8 8 0 1 0 0 16a8 8 0 1 0 0-16M7.800 8a2.200 2.200 0 1 1 3.300 1.900c-.8.5-1.100.9-1.100 1.600M10 14.200v.1'],
   no_data: ['var(--none)', 'M10 2a8 8 0 1 0 0 16a8 8 0 1 0 0-16M6.500 10h7'],
 }
 export const areaColor = (state: AreaState) => ICONS[state][0]

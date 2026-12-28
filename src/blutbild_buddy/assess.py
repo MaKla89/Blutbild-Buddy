@@ -19,6 +19,8 @@ _SAME = {"normal": "negative"}
 ADULT = 18
 # So much must averages of a series move together before it counts as a trend.
 SERIES_TREND_PERCENT = 5
+# So long a result counts as recent if nobody knows its name. The same as for most markers.
+STRANGE_MONTHS = 12
 
 
 @dataclass(frozen=True)
@@ -322,7 +324,8 @@ class Risk:
 @dataclass
 class AreaStatus:
     id: str
-    status: str  # notable, finding, watch, outdated, nothing_open, fine, partial, no_data
+    # notable, finding, watch, outdated, nothing_open, fine, partial, not_judged, no_data
+    status: str
     reason: str
     markers: list[str] = field(default_factory=list)
     findings: list[str] = field(default_factory=list)
@@ -349,11 +352,15 @@ def assess(knowledge: Knowledge, profile: Profile, results: Iterable, findings: 
     `extra` are risks that other rules found.
     """
     judged, series = {}, defaultdict(list)
+    strange: dict[str, date] = {}  # by area: the newest result with a name that nobody knows
     for one in results:
         verdict = judge(knowledge, one, profile, personal.get(one.marker_id))
         judged[one.id] = verdict
         if one.used and one.marker_id in knowledge.markers and one.date <= today:
             series[one.marker_id].append(Seen(one, verdict, knowledge.markers[one.marker_id]))
+        elif one.used and one.date <= today:
+            area = area_of(knowledge, one)
+            strange[area] = max(one.date, strange.get(area, one.date))
     findings = list(findings)
 
     current, outdated = {}, {}
@@ -365,7 +372,7 @@ def assess(knowledge: Knowledge, profile: Profile, results: Iterable, findings: 
 
     risks = _in_order([*_risks(knowledge, series, current, outdated, findings, today), *extra])
     areas = [_area(area, series, current, outdated, findings,
-                   [one for one in risks if one.area == area.id])
+                   [one for one in risks if one.area == area.id], strange.get(area.id), today)
              for area in knowledge.package.areas]
     return Assessment(judged, current, areas, risks)
 
@@ -579,11 +586,13 @@ def follow_up(knowledge: Knowledge, finding, today: date) -> str | None:
     return "needed" if finding.follow_up == "needed" else None
 
 
-def _area(area, series, current, outdated, findings, risks) -> AreaStatus:
+def _area(area, series, current, outdated, findings, risks, strange, today) -> AreaStatus:
     mine = {marker_id: line for marker_id, line in series.items() if line[-1].area == area.id}
     own = [one for one in findings if one.area == area.id]
     count = sum(len(line) for line in mine.values())
     dates = [line[-1].result.date for line in mine.values()] + [one.date for one in own]
+    if strange:
+        dates.append(strange)
 
     def is_(status, reason, markers=(), about=()):
         return AreaStatus(area.id, status, reason, list(markers), [one.id for one in about],
@@ -613,9 +622,12 @@ def _area(area, series, current, outdated, findings, risks) -> AreaStatus:
     if not mine:
         if own:
             return is_("nothing_open", "nothing_open", [], own)
-        return is_("no_data", "nothing")
+        if not strange:
+            return is_("no_data", "nothing")
     # A new result that is never judged does not make the old ones current.
     old = [name for name, line in mine.items() if name in outdated and line[-1].marker.judged]
+    if not now and not old and strange and strange >= months_before(today, STRANGE_MONTHS):
+        return is_("not_judged", "unknown_names")
     if not now or old and not any(seen.marker.judged for seen in now.values()):
         return is_("outdated", "outdated", old or list(mine))
     missing = [name for name in area.core if name not in now]
@@ -628,9 +640,9 @@ def _area(area, series, current, outdated, findings, risks) -> AreaStatus:
     if bad:
         return is_("outdated", "was_outside", bad)
     status = "partial" if any(
-        seen.judged.fine or seen.judged.harmless for seen in now.values()) else "no_data"
+        seen.judged.fine or seen.judged.harmless for seen in now.values()) else "not_judged"
     if missing:
         return is_(status, "core_missing", missing)
-    if unclear and (area.core or status == "no_data"):
+    if unclear and (area.core or status == "not_judged"):
         return is_(status, "core_unclear", unclear)
     return is_(status, "no_core")
