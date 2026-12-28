@@ -168,7 +168,7 @@ def test_excel(owner, base):
     rows = list(book["Ergebnisse"].iter_rows(values_only=True))
     assert len(rows) == 3 and book["Befunde"]["B2"].value == "Invented spot"
     ldl = next(row for row in rows if row[5] == 168)
-    assert (ldl[2], ldl[7], ldl[9]) == ("LDL-Cholesterin", "≤ 130", "über dem Bereich")
+    assert (ldl[2], ldl[7], ldl[9]) == ("LDL-Cholesterin", "≤ 130", "über dem Normbereich")
     crp = next(row for row in rows if row[5] == "< 0.5")
     assert crp[12] == "'=1+1"
 

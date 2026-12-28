@@ -1,9 +1,9 @@
 {
  "format": 1,
- "version": "2026.12.8",
- "date": "2026-12-27",
+ "version": "2026.12.9",
+ "date": "2026-12-28",
  "notes": {
-  "de": "Bereiche, Grenzen und Umrechnungen mit veröffentlichten Quellen verglichen, aber nicht ärztlich geprüft.",
+  "de": "Normbereiche, Grenzen und Umrechnungen mit veröffentlichten Quellen abgeglichen, aber nicht ärztlich geprüft.",
   "en": "Ranges, limits and conversions compared with published sources, but not reviewed by a doctor."
  },
  "units": [
@@ -6964,7 +6964,7 @@
   },
   {
    "id": "systolic",
-   "name": {"de": "Oberer Blutdruck (systolisch)", "en": "Upper blood pressure (systolic)"},
+   "name": {"de": "Systolischer Blutdruck (oberer Wert)", "en": "Upper blood pressure (systolic)"},
    "spellings": ["Systolic blood pressure", "SYS"],
    "material": "body",
    "unit": "mmHg",
@@ -7015,7 +7015,7 @@
   },
   {
    "id": "diastolic",
-   "name": {"de": "Unterer Blutdruck (diastolisch)", "en": "Lower blood pressure (diastolic)"},
+   "name": {"de": "Diastolischer Blutdruck (unterer Wert)", "en": "Lower blood pressure (diastolic)"},
    "spellings": ["Diastolic blood pressure", "DIA"],
    "material": "body",
    "unit": "mmHg",
@@ -7242,7 +7242,7 @@
   },
   {
    "id": "pressure_high_egfr_low",
-   "name": {"de": "Blutdruck hoch und Nierenfunktion niedrig", "en": "High blood pressure and low kidney function"},
+   "name": {"de": "Blutdruck hoch und Nierenfunktion vermindert", "en": "High blood pressure and low kidney function"},
    "results": [{"marker": "systolic", "state": "above"}, {"marker": "egfr_ckd_epi", "state": "below"}],
    "review": {"state": "checked", "source": "NIDDK, High Blood Pressure and Kidney Disease", "reviewer": "source-check", "date": "2026-12-27"}
   }

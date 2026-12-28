@@ -3,6 +3,21 @@
 All notable changes to Blutbild-Buddy are documented here.
 This project adheres to [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+*The German version reads naturally.*
+
+### Changed
+
+- About 200 German texts are reworded. Some words are now the same everywhere: *Normbereich* for a range of values (*Bereich* only means an area such as the liver), *nicht verwenden* instead of *auslassen*, *abklären* instead of *klären*, *Wissensdatenbank* for the medical knowledge, and *einlesen* for reading a report.
+- The columns of the German Excel file have clearer names, such as *Normbereich*, *Name im Bericht* and *Systolisch (mmHg)*.
+- Upper and lower blood pressure have new German names in the medical knowledge. Texts about them can be marked as outdated once.
+
+### Fixed
+
+- German sentences with the number 1, such as “1 Messungen an 1 Tagen”, and the sentence that says which areas the assistant uses.
+- The German text for deleting a finding now says until when it can be brought back.
+
 ## [v2.0.5] — 2026-12-27
 
 *Clearly high blood pressure is no longer shown too mildly.*
