@@ -1363,7 +1363,7 @@ export const de: Texts = {
     restored: 'Die Sicherung wurde wiederhergestellt. Bitte melde dich mit Name und Passwort von damals an.',
   },
   about: {
-    version: (version) => `Blutbild-Buddy ${version}, Vorschau`,
+    version: (version) => `Blutbild-Buddy ${version}`,
     design: 'Gestaltung',
     designText: ['Das Aussehen dieser App ist von der Weboberfläche von ', ' von Jesús Gulfo inspiriert, verfügbar unter der MIT-Lizenz. Blutbild-Buddy ist ein eigenes Projekt und nicht mit Basalt verbunden.'],
     licences: 'Lizenzen',

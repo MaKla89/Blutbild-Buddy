@@ -1358,7 +1358,7 @@ export const en = {
     restored: 'The backup was restored. Please sign in with the name and password from that time.',
   },
   about: {
-    version: (version: string) => `Blutbild-Buddy ${version}, preview`,
+    version: (version: string) => `Blutbild-Buddy ${version}`,
     design: 'Design',
     designText: ['The look of this app is inspired by the web interface of ', ' by Jesús Gulfo, available under the MIT License. Blutbild-Buddy is a separate project and is not connected with Basalt.'],
     licences: 'Licences',

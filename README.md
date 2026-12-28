@@ -7,15 +7,18 @@ A private, self-hosted web app that turns lab and doctor’s reports into an und
 
 ![The overview: a body map, the status of every health area, and the newest results of one area](docs/images/overview.webp)
 
-> **New in version 2.** The app was written from scratch. Data of [version 1](https://github.com/MaKla89/Blutbild-Buddy/releases/tag/v1.0.0) cannot be taken over. The [changelog](CHANGELOG.md) lists what is new and what to do before updating. Version 2 is in use on a Synology DS720+, with real reports and Mistral 5 Nano as a local language model. Reports from other laboratories, other devices and other models can still cause surprises, so keep your original reports.
+> **New in version 2.1.** There is a [ready-made Docker image](#start-with-docker), so nobody has to build the app any more. The app recognises more duplicates, asks about dates and values that can hardly be right, and its German texts were reworded. The [changelog](CHANGELOG.md) lists everything and says what to do before updating.
+
+> **Coming from version 1?** Version 2 was written from scratch. Data of [version 1](https://github.com/MaKla89/Blutbild-Buddy/releases/tag/v1.0.0) cannot be taken over. Version 2 is in use on a Synology DS720+, with real reports and Mistral 5 Nano as a local language model. Reports from other laboratories, other devices and other models can still cause surprises, so keep your original reports.
 
 > **Medical note.** The app helps you keep an overview of your own results. It does not make diagnoses and does not replace a doctor. Its medical knowledge was compared with published sources by an AI. No doctor has checked it.
 
 ## What it does
 
-- **Reads reports.** Upload a PDF or a photo. It can be in any language. A language model reads it, fixed rules look for reading errors, and nothing counts before you have reviewed it.
+- **Reads reports.** Upload a PDF or a photo. It can be in any language. A language model reads it, fixed rules look for reading errors, impossible dates and values that are very far outside of their range, and nothing counts before you have reviewed it.
 - **Takes in blood pressure and pulse.** Import the CSV or PDF export of an Omron device, an Excel file or another table. Averages from the last days up to several years count for the heart area, the risks and the assistant.
-- **Sorts out names.** The same test has many names. The language model suggests which unknown names belong together, and ranges that look wrong are pointed out. Values that were saved twice can be filtered out with one click. You decide.
+- **Sorts out names.** The same test has many names. The language model suggests which unknown names belong together, and ranges that look wrong are pointed out. You decide.
+- **Counts every sample once.** The app points out values that were saved twice, also if two reports give different dates for the same sample. Overlapping blood pressure exports are recognised as well. Deleting a report keeps the values that another report contains too.
 - **Prepares the appointment.** A short report for your doctor with the main points first, in German or English, to print or save as PDF.
 - **Shows where you stand.** A body map and a status for each of 14 health areas, with the reason for it. Missing data is never shown as “fine”.
 - **Finds what needs clearing up.** Values outside their range, trends, combinations of values, and findings that need a follow-up, sorted by urgency.
