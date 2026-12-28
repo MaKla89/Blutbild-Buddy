@@ -144,7 +144,7 @@ demo('close the details of a value', async ({ open }) => {
   await page.goto(`${base}/results`)
   const value = page.getByRole('button', { name: /^TSH,/ }).last()
   const details = page.getByRole('region', { name: 'Selected value' })
-  const table = page.getByRole('region', { name: 'All values by date' })
+  const table = page.getByRole('region', { name: 'Lab values by date' })
   const width = async () => (await table.boundingBox())!.width
   const full = await width()
   await value.click()
@@ -240,7 +240,7 @@ demo('leave out values that are saved twice, all at once', async ({ open }) => {
   await checkPage(page)
   await page.getByRole('button', { name: 'Filter out all 2 duplicates' }).click()
   await expect(page.getByRole('heading', { name: /is saved twice/ })).toHaveCount(0)
-  await page.getByRole('link', { name: 'All values' }).click()
+  await page.getByRole('link', { name: 'Lab values' }).click()
   await expect(copies).toHaveCount(1)
   await page.getByRole('button', { name: /^Corrected or left out/ }).click()
   await expect(copies).toHaveCount(2)

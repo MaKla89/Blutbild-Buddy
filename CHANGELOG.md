@@ -5,8 +5,13 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- The blood pressure page explains what the averages of blood pressure and pulse mean, below the chart. It needs readings from at least 3 days.
+
 ### Changed
 
+- The tab *All values* is now called *Lab values*, because blood pressure readings have their own tab.
 - The review asks fewer questions. This also goes for reports that are already waiting for a review:
   - If you say what an unknown name means, this counts for the same name in all your open reports, and in those that are read later.
   - Several findings in words are one list for each report. Untick what you do not want to import.

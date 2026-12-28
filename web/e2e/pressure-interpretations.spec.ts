@@ -11,5 +11,8 @@ demo('blood pressure interpretations use the existing text cards', async ({ open
     await expect(page.getByRole('heading', { name, exact: true })).toBeVisible()
     await expect(page.getByRole('button', { name: `Update: ${name}`, exact: true })).toBeVisible()
   }
+  // The measurements come first.
+  await expect(page.getByRole('heading', { level: 2 }).filter({ hasText: /^(Course|What the results mean)$/ }))
+    .toHaveText(['Course', 'What the results mean'])
   await checkPage(page)
 })

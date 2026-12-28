@@ -481,7 +481,7 @@ Series with several readings a day are no lab results. They have their own table
 | Resting pulse | 60 to 100 | MSD Manual |
 | Trend | Only if the average has moved by at least 5% of the limit | Own rule against noise, not a medical limit |
 
-The blood pressure page shows the interpretation of each available pressure or pulse average here as well as in “Trends”. It is offered only for averages with at least 3 days; single readings are never interpreted. The text uses the same fixed-rule assessment and the same write/update control.
+The blood pressure page shows the interpretation of each available pressure or pulse average below the chart, as well as in “Trends”. It is offered only for averages with at least 3 days; single readings are never interpreted. The text uses the same fixed-rule assessment and the same write/update control.
 
 **Risks**
 
@@ -598,7 +598,7 @@ This table lists what each screen must do.
 | --- | --- |
 | Overview | Summary and links to risks and waiting reviews, then a dividing line, area list, body map and area detail |
 | Risks | List by urgency, detail with rule, meaning, consequences, next step and links to the results |
-| Results: All values | Table by marker and date, search, filters, correction beside the table (closed with a button, Escape or the same value again), Excel export |
+| Results: Lab values | Table by marker and date, search, filters, correction beside the table (closed with a button, Escape or the same value again), Excel export |
 | Results: Blood pressure | Average of 30 days, table from the last 7 days to everything, chart, import with preview, personal target, files and single readings with removal |
 | Results: Trends | Choose a marker, chart with range, explanation, interpretation, both batch updates |
 | Results: Findings | Quotes, area, follow-up, due date, add by hand |
