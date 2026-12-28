@@ -28,7 +28,7 @@ A private, self-hosted web app that turns lab and doctor’s reports into an und
 
 Statuses and urgencies are always set by fixed rules, never by the language model. All results can be entered and corrected by hand, and exported to Excel.
 
-![The review: the report on the left, a question about a missing decimal point on the right](docs/images/review.webp)
+![The review: the offer to let the AI answer on top, the report on the left, a question about a missing decimal point on the right](docs/images/review.webp)
 
 <p align="center"><img src="docs/images/phone.webp" width="720" alt="Overview, trend and risks on a phone, in the light theme"></p>
 
