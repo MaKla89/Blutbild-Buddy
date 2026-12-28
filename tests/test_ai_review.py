@@ -1,14 +1,16 @@
 """The language model answers questions of the review. What it says counts, but stays marked."""
 
 import dataclasses
+import io
 
 import pytest
 from conftest import ok, refused
 from fake_model import copied
+from PIL import Image
 from sqlalchemy import select
-from test_reports import FACTOR, LARGE, changed, get, questions, two_samples, upload
+from test_reports import FACTOR, LARGE, changed, get, questions, send, two_samples, upload
 
-from blutbild_buddy import samples
+from blutbild_buddy import aireview, llm, pages, samples
 from blutbild_buddy.models import Entry, Result
 
 
@@ -323,3 +325,71 @@ def test_a_value_is_confirmed_or_corrected_among_the_results(owner, base, home, 
     with home.app.state.database.read() as db:
         assert len(list(db.scalars(select(Entry).where(Entry.item_id.is_not(None))))) == 2
         assert len(list(db.scalars(select(Result)))) == 2
+
+
+def test_an_enlarged_row_beside_the_page(owner, base, home, model):
+    read(owner, base, home, model, *unsure_page())
+    assert model.pictures == [2, 2, 2]
+    assert all(one.startswith("You get two pictures.") for one in model.checked)
+    # The date is only asked for if it matters.
+    assert not any("date" in one for one in model.checked)
+
+
+def test_the_date_is_asked_for_only_if_it_is_in_question():
+    def question(code):
+        entry = Entry(id="one", page=1, kind="value", printed={"name": "Kalium"},
+                      questions=[{"code": code}])
+        return aireview._cell(entry, [entry], aireview.Spot("Kalium"))
+    dated, usual = question("columns"), question("hard_to_read")
+    assert dated.kind == "dated" and '"date"' in dated.text
+    assert usual.kind == "cell" and "date" not in usual.text
+    assert "date" in aireview.KINDS["dated"][1]["required"]
+    assert "date" not in aireview.KINDS["cell"][1]["required"]
+
+
+def test_a_program_that_takes_one_picture_only(owner, base, home, model):
+    model.most_pictures = 1
+    report, _before = read(owner, base, home, model, *unsure_page())
+    assert model.pictures == [1, 1, 1]
+    assert not any("two pictures" in one for one in model.checked)
+    assert get(owner, base, report)["open"] < 3
+
+
+def test_a_photo_is_shown_as_a_whole(owner, base, home, model):
+    _page, first = unsure_page()
+    model.otherwise = model.truth = first
+    stream = io.BytesIO()
+    Image.new("RGB", (3000, 4000), "white").save(stream, "JPEG")
+    report = ok(send(owner, base, stream.getvalue(), "photo.jpg"))["id"]
+    home.work()
+    ok(owner.post(f"{base}/reports/{report}/ai_review"))
+    home.work()
+    assert model.pictures and set(model.pictures) == {1}
+
+
+def test_the_page_is_larger_than_at_the_first_reading(tmp_path):
+    def size(jpeg):
+        return max(Image.open(io.BytesIO(jpeg)).size)
+    file = tmp_path / "file"
+    file.write_bytes(samples.pdf(samples.BLOOD))
+    (*_, first, _), = pages.read(file, "pdf")
+    assert size(pages.closer_look(file, "pdf", 1, first)) > size(first) * 1.14
+    Image.new("RGB", (900, 1200), "white").save(file, "JPEG")  # a small photo
+    (*_, first, _), = pages.read(file, "image")
+    assert size(pages.closer_look(file, "jpg", 1, first)) > size(first) * 1.14
+    file.write_bytes(b"gone")
+    assert pages.closer_look(file, "pdf", 1, first) == pages.second_look(first)
+
+
+def test_all_names_of_a_marker_if_there_is_room(monkeypatch):
+    alt = ("alt", ("ALT", "GPT (ALT)", "ALAT", *(f"Name {one}" for one in range(6))), "blood")
+    question = aireview.Question("key", "name", 1, "TESTS\n", tests=(alt,) * 400)
+    assert "alt: ALT | GPT (ALT) | ALAT | Name 0" in question.full_text()
+    seen = []
+    monkeypatch.setattr(llm.Client, "chat", lambda self, system, content, *_a, **_k: (
+        seen.append(content[-1]["text"])))
+    for context in (0, 100_000):
+        client = llm.Client("http://localhost:1/v1", context=context)
+        aireview._ask_with(client, [b"page"], question)
+    assert "Name 5" not in seen[0] and "alt: ALT | GPT (ALT)" in seen[0]
+    assert "Name 5" in seen[1]

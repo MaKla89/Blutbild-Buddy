@@ -53,6 +53,8 @@ class FakeModel:
         # The page as it really is, for the AI review: copied(...). Else the answer from above.
         self.truth: dict | None = None
         self.checked: list[str] = []
+        self.pictures: list[int] = []  # how many came with each of these questions
+        self.most_pictures = 9
         self.keys: list[str | None] = []
         self.models = ["sample-model", "second-model"]
         self.key = ""
@@ -97,7 +99,12 @@ class FakeModel:
                     self._stream(json.dumps(outer.meant(outer.asked[-1])))
                     return
                 if body["messages"][0]["content"] == aireview.SYSTEM:
-                    outer.checked.append(body["messages"][1]["content"][1]["text"])
+                    *pictures, text = body["messages"][1]["content"]
+                    if len(pictures) > outer.most_pictures:
+                        self._json(400, {"error": {"message": "At most 1 image(s)"}})
+                        return
+                    outer.pictures.append(len(pictures))
+                    outer.checked.append(text["text"])
                     self._stream(json.dumps(outer.look(outer.checked[-1])))
                     return
                 outer.requests.append(body)

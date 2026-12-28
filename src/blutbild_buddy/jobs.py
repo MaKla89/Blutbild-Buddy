@@ -81,20 +81,22 @@ def review_report(run: Run) -> dict:
         entries = list(db.scalars(select(Entry).where(Entry.report_id == report.id)
                                   .order_by(Entry.position)))
         questions = aireview.plan(knowledge, report, entries).ordered()
+        original, kind = files.original(run.folder, report), report.kind
     answers = dict(run.payload.get("answers", {}))  # from before a break
     run.progress(sum(one.key in answers for one in questions), len(questions))
-    client, page, jpeg = run.client(), None, b""
+    client, pictures, page, large, small = run.client(), aireview.Pictures(), None, b"", b""
     for one in questions:
         if one.key in answers:
             continue
         run.check()
-        if one.page != page:
-            from blutbild_buddy import pages as pictures
+        from blutbild_buddy import cutout, pages
 
-            # In another size than at the first reading, see `second_look`.
-            page, jpeg = one.page, pictures.second_look(files.page_file(
-                run.folder, run.report_id, one.page).read_bytes())
-        answers[one.key] = aireview.ask(client, jpeg, one)
+        if one.page != page:
+            first = files.page_file(run.folder, run.report_id, one.page).read_bytes()
+            page, small = one.page, pages.second_look(first)
+            large = pages.closer_look(original, kind, page, first)
+        part = cutout.cut(original, page, one.spot) if kind == "pdf" and one.spot else None
+        answers[one.key] = aireview.ask(client, pictures, large, small, part, one)
         run.progress(sum(each.key in answers for each in questions), answers=answers)
     with run.database.write() as db:
         report = db.get(Report, run.report_id)
