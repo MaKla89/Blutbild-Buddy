@@ -129,18 +129,18 @@ def import_file(access: Editor, request: Request, db: Db, columns: Columns = Non
     db.add(file)
     db.flush()
     for one, row in back.values():
-        row.removed, row.file_id, row.note = False, file.id, records.clean(one.note)
+        row.removed, row.note = False, records.clean(one.note)
     if fresh:
         db.execute(insert(BloodPressure), [
             asdict(one) | {"note": records.clean(one.note), "person_id": access.person.id,
                            "file_id": file.id} for one in fresh])
-    # The other readings stand in this file as well. If the first file is removed, they stay.
+    # The other readings stand in this file as well, also those that came back. They still
+    # belong to their first file. Whichever of the files is removed, they stay.
     same = compared.known + (compared.shifted if shifted == "skip" else [])
     if same:
         db.execute(insert(ReadingSource), [
-            {"reading_id": one, "file_id": file.id} for one in {row.id for _one, row in same}
-            if one not in back])
-    for one, row in same:
+            {"reading_id": one, "file_id": file.id} for one in {row.id for _one, row in same}])
+    for one, row in compared.known:
         if row.pulse is None and one.pulse is not None and not row.removed:
             row.pulse = one.pulse
     db.commit()

@@ -418,36 +418,65 @@ class Compared:
 
 def compare(readings: list[Reading], saved: Iterable) -> Compared:
     """What is new, what is saved already or stands twice in the file. Some exports leave out
-    the pulse or the time. Without them it is still the same reading."""
-    found, before, mine, taken = Compared(), defaultdict(list), defaultdict(list), set()
+    the pulse or the time. Without them it is still the same reading. Two different pulses are
+    two readings. The order of the rows makes no difference."""
+    before = defaultdict(list)
     for one in saved:
         before[one.day, one.systolic, one.diastolic].append(one)
+    rows = _once(readings)
+    twins: dict[int, object] = {}  # place in the file: the saved reading
+    taken: set[int] = set()  # a saved reading stands for one of the file
 
-    def twin(one, among, fits):
-        same = [other for other in among if fits(other) and (
-            one.pulse == other.pulse or None in (one.pulse, other.pulse))]
-        return min(same, key=lambda other: (other.time != one.time, other.pulse != one.pulse),
-                   default=None)
-
-    for one in readings:
-        key = one.day, one.systolic, one.diastolic
-        if one.time is None:
-            # Two equal ones without a time can both be real, so each saved one counts once.
-            other = twin(one, before[key], lambda other: id(other) not in taken)
-        else:
-            other = twin(one, before[key], lambda other, one=one: other.time == one.time or (
-                other.time is None and id(other) not in taken))
-        if other is not None:
-            if other.time is None or one.time is None:
+    def match(fits) -> None:
+        for place, one in rows:
+            if place in twins:
+                continue
+            other = next((other for other in before[one.day, one.systolic, one.diastolic]
+                          if id(other) not in taken and fits(one, other)), None)
+            if other is not None:
+                twins[place] = other
                 taken.add(id(other))
-            found.known.append((one, other))
-            mine[key].append(one)
-        elif one.time is None or twin(
-                one, mine[key], lambda other, one=one: other.time == one.time) is None:
-            found.fresh.append(one)
-            mine[key].append(one)
+
+    def same_pulse(one, other):
+        return one.pulse == other.pulse
+
+    def maybe_pulse(one, other):
+        return one.pulse is None or other.pulse is None
+
+    # The most certain matches come first, so that no other row can take their place.
+    for pulse in (same_pulse, maybe_pulse):
+        match(lambda one, other, pulse=pulse: one.time is not None and one.time == other.time
+              and pulse(one, other))
+    for pulse in (same_pulse, maybe_pulse):
+        match(lambda one, other, pulse=pulse: one.time is not None and other.time is None
+              and pulse(one, other))
+    # Two equal ones without a time can both be real, so each saved one counts once. One with
+    # a time counts here as well, even if the file also gives it with its time.
+    taken = {id(other) for other in twins.values() if other.time is None}
+    for pulse in (same_pulse, maybe_pulse):
+        match(lambda one, other, pulse=pulse: one.time is None and pulse(one, other))
+
+    found = Compared(fresh=[one for place, one in rows if place not in twins],
+                     known=[(one, twins[place]) for place, one in rows if place in twins])
     _shifted(found, before)
     return found
+
+
+def _once(readings: list[Reading]) -> list[tuple[int, Reading]]:
+    """Without rows that stand twice in the file. One without a pulse says nothing more than
+    the same one with it."""
+    pulses = defaultdict(set)
+    for one in readings:
+        pulses[one.day, one.time, one.systolic, one.diastolic].add(one.pulse)
+    rows, seen = [], set()
+    for place, one in enumerate(readings):
+        key = one.day, one.time, one.systolic, one.diastolic
+        if one.time is not None:
+            if (*key, one.pulse) in seen or one.pulse is None and len(pulses[key]) > 1:
+                continue
+            seen.add((*key, one.pulse))
+        rows.append((place, one))
+    return rows
 
 
 def _shifted(found: Compared, before: dict) -> None:

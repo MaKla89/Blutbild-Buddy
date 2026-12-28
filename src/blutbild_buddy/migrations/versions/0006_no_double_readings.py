@@ -21,15 +21,7 @@ def upgrade() -> None:
         batch_op.add_column(sa.Column('removed', sa.Boolean(), server_default=sa.false(), nullable=False))
         batch_op.create_check_constraint('ck_readings_order', 'systolic > diastolic')
 
-    # Exactly the same reading twice says nothing more than once.
-    op.execute("""DELETE FROM readings WHERE time IS NOT NULL AND EXISTS (
-        SELECT 1 FROM readings AS first WHERE first.id < readings.id
-        AND first.person_id = readings.person_id AND first.day = readings.day
-        AND first.time = readings.time AND first.systolic = readings.systolic
-        AND first.diastolic = readings.diastolic AND first.pulse = readings.pulse)""")
-    with op.batch_alter_table('readings', schema=None) as batch_op:
-        batch_op.create_index('uq_readings_once', ['person_id', 'day', 'time', 'systolic', 'diastolic', 'pulse'], unique=True, sqlite_where=sa.text('time IS NOT NULL'))
-
+    # Only now: building the readings anew would also empty a table that depends on them.
     op.create_table('reading_sources',
     sa.Column('reading_id', sa.Integer(), nullable=False),
     sa.Column('file_id', sa.String(length=16), nullable=False),
@@ -37,5 +29,21 @@ def upgrade() -> None:
     sa.ForeignKeyConstraint(['reading_id'], ['readings.id'], ondelete='CASCADE'),
     sa.PrimaryKeyConstraint('reading_id', 'file_id')
     )
-    with op.batch_alter_table('reading_sources', schema=None) as batch_op:
-        batch_op.create_index('ix_reading_sources_file_id', ['file_id'], unique=False)
+    op.create_index('ix_reading_sources_file_id', 'reading_sources', ['file_id'], unique=False)
+
+    # Exactly the same reading twice says nothing more than once. The first one stays, and
+    # remembers the files of the others.
+    op.execute("""CREATE TEMPORARY TABLE double_readings AS
+        SELECT again.id AS id, again.file_id AS file_id, MIN(first.id) AS stays
+        FROM readings AS again JOIN readings AS first ON first.person_id = again.person_id
+        AND first.day = again.day AND first.time = again.time
+        AND first.systolic = again.systolic AND first.diastolic = again.diastolic
+        AND first.pulse = again.pulse
+        GROUP BY again.id HAVING MIN(first.id) < again.id""")
+    op.execute("""INSERT INTO reading_sources (reading_id, file_id)
+        SELECT DISTINCT double_readings.stays, double_readings.file_id FROM double_readings
+        JOIN readings ON readings.id = double_readings.stays
+        WHERE readings.file_id != double_readings.file_id""")
+    op.execute("DELETE FROM readings WHERE id IN (SELECT id FROM double_readings)")
+    op.execute("DROP TABLE double_readings")
+    op.create_index('uq_readings_once', 'readings', ['person_id', 'day', 'time', 'systolic', 'diastolic', 'pulse'], unique=True, sqlite_where=sa.text('time IS NOT NULL'))
