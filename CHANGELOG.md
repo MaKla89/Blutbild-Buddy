@@ -5,6 +5,13 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+
+- **The AI review sees more detail.**
+  - If the PDF has text, it gets an enlarged picture of the row in question, with the headings of its columns. The page itself is larger as well, also for scans and photos.
+  - It knows the German names and other spellings of the markers, and not only the English ones.
+  - An unreadable date no longer makes it leave a clear value open.
+
 ## [v2.3.0] — 2026-12-28
 
 *Results that your doctor has explained no longer raise an alert, and texts about risks and trends say what a result can lead to.*
