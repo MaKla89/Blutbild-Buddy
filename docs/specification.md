@@ -459,7 +459,7 @@ Sometimes a doctor explains an unusual result, such as a high CK after weight tr
 - It goes for this one result. A risk always looks at the newest results, so it is open again if a newer one is unusual, with the earlier note beside it. A “discussed” mark from before the explanation belongs to the older result and is not shown for the new one.
 - A pattern of several results is only settled when every one of them that is outside its range is clarified. Until then it stays open and names what is left.
 - Results beyond the limit for “Act soon” can be clarified as well, because a doctor may know the reason. The person has to confirm that a doctor has seen exactly this value.
-- Averages and readings of blood pressure, missing checks and written findings cannot be clarified. Blood pressure changes with every reading, so a personal target fits better. A finding has its own follow-up.
+- Averages and readings of blood pressure or home glucose, missing checks and written findings cannot be clarified. Home readings change with every measurement, so a personal target fits better. A finding has its own follow-up.
 - If the value, its unit or its marker is corrected, the note no longer counts, because it was about another value. Clarifying is a change like every other: it is in the history and can be undone.
 - The report for the doctor lists clarified results with their values and the note, apart from the main points. The Excel file has a column for them. The language model gets the note with the result, and no background about consequences and symptoms for it.
 
@@ -483,7 +483,7 @@ Reports print the same test under different names. A name that no marker has is 
 
 A page to print or save as PDF, made by the browser from what the app already knows. The server and the language model write nothing for it.
 
-- Order: person, own questions, points by urgency with reason, values, range and the values before, results that were clarified with a doctor, blood pressure, open findings, values within range as one line per area, and a table of all newest values on request.
+- Order: person, own questions, points by urgency with reason, values, range and the values before, results that were clarified with a doctor, blood pressure, home glucose, open findings, values within range as one line per area, and a table of all newest values on request.
 - Sections and single points can be left out. A point that is left out appears nowhere in the report.
 - The language of the report is chosen apart from the language of the app.
 - The questions are not saved.
@@ -532,6 +532,17 @@ The blood pressure page shows the interpretation of each available pressure or p
 - Upper and lower value are one risk, not two.
 - Both belong to “Heart and muscles” and are its core markers. Without them the area is at most “Fine so far”.
 - The ranges are for adults. Without a date of birth nothing is judged. A personal target from a doctor counts first.
+
+## Home blood glucose
+
+Home meter readings are not laboratory results. They have their own tables, import and page, and only their averages take part in status, risks, texts and the assistant.
+
+- A person can enter one reading with a day, an optional time, a note, a value and unit, and one of these contexts: `fasting`, `before_meal`, `after_meal`, `bedtime` or `random`.
+- CSV and Excel (.xlsx) imports use fixed rules for known headings. For unknown headings, a person chooses the columns and sees the preview before confirming. Nothing is saved during the preview. The language model is not needed to read numbers.
+- An imported reading is recognised again only when day, time, context, value and unit agree. Equal values at different times remain different readings. A shared import keeps one reading while another file still contains it. A deleted reading is not silently imported again.
+- For each context, the average covers the last six calendar months. The newest reading decides the display unit; a checked knowledge-package conversion makes `mg/dl` and `mmol/l` comparable. With one reading, its value is used directly. Readings outside this period stay saved but do not enter the average.
+- Home-meter and laboratory plasma ranges are not interchangeable. The knowledge package therefore has no universal normal range for these context markers. A checked hypoglycemia limit can still trigger “Act soon”; a personal target from a doctor can be set for each context. Status and urgency always come from fixed rules, never from the language model.
+- Single readings, imported files and their removal are shown separately from laboratory values. The Excel export has a separate home-glucose sheet.
 
 ## Language model
 
@@ -639,6 +650,7 @@ This table lists what each screen must do.
 | Risks | List by urgency, then the clarified ones, detail with rule, meaning, consequences, symptoms, next step and links to the results |
 | Results: Lab values | Table by marker and date, search, filters, correction beside the table (closed with a button, Escape or the same value again), Excel export |
 | Results: Blood pressure | Average of 30 days, table from the last 7 days to everything, chart, import with preview, personal target, files and single readings with removal |
+| Results: Blood glucose | Manual readings and CSV/XLSX import with preview, six-month averages per context, personal targets, files and single readings with removal |
 | Results: Trends | Choose a marker, chart with range, explanation, interpretation, both batch updates |
 | Results: Findings | Quotes, area, follow-up, due date, add by hand |
 | Results: Data check | Suggestions with preview, names the app does not know, recent changes with undo |
@@ -693,7 +705,7 @@ The app sends nothing to the internet by itself. The only outgoing connection is
 
 - Deleting a person removes results, files, texts and all conversations about them. The app asks for the name first and says that older backups still contain the data.
 - Deleting a report removes its file, results and findings, and also what the history of changes says about them.
-- All results, findings and blood pressure readings can be saved as an Excel file.
+- All results, findings, blood pressure readings and home glucose readings can be saved as an Excel file.
 
 ## Licences and credits
 

@@ -174,6 +174,7 @@ class Average:
     page: int | None = None
     note: str = ""
     clarified: None = None  # every new reading changes it, so nobody can have explained it
+    average_period: str = "30 days"
 
     @property
     def printed(self) -> dict:
@@ -280,7 +281,8 @@ def above(averages_: list[Average], used: dict) -> tuple[int, int]:
     """(blocks of 30 days with an average above the limit, all blocks)"""
     blocks = defaultdict(dict)
     for one in averages_:
-        blocks[one.first][one.marker_id] = int(one.value)
+        if one.marker_id in MARKERS:
+            blocks[one.first][one.marker_id] = int(one.value)
     pairs = [_Mean(one.get("systolic"), one.get("diastolic"), None) for one in blocks.values()]
     return sum(_is_high(one, used) for one in pairs), len(pairs)
 

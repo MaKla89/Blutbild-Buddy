@@ -1,5 +1,5 @@
 import { type ReactNode, useMemo, useState } from 'react'
-import { type Finding, isIncomplete, type Pressure, type PressureSummary, type Result, type Risk, type Urgency } from '../api'
+import { type Finding, type GlucoseContext, type GlucoseSummary, isIncomplete, type Pressure, type PressureSummary, type Result, type Risk, type Urgency } from '../api'
 import type { AreaId } from '../BodyMap'
 import { NamesInLanguage, useLoad, usePerson } from '../data'
 import { InLanguage, type Language, useWords } from '../i18n'
@@ -9,7 +9,7 @@ import { byUnit, isOff, rowKey, series, StateIcon, statusSign, URGENCY_STATE, us
 import { Check } from './model'
 import { today, useRiskWords } from './risks'
 
-const SECTIONS = ['profile', 'pressure', 'findings', 'fine', 'table'] as const
+const SECTIONS = ['profile', 'pressure', 'glucose', 'findings', 'fine', 'table'] as const
 type Section = (typeof SECTIONS)[number]
 const URGENCIES: Urgency[] = ['act', 'discuss', 'watch']
 const BEFORE = 3
@@ -21,7 +21,7 @@ export function DoctorReport() {
   const { title } = useRiskWords()
   const [language, setLanguage] = useState<Language>(own)
   const [sections, setSections] = useState<Record<Section, boolean>>({
-    profile: true, pressure: true, findings: true, fine: true, table: false,
+    profile: true, pressure: true, glucose: true, findings: true, fine: true, table: false,
   })
   const [without, setWithout] = useState<string[]>([])
   const [questions, setQuestions] = useState('')
@@ -29,6 +29,7 @@ export function DoctorReport() {
   const d = t.doctor
   const possible = SECTIONS.filter((one) =>
     one === 'profile' ? person.context !== '' : one === 'pressure' ? everything.readings > 0
+    : one === 'glucose' ? everything.glucose_readings > 0
     : one === 'findings' ? everything.findings.length > 0 : true)
   return (
     <>
@@ -191,6 +192,7 @@ function Sheet(props: SheetProps) {
       )}
 
       {showPressure && <PressurePart base={base} />}
+      {sections.glucose && everything.glucose_readings > 0 && <GlucosePart base={base} />}
 
       {outside.length > 0 && (
         <Part title={d.outside}>
@@ -337,6 +339,29 @@ function FindingLine(props: { finding: Finding }) {
     <li className="break-inside-avoid break-words">
       {finding.title} {finding.ai && `(${t.review.ai.sign}) `}<span className="text-quiet">({date(finding.date)})</span>
     </li>
+  )
+}
+
+function GlucosePart(props: { base: string }) {
+  const { t, date, number } = useWords()
+  const { knowledge } = usePerson()
+  const { data } = useLoad<GlucoseSummary>(`${props.base}/glucose`)
+  if (!data?.averages.length) return null
+  return (
+    <Part title={t.doctor.glucose}>
+      <p>{t.doctor.glucosePeriod}</p>
+      <ul>
+        {data.averages.map((one) => (
+          <li key={one.id}>
+            {knowledge.marker(one.marker_id)} · {t.glucose.contexts[one.marker_id.replace('glucose_home_', '') as GlucoseContext]}:{' '}
+            <strong className="font-semibold">{number(one.value, 2)} {one.unit}</strong>{' '}
+            <span className="text-quiet">
+              ({date(one.first)} – {date(one.date)}; {t.glucose.readings(one.readings, one.days)})
+            </span>
+          </li>
+        ))}
+      </ul>
+    </Part>
   )
 }
 

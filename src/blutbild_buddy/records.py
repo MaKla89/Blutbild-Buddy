@@ -1,13 +1,13 @@
 """Results, findings and personal ranges, with a history of every change by hand."""
 
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date, datetime
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from blutbild_buddy import pressure, reading
+from blutbild_buddy import glucose, pressure, reading
 from blutbild_buddy.assess import Assessment, Profile, assess, in_unit, judge
 from blutbild_buddy.knowledge.lookup import Knowledge
 from blutbild_buddy.models import (
@@ -259,7 +259,7 @@ def readings(db: Session, person: Person) -> list[pressure.Reading]:
 class Everything:
     """What is known about one person, with the status that the rules give it.
 
-    `results` ends with the averages of the blood pressure, so the same rules apply.
+    `results` ends with averages of home readings, so the same rules apply.
     """
 
     assessment: Assessment
@@ -268,6 +268,7 @@ class Everything:
     ranges: dict
     readings: list[pressure.Reading]
     limits: dict  # of blood pressure and pulse for this person
+    glucose_readings: list[glucose.Reading] = field(default_factory=list)
 
     @property
     def printed(self) -> list[Result]:
@@ -278,11 +279,13 @@ class Everything:
 def assessment(db: Session, person: Person, knowledge: Knowledge, today: date) -> Everything:
     results, findings, ranges = load(db, person)
     rows, about = readings(db, person), profile(person)
-    results = [*results, *pressure.averages(rows, pressure.units(knowledge))]
+    glucose_rows = glucose.readings(db, person)
+    results = [*results, *pressure.averages(rows, pressure.units(knowledge)),
+               *glucose.averages(glucose_rows, knowledge, today)]
     limits = pressure.limits(knowledge, about, ranges, today)
     extra = pressure.risks(knowledge, about, rows, limits, today)
     return Everything(assess(knowledge, about, results, findings, ranges, today, extra),
-                      results, findings, ranges, rows, limits)
+                      results, findings, ranges, rows, limits, glucose_rows)
 
 
 def result_value(one, knowledge, language: str):

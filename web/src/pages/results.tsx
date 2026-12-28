@@ -8,11 +8,12 @@ import { Button, LinkButton, Notice, PageTitle } from '../ui'
 import { AiMark, isOff, rowKey, series, statusSign, useValues } from '../values'
 import { DataCheck, useCheck } from './check'
 import { Findings } from './findings'
+import { GlucosePage } from './glucose'
 import { PressurePage } from './pressure'
 import { AddResult, CorrectResult } from './result-form'
 import { Trends } from './trends'
 
-const VIEWS = ['', 'pressure', 'trends', 'findings', 'check'] as const
+const VIEWS = ['', 'pressure', 'glucose', 'trends', 'findings', 'check'] as const
 
 export function Results() {
   const { t } = useWords()
@@ -55,6 +56,7 @@ export function Results() {
       </div>
       {view === 'trends' ? <Trends marker={id ? decodeURIComponent(id) : undefined} />
         : view === 'pressure' ? <PressurePage />
+        : view === 'glucose' ? <GlucosePage />
         : view === 'findings' ? <Findings id={id} />
         : view === 'check' ? <DataCheck check={check} />
         : <AllValues asked={new Set(check.open.flatMap((one) => one.results.slice(0, 1)))} />}

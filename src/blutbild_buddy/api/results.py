@@ -56,7 +56,8 @@ def result_out(knowledge, one: Result, judged: Judged) -> dict:
         "used": one.used, "corrected": one.corrected, "ai": bool(one.ai),
         "clarified": one.clarified,
         "report_id": one.report_id,
-        "average": {"first": one.first, "days": one.days, "readings": one.readings}
+        "average": {"first": one.first, "days": one.days, "readings": one.readings,
+                    "period": one.average_period}
         if isinstance(one, pressure.Average) else None,
     } | judged_out(judged)
 
@@ -99,6 +100,7 @@ def list_results(access: Viewer, request: Request, db: Db):
         "results": [result_out(knowledge, one, found.seen[one.id]) | series.get(one.id, {})
                     for one in results],
         "readings": len(everything.readings),
+        "glucose_readings": len(everything.glucose_readings),
         "findings": [finding_out(one) for one in everything.findings],
         "ranges": [range_out(one) for one in everything.ranges.values()],
         "areas": [asdict(one) for one in found.areas],
@@ -436,7 +438,7 @@ def export(access: Viewer, request: Request, db: Db, language: Literal["de", "en
     knowledge = request.app.state.knowledge.knowledge(db)
     found = records.assessment(db, access.person, knowledge, date.today())
     content = excel.workbook(knowledge, found.printed, found.findings, found.assessment, language,
-                             found.readings)
+                             found.readings, found.glucose_readings)
     return Response(
         content, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         headers={"Content-Disposition":

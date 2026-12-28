@@ -368,6 +368,57 @@ class ReadingSource(Base):
         ForeignKey("reading_files.id", ondelete="CASCADE"), primary_key=True)
 
 
+class GlucoseFile(Base):
+    """An imported table with home blood glucose readings."""
+
+    __tablename__ = "glucose_files"
+    __table_args__ = (Index("ix_glucose_files_person_id", "person_id"),)
+
+    id: Mapped[str] = mapped_column(String(16), primary_key=True, default=new_id)
+    person_id: Mapped[str] = _person_id()
+    name: Mapped[str] = mapped_column(String(200))
+    created_at: Mapped[datetime] = mapped_column(default=now)
+    created_by: Mapped[str] = mapped_column(String(60))
+
+
+class GlucoseReading(Base):
+    """One home meter reading, with its measurement context and original unit."""
+
+    __tablename__ = "glucose_readings"
+    __table_args__ = (
+        Index("ix_glucose_readings_person_id", "person_id", "day"),
+        Index("ix_glucose_readings_file_id", "file_id"),
+        CheckConstraint("context IN ('fasting', 'before_meal', 'after_meal', 'bedtime', 'random')",
+                        name="ck_glucose_readings_context"),
+        CheckConstraint("value > 0", name="ck_glucose_readings_value"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    person_id: Mapped[str] = _person_id()
+    # Manual entries have no file. Imported readings can occur in several files.
+    file_id: Mapped[str | None] = mapped_column(
+        ForeignKey("glucose_files.id", ondelete="CASCADE"))
+    day: Mapped[date]
+    time: Mapped[str | None] = mapped_column(String(5))
+    context: Mapped[str] = mapped_column(String(20))
+    value: Mapped[float]
+    unit: Mapped[str] = mapped_column(String(40))
+    note: Mapped[str] = mapped_column(String(200), default="")
+    removed: Mapped[bool] = mapped_column(default=False, server_default=false())
+
+
+class GlucoseSource(Base):
+    """Another imported file that holds the same glucose reading."""
+
+    __tablename__ = "glucose_sources"
+    __table_args__ = (Index("ix_glucose_sources_file_id", "file_id"),)
+
+    reading_id: Mapped[int] = mapped_column(
+        ForeignKey("glucose_readings.id", ondelete="CASCADE"), primary_key=True)
+    file_id: Mapped[str] = mapped_column(
+        ForeignKey("glucose_files.id", ondelete="CASCADE"), primary_key=True)
+
+
 class Change(Base):
     """What was changed by hand, so that it can be undone."""
 

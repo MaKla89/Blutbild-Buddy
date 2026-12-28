@@ -1,10 +1,10 @@
 {
  "format": 1,
- "version": "2026.12.12",
+ "version": "2026.12.13",
  "date": "2026-12-28",
  "notes": {
-  "de": "Normbereiche, Grenzen und Umrechnungen mit veröffentlichten Quellen abgeglichen, aber nicht ärztlich geprüft.",
-  "en": "Ranges, limits and conversions compared with published sources, but not reviewed by a doctor."
+  "de": "Normbereiche, Grenzen und Umrechnungen mit veröffentlichten Quellen abgeglichen, aber nicht ärztlich geprüft. Blutzucker zu Hause mit Messsituation.",
+  "en": "Ranges, limits and conversions compared with published sources, but not reviewed by a doctor. Home blood glucose with measurement context."
  },
  "units": [
   {"id": "g/l", "dimension": "g/l"},
@@ -4357,6 +4357,241 @@
     }
    ],
    "area": "sugar"
+  },
+  {
+   "id": "glucose_home_fasting",
+   "name": {
+    "de": "Blutzucker zu Hause, nüchtern",
+    "en": "Home blood glucose, fasting"
+   },
+   "material": "body",
+   "unit": "mg/dl",
+   "units": [
+    "mg/dl",
+    "mmol/l"
+   ],
+   "conversions": [
+    {
+     "from": "mg/dl",
+     "to": "mmol/l",
+     "factor": 0.055507,
+     "review": {
+      "state": "checked",
+      "source": "Calculated from the molar mass, agrees with the table in PMC10911431",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    }
+   ],
+   "limits": [
+    {
+     "level": "act_soon",
+     "side": "below",
+     "value": 3.9,
+     "unit": "mmol/l",
+     "review": {
+      "state": "checked",
+      "source": "American Diabetes Association, Standards of Care in Diabetes: hypoglycemia alert value below 70 mg/dl (3.9 mmol/l)",
+      "reviewer": "source-check",
+      "date": "2026-12-28"
+     }
+    }
+   ],
+   "direction": "both",
+   "current_months": 6,
+   "area": "sugar",
+   "related": [
+    "hba1c",
+    "glucose_fasting"
+   ]
+  },
+  {
+   "id": "glucose_home_before_meal",
+   "name": {
+    "de": "Blutzucker zu Hause, vor einer Mahlzeit",
+    "en": "Home blood glucose, before a meal"
+   },
+   "material": "body",
+   "unit": "mg/dl",
+   "units": [
+    "mg/dl",
+    "mmol/l"
+   ],
+   "conversions": [
+    {
+     "from": "mg/dl",
+     "to": "mmol/l",
+     "factor": 0.055507,
+     "review": {
+      "state": "checked",
+      "source": "Calculated from the molar mass, agrees with the table in PMC10911431",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    }
+   ],
+   "limits": [
+    {
+     "level": "act_soon",
+     "side": "below",
+     "value": 3.9,
+     "unit": "mmol/l",
+     "review": {
+      "state": "checked",
+      "source": "American Diabetes Association, Standards of Care in Diabetes: hypoglycemia alert value below 70 mg/dl (3.9 mmol/l)",
+      "reviewer": "source-check",
+      "date": "2026-12-28"
+     }
+    }
+   ],
+   "direction": "both",
+   "current_months": 6,
+   "area": "sugar",
+   "related": [
+    "hba1c",
+    "glucose_fasting"
+   ]
+  },
+  {
+   "id": "glucose_home_after_meal",
+   "name": {
+    "de": "Blutzucker zu Hause, nach einer Mahlzeit",
+    "en": "Home blood glucose, after a meal"
+   },
+   "material": "body",
+   "unit": "mg/dl",
+   "units": [
+    "mg/dl",
+    "mmol/l"
+   ],
+   "conversions": [
+    {
+     "from": "mg/dl",
+     "to": "mmol/l",
+     "factor": 0.055507,
+     "review": {
+      "state": "checked",
+      "source": "Calculated from the molar mass, agrees with the table in PMC10911431",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    }
+   ],
+   "limits": [
+    {
+     "level": "act_soon",
+     "side": "below",
+     "value": 3.9,
+     "unit": "mmol/l",
+     "review": {
+      "state": "checked",
+      "source": "American Diabetes Association, Standards of Care in Diabetes: hypoglycemia alert value below 70 mg/dl (3.9 mmol/l)",
+      "reviewer": "source-check",
+      "date": "2026-12-28"
+     }
+    }
+   ],
+   "direction": "both",
+   "current_months": 6,
+   "area": "sugar",
+   "related": [
+    "hba1c",
+    "glucose_fasting"
+   ]
+  },
+  {
+   "id": "glucose_home_bedtime",
+   "name": {
+    "de": "Blutzucker zu Hause, zur Schlafenszeit",
+    "en": "Home blood glucose, at bedtime"
+   },
+   "material": "body",
+   "unit": "mg/dl",
+   "units": [
+    "mg/dl",
+    "mmol/l"
+   ],
+   "conversions": [
+    {
+     "from": "mg/dl",
+     "to": "mmol/l",
+     "factor": 0.055507,
+     "review": {
+      "state": "checked",
+      "source": "Calculated from the molar mass, agrees with the table in PMC10911431",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    }
+   ],
+   "limits": [
+    {
+     "level": "act_soon",
+     "side": "below",
+     "value": 3.9,
+     "unit": "mmol/l",
+     "review": {
+      "state": "checked",
+      "source": "American Diabetes Association, Standards of Care in Diabetes: hypoglycemia alert value below 70 mg/dl (3.9 mmol/l)",
+      "reviewer": "source-check",
+      "date": "2026-12-28"
+     }
+    }
+   ],
+   "direction": "both",
+   "current_months": 6,
+   "area": "sugar",
+   "related": [
+    "hba1c",
+    "glucose_fasting"
+   ]
+  },
+  {
+   "id": "glucose_home_random",
+   "name": {
+    "de": "Blutzucker zu Hause, zu einer beliebigen Zeit",
+    "en": "Home blood glucose, at a random time"
+   },
+   "material": "body",
+   "unit": "mg/dl",
+   "units": [
+    "mg/dl",
+    "mmol/l"
+   ],
+   "conversions": [
+    {
+     "from": "mg/dl",
+     "to": "mmol/l",
+     "factor": 0.055507,
+     "review": {
+      "state": "checked",
+      "source": "Calculated from the molar mass, agrees with the table in PMC10911431",
+      "reviewer": "source-check",
+      "date": "2026-12-26"
+     }
+    }
+   ],
+   "limits": [
+    {
+     "level": "act_soon",
+     "side": "below",
+     "value": 3.9,
+     "unit": "mmol/l",
+     "review": {
+      "state": "checked",
+      "source": "American Diabetes Association, Standards of Care in Diabetes: hypoglycemia alert value below 70 mg/dl (3.9 mmol/l)",
+      "reviewer": "source-check",
+      "date": "2026-12-28"
+     }
+    }
+   ],
+   "direction": "both",
+   "current_months": 6,
+   "area": "sugar",
+   "related": [
+    "hba1c",
+    "glucose_fasting"
+   ]
   },
   {
    "id": "gldh",

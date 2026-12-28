@@ -151,8 +151,8 @@ export type Result = {
   harmless: boolean
   area: string
   range: Range | null
-  /** An average of blood pressure readings, not a printed value. */
-  average: { first: string; days: number; readings: number } | null
+  /** An average of home readings, not a printed value. */
+  average: { first: string; days: number; readings: number; period: string } | null
   /** The value in the unit of the newest one, if that is another unit. */
   /** The number in the unit of its chart, if that is another one. */
   same?: { value: number; unit: string | null }
@@ -215,10 +215,12 @@ export type Risk = {
 }
 export type PersonalRange = { marker_id: string; printed: string; unit: string | null; note: string }
 export type Everything = {
-  /** Ends with the averages of the blood pressure. */
+  /** Ends with the averages of home readings. */
   results: Result[]
   /** How many blood pressure readings there are. */
   readings: number
+  /** How many home blood glucose readings there are. */
+  glucose_readings: number
   findings: Finding[]
   ranges: PersonalRange[]
   areas: Area[]
@@ -349,6 +351,58 @@ export type ReadingsPreview = {
   examples: Omit<Reading, 'id'>[]
   average: Pressure | null
   problems: { row: number; code: 'numbers' | 'date' | 'future' | 'early' | 'odd'; text: string; sheet: string }[]
+  problem_count: number
+  skipped: string[]
+}
+
+// Home blood glucose from a meter
+
+export type GlucoseContext = 'fasting' | 'before_meal' | 'after_meal' | 'bedtime' | 'random'
+export type GlucoseReading = {
+  id: number
+  day: string
+  time: string | null
+  context: GlucoseContext
+  value: number
+  unit: string
+  note: string
+  file_id: string | null
+}
+export type GlucoseAverage = {
+  id: string
+  marker_id: string
+  date: string
+  value: number
+  unit: string
+  first: string
+  days: number
+  readings: number
+  period: string
+}
+export type GlucoseSummary = {
+  count: number
+  averages: GlucoseAverage[]
+  files: {
+    id: string; name: string; at: string; by: string; readings: number
+    first: string | null; last: string | null
+  }[]
+}
+export type GlucoseColumnRole = '' | 'date' | 'time' | 'value' | 'unit' | 'context' | 'note'
+export type GlucosePreview = {
+  kind: 'csv' | 'xlsx'
+  columns: (GlucoseColumnRole | null)[]
+  certain: boolean
+  usable: boolean
+  order: 'day' | 'month' | 'either' | null
+  headings: string[]
+  rows: string[][]
+  readings: number
+  new: number
+  removed: number
+  first: string | null
+  last: string | null
+  examples: Omit<GlucoseReading, 'id' | 'file_id'>[]
+  problems: { row: number; code: string; text: string; sheet: string }[]
   problem_count: number
   skipped: string[]
 }

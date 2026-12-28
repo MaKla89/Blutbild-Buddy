@@ -20,6 +20,7 @@ from blutbild_buddy.api import (
     about,
     accounts,
     backups,
+    glucose,
     knowledge,
     model,
     names,
@@ -53,6 +54,7 @@ UPLOADS = (
     (re.compile(r"/api/admin/knowledge/file(/preview)?"), 4 * 1024 * 1024),
     (re.compile(r"/api/people/\w+/reports"), 40 * 1024 * 1024),
     (re.compile(r"/api/people/\w+/readings(/preview|/columns)?"), 10 * 1024 * 1024),
+    (re.compile(r"/api/people/\w+/glucose/(?:preview|import)"), 10 * 1024 * 1024),
 )
 
 HEADERS = {
@@ -253,7 +255,7 @@ def create_app(folder: Folder, announce=print, work: bool = True) -> FastAPI:
 
     for router in (session.router, people.router, accounts.router, about.router,
                    knowledge.router, results.router, reports.router, readings.router,
-                   risks.router, names.router, texts.router,
+                   glucose.router, risks.router, names.router, texts.router,
                    model.router, backups.router):
         app.include_router(router)
 

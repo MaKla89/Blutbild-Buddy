@@ -21,7 +21,11 @@ PUBLIC = {
 FINDING = {"date": "2026-01-02", "title": "Invented finding", "area": "liver"}
 
 TABLE = b"Date,Time,Systolic,Diastolic\n2026-01-02,07:00,120,80\n"
+GLUCOSE_TABLE = (b"Date,Time,Context,Value,Unit\n"
+                 b"2026-01-03,08:00,fasting,6.0,mmol/l\n")
 CONTENT = {"marker_id": "potassium", "value": "4", "unit": "mmol/l"}
+GLUCOSE_READING = {"day": "2026-01-02", "time": "07:00", "context": "fasting",
+                   "value": "5.5", "unit": "mmol/l"}
 
 # Valid bodies, so that a refusal is never just a wrong input.
 EXAMPLES = {
@@ -66,6 +70,7 @@ EXAMPLES = {
     ("PUT", "/api/people/{person_id}/reports/{report_id}/entries/{entry_id}"): {
         "decision": "use"},
     ("PUT", "/api/people/{person_id}/findings/{finding_id}"): FINDING,
+    ("POST", "/api/people/{person_id}/glucose"): GLUCOSE_READING,
 }
 
 
@@ -114,7 +119,8 @@ def test_every_address_has_exactly_one_rule(routes):
 # What the owner has. Without it, "not found" could mean anything.
 IDS = {"link_id": "0" * 16, "device_id": "0" * 16, "kind": "markers", "entry_id": "potassium",
        "marker_id": "potassium", "page": 1, "key": "outside:potassium",
-       "conversation_id": "0" * 16, "task_id": "0" * 16, "name": "some.zip"}
+       "conversation_id": "0" * 16, "task_id": "0" * 16, "name": "some.zip",
+       "glucose_file_id": "0" * 16, "glucose_reading_id": 0}
 
 
 def ask(client, method, path, person, account="0" * 16, ids=None):
@@ -124,6 +130,8 @@ def ask(client, method, path, person, account="0" * 16, ids=None):
         return client.post(address, content=samples.pdf(samples.URINE))
     if method == "POST" and "/readings" in path:
         return client.post(address, content=TABLE.replace(b"120", b"121"))
+    if method == "POST" and "/glucose/" in path:
+        return client.post(address, content=GLUCOSE_TABLE)
     return client.request(method, address, json=EXAMPLES.get((method, path)))
 
 
@@ -141,8 +149,13 @@ def things(family):
     ok(owner.put(f"{base}/reports/{report}", json={"date": "2026-01-02"}))
     readings = ok(owner.post(f"{base}/readings", content=TABLE))["id"]
     reading = ok(owner.get(f"{base}/readings/list"))["readings"][0]["id"]
+    glucose_file = ok(owner.post(f"{base}/glucose/import", content=GLUCOSE_TABLE))["id"]
+    ok(owner.post(f"{base}/glucose", json=GLUCOSE_READING))
+    glucose_rows = ok(owner.get(f"{base}/glucose/list"))["readings"]
+    glucose_reading = next(one["id"] for one in glucose_rows if one["file_id"] is None)
     return {"result_id": result["id"], "finding_id": finding["id"], "change_id": change,
-            "report_id": report, "file_id": readings, "reading_id": str(reading)}
+            "report_id": report, "file_id": readings, "reading_id": str(reading),
+            "glucose_file_id": glucose_file, "glucose_reading_id": glucose_reading}
 
 
 def test_without_signing_in_nothing_is_open(family, routes, things):

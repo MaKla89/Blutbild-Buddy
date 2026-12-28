@@ -16,7 +16,8 @@ HEAD = {
            ("Findings", ("Date", "Finding", "Quote", "Area", "Follow-up", "Due", "Note",
                          "Only checked by the AI")),
            ("Blood pressure", ("Date", "Time", "Upper (mmHg)", "Lower (mmHg)", "Pulse (/min)",
-                               "Irregular heartbeat"))),
+                               "Irregular heartbeat")),
+           ("Home glucose", ("Date", "Time", "Context", "Value", "Unit", "Note"))),
     "de": (("Ergebnisse", ("Datum", "Uhrzeit", "Marker", "Name im Bericht", "Bereich", "Ergebnis",
                            "Einheit",
                            "Normbereich", "Quelle des Normbereichs", "Status", "Verwendet",
@@ -24,21 +25,28 @@ HEAD = {
            ("Befunde", ("Datum", "Befund", "Zitat", "Bereich", "Kontrolle", "Fällig", "Notiz",
                         "Nur von der KI geprüft")),
            ("Blutdruck", ("Datum", "Uhrzeit", "Systolisch (mmHg)", "Diastolisch (mmHg)",
-                          "Puls (/min)", "Unregelmäßiger Herzschlag"))),
+                          "Puls (/min)", "Unregelmäßiger Herzschlag")),
+           ("Blutzucker zu Hause", ("Datum", "Uhrzeit", "Messsituation", "Wert", "Einheit",
+                                     "Notiz"))),
 }
 WORDS = {
     "en": {"within": "within range", "above": "above range", "below": "below range",
            "expected": "as expected", "unexpected": "not as expected", "unknown": "not assessed",
            "personal": "set for this person", "printed": "report", "local": "this server",
            "default": "knowledge package", "needed": "needed", "planned": "planned", "none": "none",
-           True: "yes", False: "no", "morning": "morning", "evening": "evening", "": ""},
+           True: "yes", False: "no", "morning": "morning", "evening": "evening", "": "",
+           "fasting": "fasting", "before_meal": "before a meal", "after_meal": "after a meal",
+           "bedtime": "at bedtime", "random": "at a random time"},
     "de": {"within": "im Normbereich", "above": "über dem Normbereich",
            "below": "unter dem Normbereich",
            "expected": "wie erwartet", "unexpected": "nicht wie erwartet",
            "unknown": "nicht bewertet", "personal": "persönlich festgelegt", "printed": "Bericht",
            "local": "dieser Server", "default": "Wissensdatenbank", "needed": "nötig",
            "planned": "geplant", "none": "keine", True: "ja", False: "nein",
-           "morning": "morgens", "evening": "abends", "": ""},
+           "morning": "morgens", "evening": "abends", "": "",
+           "fasting": "nüchtern", "before_meal": "vor einer Mahlzeit",
+           "after_meal": "nach einer Mahlzeit", "bedtime": "zur Schlafenszeit",
+           "random": "zu beliebiger Zeit"},
 }
 
 
@@ -61,7 +69,8 @@ def range_text(used, knowledge, language: str) -> str:
     return f"≥ {low}" if high is None else f"{low} – {high}"
 
 
-def workbook(knowledge, results, findings, assessment, language: str, readings=()) -> bytes:
+def workbook(knowledge, results, findings, assessment, language: str, readings=(),
+             glucose_readings=()) -> bytes:
     words = WORDS[language]
     book = Workbook(write_only=True)
 
@@ -104,6 +113,11 @@ def workbook(knowledge, results, findings, assessment, language: str, readings=(
         for one in readings:
             page.append([one.day, one.time or words[one.part], one.systolic, one.diastolic,
                          one.pulse, words[one.irregular]])
+    if glucose_readings:
+        page = sheet(3, (12, 12, 24, 14, 14, 40))
+        for one in glucose_readings:
+            page.append([one.day, one.time or "", words[one.context], one.value, one.unit,
+                         _text(one.note)])
     stream = io.BytesIO()
     book.save(stream)
     return stream.getvalue()

@@ -138,6 +138,7 @@ class Facts:
     today: date
     readings: list = field(default_factory=list)  # of blood pressure
     limits: dict = field(default_factory=dict)
+    glucose_readings: list = field(default_factory=list)
     by_marker: dict = field(default_factory=dict)
 
     def __post_init__(self):
@@ -199,8 +200,8 @@ class Facts:
 
     def marker(self, marker_id: str, most: int = MOST_VALUES) -> list[str]:
         line = self.by_marker.get(marker_id, [])
-        what = ("averages of 30 days each" if line and isinstance(line[0], pressure.Average)
-                else "results")
+        what = (f"averages of {line[0].average_period} each"
+                if line and isinstance(line[0], pressure.Average) else "results")
         head = f"{self.marker_name(marker_id)} ({len(line)} {what}, newest last):"
         known = self.knowledge.markers[marker_id]
         parts = comparable(self.knowledge, known, line)
@@ -228,6 +229,18 @@ class Facts:
                                  f"- The newest result{unit} is the same as the one before.")
         return lines
 
+    def glucose(self) -> list[str]:
+        """Home glucose averages, kept apart from laboratory glucose results."""
+        if not self.glucose_readings:
+            return []
+        lines = ["", "Home blood glucose, measured with a meter. "
+                 "Averages use the last six calendar months for each measurement context:"]
+        averages = [one for one in self.results if isinstance(one, pressure.Average)
+                    and one.marker_id.startswith("glucose_home_")]
+        lines += [f"- {self.marker_name(one.marker_id)}: {self.line(one)}" for one in averages]
+        lines.append(f"- {len(self.glucose_readings)} single meter readings are kept separately.")
+        return lines
+
     def pressure(self, markers=None) -> list[str]:
         """Blood pressure at home, from the last days to the long view."""
         if not self.readings or markers is not None and not {*markers} & {*pressure.MARKERS}:
@@ -250,7 +263,8 @@ class Facts:
         if len(uppers) == 2:
             lines.append(f"- For averages, up to {uppers[0]:g}/{uppers[1]:g} is within the range.")
         high, blocks = pressure.above(
-            [one for one in self.results if isinstance(one, pressure.Average)], self.limits)
+            [one for one in self.results if isinstance(one, pressure.Average)
+             and one.marker_id in pressure.MARKERS], self.limits)
         if blocks > 1:
             lines.append(f"- {high} of {blocks} averages of 30 days were above the limit.")
         irregular = sum(one.irregular for one in self.readings)
@@ -451,7 +465,7 @@ class Facts:
         return "\n".join(lines)
 
     def overall(self, _key: str = "") -> str | None:
-        if not self.by_marker and not self.findings and not self.readings:
+        if not (self.by_marker or self.findings or self.readings or self.glucose_readings):
             return None
         lines = [*self.profile(), "Areas:"]
         for one in self.assessment.areas:
@@ -473,6 +487,7 @@ class Facts:
         if current:
             lines += ["", "Newest results behind these points:"]
             lines += [f"- {self.marker_name(one.marker_id)}, {self.line(one)}" for one in current]
+        lines += self.glucose()
         lines += self.pressure()
         return "\n".join(lines)
 
@@ -487,7 +502,8 @@ class Facts:
                              if one.results or any(f.area == one.id for f in self.findings)],
             "risk": lambda: [one.key for one in (*self.assessment.risks,
                                                  *self.assessment.settled)],
-            "overall": lambda: [""] if self.by_marker or self.findings or self.readings else [],
+            "overall": lambda: [""] if self.by_marker or self.findings or self.readings
+                               or self.glucose_readings else [],
         }
         return [(kind, key) for kind in KINDS if kind in kinds for key in keys[kind]()]
 
@@ -502,7 +518,7 @@ def facts_of(db: Session, person: Person, knowledge: Knowledge, language: str,
     today = today or date.today()
     found = records.assessment(db, person, knowledge, today)
     return Facts(knowledge, person, found.assessment, found.results, found.findings, found.ranges,
-                 language, today, found.readings, found.limits)
+                 language, today, found.readings, found.limits, found.glucose_readings)
 
 
 def marker_facts(knowledge: Knowledge, marker_id: str, language: str) -> str:
