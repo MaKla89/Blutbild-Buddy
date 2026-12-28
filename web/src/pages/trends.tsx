@@ -8,7 +8,7 @@ import { useWords } from '../i18n'
 import { useSignedIn } from '../session'
 import { BatchState, ModelText, useWriting } from '../texts'
 import { Button, LinkButton, Message, SelectField } from '../ui'
-import { Dot, isOff, series, useValues } from '../values'
+import { Dot, isHomeGlucose, isOff, series, useValues } from '../values'
 import { Courses } from './overview'
 
 export function Trends(props: { marker?: string }) {
@@ -187,8 +187,10 @@ function MarkerDetail(props: { marker: string; line: Result[]; explanation?: Sav
       </details>
       {line.at(-1)!.average ? (
         <>
-          <p className="mt-2 text-[13px] text-quiet">{t.pressure.blocks}</p>
-          <LinkButton to={to('results/pressure')}>{t.pressure.open}</LinkButton>
+          <p className="mt-2 text-[13px] text-quiet">{isHomeGlucose(marker) ? t.glucose.averageText : t.pressure.blocks}</p>
+          {isHomeGlucose(marker)
+            ? <LinkButton to={to('results/glucose')}>{t.glucose.open}</LinkButton>
+            : <LinkButton to={to('results/pressure')}>{t.pressure.open}</LinkButton>}
         </>
       ) : (
         <LinkButton to={to(`results?value=${line.at(-1)!.id}`)}>{t.trends.correct}</LinkButton>

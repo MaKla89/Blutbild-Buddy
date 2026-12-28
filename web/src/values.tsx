@@ -67,6 +67,9 @@ export function AiMark(props: { silent?: boolean }) {
   )
 }
 
+/** Averages of the blood glucose at home. They have another page and period than blood pressure. */
+export const isHomeGlucose = (marker: string | null) => Boolean(marker?.startsWith('glucose_home_'))
+
 const decimals = (text: string) => text.match(/^\D*\d+[.,](\d+)/)?.[1]?.length ?? 0
 
 /** Everything that turns a result into text. */

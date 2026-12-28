@@ -15,6 +15,9 @@ import { today } from './risks'
 const CONTEXTS: GlucoseContext[] = ['fasting', 'before_meal', 'after_meal', 'bedtime', 'random']
 const ROLES: GlucoseColumnRole[] = ['', 'date', 'time', 'value', 'unit', 'context', 'note']
 
+type Options = { first: '' | 'day' | 'month'; context: GlucoseContext; unit: string; removed: 'skip' | 'keep' }
+const DEFAULTS: Options = { first: '', context: 'random', unit: '', removed: 'skip' }
+
 export function GlucosePage() {
   const { t } = useWords()
   const { base, canEdit, everything, update } = usePerson()
@@ -26,6 +29,9 @@ export function GlucosePage() {
     seen.current = stamp
     void reload()
   }, [stamp, reload])
+  // A new list after every reading that was added. While somebody deletes, it stays open.
+  const [added, setAdded] = useState(0)
+  const adding = async (work: () => Promise<unknown>) => { await changed(work); setAdded((now) => now + 1) }
   const changed = (work: () => Promise<unknown>) => update(async () => { await work(); await reload() })
   if (!data) return <p className="mt-6 text-quiet">{error ? t.errors.failed : t.common.loading}</p>
   return (
@@ -35,13 +41,13 @@ export function GlucosePage() {
         {data.count === 0 ? canEdit ? t.glucose.empty : t.glucose.emptyView : t.glucose.count(data.count)}
       </p>
       {data.averages.length > 0 && <Averages data={data} />}
-      {canEdit && <Manual onChange={changed} />}
-      {canEdit && <Import first={data.count === 0} onChange={changed} />}
+      {canEdit && <Manual onChange={adding} />}
+      {canEdit && <Import first={data.count === 0} onChange={adding} />}
       {data.averages.length > 0 && (
         <Targets data={data} onSaved={reload} />
       )}
       {data.files.length > 0 && <Files data={data} onChange={changed} />}
-      {data.count > 0 && <Readings count={data.count} onChange={changed} />}
+      {data.count > 0 && <Readings key={[added, ...data.files.map((one) => one.id)].join()} count={data.count} onChange={changed} />}
     </div>
   )
 }
@@ -59,8 +65,8 @@ function Averages(props: { data: GlucoseSummary }) {
           return (
             <Row
               key={one.id}
-              title={<><span className="font-semibold">{knowledge.marker(one.marker_id)}</span>: {number(one.value, 2)} {one.unit}</>}
-              detail={`${t.glucose.contexts[one.marker_id.replace('glucose_home_', '') as GlucoseContext]} · ${date(one.first)} – ${date(one.date)} · ${t.glucose.readings(one.readings, one.days)}`}
+              title={<><span className="font-semibold">{knowledge.marker(one.marker_id)}</span>: {number(one.value)} {one.unit}</>}
+              detail={`${date(one.first)} – ${date(one.date)} · ${t.glucose.readings(one.readings, one.days)}`}
             >
               {result && <span className="flex items-center gap-1.5"><Dot one={result} />{values.status(result)}</span>}
             </Row>
@@ -118,31 +124,37 @@ function Import(props: { first: boolean; onChange: (work: () => Promise<unknown>
   const input = useRef<HTMLInputElement>(null)
   const [file, setFile] = useState<File | null>(null)
   const [seen, setSeen] = useState<GlucosePreview | null>(null)
-  const [first, setFirst] = useState<'' | 'day' | 'month'>('')
-  const [context, setContext] = useState<GlucoseContext>('random')
-  const [unit, setUnit] = useState('')
+  const [options, setOptions] = useState(DEFAULTS)
   const [done, setDone] = useState<string | null>(null)
-  const query = (columns: (GlucoseColumnRole | null)[] | null) => {
-    const more = new URLSearchParams({ context, ...(unit && { unit }) })
+  const query = (columns: (GlucoseColumnRole | null)[] | null, { first, context, unit, removed }: Options) => {
+    const more = new URLSearchParams({ context, removed, ...(unit && { unit }) })
     if (columns) more.set('columns', columns.map((one) => one ?? '').join(','))
     if (first) more.set('first', first)
     return more
   }
-  const look = async (picked: File, columns: (GlucoseColumnRole | null)[] | null) => {
-    const found = await post<GlucosePreview>(`${base}/glucose/preview?${query(columns)}`, picked)
+  const look = async (picked: File, columns: (GlucoseColumnRole | null)[] | null, chosen: Options) => {
+    const found = await post<GlucosePreview>(`${base}/glucose/preview?${query(columns, chosen)}`, picked)
     setSeen(found)
   }
   const choose = (picked: File) => run(async () => {
     setFile(picked)
     setSeen(null)
-    setFirst('')
+    setOptions(DEFAULTS)
     setDone(null)
-    await look(picked, null)
+    await look(picked, null, DEFAULTS)
   })
+  // The preview has to show exactly what would be saved, so options only count once it has them.
+  const choosing = (part: Partial<Options>) => {
+    const chosen = { ...options, ...part }
+    void run(async () => {
+      await look(file!, seen!.columns, chosen)
+      setOptions(chosen)
+    })
+  }
   const close = () => { setFile(null); setSeen(null); setDone(null) }
   const save = () => run(async () => {
     if (!file || !seen) return
-    const more = query(seen.columns)
+    const more = query(seen.columns, options)
     more.set('name', file.name)
     await props.onChange(async () => {
       const saved = await post<{ added: number; known: number }>(`${base}/glucose/import?${more}`, file)
@@ -150,6 +162,7 @@ function Import(props: { first: boolean; onChange: (work: () => Promise<unknown>
       setDone(t.glucose.added(saved.added, saved.known))
     })
   })
+  const left = seen && options.removed === 'skip' ? seen.removed : 0
   const width = Math.max(seen?.headings.length ?? 0, ...(seen?.rows.map((one) => one.length) ?? []))
   return (
     <section aria-label={t.glucose.import} className="mt-7 rounded-lg border border-edge px-5 py-4.5">
@@ -175,14 +188,24 @@ function Import(props: { first: boolean; onChange: (work: () => Promise<unknown>
               ? t.glucose.found(seen.readings, date(seen.first), date(seen.last))
               : t.glucose.nothing}
           </p>
-          {seen.new > 0 && <p className="mt-0.5">{t.glucose.new(seen.new, seen.readings - seen.new)}</p>}
+          {seen.new > 0 && <p className="mt-0.5">{t.glucose.new(seen.new, seen.readings - seen.new - left)}</p>}
+          {seen.removed > 0 && (
+            <SelectField
+              className="mt-3 max-w-[60ch]"
+              label={t.pressure.removed(seen.removed)}
+              value={options.removed}
+              disabled={busy}
+              onPick={(removed) => choosing({ removed })}
+              options={[['skip', t.pressure.removedSkip], ['keep', t.pressure.removedKeep]]}
+            />
+          )}
           {!seen.certain && <p className="mt-2">{t.glucose.check}</p>}
           <div className="mt-3 grid max-w-[560px] grid-cols-2 gap-3">
-            <SelectField label={t.glucose.context} value={context} onPick={(value) => { setContext(value); void run(() => look(file!, seen.columns)) }} options={CONTEXTS.map((one) => [one, t.glucose.contexts[one]])} />
-            <SelectField label={t.glucose.defaultUnit} value={unit} onPick={(value) => { setUnit(value); void run(() => look(file!, seen.columns)) }} options={[['', t.glucose.unitFromFile], ['mmol/l', 'mmol/l'], ['mg/dl', 'mg/dl']]} />
+            <SelectField label={t.glucose.context} value={options.context} disabled={busy} onPick={(context) => choosing({ context })} options={CONTEXTS.map((one) => [one, t.glucose.contexts[one]])} />
+            <SelectField label={t.glucose.defaultUnit} value={options.unit} disabled={busy} onPick={(unit) => choosing({ unit })} options={[['', t.glucose.unitFromFile], ['mmol/l', 'mmol/l'], ['mg/dl', 'mg/dl']]} />
           </div>
-          {(seen.order === 'either' || first) && (
-            <SelectField className="mt-3 max-w-[320px]" label={t.glucose.order} value={first || 'day'} onPick={(value) => { setFirst(value); void run(() => look(file!, seen.columns)) }} options={[['day', t.glucose.dayFirst], ['month', t.glucose.monthFirst]]} />
+          {(seen.order === 'either' || options.first) && (
+            <SelectField className="mt-3 max-w-[320px]" label={t.glucose.order} value={options.first || 'day'} disabled={busy} onPick={(first) => choosing({ first })} options={[['day', t.glucose.dayFirst], ['month', t.glucose.monthFirst]]} />
           )}
           <details className="mt-2" open={!seen.certain}>
             <summary className="min-h-11 cursor-pointer content-center font-medium text-accent">{t.glucose.columnsTitle}</summary>
@@ -194,7 +217,7 @@ function Import(props: { first: boolean; onChange: (work: () => Promise<unknown>
                       <span className="mb-1 block text-[13px] break-words text-quiet">{seen.headings[index] || t.glucose.column(index + 1)}</span>
                       <select aria-label={t.glucose.holds(seen.headings[index] || t.glucose.column(index + 1))} className="field" value={role ?? ''} disabled={busy} onChange={(event) => {
                         const columns = seen.columns.map((one, place) => place === index ? event.target.value as GlucoseColumnRole : one)
-                        void run(() => look(file!, columns))
+                        void run(() => look(file!, columns, options))
                       }}>
                         {ROLES.map((one) => <option key={one} value={one}>{t.glucose.roles[one || 'nothing']}</option>)}
                       </select>
@@ -227,12 +250,12 @@ function Import(props: { first: boolean; onChange: (work: () => Promise<unknown>
 
 function Targets(props: { data: GlucoseSummary; onSaved: () => Promise<unknown> }) {
   const { t } = useWords()
-  const { everything, knowledge } = usePerson()
+  const { everything, knowledge, reload } = usePerson()
   return (
     <Section title={t.glucose.targets}>
       {props.data.averages.map((one) => {
         const personal = everything.ranges.find((item) => item.marker_id === one.marker_id) ?? null
-        return <PersonalRangeForm key={one.marker_id} marker={one.marker_id} unit={one.unit} title={knowledge.marker(one.marker_id)} personal={personal} onSaved={props.onSaved} />
+        return <PersonalRangeForm key={`${one.marker_id}${JSON.stringify(personal)}`} marker={one.marker_id} unit={one.unit} title={knowledge.marker(one.marker_id)} personal={personal} onSaved={async () => { await Promise.all([reload(), props.onSaved()]) }} />
       })}
     </Section>
   )
@@ -269,8 +292,8 @@ function Readings(props: { count: number; onChange: (work: () => Promise<unknown
   return (
     <details className="mt-5" onToggle={(event) => { if (event.currentTarget.open && !rows.length) void load() }}>
       <summary className="min-h-11 cursor-pointer content-center font-medium text-accent">{t.glucose.single(props.count)}</summary>
-      <ul>{rows.map((one) => <Row key={one.id} title={<span className="font-semibold tabular-nums">{number(one.value, 2)} {one.unit}</span>} detail={[day(one.day), one.time, t.glucose.contexts[one.context], one.note].filter(Boolean).join(' · ')}>
-        {canEdit && <Button look="link" disabled={busy} aria-label={`${t.results.delete}: ${number(one.value, 2)} ${one.unit}, ${day(one.day)}`} onClick={() => run(async () => {
+      <ul>{rows.map((one) => <Row key={one.id} title={<span className="font-semibold tabular-nums">{number(one.value)} {one.unit}</span>} detail={[day(one.day), one.time, t.glucose.contexts[one.context], one.note].filter(Boolean).join(' · ')}>
+        {canEdit && <Button look="link" disabled={busy} aria-label={`${t.results.delete}: ${number(one.value)} ${one.unit}, ${day(one.day)}`} onClick={() => run(async () => {
           await props.onChange(() => remove(`${base}/glucose/${one.id}`))
           setRows((now) => now.filter((other) => other.id !== one.id))
         })}>{t.results.delete}</Button>}

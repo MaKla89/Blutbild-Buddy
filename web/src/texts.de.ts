@@ -234,6 +234,10 @@ export const de: Texts = {
       clarified: (names) => `Außerhalb des Normbereichs, aber ärztlich geklärt: ${names}.`,
       very_high: () => 'In letzter Zeit gab es sehr hohe Blutdruckwerte.',
       very_high_once: () => 'Ein Blutdruckwert war zuletzt sehr hoch, spätere waren niedriger.',
+      glucose_low: () => 'In letzter Zeit gab es zu Hause niedrige Blutzuckerwerte.',
+      glucose_low_once: () => 'Ein Blutzuckerwert zu Hause war zuletzt niedrig, spätere nicht mehr.',
+      glucose_high: () => 'In letzter Zeit gab es zu Hause sehr hohe Blutzuckerwerte.',
+      glucose_high_once: () => 'Ein Blutzuckerwert zu Hause war zuletzt sehr hoch, spätere nicht mehr.',
       recent: () => 'Der Blutdruck der letzten Tage liegt über der Grenze, der Durchschnitt von 30 Tagen nicht.',
     },
     basis: (fine, markers, open, findings, date) =>
@@ -388,6 +392,11 @@ export const de: Texts = {
       very_high: (count, value, date) => `${count === 1 ? '1 Messung' : `${count} Messungen`} über 180/120 in den letzten 30 Tagen, zuletzt ${value} am ${date}`,
       very_high_once: (value, date) => `${value} am ${date}, spätere Messungen niedriger`,
       recent: (count, value) => `Durchschnitt der letzten ${count} Tage ${value}, Durchschnitt über 30 Tage noch innerhalb der Grenze`,
+      glucose_low: (count, value, date) => `${count === 1 ? '1 niedriger Wert' : `${count} niedrige Werte`} in den letzten 30 Tagen, zuletzt ${value} am ${date}`,
+      glucose_low_once: (value, date) => `${value} am ${date}, spätere Messungen nicht niedrig`,
+      glucose_high: (count, value, date) => `${count === 1 ? '1 sehr hoher Wert' : `${count} sehr hohe Werte`} in den letzten 30 Tagen, zuletzt ${value} am ${date}`,
+      glucose_high_once: (value, date) => `${value} am ${date}, spätere Messungen nicht so hoch`,
+      glucoseOnce: 'Durchschnitt der letzten sechs Monate außerhalb des Bereichs',
       pressureAgain: (count) => `Durchschnitt über 30 Tage mindestens ${count}-mal hintereinander über der Grenze`,
       pressureOnce: 'Durchschnitt der letzten 30 Tage über der Grenze',
     },
@@ -618,6 +627,24 @@ export const de: Texts = {
   },
   glucose: {
     name: 'Blutzucker zu Hause',
+    open: 'Blutzucker zu Hause öffnen',
+    titles: {
+      glucose_low: 'Niedrige Blutzuckerwerte zu Hause',
+      glucose_low_once: 'Ein niedriger Blutzuckerwert zu Hause',
+      glucose_high: 'Sehr hohe Blutzuckerwerte zu Hause',
+      glucose_high_once: 'Ein sehr hoher Blutzuckerwert zu Hause',
+    },
+    rules: {
+      glucose_low: (count, value, day) =>
+        `${count === 1 ? '1 Messung lag' : `${count} Messungen lagen`} in den letzten 30 Tagen unter der Grenze für Unterzucker, zuletzt ${value} am ${day}.`,
+      glucose_low_once: (_count, value, day) =>
+        `${value} am ${day}. Spätere Messungen waren nicht niedrig. Ein einzelner Wert kann ein Messfehler sein, sprich ihn aber in der Praxis an.`,
+      glucose_high: (count, value, day) =>
+        `${count === 1 ? '1 Messung lag' : `${count} Messungen lagen`} in den letzten 30 Tagen über der Grenze für sehr hohen Blutzucker, zuletzt ${value} am ${day}.`,
+      glucose_high_once: (_count, value, day) =>
+        `${value} am ${day}. Spätere Messungen waren nicht so hoch. Ein einzelner Wert kann ein Messfehler sein, sprich ihn aber in der Praxis an.`,
+      once: 'Der Durchschnitt der letzten sechs Monate liegt außerhalb des Bereichs.',
+    },
     count: (count) => count === 1 ? '1 Messung vom Messgerät, getrennt von Laborwerten.' : `${count} Messungen vom Messgerät, getrennt von Laborwerten.`,
     empty: 'Trag hier einen Wert ein oder importiere eine CSV- oder Excel-Datei von deinem Messgerät. Vor dem Import wird nichts gespeichert.',
     emptyView: 'Es gibt noch keine Blutzuckerwerte zu Hause.',

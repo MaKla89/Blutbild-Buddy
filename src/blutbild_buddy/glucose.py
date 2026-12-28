@@ -1,21 +1,23 @@
 """Home blood glucose readings and their fixed-rule averages.
 
 A meter reading is not a laboratory result. It keeps its measurement context and
-original unit; only an average of the readings of one context enters the assessment.
+original unit. The average of each context enters the assessment, and so do single readings
+beyond a checked limit, because an average would hide them.
 """
 
 from collections import defaultdict
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, timedelta
 
 from sqlalchemy import select
 
-from blutbild_buddy.assess import months_before
+from blutbild_buddy.assess import ADULT, Profile, Risk, months_before
 from blutbild_buddy.knowledge.lookup import Knowledge
 from blutbild_buddy.pressure import Average
 
 CONTEXTS = ("fasting", "before_meal", "after_meal", "bedtime", "random")
 MONTHS = 6
+RECENT_DAYS = 30
 
 
 @dataclass(frozen=True)
@@ -85,4 +87,43 @@ def averages(rows: list[Reading], knowledge: Knowledge, today: date) -> list[Ave
             f"glucose:{context}:{last.day.isoformat()}", marker_id(context), last.day,
             value, unit, group[0].day, len({one.day for one in group}), len(group),
             average_period=f"{MONTHS} months"))
+    return found
+
+
+def _beyond(knowledge: Knowledge, one: Reading, side: str) -> bool:
+    marker = knowledge.markers.get(one.marker_id)
+    for limit in marker.limits if marker else ():
+        if (limit.level, limit.side, limit.review.state) == ("act_soon", side, "checked"):
+            bound = knowledge.convert(marker, limit.value, limit.unit, one.unit)
+            if bound is not None:
+                return one.value < bound if side == "below" else one.value > bound
+    return False
+
+
+def risks(knowledge: Knowledge, profile: Profile, rows: list[Reading], today: date) -> list[Risk]:
+    """Single readings of the last days beyond a checked limit, for all contexts together."""
+    age = profile.age(today)
+    if age is not None and age < ADULT:  # the limits come from sources about adults
+        return []
+    late = [one for one in rows if today - timedelta(RECENT_DAYS) < one.day <= today]
+    found = []
+    for name, side in (("low", "below"), ("high", "above")):
+        very = [one for one in late if _beyond(knowledge, one, side)]
+        if not very:
+            continue
+        # One reading alone can be a mistake, or be over by now. Without a time, the order
+        # within a day is unknown, so every reading of the newest day counts as the newest.
+        newest = late[-1].day
+        again = len(very) > 1 or very[-1] is late[-1] or (
+            very[-1].day == newest
+            and any(one.time is None for one in late if one.day == newest))
+        last = very[-1]
+        contexts = {one.context for one in very}
+        found.append(Risk(
+            f"glucose:{name}", "readings", "act" if again else "discuss",
+            knowledge.markers[last.marker_id].area,
+            f"glucose_{name}" if again else f"glucose_{name}_once",
+            [marker_id(one) for one in CONTEXTS if one in contexts], newest=last.day,
+            detail={"value": last.value, "unit": last.unit, "day": last.day.isoformat(),
+                    "count": len(very)}))
     return found

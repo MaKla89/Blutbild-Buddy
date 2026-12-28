@@ -174,10 +174,12 @@ export type Finding = {
 }
 export type AreaState =
   | 'notable' | 'finding' | 'watch' | 'outdated' | 'nothing_open' | 'fine' | 'clarified' | 'partial' | 'not_judged' | 'no_data'
+/** From single readings of the blood glucose at home. */
+export type GlucoseReason = 'glucose_low' | 'glucose_low_once' | 'glucose_high' | 'glucose_high_once'
 export type AreaReason =
   | 'notable' | 'finding' | 'outside' | 'trend' | 'nothing_open' | 'nothing' | 'unknown_names' | 'outdated'
   | 'was_outside' | 'no_core' | 'core_missing' | 'core_unclear' | 'fine' | 'clarified'
-  | 'very_high' | 'very_high_once' | 'recent'
+  | 'very_high' | 'very_high_once' | 'recent' | GlucoseReason
 export type Area = {
   id: string
   status: AreaState
@@ -192,7 +194,7 @@ export type Area = {
 export type Urgency = 'act' | 'discuss' | 'watch'
 export type RiskReason =
   | 'act_limit' | 'notable' | 'again' | 'once' | 'above' | 'below' | 'rise' | 'fall' | 'pattern'
-  | 'missing' | 'overdue' | 'due' | 'needed' | 'very_high' | 'very_high_once' | 'recent'
+  | 'missing' | 'overdue' | 'due' | 'needed' | 'very_high' | 'very_high_once' | 'recent' | GlucoseReason
 export type Risk = {
   key: string
   kind: 'outside' | 'trend' | 'change' | 'pattern' | 'missing' | 'finding' | 'readings'
@@ -208,7 +210,10 @@ export type Risk = {
   without_limit: string[]
   newest: string | null
   /** The numbers behind a risk from single readings. */
-  detail: { systolic: number; diastolic: number; day: string; count: number } | null
+  detail:
+    | { systolic: number; diastolic: number; day: string; count: number }
+    | { value: number; unit: string; day: string; count: number }
+    | null
   discussed: { date: string; note: string; by: string } | null
   /** The results that a doctor can explain. Once all are, the risk is settled. */
   to_clarify: string[]

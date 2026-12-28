@@ -36,3 +36,58 @@ test('home glucose: manual entry, confirmed import and doctor report', async ({ 
   await expect(page.getByText(/Home blood glucose, fasting/).first()).toBeVisible()
   await expect(page.getByText(/Home blood glucose, after a meal/).first()).toBeVisible()
 })
+
+test('home glucose: the preview shows what is saved, targets count at once, low readings stand out', async ({ server, open }) => {
+  const page = await open()
+  await setUp(page, server.code)
+  await addPerson(page, 'Alex Sample')
+  const base = await pagesOf(page, 'Alex Sample')
+  await page.goto(`${base}/results/glucose`)
+  const file = (name: string, text: string) => ({ name, mimeType: 'text/csv', buffer: Buffer.from(text) })
+
+  await page.getByTestId('glucose').setInputFiles(file('no-unit.csv', 'Date,Value\n2026-03-05,110\n'))
+  await expect(page.getByText('1 row is left out')).toBeVisible()
+  await page.getByLabel('Unit if the file does not say').selectOption('mg/dl')
+  await expect(page.getByRole('button', { name: 'Save 1 reading' })).toBeEnabled()
+
+  await page.getByTestId('glucose').setInputFiles(file('order.csv', 'Date,Value,Unit\n03/04/2026,110,mg/dl\n'))
+  await expect(page.getByText('1 reading, 3 April 2026 to 3 April 2026.')).toBeVisible()
+  await page.getByLabel('What does 03/04 mean in this file?').selectOption('month')
+  await expect(page.getByText('1 reading, 4 March 2026 to 4 March 2026.')).toBeVisible()
+  await page.getByRole('button', { name: 'Save 1 reading' }).click()
+  await expect(page.getByText('1 reading saved.')).toBeVisible()
+  await page.getByText('All single readings (1)').click()
+  await expect(page.getByText('04/03/2026 · At a random time')).toBeVisible()
+
+  const add = async (value: string) => {
+    await page.getByLabel('Value', { exact: true }).fill(value)
+    await page.getByLabel('Unit', { exact: true }).first().selectOption('mg/dl')
+    await page.getByRole('button', { name: 'Save', exact: true }).click()
+  }
+  await add('140')
+  // The list starts again, so that the new reading is in it.
+  await page.getByText('All single readings (2)').click()
+  await expect(page.getByText('140 mg/dl', { exact: true })).toBeVisible()
+
+  const target = page.locator('details', { hasText: 'Home blood glucose, fasting' }).first()
+  await target.locator('summary').click()
+  await target.getByLabel('Range').fill('70-130')
+  await target.getByRole('button', { name: 'Save target' }).click()
+  await expect(page.getByText('Above range')).toBeVisible()
+  await target.getByLabel('Range').fill('70-150')
+  await target.getByRole('button', { name: 'Save target' }).click()
+  await expect(page.getByText('In range', { exact: true })).toBeVisible()
+
+  await add('45')
+  await expect(page.getByText('All single readings (3)')).toBeVisible()
+  await page.goto(`${base}/risks`)
+  await expect(page.getByRole('heading', { name: 'Low blood glucose readings at home' })).toBeVisible()
+  await expect(page.getByText(/1 reading in the last 30 days went below the limit for low blood sugar, the newest with 45 mg\/dl/)).toBeVisible()
+  await page.getByRole('link', { name: 'Open home blood glucose' }).click()
+  await expect(page).toHaveURL(/results\/glucose$/)
+  await page.goto(`${base}/doctor`)
+  await expect(page.getByText(/1 low reading in the last 30 days, the newest 45 mg\/dl/)).toBeVisible()
+  await expect(page.getByText('Home blood glucose, measured with a meter')).toBeVisible()
+  await page.getByRole('checkbox', { name: 'Low blood glucose readings at home' }).click()
+  await expect(page.getByText('Home blood glucose, measured with a meter')).toBeHidden()
+})

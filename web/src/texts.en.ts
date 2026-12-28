@@ -231,6 +231,10 @@ export const en = {
       clarified: (names: string) => `Outside the range, but clarified with a doctor: ${names}.`,
       very_high: () => 'There were very high blood pressure readings lately.',
       very_high_once: () => 'One blood pressure reading was very high lately, later ones were lower.',
+      glucose_low: () => 'There were low blood glucose readings at home lately.',
+      glucose_low_once: () => 'One blood glucose reading at home was low lately, later ones were not.',
+      glucose_high: () => 'There were very high blood glucose readings at home lately.',
+      glucose_high_once: () => 'One blood glucose reading at home was very high lately, later ones were not.',
       recent: () => 'The blood pressure of the last days is above the limit, the average of 30 days is not.',
     },
     basis: (fine: number, markers: number, open: number, findings: number, date: string) =>
@@ -386,6 +390,11 @@ export const en = {
       very_high: (count: number, value: string, date: string) => `${count === 1 ? '1 reading' : `${count} readings`} beyond 180/120 in the last 30 days, the newest ${value} on ${date}`,
       very_high_once: (value: string, date: string) => `${value} on ${date}, later readings lower`,
       recent: (count: number, value: string) => `average of the last ${count} days ${value}, average of 30 days still within the limit`,
+      glucose_low: (count: number, value: string, date: string) => `${count === 1 ? '1 low reading' : `${count} low readings`} in the last 30 days, the newest ${value} on ${date}`,
+      glucose_low_once: (value: string, date: string) => `${value} on ${date}, later readings not low`,
+      glucose_high: (count: number, value: string, date: string) => `${count === 1 ? '1 very high reading' : `${count} very high readings`} in the last 30 days, the newest ${value} on ${date}`,
+      glucose_high_once: (value: string, date: string) => `${value} on ${date}, later readings not as high`,
+      glucoseOnce: 'average of the last six months outside the range',
       pressureAgain: (count: number) => `average of 30 days above the limit at least ${count} times in a row`,
       pressureOnce: 'average of the last 30 days above the limit',
     },
@@ -616,6 +625,24 @@ export const en = {
   },
   glucose: {
     name: 'Home blood glucose',
+    open: 'Open home blood glucose',
+    titles: {
+      glucose_low: 'Low blood glucose readings at home',
+      glucose_low_once: 'One low blood glucose reading at home',
+      glucose_high: 'Very high blood glucose readings at home',
+      glucose_high_once: 'One very high blood glucose reading at home',
+    },
+    rules: {
+      glucose_low: (count: number, value: string, day: string) =>
+        `${count === 1 ? '1 reading' : `${count} readings`} in the last 30 days went below the limit for low blood sugar, the newest with ${value} on ${day}.`,
+      glucose_low_once: (_count: number, value: string, day: string) =>
+        `${value} on ${day}. Later readings were not low. A single value can be a mistake, but your doctor should know about it.`,
+      glucose_high: (count: number, value: string, day: string) =>
+        `${count === 1 ? '1 reading' : `${count} readings`} in the last 30 days went beyond the limit for very high blood sugar, the newest with ${value} on ${day}.`,
+      glucose_high_once: (_count: number, value: string, day: string) =>
+        `${value} on ${day}. Later readings were not as high. A single value can be a mistake, but your doctor should know about it.`,
+      once: 'The average of the last six months is outside the range.',
+    },
     count: (count: number) => count === 1 ? '1 meter reading is kept separately from laboratory results.' : `${count} meter readings are kept separately from laboratory results.`,
     empty: 'Enter a reading here or import a CSV or Excel file from your meter. Nothing is saved before you confirm the import.',
     emptyView: 'There are no home glucose readings yet.',
@@ -670,7 +697,7 @@ export const en = {
     emptyView: 'There are no readings yet.',
     included: (count: number) => (count === 1 ? '1 blood pressure reading as well.' : `${count} blood pressure readings as well, as averages.`),
     span: (from: string, to: string) => `${from} to ${to}`,
-    averageOf: (days: number) => `Average of ${days} days with readings`,
+    averageOf: (days: number) => `Average of ${days === 1 ? '1 day' : `${days} days`} with readings`,
     averageIn: (period: string) => `Average, ${period.toLowerCase()}`,
     average: 'Average',
     readings: 'Readings',

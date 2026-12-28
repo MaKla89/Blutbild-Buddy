@@ -1,6 +1,6 @@
 {
  "format": 1,
- "version": "2026.12.13",
+ "version": "2026.12.14",
  "date": "2026-12-28",
  "notes": {
   "de": "Normbereiche, Grenzen und Umrechnungen mit veröffentlichten Quellen abgeglichen, aber nicht ärztlich geprüft. Blutzucker zu Hause mit Messsituation.",
@@ -4387,11 +4387,23 @@
     {
      "level": "act_soon",
      "side": "below",
-     "value": 3.9,
-     "unit": "mmol/l",
+     "value": 70.0,
+     "unit": "mg/dl",
      "review": {
       "state": "checked",
       "source": "American Diabetes Association, Standards of Care in Diabetes: hypoglycemia alert value below 70 mg/dl (3.9 mmol/l)",
+      "reviewer": "source-check",
+      "date": "2026-12-28"
+     }
+    },
+    {
+     "level": "act_soon",
+     "side": "above",
+     "value": 20.0,
+     "unit": "mmol/l",
+     "review": {
+      "state": "checked",
+      "source": "Limit of laboratories, used for home meters as well: Campbell and Horvath 2012, survey of laboratories, median (PMC3529552)",
       "reviewer": "source-check",
       "date": "2026-12-28"
      }
@@ -4434,11 +4446,23 @@
     {
      "level": "act_soon",
      "side": "below",
-     "value": 3.9,
-     "unit": "mmol/l",
+     "value": 70.0,
+     "unit": "mg/dl",
      "review": {
       "state": "checked",
       "source": "American Diabetes Association, Standards of Care in Diabetes: hypoglycemia alert value below 70 mg/dl (3.9 mmol/l)",
+      "reviewer": "source-check",
+      "date": "2026-12-28"
+     }
+    },
+    {
+     "level": "act_soon",
+     "side": "above",
+     "value": 20.0,
+     "unit": "mmol/l",
+     "review": {
+      "state": "checked",
+      "source": "Limit of laboratories, used for home meters as well: Campbell and Horvath 2012, survey of laboratories, median (PMC3529552)",
       "reviewer": "source-check",
       "date": "2026-12-28"
      }
@@ -4481,11 +4505,23 @@
     {
      "level": "act_soon",
      "side": "below",
-     "value": 3.9,
-     "unit": "mmol/l",
+     "value": 70.0,
+     "unit": "mg/dl",
      "review": {
       "state": "checked",
       "source": "American Diabetes Association, Standards of Care in Diabetes: hypoglycemia alert value below 70 mg/dl (3.9 mmol/l)",
+      "reviewer": "source-check",
+      "date": "2026-12-28"
+     }
+    },
+    {
+     "level": "act_soon",
+     "side": "above",
+     "value": 20.0,
+     "unit": "mmol/l",
+     "review": {
+      "state": "checked",
+      "source": "Limit of laboratories, used for home meters as well: Campbell and Horvath 2012, survey of laboratories, median (PMC3529552)",
       "reviewer": "source-check",
       "date": "2026-12-28"
      }
@@ -4528,11 +4564,23 @@
     {
      "level": "act_soon",
      "side": "below",
-     "value": 3.9,
-     "unit": "mmol/l",
+     "value": 70.0,
+     "unit": "mg/dl",
      "review": {
       "state": "checked",
       "source": "American Diabetes Association, Standards of Care in Diabetes: hypoglycemia alert value below 70 mg/dl (3.9 mmol/l)",
+      "reviewer": "source-check",
+      "date": "2026-12-28"
+     }
+    },
+    {
+     "level": "act_soon",
+     "side": "above",
+     "value": 20.0,
+     "unit": "mmol/l",
+     "review": {
+      "state": "checked",
+      "source": "Limit of laboratories, used for home meters as well: Campbell and Horvath 2012, survey of laboratories, median (PMC3529552)",
       "reviewer": "source-check",
       "date": "2026-12-28"
      }
@@ -4575,11 +4623,23 @@
     {
      "level": "act_soon",
      "side": "below",
-     "value": 3.9,
-     "unit": "mmol/l",
+     "value": 70.0,
+     "unit": "mg/dl",
      "review": {
       "state": "checked",
       "source": "American Diabetes Association, Standards of Care in Diabetes: hypoglycemia alert value below 70 mg/dl (3.9 mmol/l)",
+      "reviewer": "source-check",
+      "date": "2026-12-28"
+     }
+    },
+    {
+     "level": "act_soon",
+     "side": "above",
+     "value": 20.0,
+     "unit": "mmol/l",
+     "review": {
+      "state": "checked",
+      "source": "Limit of laboratories, used for home meters as well: Campbell and Horvath 2012, survey of laboratories, median (PMC3529552)",
       "reviewer": "source-check",
       "date": "2026-12-28"
      }

@@ -327,7 +327,7 @@ class Risk:
     urgency_known: bool = True
     without_limit: list[str] = field(default_factory=list)  # the markers that are why it is not
     newest: date | None = None
-    detail: dict | None = None  # numbers of single blood pressure readings
+    detail: dict | None = None  # numbers of single readings at home
     # The results that a doctor can explain. Once all are, the risk is settled.
     to_clarify: list[str] = field(default_factory=list)
 
@@ -383,8 +383,17 @@ def assess(knowledge: Knowledge, profile: Profile, results: Iterable, findings: 
         limit = months_before(today, newest.marker.current_months)
         (current if newest.result.date >= limit else outdated)[marker_id] = newest
 
+    extra = list(extra)
+    # Single glucose readings say the same as an average beyond the same limit, only better.
+    said = {f"outside:{name}" for one in extra
+            if one.reason in ("glucose_low", "glucose_high") for name in one.markers
+            if name in current and current[name].judged.act_soon
+            and current[name].judged.status == (
+                "below" if one.reason == "glucose_low" else "above")}
+    found = [one for one in _risks(knowledge, series, current, outdated, findings, today)
+             if one.key not in said]
     risks, settled = [], []
-    for one in _in_order([*_risks(knowledge, series, current, outdated, findings, today), *extra]):
+    for one in _in_order([*found, *extra]):
         (settled if _is_settled(one, current) else risks).append(one)
     areas = [_area(area, series, current, outdated, findings,
                    [one for one in risks if one.area == area.id], strange.get(area.id), today)
@@ -636,8 +645,9 @@ def _area(area, series, current, outdated, findings, risks, strange, today) -> A
     if notable:
         return is_("notable", "notable", notable, open_)
     readings = {one.reason: one for one in risks if one.kind == "readings"}
-    if "very_high" in readings:
-        return is_("notable", "very_high", readings["very_high"].markers, open_)
+    urgent = next((one for one in readings.values() if one.urgency == "act"), None)
+    if urgent:
+        return is_("notable", urgent.reason, urgent.markers, open_)
     if open_:
         return is_("finding", "finding", [], open_)
     outside = [name for name, seen in now.items() if seen.stands_out]

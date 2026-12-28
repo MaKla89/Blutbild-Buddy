@@ -5,6 +5,11 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- **Blood glucose from home.** Enter single readings or import the CSV or Excel file of a meter, with the situation of each measurement, such as fasting or after a meal. The averages of the last six months are kept apart from laboratory values. They are on their own page, in the report for the doctor and in the Excel file.
+- **Dangerous single readings stand out.** Readings of the last 30 days below 70 mg/dl or above 20 mmol/l (360 mg/dl) become a risk, even if the average looks fine. No doctor has checked these limits.
+
 ## [v2.3.1] — 2026-12-28
 
 *Corrected limits for three markers, a sharper AI review, and no more unnoticed overwriting when two people edit the same entry.*

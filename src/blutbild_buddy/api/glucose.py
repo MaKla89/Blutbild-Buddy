@@ -36,6 +36,8 @@ Note = Annotated[str, StringConstraints(strip_whitespace=True, max_length=200),
 Columns = Annotated[str | None, Query(max_length=800), StringConstraints(pattern=r"^[a-z_,]*$")]
 First = Annotated[Literal["day", "month"] | None, Query()]
 Context = Annotated[Literal["fasting", "before_meal", "after_meal", "bedtime", "random"], Query()]
+# Readings that somebody deleted here before
+Removed = Annotated[Literal["skip", "keep"], Query()]
 
 
 class ReadingIn(BaseModel):
@@ -124,17 +126,18 @@ def add_reading(body: ReadingIn, access: Editor, request: Request, db: Db):
 @router.post("/preview")
 def preview(access: Editor, request: Request, db: Db, columns: Columns = None,
             first: First = None, context: Context = "random",
-            unit: Annotated[str, Query(max_length=40)] = ""):
+            unit: Annotated[str, Query(max_length=40)] = "", removed: Removed = "skip"):
     """Show what an import would contain. Saves nothing."""
     content, found = _understand(request, db, access.person, columns, first, context, unit)
-    fresh, known, removed = glucose_file.compare(found.readings, _saved(db, access.person))
+    fresh, _known, gone = glucose_file.compare(found.readings, _saved(db, access.person))
     head = found.layout.header
     return {
         "kind": content["kind"], "columns": found.layout.roles,
         "certain": found.layout.certain, "usable": found.layout.usable, "order": found.order,
         "headings": found.rows[head] if head >= 0 else [],
         "rows": found.rows[head + 1:head + 5],
-        "readings": len(found.readings), "new": len(fresh), "removed": len(removed),
+        "readings": len(found.readings), 
+        "new": len(fresh) + (len(gone) if removed == "keep" else 0), "removed": len(gone),
         "first": found.readings[0].day if found.readings else None,
         "last": found.readings[-1].day if found.readings else None,
         "examples": [asdict(one) for one in found.readings[:5]],
@@ -147,13 +150,14 @@ def preview(access: Editor, request: Request, db: Db, columns: Columns = None,
 def import_file(access: Editor, request: Request, db: Db, columns: Columns = None,
                 first: First = None, context: Context = "random",
                 unit: Annotated[str, Query(max_length=40)] = "",
-                name: Annotated[str, Query(max_length=400)] = ""):
+                name: Annotated[str, Query(max_length=400)] = "", removed: Removed = "skip"):
     _content, found = _understand(request, db, access.person, columns, first, context, unit)
     saved = _saved(db, access.person)
-    fresh, known, removed = glucose_file.compare(found.readings, saved)
+    fresh, known, _gone = glucose_file.compare(found.readings, saved)
+    back = [(one, row) for one, row in known if row.removed] if removed == "keep" else []
     if not found.readings:
         raise Problem(422, "sheet_nothing")
-    if not fresh:
+    if not fresh and not back:
         raise Problem(409, "readings_known")
     count = db.scalar(select(func.count()).select_from(GlucoseReading).where(
         GlucoseReading.person_id == access.person.id))
@@ -163,8 +167,9 @@ def import_file(access: Editor, request: Request, db: Db, columns: Columns = Non
     file = GlucoseFile(person_id=access.person.id, name=clean, created_by=access.me.account.name)
     db.add(file)
     db.flush()
-    # A deleted reading can be brought back only by explicitly importing it again
-    # after it has been removed from the preview; normal imports leave it removed.
+    # A deleted reading only comes back if a person asks for it in the preview.
+    for one, row in back:
+        row.removed, row.note = False, records.clean(one.note)
     for one in fresh:
         db.add(GlucoseReading(person_id=access.person.id, file_id=file.id, day=one.day,
                               time=one.time, context=one.context, value=one.value,
@@ -178,7 +183,8 @@ def import_file(access: Editor, request: Request, db: Db, columns: Columns = Non
     if sources:
         db.execute(insert(GlucoseSource), sources)
     db.commit()
-    return {"id": file.id, "added": len(fresh), "known": len(found.readings) - len(fresh)}
+    added = len(fresh) + len(back)
+    return {"id": file.id, "added": added, "known": len(found.readings) - added}
 
 
 @router.get("")
