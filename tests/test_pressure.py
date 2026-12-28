@@ -470,3 +470,31 @@ def test_texts_and_assistant_know_the_long_view(person, home, model):
         assert "Last 12 months" in text and "All readings" in text
         assert "up to 134/84 is within the range" in text
     assert sum("[R1] average from" in text for text in asked) == 1
+
+
+def test_pressure_interpretations_start_with_enough_average_days(person, home, model):
+    owner, base, send = person
+    send((2, 150, 95), last=date.today() - timedelta(1))
+    missing = ok(owner.get(f"{base}/texts?language=en"))["missing"]
+    assert {one["key"] for one in missing if one["kind"] == "interpretation"} == set()
+
+    send((1, 150, 95))
+    missing = ok(owner.get(f"{base}/texts?language=en"))["missing"]
+    markers = {"systolic", "diastolic", "pulse"}
+    assert {one["key"] for one in missing if one["kind"] == "interpretation"} == markers
+
+    asked = []
+
+    def reply(body):
+        asked.append(body["messages"][-1]["content"])
+        return "No numbers in this text."
+
+    model.otherwise = reply
+    for marker in markers:
+        ok(owner.post(f"{base}/texts", json={
+            "language": "en", "kinds": ["interpretation"], "key": marker}))
+    home.work()
+    saved = ok(owner.get(f"{base}/texts?language=en"))["texts"]
+    assert {one["key"] for one in saved if one["kind"] == "interpretation"} == markers
+    assert len(asked) == 3
+    assert all("average from" in one for one in asked)

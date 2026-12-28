@@ -601,6 +601,8 @@ export const de: Texts = {
     average: 'Durchschnitt',
     readings: 'Messungen',
     blocks: 'Jeder Wert ist der Durchschnitt von bis zu 30 Tagen. Einzelne Messungen schwanken zu stark, um sie allein zu beurteilen.',
+    meaningEmpty: 'Für eine Deutung werden Durchschnitte aus mindestens 3 Tagen mit Messungen benötigt. Einzelne Messungen werden nicht gedeutet.',
+    mayBeWrong: 'Die Deutungen stammen vom Sprachmodell und können falsch sein. Die Bewertung (im Normbereich, zu hoch, zu niedrig) stammt von festen Regeln.',
     newer: 'Für diesen Durchschnitt gibt es inzwischen einen neueren.',
     overTime: 'Kurz- und langfristige Durchschnitte',
     columns: ['Zeitraum', 'Durchschnitt', 'Morgens', 'Abends', 'Puls', 'Messungen über der Grenze'],
