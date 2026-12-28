@@ -5,6 +5,16 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [v2.4.0] — 2026-12-28
+
+*The assistant connects the dots and can calculate, a Holistic Analysis looks at everything together, blood glucose from home has its place, and trends are a main tab.*
+
+### Please read before updating
+
+- **Save a backup first,** under Settings, Backup, and keep a copy on another device. The database gets new tables for blood glucose from home. As always, the app also saves a copy of the database before the upgrade. An older version cannot open the database afterwards.
+- **Texts can be marked as outdated once.** This happens if height and weight are in the profile, because the texts now know the BMI. The old ones stay until you have them written again.
+- **Complete the profile.** The assistant and the Holistic Analysis use height, weight and your notes on the background, such as known conditions, so they see more if these are filled in.
+
 ### Added
 
 - **Blood glucose from home.** Enter single readings or import the CSV or Excel file of a meter, with the situation of each measurement, such as fasting or after a meal. The averages of the last six months are kept apart from laboratory values. They are on their own page, in the report for the doctor and in the Excel file.
@@ -25,6 +35,10 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 ### Fixed
 
 - The chart of the blood pressure no longer cuts off the newest values in German.
+
+### Tests
+
+- 899 server tests and 50 tests in a real browser, 0 failures.
 
 ## [v2.3.1] — 2026-12-28
 
@@ -384,6 +398,7 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 
 The changes up to v1.0.0 are in the [changelog of version 1](https://github.com/MaKla89/Blutbild-Buddy/blob/v1.0.0/CHANGELOG.md).
 
+[v2.4.0]: https://github.com/MaKla89/Blutbild-Buddy/compare/v2.3.1...v2.4.0
 [v2.3.1]: https://github.com/MaKla89/Blutbild-Buddy/compare/v2.3.0...v2.3.1
 [v2.3.0]: https://github.com/MaKla89/Blutbild-Buddy/compare/v2.2.1...v2.3.0
 [v2.2.1]: https://github.com/MaKla89/Blutbild-Buddy/compare/v2.2.0...v2.2.1
