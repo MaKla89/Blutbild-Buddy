@@ -15,7 +15,8 @@ A private, self-hosted web app that turns lab and doctor’s reports into an und
 
 ## What it does
 
-- **Reads reports.** Upload a PDF or a photo. It can be in any language. A language model reads it, fixed rules look for reading errors, impossible dates and values that are very far outside of their range, and nothing counts before you have reviewed it.
+- **Reads reports.** Upload a PDF or a photo. It can be in any language. A language model reads it, fixed rules look for reading errors, impossible dates and values that are very far outside of their range, and nothing counts before you, or the AI review you started, has checked it.
+- **AI review, if you want it.** For one report or for all, the language model can answer the review questions by looking at the page again, one question at a time. Only clear answers count. They stay marked with “AI” until you confirm them, and you can undo everything.
 - **Takes in blood pressure and pulse.** Import the CSV or PDF export of an Omron device, an Excel file or another table. Averages from the last days up to several years count for the heart area, the risks and the assistant.
 - **Sorts out names.** The same test has many names. The language model suggests which unknown names belong together, and ranges that look wrong are pointed out. You decide.
 - **Counts every sample once.** The app points out values that were saved twice, also if two reports give different dates for the same sample. Overlapping blood pressure exports are recognised as well. Deleting a report keeps the values that another report contains too.

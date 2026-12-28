@@ -211,7 +211,7 @@ def change_head(report_id: str, body: HeadIn, access: Editor, request: Request, 
     head = dict(report.printed or {})
     # Whether two reports are of the same sample has its own answer. And no sample
     # is imported with a day that cannot be right.
-    head["questions"] = [one | ({"confirmed": True} if body.confirmed and (
+    head["questions"] = [one | ({"confirmed": True, "by_ai": False} if body.confirmed and (
         one["code"] != "same_sample" and (one["code"] != "day_odd" or all(
             (each["id"], each["date"]) in days or each["id"] in body.no_results
             for each in one["samples"]))) else {})

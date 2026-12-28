@@ -332,7 +332,7 @@ def judge(knowledge: Knowledge, entry: Entry, asked: list[Question],
                      if one in entry.printed.get("meant", {}) and question.key.endswith(
                          "|" + name_key(entry.printed[one]))]
             word = knowledge.words.get(answer["id"])
-            hint["word"] = word.name.en if word else ""
+            hint["word"] = word.id if word else ""
             if not word or any(one != word.name.en for one in meant):
                 doubt = doubt or "differs"
         else:

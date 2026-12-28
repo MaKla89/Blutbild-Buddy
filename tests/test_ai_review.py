@@ -286,7 +286,7 @@ def test_all_reports_at_once(owner, base, home, model, family):
     refused(owner.post(f"{base}/reports/{one}/read"), 409, "already_running")
     home.work()
     assert [get(owner, base, each)["live"] for each in (one, two)] == [True, True]
-    assert ok(owner.post(f"{base}/reports/ai_review")) == {"count": 1}  # only one has a question
+    assert ok(owner.post(f"{base}/reports/ai_review")) == {"count": 0}  # not twice
 
 
 def test_what_a_person_decides_in_the_meantime_stays(owner, base, home, model):

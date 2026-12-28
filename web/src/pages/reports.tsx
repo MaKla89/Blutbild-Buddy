@@ -30,6 +30,7 @@ function ReportList() {
   const ready = reports.filter((one) => one.state === 'review' && !skipped().includes(one.id))
   const running = reports.filter((one) => one.task)
   const next = ready[0]
+  const forAi = reports.filter((one) => one.state === 'review' && !one.task && !one.live && one.open > 0)
   return (
     <>
       <PageTitle>{t.nav.reports}</PageTitle>
@@ -41,7 +42,7 @@ function ReportList() {
             </h2>
             <p className="text-quiet">
               {t.reports.found(ready.reduce((sum, one) => sum + one.entries, 0), ready.reduce((sum, one) => sum + one.open, 0))}{' '}
-              {t.reports.nothingYet}
+              {ready.some((one) => one.live) ? t.reports.someLive : t.reports.nothingYet}
             </p>
           </div>
           <div className="flex flex-wrap gap-2.5">
@@ -50,6 +51,7 @@ function ReportList() {
           </div>
         </section>
       )}
+      {canEdit && forAi.length > 0 && <AiReviewOfAll count={forAi.length} questions={forAi.reduce((sum, one) => sum + one.open, 0)} />}
       <div className="mt-4.5 flex flex-wrap gap-4">
         {canEdit && <DropZone />}
         {running.map((one) => <Progress key={one.id} report={one} />)}
@@ -71,6 +73,7 @@ function ReportList() {
                     : one.state === 'review' ? t.reports.open(one.open)
                     : one.state === 'failed' && one.error ? reason(t, one.error) : ''}
                 </span>
+                {one.by_ai > 0 && <span className="block text-[13px] font-normal text-ai">{t.reports.aiCounts(one.by_ai)}</span>}
               </span>
               <LinkButton className="min-w-16" to={to(`reports/${one.id}`)} aria-label={`${one.state === 'review' && canEdit ? t.reports.review : t.reports.openIt}: ${reportName(one, date)}`}>
                 {one.state === 'review' && canEdit ? t.reports.review : t.reports.openIt}
@@ -82,6 +85,25 @@ function ReportList() {
         <p className="mt-6 text-quiet">{t.reports.none}</p>
       )}
     </>
+  )
+}
+
+/** Starts one AI review for each report. Without a model there is nothing to offer. */
+function AiReviewOfAll(props: { count: number; questions: number }) {
+  const { t } = useWords()
+  const { base, reload } = usePerson()
+  const { model, refresh } = useTasks()
+  const { busy, error, run } = useAction()
+  if (!model) return null
+  return (
+    <section className="mt-4.5 rounded-lg border border-ai px-5 py-4">
+      <h2 className="font-semibold">{t.review.ai.titleAll(props.count, props.questions)}</h2>
+      <p className="mt-1 max-w-[80ch] text-quiet">{t.review.ai.text}</p>
+      <Message text={error} />
+      <Button className="mt-3" disabled={busy} onClick={() => run(async () => { await post(`${base}/reports/ai_review`); await Promise.all([refresh(), reload()]) })}>
+        {props.count === 1 ? t.review.ai.start : t.review.ai.startAll}
+      </Button>
+    </section>
   )
 }
 
@@ -164,14 +186,16 @@ export function Progress(props: { report: Report }) {
   if (!task) return null
   const then = async () => void (await Promise.all([refresh(), reload()]))
   const total = task.total ?? 0
+  const ai = task.kind === 'review'
   return (
     <section className="min-w-0 flex-[1_1_320px] rounded-lg bg-surface px-5 py-4.5">
-      <h2 className="font-semibold break-words">{t.reports.reading(report.file_name)}</h2>
+      <h2 className="font-semibold break-words">{ai ? t.reports.aiReviewing(report.file_name) : t.reports.reading(report.file_name)}</h2>
       <p role="status" className="mt-0.5 text-quiet">
         {task.state === 'no_model'
           ? `${reason(t, task.error ?? 'unreachable')} ${task.next_try_at ? t.tasks.nextTry(dateTime(task.next_try_at)) : ''}`
           : task.state === 'waiting' ? t.reports.waits
-          : total ? t.reports.page(Math.min(task.done + 1, total), total) : t.reports.preparing}
+          : total ? (ai ? t.reports.aiQuestion : t.reports.page)(Math.min(task.done + 1, total), total)
+          : ai ? t.reports.aiPreparing : t.reports.preparing}
       </p>
       {total > 0 && (
         <div className="mt-2.5 h-1 overflow-hidden rounded bg-line" aria-hidden="true">
@@ -184,7 +208,7 @@ export function Progress(props: { report: Report }) {
           {task.state === 'no_model' && task.error !== 'not_configured' && (
             <Button look="link" disabled={busy} onClick={() => run(() => post('/tasks/try').then(then))}>{t.tasks.tryNow}</Button>
           )}
-          {task.state === 'no_model' && (
+          {task.state === 'no_model' && !ai && (
             <Button look="link" disabled={busy} onClick={() => run(() => post(`${base}/reports/${report.id}/by_hand`).then(then))}>{t.reports.byHand}</Button>
           )}
           <Button look="link" disabled={busy || task.stop} onClick={() => run(() => post(`${base}/reports/${report.id}/stop`).then(then))}>

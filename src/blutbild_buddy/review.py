@@ -301,7 +301,8 @@ def by_ai(entry: Entry) -> bool:
 
 
 def needs_ai(report: Report, entries: list[Entry]) -> bool:
-    return open_questions(report, entries) > 0 or not is_live(report) and bool(entries)
+    """For the AI review of all reports. A single one can be asked about again."""
+    return not is_live(report) and bool(entries)
 
 
 def is_live(report: Report) -> bool:

@@ -138,6 +138,8 @@ export type Result = {
   text: string
   used: boolean
   corrected: boolean
+  /** Only checked by an AI review, not confirmed by a person. */
+  ai: boolean
   report_id: string | null
   status: Status
   reason: Unknown | ''
@@ -165,6 +167,8 @@ export type Finding = {
   note: string
   report_id: string | null
   page: number | null
+  /** As in a result. */
+  ai: boolean
 }
 export type AreaState =
   | 'notable' | 'finding' | 'watch' | 'outdated' | 'nothing_open' | 'fine' | 'partial' | 'no_data'
@@ -218,7 +222,7 @@ export type Everything = {
 export type TaskState = 'waiting' | 'running' | 'no_model' | 'done' | 'failed' | 'stopped'
 export type Task = {
   id: string
-  kind: 'report' | 'texts' | 'question' | 'test' | 'compare' | 'columns' | 'names'
+  kind: 'report' | 'review' | 'texts' | 'question' | 'test' | 'compare' | 'columns' | 'names'
   state: TaskState
   done: number
   total: number | null
@@ -254,8 +258,14 @@ export type Report = {
   entries: number
   open: number
   results: number
+  /** After an AI review: what is answered counts, although the review is not finished. */
+  live: boolean
+  /** How many entries count that way without the confirmation of a person. */
+  by_ai: number
   task: Task | null
 }
+/** Something of this report is still missing in the results. */
+export const isIncomplete = (one: Report) => one.state === 'review' && (!one.live || one.open > 0)
 
 export type SavedText = {
   kind: 'explanation' | 'interpretation' | 'area' | 'risk' | 'overall'

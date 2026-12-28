@@ -1,5 +1,6 @@
 import type { Finding } from '../api'
 import { useWords } from '../i18n'
+import { AiMark } from '../values'
 
 export function useFollowUp() {
   const { t, date } = useWords()
@@ -16,7 +17,7 @@ export function FindingCard(props: { finding: Finding }) {
   const { finding } = props
   return (
     <div className="border-b border-line py-2.5">
-      <strong className="font-semibold">{finding.title}</strong>
+      <strong className="font-semibold">{finding.title}</strong> {finding.ai && <AiMark />}
       <span className="block text-[13px] text-quiet">{date(finding.date)}</span>
       {finding.quote && finding.quote !== finding.title && (
         <q className="mt-1.5 block max-w-[60ch] break-words">{finding.quote}</q>

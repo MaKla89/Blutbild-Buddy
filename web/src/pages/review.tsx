@@ -31,6 +31,8 @@ type Question = {
   unreadable?: boolean
   printed?: string
   confirmed?: boolean
+  /** Settled by the AI review. */
+  by_ai?: boolean
   page?: number
   count?: number
   saved?: Printing
@@ -47,6 +49,18 @@ type Question = {
     said?: Blood | null; ranges?: Blood | null; values?: Blood | null
   }[]
 }
+/** What an AI review found out about an entry, and what it read. */
+type AiAnswer = {
+  state: 'answered' | 'unsure' | 'fine'
+  why?: 'differs' | 'not_clear' | 'rules' | 'no_answer' | 'general' | 'date' | 'no_day'
+  value?: string
+  unit?: string
+  range?: string
+  marker?: string | null
+  word?: string
+  quote?: string
+  confirmed?: boolean
+}
 type Entry = {
   id: string
   page: number
@@ -60,6 +74,9 @@ type Entry = {
   by_hand: boolean
   /** Neither the report nor the medical knowledge has a range. */
   no_range: boolean
+  ai: AiAnswer | null
+  /** It counts because of the AI, and no person has confirmed it yet. */
+  by_ai: boolean
 }
 type Detail = Report & {
   head: { person: string; birth_date: string | null; questions: Question[]; columns?: Record<string, { header: string; role: 'result' | 'range' }[]> } | null
@@ -68,6 +85,7 @@ type Detail = Report & {
 }
 
 const isOpen = (one: Entry) => one.questions.length > 0 && one.decision === null
+const answeredByAi = (one: Entry) => one.by_ai && one.ai?.state === 'answered'
 /** A person was asked. What is saved already is left out without asking. */
 const wasAsked = (one: Entry) =>
   one.questions.length > 0 && !(one.decision === 'skip' && one.questions.every((q) => q.code === 'duplicate' && q.same))
@@ -265,16 +283,17 @@ function Entries(props: { report: Detail; selected: string | null; onPick?: (id:
         {report.items.map((one) => {
           const open = isOpen(one)
           const answered = Boolean(onPick) && one.decision !== null
-          const state = open ? t.review.state.open : one.decision === 'skip' ? t.review.state.skip : one.decision === 'use' || report.state === 'done' ? t.review.state.use : t.review.state.fine
+          const ai = answeredByAi(one)
+          const state = open ? t.review.state.open : ai ? t.review.state.ai : one.decision === 'skip' ? t.review.state.skip : one.decision === 'use' || report.state === 'done' ? t.review.state.use : t.review.state.fine
           const content = (
             <>
-              <span aria-hidden="true" className={`w-4 text-center font-semibold ${open ? 'text-accent' : answered && one.decision === 'use' ? 'text-ok' : 'text-quiet'}`}>
+              <span aria-hidden="true" className={`w-4 text-center font-semibold ${open ? 'text-accent' : ai ? 'text-ai' : answered && one.decision === 'use' ? 'text-ok' : 'text-quiet'}`}>
                 {open ? '?' : one.decision === 'skip' ? '–' : '✓'}
               </span>
               <span className="min-w-0 flex-1 break-words">
                 <span className={one.decision === 'skip' ? 'text-quiet line-through' : ''}>{nameOf(one)}</span>
                 <span className="sr-only">, </span>
-                <span className={open || answered ? 'block text-[13px] font-normal text-quiet' : 'sr-only'}>{state}</span>
+                <span className={open || answered || ai ? `block text-[13px] font-normal ${ai ? 'text-ai' : 'text-quiet'}` : 'sr-only'}>{state}</span>
               </span>
               {one.content.time && <span className="text-[13px] text-quiet tabular-nums">{one.content.time}</span>}
               {'value' in one.content && (
@@ -363,7 +382,12 @@ function Review(props: { report: Detail; reload: () => Promise<void> }) {
   /** After an answer: to the next open question, else stay. */
   async function answered() {
     await again()
-    setMoveOn(true)
+    setMoveOn('open')
+  }
+  /** After an answer of the AI was confirmed: to the next one of them. */
+  async function confirmed() {
+    await again()
+    setMoveOn('ai')
   }
   const step = (by: number) => {
     const list = asked.length ? asked : order
@@ -374,16 +398,19 @@ function Review(props: { report: Detail; reload: () => Promise<void> }) {
   const spot = entry && !asked.includes(entry.id) ? placeOf(entry) : selected
   const place = asked.indexOf(spot)
   const answeredNow = place >= 0 && (entry ? !isOpen(entry) : !queue.includes(selected))
+  const aiNow = answeredNow && (entry ? answeredByAi(entry) : selected === HEAD && Boolean(report.head?.questions.some((one) => one.by_ai)))
   const rest = queue.filter((one) => one !== selected)
   const goOn = rest.length > 0
     ? () => select(order.slice(order.indexOf(spot) + 1).find((one) => rest.includes(one)) ?? rest[0]!)
     : undefined
   // Not in `answered`: one answer can settle other questions, and only the new report says which.
-  const [moveOn, setMoveOn] = useState(false)
+  const [moveOn, setMoveOn] = useState<'open' | 'ai' | null>(null)
   useEffect(() => {
     if (!moveOn) return
-    setMoveOn(false)
-    if (goOn) goOn()
+    setMoveOn(null)
+    const nextAi = moveOn === 'ai' && report.items.slice(report.items.findIndex((one) => one.id === selected) + 1).concat(report.items).find(answeredByAi)
+    if (nextAi) select(nextAi.id)
+    else if (goOn) goOn()
     else setJump({ to: 'top' })  // where the button for the import is
   }, [moveOn, goOn])
   const used = report.items.filter((one) => one.decision !== 'skip' && !isOpen(one)).length
@@ -391,11 +418,11 @@ function Review(props: { report: Detail; reload: () => Promise<void> }) {
     <>
       <div ref={top} className="flex scroll-mt-4 flex-wrap items-end justify-between gap-x-8 gap-y-3">
         <div className="min-w-0 flex-[1_1_360px]">
-          <PageTitle>{queue.length ? t.review.title(queue.length) : report.items.length ? t.review.ready : t.review.byHand}</PageTitle>
+          <PageTitle>{queue.length ? t.review.title(queue.length) : !report.items.length ? t.review.byHand : report.live ? t.review.readyLive : t.review.ready}</PageTitle>
           <p className="mt-2 break-words text-quiet">
             {t.reports.titleOf(reportName(report, date), Boolean(report.date))}, {t.review.for(person.name)}. {t.review.counts(report.items.length)}
           </p>
-          <p className="mt-1 text-[13px] text-quiet">{t.review.kept}</p>
+          <p className="mt-1 text-[13px] text-quiet">{report.by_ai > 0 ? t.review.keptLive : t.review.kept}</p>
         </div>
         <div className="flex flex-wrap items-center gap-2.5">
           <LinkButton look="normal" to={to('reports')} onClick={() => skip([report.id])}>{t.reports.later}</LinkButton>
@@ -414,11 +441,12 @@ function Review(props: { report: Detail; reload: () => Promise<void> }) {
               scrollTo(0, 0)
             })}
           >
-            {t.review.finish(used)}
+            {report.live ? t.review.finishLive : t.review.finish(used)}
           </Button>
         </div>
       </div>
       <Message text={error} />
+      <AiReview report={report} path={path} open={queue.length} onDone={again} />
       <Meanings report={report} path={path} onPick={select} onDone={again} />
       <div className="mt-5 flex flex-wrap items-start gap-x-10 gap-y-7">
         <Pages report={report} page={page} onPage={setPage} className="max-lg:order-last lg:sticky lg:top-4" />
@@ -426,7 +454,7 @@ function Review(props: { report: Detail; reload: () => Promise<void> }) {
           <div className="flex items-center justify-between gap-3">
             <span className="text-quiet" role="status">
               {place >= 0 ? t.review.question(place + 1, asked.length) : selected.startsWith('new') ? t.review.adding : t.review.noQuestion}
-              {answeredNow && <span className="font-semibold text-ok">, {t.review.answered}</span>}
+              {answeredNow && <span className={`font-semibold ${aiNow ? 'text-ai' : 'text-ok'}`}>, {aiNow ? t.review.ai.answered : t.review.answered}</span>}
             </span>
             {asked.length > 1 && (
               <span className="flex gap-x-5">
@@ -435,9 +463,9 @@ function Review(props: { report: Detail; reload: () => Promise<void> }) {
               </span>
             )}
           </div>
-          {selected === HEAD ? <Head key={`${HEAD}${answeredNow}${report.date}`} report={report} path={path} answered={answeredNow} onNext={goOn} onDone={answered} />
+          {selected === HEAD ? <Head key={`${HEAD}${answeredNow}${report.date}`} byAi={aiNow} report={report} path={path} answered={answeredNow} onNext={goOn} onDone={answered} />
             : selected === FINDINGS && findings.length ? <Findings key={`${FINDINGS}${answeredNow}`} entries={findings} path={path} onPick={select} onPage={setPage} onNext={goOn} onDone={answered} />
-            : entry ? <EntryPanel key={`${entry.id}${entry.decision}`} entry={entry} report={report} path={path} answered={answeredNow} onNext={goOn} onDone={answered} onKept={again} />
+            : entry ? <EntryPanel key={`${entry.id}${entry.decision}`} onConfirmed={confirmed} entry={entry} report={report} path={path} answered={answeredNow} onNext={goOn} onDone={answered} onKept={again} />
             : <NewEntry key={selected} kind={selected === NEW.finding ? 'finding' : 'value'} page={page} path={path} onDone={again} />}
           <div className="mt-5 flex flex-wrap gap-x-6">
             <Button look="link" onClick={() => select(NEW.value)}>{t.review.addValue}</Button>
@@ -449,6 +477,84 @@ function Review(props: { report: Detail; reload: () => Promise<void> }) {
         </div>
       </div>
     </>
+  )
+}
+
+/** Hands the open questions to the language model, or shows what it has done. */
+function AiReview(props: { report: Detail; path: string; open: number; onDone: () => Promise<void> }) {
+  const { t } = useWords()
+  const { reload } = usePerson()
+  const { model, refresh } = useTasks()
+  const { busy, error, setError, run } = useAction()
+  const [undoing, setUndoing] = useState(false)
+  const { report, open } = props
+  const start = () => run(async () => {
+    await post(`${props.path}/ai_review`)
+    await Promise.all([refresh(), reload()])
+  })
+  if (!report.live && (!model || !open)) return null
+  const count = report.items.filter(answeredByAi).length
+  return (
+    <section className={`mt-5 rounded-lg border border-ai px-5 py-4 ${report.live ? 'bg-ai-bg' : ''}`}>
+      <h2 className="font-semibold">{report.live ? t.review.ai.done(count) : t.review.ai.title}</h2>
+      <p className="mt-1 max-w-[80ch] text-quiet">{!report.live ? t.review.ai.text : openHead(report) && !report.by_ai ? t.review.ai.waits : t.review.ai.doneText(report.by_ai)}</p>
+      <Message text={undoing ? null : error} />
+      {report.live ? (
+        <div className="flex flex-wrap gap-x-6">
+          {open > 0 && model && <Button look="link" disabled={busy} onClick={start}>{t.review.ai.again}</Button>}
+          <Button look="link" disabled={busy} onClick={() => { setError(null); setUndoing(true) }}>{t.review.ai.undo}</Button>
+        </div>
+      ) : (
+        <Button className="mt-3" disabled={busy} onClick={start}>{t.review.ai.start}</Button>
+      )}
+      {undoing && (
+        <FormDialog
+          open
+          onClose={() => setUndoing(false)}
+          title={t.review.ai.undoTitle}
+          text={t.review.ai.undoText}
+          button={t.review.ai.undo}
+          busy={busy}
+          error={error}
+          onSubmit={() => run(async () => { await post(`${props.path}/ai_review/undo`); setUndoing(false); await props.onDone() })}
+        />
+      )}
+    </section>
+  )
+}
+
+/** What the AI read, in words. */
+function useAiRead() {
+  const { t } = useWords()
+  const { knowledge } = usePerson()
+  return (one: AiAnswer): string => [
+    one.marker !== undefined && `${t.values.marker}: ${one.marker ? knowledge.marker(one.marker) : t.review.ai.noMarker}`,
+    one.word && knowledge.word(one.word),
+    one.value && withUnit(one.value, one.unit ?? '') + (one.range ? ` (${one.range})` : ''),
+    one.quote && `“${one.quote}”`,
+  ].filter(Boolean).join('; ')
+}
+
+/** The AI could not settle it. What it read may still help. */
+function AiHint(props: { answer: AiAnswer; content: Entry['content']; onUse: (part: Partial<ResultText>) => void }) {
+  const { t } = useWords()
+  const { knowledge } = usePerson()
+  const read = useAiRead()
+  const { answer, content } = props
+  const part: Partial<ResultText> = 'value' in content ? {
+    ...(answer.value && { value: answer.value, unit: answer.unit ?? '', range: answer.range ?? '' }),
+    ...(answer.marker && { marker_id: answer.marker, name: knowledge.marker(answer.marker) }),
+  } : {}
+  // The first reading has its own button.
+  const differs = answer.why !== 'rules' && Object.entries(part).some(([name, value]) => name !== 'name' && content[name as 'note' & keyof typeof content] !== value)
+  const text = read(answer)
+  return (
+    <div className="mt-3.5 rounded-lg border border-ai bg-ai-bg px-4 py-3">
+      <p className="font-semibold text-ai">{t.review.ai.notSure}</p>
+      {answer.why && <p>{t.review.ai.why[answer.why]}</p>}
+      {text && <p className="break-words">{t.review.ai.read} <strong className="font-semibold tabular-nums">{text}</strong></p>}
+      {differs && <Button className="mt-2" onClick={() => props.onUse(part)}>{t.review.ai.use}</Button>}
+    </div>
   )
 }
 
@@ -530,7 +636,7 @@ function Findings(props: { entries: Entry[]; path: string; onPick: (id: string) 
             ) : (
               <span className="min-w-0 flex-1 py-1.5">
                 {text(one)}
-                <span className="block text-[13px] text-quiet">{one.decision === 'use' ? t.review.state.use : t.review.state.skip}</span>
+                <span className={`block text-[13px] ${answeredByAi(one) ? 'text-ai' : 'text-quiet'}`}>{answeredByAi(one) ? t.review.state.ai : one.decision === 'use' ? t.review.state.use : t.review.state.skip}</span>
               </span>
             )}
             <Button look="link" className="shrink-0" onClick={() => props.onPick(one.id)} aria-label={`${t.review.meanings.change}: ${(one.content as FindingText).title}`}>
@@ -558,17 +664,18 @@ function Findings(props: { entries: Entry[]; path: string; onPick: (id: string) 
 }
 
 /** In place of the form, so that nobody takes an answered question for an open one. */
-function Answered(props: { title: string; good?: boolean; text?: string; busy?: boolean; onChange: () => void; onNext?: () => void }) {
+function Answered(props: { title: string; good?: boolean; ai?: boolean; text?: string; busy?: boolean; onChange: () => void; onNext?: () => void; onConfirm?: () => void }) {
   const { t } = useWords()
   return (
-    <div className={`mt-4 rounded-lg border-2 px-4 py-3 ${props.good ? 'border-ok' : 'border-edge'}`}>
+    <div className={`mt-4 rounded-lg border-2 px-4 py-3 ${props.ai ? 'border-ai bg-ai-bg' : props.good ? 'border-ok' : 'border-edge'}`}>
       <p className="flex gap-2 font-semibold">
-        <span aria-hidden="true" className={props.good ? 'text-ok' : 'text-quiet'}>{props.good ? '✓' : '–'}</span>
-        {props.title}
+        <span aria-hidden="true" className={props.ai ? 'text-ai' : props.good ? 'text-ok' : 'text-quiet'}>{props.good ? '✓' : '–'}</span>
+        <span className={props.ai ? 'text-ai' : ''}>{props.title}</span>
       </p>
-      {props.text && <p className="mt-0.5 pl-5.5 break-words tabular-nums">{props.text}</p>}
+      {props.text && <p className="mt-0.5 pl-5.5 break-words tabular-nums">{props.ai && `${t.review.ai.picked} `}{props.ai ? <strong className="font-semibold">{props.text}</strong> : props.text}</p>}
       <div className="mt-2.5 flex flex-wrap gap-2.5">
-        {props.onNext && <Button look="primary" onClick={props.onNext}>{t.review.nextOpen}</Button>}
+        {props.onConfirm && <Button look="primary" disabled={props.busy} onClick={props.onConfirm}>{t.review.ai.confirm}</Button>}
+        {props.onNext && <Button look={props.onConfirm ? undefined : 'primary'} onClick={props.onNext}>{t.review.nextOpen}</Button>}
         <Button disabled={props.busy} onClick={props.onChange}>{t.review.changeAnswer}</Button>
       </div>
     </div>
@@ -582,7 +689,7 @@ const ABOUT_THE_NAME = ['marker_unknown', 'marker_unclear', 'marker_meant', 'mar
 
 const TITLE = 'mt-1 text-2xl leading-tight font-semibold tracking-tight break-words'
 
-function Head(props: { report: Detail; path: string; answered: boolean; onNext?: () => void; onDone: () => Promise<void> }) {
+function Head(props: { byAi: boolean; report: Detail; path: string; answered: boolean; onNext?: () => void; onDone: () => Promise<void> }) {
   const { t, date } = useWords()
   const { person, reports } = usePerson()
   const { report } = props
@@ -643,7 +750,7 @@ function Head(props: { report: Detail; path: string; answered: boolean; onNext?:
     return (
       <>
         <h2 className={TITLE}>{t.review.dateAndLab}</h2>
-        <Answered good title={t.review.answeredHead} text={[report.date && date(report.date), report.lab].filter(Boolean).join(', ')} onChange={() => setChanging(true)} onNext={props.onNext} />
+        <Answered good ai={props.byAi} title={props.byAi ? t.review.ai.answeredTitle : t.review.answeredHead} text={[report.date && date(report.date), report.lab].filter(Boolean).join(', ')} onChange={() => setChanging(true)} onNext={props.onNext} />
       </>
     )
   return (
@@ -841,7 +948,7 @@ function useQuestionText() {
 
 const withUnit = (value: string, unit: string) => [value, unit].filter(Boolean).join(' ')
 
-function EntryPanel(props: { entry: Entry; report: Detail; path: string; answered: boolean; onNext?: () => void; onDone: () => Promise<void>; onKept: () => Promise<void> }) {
+function EntryPanel(props: { onConfirmed: () => Promise<void>; entry: Entry; report: Detail; path: string; answered: boolean; onNext?: () => void; onDone: () => Promise<void>; onKept: () => Promise<void> }) {
   const { t } = useWords()
   const { knowledge } = usePerson()
   const { entry, report } = props
@@ -863,9 +970,10 @@ function EntryPanel(props: { entry: Entry; report: Detail; path: string; answere
     setSent(now)
     if (!(await save((sure) => put(path, { ...body, confirmed: sure }), confirmed))) return
     setChanging(false)
-    await (decision ? props.onDone() : props.onKept())
+    await (!decision ? props.onKept() : ai ? props.onConfirmed() : props.onDone())
   }
   const isValue = entry.kind === 'value'
+  const ai = answeredByAi(entry)
   const closed = entry.decision !== null && (props.answered || entry.questions.length > 0) && !changing
   const saved = entry.content
   const showDate = Boolean(content.date) || entry.questions.some((one) => one.code === 'columns')
@@ -877,7 +985,7 @@ function EntryPanel(props: { entry: Entry; report: Detail; path: string; answere
       )}
       {entry.questions.length ? (
         <ul className={`mt-1.5 grid max-w-[60ch] gap-1.5 ${closed ? 'text-quiet' : ''}`}>
-          {entry.questions.map((one) => <li key={one.code}>{explain(one, entry)}</li>)}
+          {entry.questions.filter((one) => !(ai && one.code === 'finding')).map((one) => <li key={one.code}>{explain(one, entry)}</li>)}
         </ul>
       ) : (
         !entry.by_hand && !closed && <p className="mt-1.5 text-quiet">{t.review.noDoubt}</p>
@@ -901,8 +1009,14 @@ function EntryPanel(props: { entry: Entry; report: Detail; path: string; answere
         <>
           <Answered
             good={entry.decision === 'use'}
-            title={!wasAsked(entry) && !props.answered ? t.review.leftOut : entry.decision === 'use' ? t.review.answeredSaved : t.review.answeredOut}
-            text={entry.decision === 'use' && 'value' in saved ? [saved.value, saved.unit].filter(Boolean).join(' ') + (saved.range ? ` (${saved.range})` : '') : undefined}
+            ai={ai}
+            title={ai ? t.review.ai.answeredTitle : !wasAsked(entry) && !props.answered ? t.review.leftOut : entry.decision === 'use' ? t.review.answeredSaved : t.review.answeredOut}
+            text={[
+              ai && entry.ai?.marker !== undefined && nameOf(entry),
+              entry.decision === 'use' && 'value' in saved && withUnit(saved.value, saved.unit) + (saved.range ? ` (${saved.range})` : ''),
+              ai && !isValue && nameOf(entry),
+            ].filter(Boolean).join(': ') || undefined}
+            onConfirm={ai ? () => void decide('use', saved) : undefined}
             busy={busy}
             // As a question it comes back whole, with its suggestion.
             onChange={() => (entry.questions.length > 0 ? void decide(null) : setChanging(true))}
@@ -910,6 +1024,9 @@ function EntryPanel(props: { entry: Entry; report: Detail; path: string; answere
           />
           <Message text={error} />
         </>
+      )}
+      {entry.ai?.state === 'unsure' && isOpen(entry) && (
+        <AiHint answer={entry.ai} content={content} onUse={(part) => setContent({ ...content, ...part })} />
       )}
       {!closed && similar.length > 0 && 'marker_id' in content && !content.marker_id && (
         <div className="mt-3.5 flex flex-wrap items-center gap-2">

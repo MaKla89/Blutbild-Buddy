@@ -27,7 +27,7 @@ Blutbild-Buddy is a private, self-hosted web app that turns lab and doctor’s r
 | --- | --- |
 | Audience | Private use in a household, invited accounts only |
 | Status and urgency | Set by fixed rules, never by the language model |
-| Review | Can be done later; unreviewed data never counts |
+| Review | Can be done later, or handed to the language model; data that neither has checked never counts |
 | Languages | The interface is German and English; reports can be in any language |
 | Reference device | Synology DS720+ with 2 GB of memory, running Docker |
 | Language model | A local model on another computer is the main case; cloud services are an extra |
@@ -271,7 +271,7 @@ The app always keeps what the report printed. Everything else, such as a cleaned
 
 ## Reading reports and review
 
-Nothing from a report counts until the report was reviewed. The review can wait, but it cannot be bypassed.
+Nothing from a report counts until a person has reviewed it, or until the *AI review* that a person started has checked it. The review can wait, but it cannot be bypassed.
 
 1. **Upload.** One or more PDF files or photos for one person. The same file is accepted only once per person.
 2. **Reading.** The language model reads each page in the background. The user can leave the page or stop the task.
@@ -300,11 +300,21 @@ Nothing from a report counts until the report was reviewed. The review can wait,
 | The same sample as in another report | Nearly the same values, but another date |
 | A date that cannot be right | A column from 2099, or from before the date of birth |
 | Name or date of birth differs | The report may belong to someone else |
-| Written finding | Always confirmed by a person. Several findings of a report are one question with a list |
+| Written finding | Always confirmed by a person or an AI review. Several findings of a report are one question with a list |
 
 A missing range is a note beside the value and not a question, because a person can seldom add one. The value is then not judged.
 
 **One answer for the same name.** If a person says what a name means, or keeps it as another marker, this goes for the same printed name in all reports of the person that are not imported yet, and in those that are read later. It does not go for names such as “IgG” that mean nothing alone, for another material, for a value whose unit does not fit the marker, or where another marker was suggested. Everything else that is unclear about such a value stays a question. If the answer is changed, the values that followed it change too. Values that were settled this way are shown as answered and can be changed one by one.
+
+**AI review.** A person with the right to edit can hand the open questions to the language model, for one report or for all that wait for a review. Without that click it never runs.
+
+- The model gets one small question at a time, together with the image of the page: copy this row, which marker of the list is it, what does this word mean, does this column hold results, copy this sentence. It is not told what was read before.
+- Fixed rules compare its answer with the first reading. It counts only if the model says that it saw the place clearly, both readings agree (or it agrees with the second reading or the suggested decimal point), and no rule has a doubt left. Otherwise the question stays open and shows what the model read and why that was not enough.
+- These always stay with a person: whose report it is, a missing or unclear date and the times of samples, arterial or venous blood, the same sample in two reports, a value that differs from a saved one, and every value that would be “Act soon”.
+- What is answered, and what was read without doubt, counts right away, while the review stays open. As long as a question about the whole report is open, nothing from it counts.
+- Answers of the AI are light blue in the review and say “answered by the AI”. Everything that no person has confirmed carries the mark “AI” in the overview, the results, the trends, the risks, the assistant, the report for the doctor and the Excel file.
+- A mark goes away when a person confirms or changes the value, or finishes the review. Every answer can be taken back, and so can the whole AI review of a report. What a person confirmed or changed stays then.
+- An answer of the AI about a name counts for this report only. Names are remembered only if a person confirmed them.
 
 **After an update.** At its first start, a version with new rules looks at the reports that wait for a review and removes questions it would not ask any more. Answers stay.
 
@@ -505,6 +515,7 @@ The language model reads reports and writes explanations. It never decides a sta
 | Task | Input | Result | Shared |
 | --- | --- | --- | --- |
 | Read a page | Image of one page | Entries and quotes, then checked by rules | No |
+| AI review | Image of one page and one question about it | One detail, then compared with the first reading by rules | No |
 | Explanation of a marker | Entry in the knowledge package | What the marker is, in general | With everyone |
 | Interpretation of a marker | This person’s results, related markers, profile | What the results mean | No |
 | Summary of an area | Results, findings and status of the area | Short text | No |
@@ -519,7 +530,7 @@ The language model reads reports and writes explanations. It never decides a sta
 - A text is marked as outdated when newer results exist, when a result behind it was corrected, or when the marker entry changed.
 - Texts never contain a diagnosis or an instruction about medication. They may suggest talking to a doctor.
 - Every number in a text must match a result, range or calculated value that the model was given, with its sign. The sign of a change in percent does not matter. Small whole numbers in normal language, such as “two of 3 values”, are fine. Doses, such as “2 tablets”, are not, unless they were given. If not, the text is written again, and after a second failure it is not shown.
-- Only reviewed, active results are used.
+- Only active results are used that a person or an AI review has checked.
 - A shared explanation is created without any personal data.
 - Text inside a report is treated as content, never as an instruction to the model. The model has no access to files, the network or other people’s data.
 

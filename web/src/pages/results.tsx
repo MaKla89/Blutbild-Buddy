@@ -5,7 +5,7 @@ import type { AreaId } from '../BodyMap'
 import { usePerson } from '../data'
 import { useWords } from '../i18n'
 import { Button, LinkButton, Notice, PageTitle } from '../ui'
-import { isOff, rowKey, series, statusSign, useValues } from '../values'
+import { AiMark, isOff, rowKey, series, statusSign, useValues } from '../values'
 import { DataCheck, useCheck } from './check'
 import { Findings } from './findings'
 import { PressurePage } from './pressure'
@@ -62,7 +62,7 @@ export function Results() {
   )
 }
 
-type Filter = 'all' | 'off' | 'unknown' | 'corrected'
+type Filter = 'all' | 'off' | 'unknown' | 'corrected' | 'ai'
 
 function AllValues(props: { asked: Set<string> }) {
   const { t, day, language } = useWords()
@@ -110,6 +110,7 @@ function AllValues(props: { asked: Set<string> }) {
     off: (row) => row.newest !== undefined && isOff(row.newest.status) && !row.newest.harmless,
     unknown: (row) => row.newest?.status === 'unknown',
     corrected: (row) => row.all.some((one) => one.corrected || !one.used),
+    ai: (row) => row.all.some((one) => one.ai),
   }
   const inArea = rows.filter(
     (row) => (!area || row.area === area) && row.words.includes(query.trim().toLowerCase()),
@@ -182,7 +183,7 @@ function AllValues(props: { asked: Set<string> }) {
           )}
         </div>
         <div role="group" aria-label={t.results.show} className="mt-2.5 flex flex-wrap gap-2">
-          {(['all', 'off', 'unknown', 'corrected'] as const).map((one) => (
+          {(['all', 'off', 'unknown', 'corrected', 'ai'] as const).filter((one) => one !== 'ai' || filter === one || rows.some(fits.ai)).map((one) => (
             <button
               key={one}
               type="button"
@@ -235,7 +236,7 @@ function AllValues(props: { asked: Set<string> }) {
                           const sign = result.used ? statusSign(result.status) : ''
                           const marks = [
                             !result.used && t.results.notUsed, asked && t.results.asked,
-                            result.corrected && t.results.corrected,
+                            result.corrected && t.results.corrected, result.ai && t.review.ai.mark,
                           ].filter(Boolean)
                           return (
                             <button
@@ -249,6 +250,7 @@ function AllValues(props: { asked: Set<string> }) {
                             >
                               <span className="font-semibold" style={{ color: result.notable ? 'var(--bad)' : 'var(--watch)' }}>{sign}</span>
                               {asked && <span className="font-semibold text-quiet"> ?</span>}
+                              {result.ai && <> <AiMark silent /></>}
                               {result.corrected && <span className="text-quiet"> ✎</span>}{' '}
                               <span className={result.used ? '' : 'text-quiet line-through'}>{values.value(result)}</span>
                               {row.newest && result.unit !== row.newest.unit && (
@@ -265,7 +267,7 @@ function AllValues(props: { asked: Set<string> }) {
             </table>
           </div>
         )}
-        {results.length > 0 && <p className="mt-3.5 text-[13px] text-quiet">{t.results.legend}</p>}
+        {results.length > 0 && <p className="mt-3.5 text-[13px] text-quiet">{t.results.legend} {rows.some(fits.ai) && t.review.ai.legend}</p>}
       </div>
       {open && (
         <section aria-label={t.results.selected} className="min-w-0 flex-[1_1_340px]">
