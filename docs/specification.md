@@ -592,7 +592,7 @@ This table lists what each screen must do.
 | --- | --- |
 | Overview | Summary and links to risks and waiting reviews, then a dividing line, area list, body map and area detail |
 | Risks | List by urgency, detail with rule, meaning, consequences, next step and links to the results |
-| Results: All values | Table by marker and date, search, filters, correction beside the table (closed with a button, Escape or the same value again), Excel export |
+| Results: Lab values | Table by marker and date, search, filters, correction beside the table (closed with a button, Escape or the same value again), Excel export |
 | Results: Blood pressure | Average of 30 days, table from the last 7 days to everything, chart, import with preview, personal target, files and single readings with removal |
 | Results: Trends | Choose a marker, chart with range, explanation, interpretation, both batch updates |
 | Results: Findings | Quotes, area, follow-up, due date, add by hand |
