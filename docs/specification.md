@@ -568,7 +568,7 @@ The language model reads reports and writes explanations. It never decides a sta
 | Overall summary | Status, risks and area summaries | Short text for the overview | No |
 | Risk text | One risk with its results, consequences and symptoms from the knowledge package | Meaning, why it matters, what one might notice, what to do | No |
 | Holistic Analysis | Everything that the assistant knows | The big picture, up to five possible connections, and what is missing | No |
-| Assistant | Question, selected results and written findings, profile, blood pressure, points found by the rules | Answer with the results and findings behind it, calculations, and possible causes as ideas | No |
+| Assistant | Question, selected results and written findings, profile, blood pressure, points found by the rules, ideas of the Holistic Analysis | Answer with the results and findings behind it, calculations, and possible causes as ideas | No |
 
 **Rules for all texts**
 
@@ -612,6 +612,7 @@ The language model reads reports and writes explanations. It never decides a sta
 - The model gets the same facts as the assistant: all results, trends, findings, blood pressure, points of the rules, and the whole profile.
 - It writes the big picture, up to five possible connections, and what is missing for a clearer picture. Each connection says how certain it is (fits well, possible, or rather unlikely but worth ruling out), what fits, what speaks against it, and what would clarify it. “No connections found” is a valid result.
 - Every number and reference is checked like in an answer of the assistant. Each connection has to name at least one result or finding. If the second attempt has mistakes as well, connections with a mistake are left out, and the better one of both attempts counts. If the big picture of both has a mistake, or no connection is left, nothing is shown.
+- The assistant gets the ideas in short, so that a person can ask about them: title, certainty, explanation, and what would clarify each. They are marked as earlier guesses of the model that are no facts, prove nothing, and have to be judged anew. They have no references, and a number that only stands there is refused. The assistant does not get them if the analysis is outdated, is written in another language, or if the conversation is only about one area.
 - It never changes a status, a risk or an urgency. If something is “Clear up soon”, the page says first that this comes before all ideas. The report for the doctor does not contain the analysis.
 - The overview only says how many connections were found, and names none.
 

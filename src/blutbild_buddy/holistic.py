@@ -41,8 +41,20 @@ sentences)
 sentences).
 Answer with JSON only."""
 PARTS = ("title", "certainty", "explanation", "fits", "against", "clarify")
-CERTAINTY = ("likely", "possible", "rule_out")
+SAID = {"likely": "likely", "possible": "possible",
+        "rule_out": "unlikely, but worth ruling out"}
+CERTAINTY = tuple(SAID)
 MOST = 5
+FOR_CHAT = """
+
+IDEAS FROM THE HOLISTIC ANALYSIS
+The language model wrote these ideas earlier, from the same facts. They are guesses and no facts. \
+That they stand here makes none of them more likely. The person can read them in the app and may \
+ask about them.
+- If one of them comes up, judge it anew from the facts above. Say so if you see it differently.
+- Never give them as a reason or a source. Only the facts have references.
+- Bring one up yourself only if it helps with the question, and call it an idea.
+"""
 SCHEMA = {
     "type": "object", "additionalProperties": False,
     "properties": {
@@ -107,6 +119,17 @@ def write(client: llm.Client, about: Facts) -> dict:
             "connections": [{name: done(text) for name, text in one.items()}
                             for one in kept["connections"]],
             "missing": done(kept["missing"]), "behind": behind}
+
+
+def for_chat(content: dict) -> str:
+    """The ideas in short, for the assistant. Without references, which it would count differently,
+    and without general numbers, which are no facts about the person."""
+    def short(text: str) -> str:
+        return assistant.without_sources(assistant.without_general(text))
+
+    lines = [f"- {one['title']} ({SAID[one['certainty']]}): {short(one['explanation'])} "
+             f"What would clarify it: {short(one['clarify'])}" for one in content["connections"]]
+    return FOR_CHAT + "\n".join(lines) if lines else ""
 
 
 def _wrong_connection(one: dict, known: str, refs: dict[str, str], names: list[str]) -> list[str]:

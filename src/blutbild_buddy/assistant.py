@@ -196,18 +196,19 @@ def named_in(text: str) -> list[str]:
 
 
 def answer(client: llm.Client, about: Facts, areas: list[str], history: list[tuple[str, str]],
-           question: str, may_edit: bool = False,
-           decided: list[dict] = ()) -> tuple[str, list[str], list[dict]]:
+           question: str, may_edit: bool = False, decided: list[dict] = (),
+           ideas: str = "") -> tuple[str, list[str], list[dict]]:
     """(text, results and findings behind it, suggested changes).
 
     In the text, [1] means the first of the results. `decided`: see suggest.read.
+    `ideas`: see holistic.for_chat. They are no facts, so their numbers may not be used.
     """
     extra = suggest.offer(about, areas, {}).text() if may_edit else suggest.ONLY_LOOKING
     known, refs = fitting(client, about, areas, [
-        SYSTEM + extra + question, *(text for _role, text in history[-MESSAGES_BEFORE:])])
+        SYSTEM + extra + ideas + question, *(text for _role, text in history[-MESSAGES_BEFORE:])])
     offer = suggest.offer(about, areas, refs) if may_edit else None
     known += offer.text() if offer else extra
-    system = SYSTEM.replace("{language}", LANGUAGE[about.language]) + known
+    system = SYSTEM.replace("{language}", LANGUAGE[about.language]) + known + ideas
     before = _turns(history[-MESSAGES_BEFORE:])
     # The person may mention numbers themselves.
     given = "\n".join([known, question, *(text if role == "user" else _about_person(text)
@@ -273,7 +274,7 @@ def _turns(history: list[tuple[str, str]]) -> list[dict]:
     """Questions and answers in turn, beginning with a question. Some models refuse all else."""
     turns: list[dict] = []
     for role, text in history:
-        text = re.sub(r"\s?\[\d+(?:, ?\d+)*\]", "", text)  # they counted for that answer only
+        text = without_sources(text)
         if turns and turns[-1]["role"] == role:
             turns[-1]["content"] += f"\n\n{text}"
         elif turns or role == "user":
@@ -286,6 +287,15 @@ def _misused(text: str) -> list[str]:
     return [match[1] for match in _GENERAL.finditer(text)
             if _REFERENCES.search(match[1])
             or numbers.dose_in(match[1] + text[match.end():match.end() + 30], len(match[1]))]
+
+
+def without_sources(text: str) -> str:
+    """[1] only means something below its own text."""
+    return re.sub(r"\s?\[\d+(?:, ?\d+)*\]", "", text)
+
+
+def without_general(text: str) -> str:
+    return re.sub(r"\s+([.,;:)])", r"\1", " ".join(_GENERAL.sub(" ", text).split()))
 
 
 def without_marks(text: str) -> str:

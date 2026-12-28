@@ -9,8 +9,8 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 
 - **Change values from the chat.** Tell the assistant that a value was a measurement error, what the right number is, or that your doctor has explained it. A card with the change appears below the answer, and nothing happens until you press the button. Changes of values are in the list of changes and can be undone there. If you mean several values, you tick the right ones, and for very high ones you confirm that a doctor has seen exactly this value.
 - **Edit a value right from an answer.** Every result below an answer of the assistant or the Holistic Analysis has a link to edit it.
-
 - **The app finds out the context length by itself** where the program says it, as vLLM and new versions of llama.cpp do. Run the connection test once after the update. A number that you enter still counts first.
+- **Ask the assistant about the Holistic Analysis.** It now knows the ideas of the analysis in short, as long as the analysis is not outdated and the conversation is about everything. It is told that they are earlier guesses, not facts, and has to judge them anew.
 
 ### Changed
 

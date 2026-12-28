@@ -276,6 +276,8 @@ export const en = {
     summary: 'The big picture',
     found: (count: number) => (count === 1 ? 'One possible connection' : `${count} possible connections`),
     ideas: 'Ideas of the language model to discuss with your doctor, not diagnoses. They can be wrong.',
+    chat: 'The assistant knows these ideas, so you can ask about them. It does not take them for facts.',
+    toChat: 'Ask the assistant',
     nothing: 'No connections found',
     nothingText: 'This does not mean that everything is fine. The language model can miss something, and it only knows what is saved here.',
     certainty: { likely: 'Fits well with the values', possible: 'Possible', rule_out: 'Rather unlikely, but worth ruling out' },

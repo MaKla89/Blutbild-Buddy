@@ -279,6 +279,8 @@ export const de: Texts = {
     summary: 'Das Gesamtbild',
     found: (count) => (count === 1 ? 'Ein möglicher Zusammenhang' : `${count} mögliche Zusammenhänge`),
     ideas: 'Ideen des Sprachmodells für das Gespräch in der Praxis, keine Diagnosen. Sie können falsch sein.',
+    chat: 'Der Assistent kennt diese Ideen, du kannst ihn also danach fragen. Er behandelt sie nicht als Tatsachen.',
+    toChat: 'Den Assistenten fragen',
     nothing: 'Keine Zusammenhänge gefunden',
     nothingText: 'Das heißt nicht, dass alles in Ordnung ist. Das Sprachmodell kann etwas übersehen, und es kennt nur, was hier gespeichert ist.',
     certainty: { likely: 'Passt gut zu den Werten', possible: 'Möglich', rule_out: 'Eher unwahrscheinlich, aber einen Ausschluss wert' },

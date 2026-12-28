@@ -50,6 +50,12 @@ export function Holistic() {
               <Cited text={missing} className="mt-1 max-w-[72ch]" />
             </>
           )}
+          {connections.length > 0 && !saved.outdated && (
+            <div className="mt-5 flex flex-wrap items-center gap-x-4">
+              <p className="max-w-[72ch]">{h.chat}</p>
+              <LinkButton to={to('assistant')}>{h.toChat}</LinkButton>
+            </div>
+          )}
           <GeneralNote texts={[summary, missing, ...connections.flatMap((one) => [one.explanation, one.fits, one.against, one.clarify])]} />
           <div className="max-w-[72ch]"><Sources ids={behind} label={h.sources(behind.length)} /></div>
         </div>
