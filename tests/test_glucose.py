@@ -159,6 +159,37 @@ def test_old_single_readings_do_not_alarm(family):
     assert sugar(owner, base)[1] == {}
 
 
+def test_the_course_keeps_contexts_units_and_extremes_apart(family):
+    owner, base = family["owner"], f"/api/people/{family['person']}"
+    today = date.today()
+    assert ok(owner.get(f"{base}/glucose"))["courses"] == []
+    add(owner, base, today - timedelta(days=400), "5")
+    add(owner, base, today - timedelta(days=1), "45", "mg/dl", time="06:00")
+    add(owner, base, today - timedelta(days=1), "105", "mg/dl", time="07:00")
+    add(owner, base, today, "8", context="after_meal")
+
+    fasting, meal = ok(owner.get(f"{base}/glucose"))["courses"]
+    assert (fasting["context"], fasting["unit"], fasting["count"]) == ("fasting", "mg/dl", 3)
+    # The low reading stays visible beside the average of the day.
+    assert fasting["charts"]["quarter"] == {"step": "day", "points": [
+        {"day": str(today - timedelta(days=1)), "readings": 2, "average": 75, "most": 105,
+         "least": 45}]}
+    # The older one was in mmol/l.
+    assert fasting["charts"]["all"]["step"] == "week"
+    assert 90 <= fasting["charts"]["all"]["points"][0]["average"] <= 90.2
+    assert (meal["unit"], [*meal["charts"]]) == ("mmol/l", ["quarter"])
+    assert fasting["limits"]["low"] == 70 and 360 <= fasting["limits"]["high"] <= 361
+    assert meal["limits"]["high"] == 20 and 3.8 < meal["limits"]["low"] < 3.9
+    assert fasting["target"] is None
+
+    ok(owner.put(f"{base}/ranges/glucose_home_fasting", json={"range": "70-130", "unit": "mg/dl"}))
+    fasting, meal = ok(owner.get(f"{base}/glucose"))["courses"]
+    assert (fasting["target"], meal["target"]) == ({"low": 70, "high": 130}, None)
+    # The limits are for adults.
+    ok(owner.patch(base, json={"birth_date": str(today - timedelta(days=3000))}))
+    assert ok(owner.get(f"{base}/glucose"))["courses"][0]["limits"] == {"low": None, "high": None}
+
+
 def seen_of(owner, base: str, text: str, query: str = "") -> dict:
     return ok(owner.post(f"{base}/glucose/preview{query}", content=text.encode()))
 

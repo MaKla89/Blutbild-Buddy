@@ -300,7 +300,7 @@ demo('names the app does not know: compare, put together, add as a marker', asyn
   await expect(page.getByRole('heading', { name: /the app does not know$/ })).toHaveCount(0)
   // All three values moved at once, and could be moved back at once.
   await expect(page.getByRole('button', { name: /^Undo: Osteocalcin.*3 values$/ })).toBeVisible()
-  await page.goto(`${base}/results/trends/own_osteocalcin`)
+  await page.goto(`${base}/trends/marker/own_osteocalcin`)
   await expect(page.getByText('All 3 values as a table')).toBeVisible()
 })
 
@@ -319,7 +319,7 @@ demo('every unit that cannot be converted has its own chart', async ({ open }) =
   await add('hba1c', '5.9', '%', '4-5.6', '2026-12-20')
   await add('hba1c', '41', 'mmol/mol', '20-38', '2026-12-20')
 
-  await page.goto(`${base}/results/trends/lipoprotein_a`)
+  await page.goto(`${base}/trends/marker/lipoprotein_a`)
   const charts = page.getByRole('img', { name: /^Chart of Lipoprotein \(a\)/ })
   await expect(charts).toHaveCount(2)
   await expect(charts.first()).toHaveAccessibleName(/: 1 values .* Newest value 92 nmol\/l/)
@@ -328,7 +328,7 @@ demo('every unit that cannot be converted has its own chart', async ({ open }) =
   await expect(page.getByText('These units cannot be converted into each other')).toBeVisible()
   await checkPage(page)
 
-  await page.goto(`${base}/results/trends/hba1c`)
+  await page.goto(`${base}/trends/marker/hba1c`)
   const one = page.getByRole('img', { name: /^Chart of HbA1c/ })
   await expect(one).toHaveCount(1)
   await expect(one).toHaveAccessibleName(/: 5 values .* Newest value 5.9 %/)
@@ -406,7 +406,7 @@ demo('texts, assistant and the test of the model', async ({ open }) => {
   await page.getByRole('link', { name: '151 mg/dl' }).click()
   await expect(page.getByRole('heading', { name: 'LDL cholesterol' })).toBeVisible()
 
-  await page.goto(`${base}/results/trends/ldl_cholesterol`)
+  await page.goto(`${base}/trends/marker/ldl_cholesterol`)
   await expect(page.getByText('Interpretations for Alex Sample')).toBeVisible()
   await page.getByRole('button', { name: 'Update: LDL cholesterol' }).last().click()
   await expect(page.getByText('Being written…')).toBeHidden()
@@ -602,9 +602,11 @@ demo('blood pressure: import, unknown headings, averages, removal', async ({ ope
   const page = await open()
   const base = await signIn(page)
   const file = (name: string, text: string) => ({ name, mimeType: 'text/csv', buffer: Buffer.from(text) })
-  await page.goto(`${base}/results/pressure`)
+  await page.goto(`${base}/trends/pressure`)
   await expect(page.getByRole('row', { name: /^Last 12 months/ })).toBeVisible()
   await expect(page.getByRole('row', { name: /^Everything/ })).toBeVisible()
+  await page.getByRole('link', { name: 'Single readings and import' }).click()
+  await expect(page.getByText(/^Average, last 30 days: \d+\/\d+ mmHg/)).toBeVisible()
 
   // Known headings: nothing to ask.
   await page.getByTestId('readings').setInputFiles(file('omron.csv',
@@ -683,7 +685,7 @@ demo('blood pressure: import, unknown headings, averages, removal', async ({ ope
   // The averages belong to the heart.
   await page.goto(`${base}/overview?area=heart`)
   await page.getByRole('link', { name: 'Open blood pressure and pulse' }).click()
-  await expect(page).toHaveURL(/results\/pressure$/)
+  await expect(page).toHaveURL(/trends\/pressure$/)
 })
 
 demo('antibodies belong to the immune system, and names nobody knows are not overlooked', async ({ open }) => {
@@ -1106,7 +1108,7 @@ demo('a long status does not squeeze the name of a marker', async ({ open }) => 
   expect(added.ok()).toBe(true)
   for (const width of [1360, 768, 390, 320]) {
     await page.setViewportSize({ width, height: 900 })
-    await page.goto(`${base}/results/trends`)
+    await page.goto(`${base}/trends`)
     await expect(page.getByText('es zählen aber nur hohe Werte').first()).toBeVisible()
     await checkPage(page)
     if (SHOTS) await page.getByRole('main').getByRole('link', { name: /BSG/ }).screenshot({ path: `${SHOTS}/status-${width}.png` })
@@ -1150,8 +1152,8 @@ for (const [name, options] of [
     const risk = await page.getByRole('main').getByRole('link', { name: /LDL/ }).first().getAttribute('href')
     for (const place of [
       'overview', 'overview?area=lipids', 'overview?area=kidneys', 'risks', risk!, 'results',
-      'results?add=1', 'results/trends', 'results/trends/ldl_cholesterol', 'results/pressure',
-      'results/trends/systolic', 'overview?area=heart', 'doctor', 'results/findings',
+      'results?add=1', 'trends', 'trends/marker/ldl_cholesterol', 'trends/pressure',
+      'trends/glucose', 'results/pressure', 'results/glucose', 'overview?area=heart', 'doctor', 'results/findings',
       'results/findings/new', 'results/check', 'reports', `reports/${review}`, `reports/${done}`,
       `${robin}/reports/${foreign}`,
       'assistant', '/settings/model', '/settings/knowledge', '/settings/knowledge/markers/potassium',

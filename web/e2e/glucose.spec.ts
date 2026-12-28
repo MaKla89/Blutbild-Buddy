@@ -16,7 +16,7 @@ test('home glucose: manual entry, confirmed import and doctor report', async ({ 
   await page.getByRole('button', { name: 'Save', exact: true }).click()
   await expect(page.getByText('Reading saved.')).toBeVisible()
   await expect(page.getByText('1 meter reading is kept separately from laboratory results.')).toBeVisible()
-  await expect(page.getByText(/Home blood glucose, fasting/).first()).toBeVisible()
+  await expect(page.getByText(/Fasting\s*5.5 mmol\/l/)).toBeVisible()
   await checkPage(page)
 
   const day = new Date().toISOString().slice(0, 10)
@@ -28,7 +28,7 @@ test('home glucose: manual entry, confirmed import and doctor report', async ({ 
   await page.getByRole('button', { name: 'Save 1 reading' }).click()
   await expect(page.getByText('1 reading saved.')).toBeVisible()
   await expect(page.getByText('2 meter readings are kept separately from laboratory results.')).toBeVisible()
-  await expect(page.getByText(/Home blood glucose, after a meal/).first()).toBeVisible()
+  await expect(page.getByText(/After a meal\s*120 mg\/dl/)).toBeVisible()
 
   await page.goto(`${base}/doctor`)
   await expect(page.getByRole('heading', { name: 'Report for your doctor' })).toBeVisible()
@@ -69,7 +69,10 @@ test('home glucose: the preview shows what is saved, targets count at once, low 
   await page.getByText('All single readings (2)').click()
   await expect(page.getByText('140 mg/dl', { exact: true })).toBeVisible()
 
-  const target = page.locator('details', { hasText: 'Home blood glucose, fasting' }).first()
+  // The new reading leads straight to its course, where the target is as well.
+  await page.locator('form').getByRole('link', { name: 'See the trend' }).click()
+  await expect(page).toHaveURL(/trends\/glucose\/fasting$/)
+  const target = page.locator('details').filter({ has: page.locator('summary', { hasText: /^Fasting$/ }) })
   await target.locator('summary').click()
   await target.getByLabel('Range').fill('70-130')
   await target.getByRole('button', { name: 'Save target' }).click()
@@ -78,13 +81,17 @@ test('home glucose: the preview shows what is saved, targets count at once, low 
   await target.getByRole('button', { name: 'Save target' }).click()
   await expect(page.getByText('In range', { exact: true })).toBeVisible()
 
+  await page.getByRole('link', { name: 'Single readings and import' }).click()
   await add('45')
   await expect(page.getByText('All single readings (3)')).toBeVisible()
   await page.goto(`${base}/risks`)
   await expect(page.getByRole('heading', { name: 'Low blood glucose readings at home' })).toBeVisible()
   await expect(page.getByText(/1 reading in the last 30 days went below the limit for low blood sugar, the newest with 45 mg\/dl/)).toBeVisible()
   await page.getByRole('link', { name: 'Open home blood glucose' }).click()
-  await expect(page).toHaveURL(/results\/glucose$/)
+  await expect(page).toHaveURL(/trends\/glucose\/fasting$/)
+  await expect(page.getByRole('img', { name: /^Chart of the home blood glucose, fasting/ })).toContainText('Low: below 70')
+  await expect(page.getByText('Red points are single readings beyond a limit.')).toBeVisible()
+  await checkPage(page)
   await page.goto(`${base}/doctor`)
   await expect(page.getByText(/1 low reading in the last 30 days, the newest 45 mg\/dl/)).toBeVisible()
   await expect(page.getByText('Home blood glucose, measured with a meter')).toBeVisible()

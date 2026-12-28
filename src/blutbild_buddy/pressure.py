@@ -250,20 +250,28 @@ class _Mean:
     pulse: int | None
 
 
-def charts(readings: list) -> dict[str, dict]:
-    """Points for the last 3 months, 12 months and everything, as far as there is more to see."""
+def _point(group: list) -> dict:
+    return {"most": max(one.systolic for one in group),
+            "least": min(one.diastolic for one in group)} | average(group)
+
+
+def charts(readings: list, point=_point) -> dict[str, dict]:
+    """Points for the last 3 months, 12 months and everything, as far as there is more to see.
+
+    `point` sums up the readings of one day, week or month.
+    """
     found: dict[str, dict] = {}
     count = 0
     for name, length in (("quarter", 91), ("year", 365), ("all", None)):
         inside = readings if length is None else [
             one for one in readings if (readings[-1].day - one.day).days < length]
         if len(inside) > count:
-            found[name] = _chart(inside)
+            found[name] = _chart(inside, point)
         count = len(inside)
     return found
 
 
-def _chart(readings: list) -> dict:
+def _chart(readings: list, point) -> dict:
     """One point for each day, week or month, whatever leaves the line readable."""
     span = (readings[-1].day - readings[0].day).days
     step = "day" if span <= 92 else "week" if span <= 3 * 366 else "month"
@@ -272,8 +280,7 @@ def _chart(readings: list) -> dict:
         groups[one.day if step == "day" else one.day.replace(day=1) if step == "month"
                else one.day - timedelta(one.day.weekday())].append(one)
     return {"step": step, "points": [
-        {"day": day, "readings": len(group), "most": max(one.systolic for one in group),
-         "least": min(one.diastolic for one in group)} | average(group)
+        {"day": day, "readings": len(group)} | point(group)
         for day, group in sorted(groups.items())]}
 
 

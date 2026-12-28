@@ -1,37 +1,73 @@
 import { useMemo, useState } from 'react'
-import { Link } from 'react-router'
-import { isActive, type Result, type SavedText } from '../api'
+import { Link, Navigate, useParams } from 'react-router'
+import { isActive, type Result } from '../api'
 import type { AreaId } from '../BodyMap'
 import { canDraw } from '../chart'
-import { useLoad, usePerson, useTasks } from '../data'
+import { usePerson, useTasks } from '../data'
 import { useWords } from '../i18n'
 import { useSignedIn } from '../session'
-import { BatchState, ModelText, useWriting } from '../texts'
-import { Button, LinkButton, Message, SelectField } from '../ui'
-import { Dot, isHomeGlucose, isOff, series, useValues } from '../values'
+import { BatchState, useWriting } from '../texts'
+import { Button, LinkButton, Message, PageTitle, SelectField, SubTabs } from '../ui'
+import { Dot, homePage, isOff, markerPage, series, useValues } from '../values'
+import { GlucoseTrend } from './glucose-trend'
+import { MarkerTexts, useExplanations } from './marker-texts'
 import { Courses } from './overview'
+import { PressureTrend } from './pressure-trend'
 
-export function Trends(props: { marker?: string }) {
+const VIEWS = ['', 'pressure', 'glucose'] as const
+
+/** What the results say over time. The single values are under the results. */
+export function Trends() {
+  const { t } = useWords()
+  const { to } = usePerson()
+  const { '*': rest = '' } = useParams()
+  const [view = '', id] = rest.split('/')
+  // The name of a marker the app does not know can contain a slash.
+  const marker = (view === 'marker' && rest.slice('marker/'.length)) || undefined
+  return (
+    <>
+      {/* On narrow screens the opened marker takes the place of the title. */}
+      {marker && <h1 className="sr-only lg:hidden">{t.nav.trends}</h1>}
+      <div className={marker ? 'max-lg:hidden' : ''}>
+        <PageTitle>{t.nav.trends}</PageTitle>
+        <SubTabs
+          label={t.results.views}
+          tabs={VIEWS.map((one) => ({
+            to: to(one ? `trends/${one}` : 'trends'),
+            name: t.results.tabs[one || 'all'],
+            // The marker that is open belongs to the first view.
+            open: view === one || (one === '' && view === 'marker'),
+          }))}
+        />
+      </div>
+      {view === 'pressure' ? <PressureTrend />
+        : view === 'glucose' ? <GlucoseTrend context={id} />
+        : <LabTrends marker={marker} />}
+    </>
+  )
+}
+
+function LabTrends(props: { marker?: string }) {
   const { t, language } = useWords()
   const { me } = useSignedIn()
   const { canEdit, everything, knowledge, person, texts, to } = usePerson()
-  const { ended, tasks } = useTasks()
+  const { tasks } = useTasks()
   const values = useValues()
   const writing = useWriting()
   const [query, setQuery] = useState('')
-  const lines = useMemo(() => series(everything.results), [everything])
+  // Averages from home have their own views.
+  const lines = useMemo(() => series(everything.results.filter((one) => !one.average)), [everything])
   const known = [...lines].filter(([id]) => knowledge.markers.has(id))
   const others = [...lines].filter(([id]) => !knowledge.markers.has(id))
-  const explained = useLoad<SavedText[]>(`/explanations?language=${language}&v=${ended}`)
-  const [last, setLast] = useState<SavedText[]>([])
-  if (explained.data && explained.data !== last) setLast(explained.data)
+  const last = useExplanations()
 
   const line = props.marker ? lines.get(props.marker) : undefined
   const open = line !== undefined
   const first = known.find(([, one]) => isOff(one.at(-1)!.status)) ?? known[0] ?? others[0]
   const [marker, shown] = line ? [props.marker!, line] : (first ?? ['', []])
 
-  const ids = known.map(([id]) => id)
+  // The buttons above write the texts for blood pressure and blood glucose as well.
+  const ids = [...series(everything.results).keys()].filter((id) => knowledge.markers.has(id))
   const saved = new Map(last.map((one) => [one.key, one]))
   const noExplanation = ids.filter((id) => !saved.has(id))
   const oldExplanation = ids.filter((id) => saved.get(id)?.outdated)
@@ -50,6 +86,9 @@ export function Trends(props: { marker?: string }) {
       .sort((a, b) => a.name.localeCompare(b.name, language)),
   })).filter((group) => group.items.length)
 
+  // Old links to an average.
+  const page = props.marker && !line ? homePage(props.marker) : null
+  if (page) return <Navigate replace to={to(page)} />
   if (!first) return <p className="mt-6">{t.results.empty}</p>
   const hide = open ? 'max-lg:hidden' : ''
   return (
@@ -89,7 +128,7 @@ export function Trends(props: { marker?: string }) {
                 {group.items.map((one) => (
                   <Link
                     key={one.id}
-                    to={to(`results/trends/${encodeURIComponent(one.id)}`)}
+                    to={to(markerPage(one.id))}
                     aria-current={one.id === marker ? 'true' : undefined}
                     className={`flex min-h-11 items-center gap-2.5 border-b border-line px-3 py-1 hover:bg-surface ${one.id === marker ? 'bg-surface font-semibold' : ''}`}
                   >
@@ -107,8 +146,8 @@ export function Trends(props: { marker?: string }) {
           </div>
         </div>
         <section aria-label={t.trends.selected} className={`min-w-0 flex-[999_1_min(560px,100%)] ${open ? '' : 'max-lg:hidden'}`}>
-          <LinkButton to={to('results/trends')} className="lg:hidden">{t.trends.back}</LinkButton>
-          <MarkerDetail key={marker} marker={marker} line={shown} explanation={saved.get(marker)} />
+          <LinkButton to={to('trends')} className="lg:hidden">{t.trends.back}</LinkButton>
+          <MarkerDetail key={marker} marker={marker} line={shown} />
         </section>
       </div>
     </>
@@ -141,15 +180,13 @@ function Batch(props: {
   )
 }
 
-function MarkerDetail(props: { marker: string; line: Result[]; explanation?: SavedText }) {
+function MarkerDetail(props: { marker: string; line: Result[] }) {
   const { t } = useWords()
-  const { me } = useSignedIn()
-  const { knowledge, person, text, to } = usePerson()
+  const { knowledge, to } = usePerson()
   const values = useValues()
   const [time, setTime] = useState<'all' | 'two'>('all')
   const { marker, line } = props
   const known = knowledge.markers.get(marker)
-  const name = values.name(line[0]!)
   const since = new Date()
   since.setFullYear(since.getFullYear() - 2)
   const recent = line.filter((one) => one.date >= since.toISOString().slice(0, 10))
@@ -185,31 +222,8 @@ function MarkerDetail(props: { marker: string; line: Result[]; explanation?: Sav
           </tbody>
         </table>
       </details>
-      {line.at(-1)!.average ? (
-        <>
-          <p className="mt-2 text-[13px] text-quiet">{isHomeGlucose(marker) ? t.glucose.averageText : t.pressure.blocks}</p>
-          {isHomeGlucose(marker)
-            ? <LinkButton to={to('results/glucose')}>{t.glucose.open}</LinkButton>
-            : <LinkButton to={to('results/pressure')}>{t.pressure.open}</LinkButton>}
-        </>
-      ) : (
-        <LinkButton to={to(`results?value=${line.at(-1)!.id}`)}>{t.trends.correct}</LinkButton>
-      )}
-      {known && (
-        <>
-          <section className="mt-3 rounded-lg bg-surface px-5 py-4.5">
-            <h2 className="text-[17px] font-semibold">{t.trends.whatIs}</h2>
-            <p className="mb-2 text-[13px] text-quiet">{t.trends.whatIsNote}</p>
-            <ModelText kind="explanation" textKey={marker} name={name} saved={props.explanation} locked={props.explanation && !me.is_admin} large />
-          </section>
-          <section className="mt-5 rounded-lg bg-surface px-5 py-4.5">
-            <h2 className="text-[17px] font-semibold">{t.trends.meaning}</h2>
-            <p className="mb-2 text-[13px] text-quiet">{t.trends.meaningNote(person.name)}</p>
-            <ModelText kind="interpretation" textKey={marker} name={name} saved={text('interpretation', marker)} large />
-          </section>
-          <p className="mt-3 text-[13px] text-quiet">{t.trends.mayBeWrong}</p>
-        </>
-      )}
+      <LinkButton to={to(`results?value=${line.at(-1)!.id}`)}>{t.trends.correct}</LinkButton>
+      {known && <MarkerTexts markers={[marker]} />}
     </>
   )
 }

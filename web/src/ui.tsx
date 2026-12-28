@@ -29,6 +29,54 @@ export function LinkButton(props: LinkProps & { look?: keyof typeof LOOKS }) {
   return <Link {...rest} className={`inline-flex min-h-11 items-center rounded-md ${LOOKS[look]} ${className}`} />
 }
 
+/** The views of one screen, below its title. */
+export function SubTabs(props: {
+  label: string
+  tabs: { to: string; name: string; open: boolean; count?: number }[]
+}) {
+  return (
+    <nav aria-label={props.label} className="mt-3 flex flex-wrap gap-x-6 border-b border-line text-quiet max-sm:gap-x-4.5">
+      {props.tabs.map((one) => (
+        <Link
+          key={one.to}
+          to={one.to}
+          aria-current={one.open ? 'page' : undefined}
+          className={`flex min-h-11 shrink-0 items-center gap-1.5 ${one.open ? 'font-semibold text-text shadow-[inset_0_-2px_var(--ac)]' : 'hover:text-text'}`}
+        >
+          {one.name}
+          {Boolean(one.count) && (
+            <span className="rounded-full border border-edge px-2 text-[13px] font-normal">{one.count}</span>
+          )}
+        </Link>
+      ))}
+    </nav>
+  )
+}
+
+/** A few options side by side, one of them chosen. */
+export function Choices<T extends string>(props: {
+  label: string
+  value: T
+  options: (readonly [T, string])[]
+  onPick: (value: T) => void
+}) {
+  return (
+    <div role="group" aria-label={props.label} className="mb-3 flex flex-wrap gap-2">
+      {props.options.map(([one, name]) => (
+        <button
+          key={one}
+          type="button"
+          aria-pressed={props.value === one}
+          onClick={() => props.onPick(one)}
+          className={`min-h-11 rounded-full border px-3.5 ${props.value === one ? 'border-text bg-surface font-semibold' : 'border-line'}`}
+        >
+          {name}
+        </button>
+      ))}
+    </div>
+  )
+}
+
 type FieldProps = { label: string; help?: string; error?: string; className?: string }
 
 /** Connects label, help and error with the control inside. */

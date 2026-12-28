@@ -7,7 +7,7 @@ import { usePerson } from '../data'
 import { useWords } from '../i18n'
 import { Folded, ModelText, WriteTexts } from '../texts'
 import { Button, LinkButton, PageTitle } from '../ui'
-import { AiMark, byUnit, chartUnit, Dot, isOff, series, StateIcon, useValues } from '../values'
+import { AiMark, byUnit, chartUnit, Dot, isOff, series, StateIcon, trendPage, useValues } from '../values'
 import { FindingCard } from './finding-card'
 
 const GROUPS: [name: 'attention' | 'fine' | 'unclear' | 'nothing', states: AreaState[]][] = [
@@ -276,7 +276,7 @@ function AreaDetail(props: { area: Area }) {
       )}
 
       {area.id === 'heart' && (everything.readings > 0 || (home && canEdit)) && (
-        <LinkButton to={to('results/pressure')}>
+        <LinkButton to={to(everything.readings ? 'trends/pressure' : 'results/pressure')}>
           {everything.readings ? t.pressure.open : t.pressure.import}
         </LinkButton>
       )}
@@ -318,7 +318,7 @@ function AreaDetail(props: { area: Area }) {
                 {t.overview.allMarkers(lines.length)}
               </Button>
             )}
-            <LinkButton to={to(`results/trends/${encodeURIComponent(marker)}`)}>
+            <LinkButton to={to(trendPage(line.at(-1)!))}>
               {t.overview.openTrend}
             </LinkButton>
           </div>

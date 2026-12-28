@@ -6,7 +6,7 @@ import { useWords } from '../i18n'
 import {
   Button, Field, LinkButton, Message, Notice, onSubmit, TextField, useAction,
 } from '../ui'
-import { Dot, useValues } from '../values'
+import { Dot, trendPage, useValues } from '../values'
 import { AiNotice } from './ai-notice'
 import { type Change, ChangeList } from './changes'
 import { NameHint } from './names'
@@ -412,7 +412,7 @@ export function CorrectResult(props: { result: Result; onClose: () => void }) {
       {result.marker_id && (
         <>
           <PersonalRangeForm key={JSON.stringify(data.personal)} marker={result.marker_id} unit={result.unit} personal={data.personal} onSaved={() => Promise.all([reload(), again(), reloadChanges()])} />
-          <LinkButton to={to(`results/trends/${encodeURIComponent(result.marker_id)}`)}>{t.overview.openTrend}</LinkButton>
+          <LinkButton to={to(trendPage(result))}>{t.overview.openTrend}</LinkButton>
         </>
       )}
       {mine.length > 0 && (

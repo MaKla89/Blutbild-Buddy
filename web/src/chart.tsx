@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from 'react'
-import type { PressureChart as Points, Result } from './api'
+import { type KeyboardEvent, type PointerEvent, useEffect, useRef, useState } from 'react'
+import type { GlucoseCourse, PressureChart as Points, Result } from './api'
 import { useWords } from './i18n'
 import { chartUnit, statusColor, useValues } from './values'
 
@@ -225,18 +225,65 @@ export function Spark(props: { line: Result[] }) {
   )
 }
 
-/** Upper and lower blood pressure on one scale, and the pulse below on its own. */
-export function PressureChart(props: { chart: Points; upper: number | null; lower: number | null }) {
-  const { t, date, month, day } = useWords()
+/** A course over days, weeks or months: where its points are, and which one is picked. */
+function useDays(days: string[], step: Points['step'], space: number) {
+  const { day, month } = useWords()
   const { box, width } = useWidth()
   const [picked, setPicked] = useState<number | null>(null)
-  const { points: all, step } = props.chart
-  const { upper, lower } = props
-  const times = all.map((one) => Date.parse(one.day))
-  const [left, right] = [14, width - 76]
+  const times = days.map((one) => Date.parse(one))
+  const [left, right] = [14, width - space]
   const [start, end] = [times[0]!, times.at(-1)!]
   const x = (time: number) =>
     start === end ? (left + right) / 2 : left + ((time - start) / (end - start)) * (right - left)
+  // Dates from right to left, as long as there is room. No month stands there twice.
+  const name = (index: number) => (step === 'day' ? day(days[index]!) : month(days[index]!))
+  const labels: number[] = []
+  for (let index = times.length - 1; index >= 0; index -= 1) {
+    const last = labels.at(-1)
+    if (last === undefined || (x(times[last]!) - x(times[index]!) > 84 && name(last) !== name(index))) labels.push(index)
+  }
+  const [gap] = times.slice(1).map((time, index) => x(time) - x(times[index]!)).sort((a, b) => a - b)
+  const pick = (clientX: number) => {
+    const place = clientX - box.current!.getBoundingClientRect().left
+    setPicked(times.reduce((best, time, index) => (Math.abs(x(time) - place) < Math.abs(x(times[best]!) - place) ? index : best), 0))
+  }
+  const go = (by: number) =>
+    setPicked((now) => Math.min(times.length - 1, Math.max(0, (now ?? times.length - 1) + by)))
+  const place = picked === null ? 0 : x(times[picked]!)
+  return {
+    times, x, right, end, width, picked, labels, name,
+    bar: Math.max(1, Math.min(6, (gap ?? 12) / 2)),
+    dots: (gap ?? 12) >= 11,
+    frame: {
+      ref: box,
+      className: 'relative',
+      onPointerMove: (event: PointerEvent) => pick(event.clientX),
+      onPointerDown: (event: PointerEvent) => pick(event.clientX),
+      onPointerLeave: () => setPicked(null),
+    },
+    keys: {
+      onBlur: () => setPicked(null),
+      onKeyDown: (event: KeyboardEvent) => {
+        if (event.key === 'ArrowLeft') go(-1)
+        else if (event.key === 'ArrowRight') go(1)
+        else if (event.key === 'Escape') setPicked(null)
+        else return
+        event.preventDefault()
+      },
+    },
+    tip: picked === null ? { className: 'sr-only' } : {
+      className: 'pointer-events-none absolute top-0 w-max max-w-[230px] rounded-md border border-line bg-bg px-3 py-2 text-[13px] shadow-lg',
+      style: { left: place > width / 2 ? Math.max(place - 210, 0) : Math.min(place + 14, Math.max(width - 210, 0)) },
+    },
+  }
+}
+
+/** Upper and lower blood pressure on one scale, and the pulse below on its own. */
+export function PressureChart(props: { chart: Points; upper: number | null; lower: number | null }) {
+  const { t, date } = useWords()
+  const { points: all, step } = props.chart
+  const { upper, lower } = props
+  const { times, x, right, end, width, picked, labels, name, bar, dots, frame, keys, tip } = useDays(all.map((one) => one.day), step, 104)
 
   const height = 280
   const [top, bottom] = [14, height - 34]
@@ -249,38 +296,17 @@ export function PressureChart(props: { chart: Points; upper: number | null; lowe
   const low = 92
   const beat = (value: number) => low - 12 - ((value - slow) / (fast - slow)) * (low - 26)
 
-  const labels: number[] = []
-  for (let index = all.length - 1; index >= 0; index -= 1) {
-    const last = labels.at(-1)
-    if (last === undefined || x(times[last]!) - x(times[index]!) > 84) labels.push(index)
-  }
-  const name = (iso: string) => (step === 'day' ? day(iso) : month(iso))
   const active = picked === null ? null : all[picked]
   const last = all.at(-1)!
   // Two names on top of each other could not be read.
   const apart = Math.max(16, Math.abs(y(last.diastolic) - y(last.systolic)))
-  const [gap] = times.slice(1).map((time, index) => x(time) - x(times[index]!)).sort((a, b) => a - b)
-  const bar = Math.max(1, Math.min(6, (gap ?? 12) / 2))
-  const dots = (gap ?? 12) >= 11
   const line = (value: 'systolic' | 'diastolic') => all.map((one, index) => `${x(times[index]!)},${y(one[value])}`).join(' ')
 
-  const pick = (clientX: number) => {
-    const place = clientX - box.current!.getBoundingClientRect().left
-    setPicked(times.reduce((best, time, index) => (Math.abs(x(time) - place) < Math.abs(x(times[best]!) - place) ? index : best), 0))
-  }
-  const go = (by: number) =>
-    setPicked((now) => Math.min(all.length - 1, Math.max(0, (now ?? all.length - 1) + by)))
   const place = active ? x(times[picked!]!) : 0
   const marker = active && <line x1={place} x2={place} y1="6" y2={bottom} stroke="var(--edge)" />
 
   return (
-    <div
-      ref={box}
-      className="relative"
-      onPointerMove={(event) => pick(event.clientX)}
-      onPointerDown={(event) => pick(event.clientX)}
-      onPointerLeave={() => setPicked(null)}
-    >
+    <div {...frame}>
       <svg
         width="100%"
         height={height}
@@ -288,14 +314,7 @@ export function PressureChart(props: { chart: Points; upper: number | null; lowe
         tabIndex={0}
         aria-label={t.pressure.chartLabel(all.length, date(all[0]!.day), date(last.day), `${last.systolic}/${last.diastolic}`)}
         className="block rounded-md outline-offset-4 focus-visible:outline-2 focus-visible:outline-accent"
-        onBlur={() => setPicked(null)}
-        onKeyDown={(event) => {
-          if (event.key === 'ArrowLeft') go(-1)
-          else if (event.key === 'ArrowRight') go(1)
-          else if (event.key === 'Escape') setPicked(null)
-          else return
-          event.preventDefault()
-        }}
+        {...keys}
       >
         {all.map((one, index) => (
           <line key={one.day} x1={x(times[index]!)} x2={x(times[index]!)} y1={y(one.most)} y2={y(one.least)} stroke="var(--ln)" strokeWidth={bar} strokeLinecap={bar > 3 ? 'round' : undefined} />
@@ -323,7 +342,7 @@ export function PressureChart(props: { chart: Points; upper: number | null; lowe
         </text>
         {labels.map((index) => (
           <text key={index} x={Math.min(Math.max(x(times[index]!), 36), width - 36)} y={height - 8} textAnchor="middle" fontSize="13" fill="var(--f2)">
-            {name(all[index]!.day)}
+            {name(index)}
           </text>
         ))}
       </svg>
@@ -337,17 +356,107 @@ export function PressureChart(props: { chart: Points; upper: number | null; lowe
           </text>
         </svg>
       )}
-      <div
-        role="status"
-        className={active ? 'pointer-events-none absolute top-0 w-max max-w-[230px] rounded-md border border-line bg-bg px-3 py-2 text-[13px] shadow-lg' : 'sr-only'}
-        style={active ? { left: place > width / 2 ? Math.max(place - 210, 0) : Math.min(place + 14, Math.max(width - 210, 0)) } : undefined}
-      >
+      <div role="status" {...tip}>
         {active && (
           <>
             <strong className="block text-[15px] font-semibold">{active.systolic}/{active.diastolic} mmHg</strong>
             {active.pulse !== null && <span className="block">{t.pressure.pulse} {active.pulse}</span>}
             <span className="block text-quiet">{step === 'day' ? '' : `${t.pressure.from[step]} `}{date(active.day)}</span>
             <span className="block text-quiet">{t.pressure.extremes(active.least, active.most)}</span>
+          </>
+        )}
+      </div>
+    </div>
+  )
+}
+
+/** Averages of one context, with the lowest and highest reading behind each of them. */
+export function GlucoseChart(props: {
+  course: GlucoseCourse
+  chart: NonNullable<GlucoseCourse['charts']['all']>
+}) {
+  const { t, date, number } = useWords()
+  const { points: all, step } = props.chart
+  const { context, limits, target, unit } = props.course
+  const { times, x, right, end, width, picked, labels, name, bar, dots, frame, keys, tip } = useDays(all.map((one) => one.day), step, 60)
+  const show = (value: number) => number(Number(value.toPrecision(3)))
+  const [top, height] = [14, 260]
+  const bottom = height - 34
+
+  const highest = Math.max(...all.map((one) => one.most))
+  // Far away from every reading, the upper limit would only press the line flat.
+  const high = limits.high !== null && highest > limits.high * 0.75 ? limits.high : null
+  const { low } = limits
+  const wanted = [...all.flatMap((one) => [one.most, one.least]), low, high, target?.low ?? null, target?.high ?? null]
+    .filter((one) => one !== null)
+  const [least, most] = [Math.min(...wanted), Math.max(...wanted)]
+  const extra = (most - least) * 0.13 || most * 0.2
+  const y = (value: number) => bottom - ((value - least + extra) / (most - least + 2 * extra)) * (bottom - top)
+  // The name of a limit stands on its outer side, and that of a target above its line.
+  const near = (one: number, other: number | null) => other !== null && Math.abs(y(one) - y(other)) < 18
+  const bounds = [
+    low !== null && { value: low, text: t.glucose.low(show(low)), shift: 15 },
+    high !== null && { value: high, text: t.glucose.high(show(high)), shift: -5 },
+    typeof target?.high === 'number' && { value: target.high, text: near(target.high, high) ? '' : t.glucose.target(show(target.high)), shift: -5 },
+    typeof target?.low === 'number' && { value: target.low, text: near(target.low, target.high) ? '' : t.glucose.targetLow(show(target.low)), shift: -5 },
+  ].filter((one) => one !== false)
+  const active = picked === null ? null : all[picked]
+  const last = all.at(-1)!
+
+  return (
+    <div {...frame}>
+      <svg
+        width="100%"
+        height={height}
+        role="img"
+        tabIndex={0}
+        aria-label={t.glucose.chartLabel(t.glucose.contexts[context], all.length, date(all[0]!.day), date(last.day), `${show(last.average)} ${unit}`)}
+        className="block rounded-md outline-offset-4 focus-visible:outline-2 focus-visible:outline-accent"
+        {...keys}
+      >
+        {target && (
+          <rect
+            x="0"
+            y={target.high === null ? top : y(target.high)}
+            width={right + 8}
+            height={(target.low === null ? bottom : y(target.low)) - (target.high === null ? top : y(target.high))}
+            fill="var(--sf)"
+          />
+        )}
+        {all.map((one, index) => (
+          <line key={one.day} x1={x(times[index]!)} x2={x(times[index]!)} y1={y(one.most)} y2={y(one.least)} stroke="var(--ln)" strokeWidth={bar} strokeLinecap={bar > 3 ? 'round' : undefined} />
+        ))}
+        {bounds.map((one) => (
+          <line key={`${one.value} ${one.text}`} x1="0" x2={right + 8} y1={y(one.value)} y2={y(one.value)} stroke="var(--f2)" strokeDasharray="6 4" />
+        ))}
+        {active && <line x1={x(times[picked!]!)} x2={x(times[picked!]!)} y1="6" y2={bottom} stroke="var(--edge)" />}
+        <polyline points={all.map((one, index) => `${x(times[index]!)},${y(one.average)}`).join(' ')} fill="none" stroke="var(--fg)" strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" />
+        {all.map((one, index) => (dots || index === picked || index === all.length - 1) && (
+          <circle key={one.day} cx={x(times[index]!)} cy={y(one.average)} r={index === picked ? 5 : 4} fill="var(--fg)" stroke="var(--bg)" strokeWidth="2" />
+        ))}
+        {/* An average must not hide a dangerous reading. */}
+        {all.flatMap((one, index) => [
+          limits.low !== null && one.least < limits.low ? one.least : null,
+          limits.high !== null && one.most > limits.high ? one.most : null,
+        ].map((value, side) => value !== null && (
+          <circle key={`${one.day} ${side}`} cx={x(times[index]!)} cy={y(value)} r="5" fill="var(--bad)" stroke="var(--bg)" strokeWidth="2" />
+        )))}
+        {bounds.map((one) => (
+          <text key={`${one.value} ${one.text}`} x="0" y={y(one.value) + one.shift} fontSize="13" fill="var(--f2)" stroke="var(--bg)" strokeWidth="3" paintOrder="stroke">{one.text}</text>
+        ))}
+        <text x={x(end) + 10} y={y(last.average) + 4} fontSize="13" fontWeight="600" fill="var(--fg)">{show(last.average)}</text>
+        {labels.map((index) => (
+          <text key={index} x={Math.min(Math.max(x(times[index]!), 36), width - 36)} y={height - 8} textAnchor="middle" fontSize="13" fill="var(--f2)">
+            {name(index)}
+          </text>
+        ))}
+      </svg>
+      <div role="status" {...tip}>
+        {active && (
+          <>
+            <strong className="block text-[15px] font-semibold">{show(active.average)} {unit}</strong>
+            <span className="block text-quiet">{step === 'day' ? '' : `${t.pressure.from[step]} `}{date(active.day)}</span>
+            {active.readings > 1 && <span className="block text-quiet">{t.glucose.extremes(active.readings, show(active.least), show(active.most))}</span>}
           </>
         )}
       </div>
