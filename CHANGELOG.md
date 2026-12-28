@@ -5,6 +5,16 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [v2.3.0] — 2026-12-28
+
+*Results that your doctor has explained no longer raise an alert, and texts about risks and trends say what a result can lead to.*
+
+### Please read before updating
+
+- **Save a backup first,** under Settings, Backup, and keep a copy on another device. The database gets a new field. As always, the app also saves a copy of the database before the upgrade. An older version cannot open the database afterwards.
+- **Have your texts about risks and trends written again.** All of them are marked as outdated once, because they now explain more. The old ones stay until then.
+- **If you come from version 2.2.0 or older,** read the note about Anti-HAV and Anti-HBc under [v2.2.1](#v221--2026-12-28) as well.
+
 ### Added
 
 - **Clarified with the doctor.** If your doctor has explained an unusual value, for example a high CK after weight training, you can now make the alert go away: open the risk, choose *Mark as clarified*, and note the date and the reason.
@@ -20,6 +30,21 @@ This project adheres to [Semantic Versioning](https://semver.org/).
   - Consequences and symptoms come from the medical knowledge, for about 145 results above or below the range. The source stands below the text. An AI has compared them with it, no doctor has checked them.
   - If the medical knowledge has nothing about a result, the language model is told to name no illnesses. Results within the range get no list of dangers.
   - All risk texts and interpretations count as outdated once, so that you can have them written again.
+
+### Tests
+
+- 791 server tests and 44 tests in a real browser, 0 failures.
+
+## [v2.2.1] — 2026-12-28
+
+*Clearer labels for areas without a status, and two more antibody tests. The app of this version still calls itself 2.2.0 under Settings, About.*
+
+### Please read before updating
+
+- **Open the data check once** if you have results for Anti-HAV or Anti-HBc. It suggests assigning them to the markers the app knows now. They keep their old name until you confirm.
+
+### Changed
+
 - *Not enough data* on the overview is now two different things:
   - **Not judged:** there are recent results, but none that the app can judge, for example only antibodies against infections.
   - **No data:** nothing was measured. These areas have their own group at the end of the list.
@@ -310,6 +335,9 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 
 The changes up to v1.0.0 are in the [changelog of version 1](https://github.com/MaKla89/Blutbild-Buddy/blob/v1.0.0/CHANGELOG.md).
 
+[v2.3.0]: https://github.com/MaKla89/Blutbild-Buddy/compare/v2.2.1...v2.3.0
+[v2.2.1]: https://github.com/MaKla89/Blutbild-Buddy/compare/v2.2.0...v2.2.1
+[v2.2.0]: https://github.com/MaKla89/Blutbild-Buddy/compare/v2.1.0...v2.2.0
 [v2.1.0]: https://github.com/MaKla89/Blutbild-Buddy/compare/v2.0.4...v2.1.0
 [v2.0.5]: https://github.com/MaKla89/Blutbild-Buddy/compare/v2.0.4...7ac69c1
 [v2.0.4]: https://github.com/MaKla89/Blutbild-Buddy/compare/v2.0.3...v2.0.4
