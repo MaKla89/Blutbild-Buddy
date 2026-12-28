@@ -140,6 +140,7 @@ WORDS = {
                             "itself. Taken alone it is no illness, but it is worth asking about.",
                  "consequences": "If nobody looks at it for years, the risk of secondary "
                                  "problems can grow.",
+                 "symptoms": "There is nothing typical to look out for.",
                  "next_step": "Bring this report to your next appointment and ask what the "
                               "right target is for you."},
         "within": "The newest result is within its range. The results before were similar, so "
@@ -167,6 +168,7 @@ WORDS = {
                             "wert.",
                  "consequences": "Wenn über Jahre niemand darauf achtet, kann das Risiko für "
                                  "Folgen steigen.",
+                 "symptoms": "Typische Beschwerden gibt es hier nicht.",
                  "next_step": "Nimm den Bericht zum nächsten Termin mit und frag, welcher "
                               "Zielwert für dich richtig ist."},
         "within": "Das neueste Ergebnis liegt im Normbereich. Die Werte davor waren ähnlich, es "
@@ -258,14 +260,19 @@ class DemoModel(FakeModel):
                 return found[-1]
             vitamin = "Vitamin D"
             return words["answer"].format(ldl=last("LDL"), vitamin=last(vitamin))
-        if "three parts" in question:
-            return json.dumps(words["risk"], ensure_ascii=False)
+        follow, notice = (re.findall(rf"^- {start}: (.*)", question, re.MULTILINE)
+                          for start in ("What can follow", "What a person may notice"))
+        if "four parts" in question:
+            known = {"consequences": follow[0], "symptoms": notice[0]} if follow else {}
+            return json.dumps(words["risk"] | known, ensure_ascii=False)
         for start, kind in (("Explain in general", "explanation"), ("Summarize", "area"),
                             ("Write the summary", "overall")):
             if question.startswith(start):
                 return words[kind]
         newest = question.split(", newest last):")[-1].split("\n\n")[0]
         lines = [one for one in newest.splitlines() if one.startswith("- ") and "range" in one]
+        if follow:
+            return f"{words['off']}\n{follow[0]}\n{notice[0]}"
         return words["within" if lines and "within its range" in lines[-1] else "off"]
 
 

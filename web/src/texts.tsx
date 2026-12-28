@@ -71,7 +71,7 @@ export function ModelText(props: {
       {content?.text && (
         <Paragraphs text={content.text} className={`max-w-[72ch] ${size}`} />
       )}
-      {(['meaning', 'consequences', 'next_step'] as const).map(
+      {(['meaning', 'consequences', 'symptoms', 'next_step'] as const).map(
         (part) =>
           content?.[part] && (
             <div key={part} className="mt-3 first:mt-0">
@@ -79,6 +79,9 @@ export function ModelText(props: {
               <Paragraphs text={content[part]} className="max-w-[68ch]" />
             </div>
           ),
+      )}
+      {content?.sources && (
+        <p className="mt-3 max-w-[72ch] text-[13px] text-quiet">{t.texts.sources(content.sources.join('; '))}</p>
       )}
       <div className="flex flex-wrap items-center justify-between gap-x-5">
         <p role="status" className="mt-1.5 flex-[1_1_220px] text-[13px] text-quiet">

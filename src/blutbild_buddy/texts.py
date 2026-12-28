@@ -12,8 +12,9 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from blutbild_buddy import llm, numbers, pressure, records
-from blutbild_buddy.assess import Assessment, comparable, in_unit
+from blutbild_buddy.assess import Assessment, Seen, comparable, in_unit, matters
 from blutbild_buddy.knowledge.lookup import Knowledge
+from blutbild_buddy.knowledge.model import Effect
 from blutbild_buddy.models import Person, WrittenText
 
 VERSION = 1  # a new one makes all texts count as outdated
@@ -47,9 +48,16 @@ to, why it is measured, and what typical reasons there are for unusual results. 
 shared by several people, so do not address any single person or result, and do not use \
 any numbers. Write 4 to 6 sentences.""",
     "interpretation": """\
-Explain what the results of the marker "{name}" mean for this person. Say how the newest result \
-compares with its range and how the results developed. Use the related markers only as \
-background. Write 3 to 5 sentences.""",
+Explain what the results of the marker "{name}" mean for this person. The reader sees every value, \
+its range and its status beside your text. So do not only repeat them, explain them:
+- Begin with what the newest result says about the body, and how the results developed. What the \
+marker does in the body is general knowledge that you may use.
+- If the background describes what can follow, explain in your own words why it matters if \
+this lasts, and what the person may notice. Say that this can happen, not that it will.
+- If the facts say that there is no reason for a warning, say in one sentence what the good result \
+means, and name no dangers and no symptoms.
+Use the related markers only as background. Write 4 to 7 sentences, or 2 to 3 if there is no \
+reason for a warning.""",
     "area": """\
 Summarize the area "{name}" for this person: what stands out, what is fine, and what is open. \
 Write 2 to 4 sentences.""",
@@ -57,17 +65,25 @@ Write 2 to 4 sentences.""",
 Write the summary for the overview page of this person. Start with what matters most. Mention \
 open findings and what should be checked. Do not list every area. Write 3 to 5 sentences.""",
     "risk": """\
-The rules found the point below. Explain it in three parts:
-- "meaning": what it means (2 to 3 sentences)
-- "consequences": what can happen if nobody looks at it (1 to 2 sentences)
+The rules found the point below. The reader sees the values, ranges and the rule beside your text. \
+So do not only repeat them. Explain the point in four parts:
+- "meaning": what it says about the body, in everyday words (2 to 3 sentences). What a marker \
+does in the body is general knowledge that you may use.
+- "consequences": why it can become a health risk if it lasts and nobody looks at it (2 to 3 \
+sentences). Say that this can happen, not that it will.
+- "symptoms": what the person may notice (1 to 2 sentences). If usually nothing is felt, say so, \
+and that the result still matters. Keep every sign that the background calls an emergency.
 - "next_step": what the person can do or ask at the next appointment (1 to 2 sentences). It must \
 fit the urgency that is given.
+Take consequences and symptoms only from the background, in your own words. If the facts say that \
+there is none, or no reason for a warning, say so in one sentence instead.
 Answer with JSON only.""",
 }
+RISK_PARTS = ("meaning", "consequences", "symptoms", "next_step")
 RISK_SCHEMA = {
     "type": "object", "additionalProperties": False,
-    "properties": {one: {"type": "string"} for one in ("meaning", "consequences", "next_step")},
-    "required": ["meaning", "consequences", "next_step"],
+    "properties": {one: {"type": "string"} for one in RISK_PARTS},
+    "required": list(RISK_PARTS),
 }
 
 STATUS = {
@@ -269,6 +285,73 @@ class Facts:
         """All names of markers, because some contain numbers."""
         return marker_names(self.knowledge)
 
+    # What can follow. From the medical knowledge, not from the memory of the model.
+
+    def _side(self, marker_id: str) -> str | None:
+        """above or below, if the newest result is outside in a way that means something."""
+        if marker_id in pressure.MARKERS and any(
+                one.kind == "readings" and marker_id in one.markers
+                for one in self.assessment.risks):
+            return "above"  # single readings or the last days, while the average can be fine
+        line = self.by_marker.get(marker_id)
+        if not line:
+            return None
+        current = self.assessment.current.get(marker_id)
+        one = current.result if current else line[-1]
+        judged = self.assessment.seen[one.id]
+        if not matters(Seen(one, judged, self.knowledge.markers[marker_id])):
+            return None
+        if judged.status != "unexpected":
+            return judged.status
+        # Something was found that should not be there. Its absence is another matter.
+        return {"lowered": "below", "negative": None, "normal": None}.get(one.word, "above")
+
+    def _moves(self, marker_id: str) -> str | None:
+        """above or below: the limit that the results move towards, still within the range."""
+        return next((one.reason for one in self.assessment.risks
+                     if one.kind == "trend" and marker_id in one.markers), None)
+
+    def _effects(self, markers) -> list[tuple[Effect, str, bool, list[str]]]:
+        """Each one once: with the side, whether the range was left, and the markers."""
+        found: dict[tuple, list[str]] = {}
+        for marker_id in dict.fromkeys(markers):
+            outside = self._side(marker_id)
+            side = outside or self._moves(marker_id)
+            effect = self.knowledge.effects.get((marker_id, side))
+            if effect:
+                found.setdefault((effect.id, side, bool(outside)), []).append(marker_id)
+        by_id = {one.id: one for one in self.knowledge.package.effects}
+        return [(by_id[key], side, outside, names)
+                for (key, side, outside), names in found.items()]
+
+    def background(self, markers) -> list[str]:
+        lines, known = [""], self._effects(markers)
+        for effect, side, outside, names in known:
+            who = ", ".join(self.marker_name(one) for one in names)
+            when = (f"if this stays {side} the range" if outside else
+                    f"still within the range, so only if it keeps moving and gets {side} it")
+            lines += [f"Background for {who}, {when}:",
+                      f"- What can follow: {getattr(effect.risk, self.language)}",
+                      f"- What a person may notice: {getattr(effect.symptoms, self.language)}"]
+        covered = {one for *_rest, names in known for one in names}
+        open_ = [one for one in dict.fromkeys(markers) if one not in covered and (
+            self._side(one) or self._moves(one))]
+        if open_:
+            lines.append("There is no background about consequences and symptoms for "
+                         f"{', '.join(self.marker_name(one) for one in open_)}. Name no illnesses "
+                         "for it, and say that a doctor can judge what it means.")
+        if not known and not open_:
+            lines.append("No reason for a warning: no result here is known to be outside its range "
+                         "in a way that matters, or to move towards a limit.")
+        return lines
+
+    def sources(self, kind: str, key: str) -> list[str]:
+        """Where the background of a text comes from."""
+        markers = [key] if kind == "interpretation" else []
+        if kind == "risk":
+            markers = next((one.markers for one in self.assessment.risks if one.key == key), [])
+        return list(dict.fromkeys(one.review.source for one, *_rest in self._effects(markers)))
+
     # The facts for each kind of text. `None`: there is nothing to write about.
 
     def interpretation(self, marker_id: str) -> str | None:
@@ -283,6 +366,7 @@ class Facts:
                       f"{self.line(self.assessment.current[one].result)}" for one in related]
         if marker_id not in self.assessment.current:
             lines += ["", "The newest result is older than recommended for this marker."]
+        lines += self.background([marker_id])
         return "\n".join(lines)
 
     def _area(self, status) -> list[str]:
@@ -338,6 +422,9 @@ class Facts:
             lines += ["", *self.marker(one, 4)]
         lines += self.pressure(risk.markers)
         lines += [self.finding(one) for one in self.findings if one.id == risk.finding]
+        lines += self.background(risk.markers) if risk.markers else [
+            "", "There is no background about consequences and symptoms for this finding. Name no "
+            "illnesses that it does not name itself, and say that a doctor can judge it."]
         return "\n".join(lines)
 
     def overall(self, _key: str = "") -> str | None:

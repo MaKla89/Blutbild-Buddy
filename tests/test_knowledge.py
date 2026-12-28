@@ -1,5 +1,6 @@
 import copy
 import json
+import re
 from datetime import date
 
 import pytest
@@ -43,6 +44,31 @@ def test_nobody_claims_that_a_doctor_checked_it():
                for part in marker.get(name, []) if "review" in part}]
     assert {one["reviewer"] for one in reviews} == {"source-check"}
     assert all(one["source"] for one in reviews)
+
+
+def test_consequences_can_be_given_to_the_language_model(knowledge):
+    """No numbers, because they would be allowed in the text. A side that means nothing for the
+    marker, or a marker that is not judged, would never be used."""
+    assert len(knowledge.effects) > 100
+    for effect in knowledge.package.effects:
+        assert (effect.review.state, effect.review.reviewer) == ("checked", "source-check")
+        for text in (effect.risk.de, effect.risk.en, effect.symptoms.de, effect.symptoms.en):
+            assert not re.search(r"(?<![B\d])\d", text), text
+        for part in effect.results:
+            marker = knowledge.markers[part.marker]
+            assert marker.judged
+            assert (marker.direction, part.state) not in (("high", "below"), ("low", "above"))
+
+
+def test_faults_of_consequences():
+    package = copy.deepcopy(SHIPPED)
+    package["effects"].append(copy.deepcopy(package["effects"][0]) | {"id": "again"})
+    assert codes(package) == {"effect_twice"}
+    package["effects"][-1]["results"] = [{"marker": "nothing", "state": "above"}]
+    assert codes(package) == {"unknown_marker"}
+    # Packages from before there were any.
+    del package["effects"]
+    assert codes(package) == set()
 
 
 def test_ranges_of_one_marker_agree_across_units(knowledge):

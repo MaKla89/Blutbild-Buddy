@@ -7,6 +7,11 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- **Texts about risks and trends explain more.** They used to repeat mostly that a value is within, above or below its range. Now they say why it can become a health risk if it stays like this, and what you might notice:
+  - Risks have a new part, *What you might notice*.
+  - Consequences and symptoms come from the medical knowledge, for about 145 results above or below the range. The source stands below the text. An AI has compared them with it, no doctor has checked them.
+  - If the medical knowledge has nothing about a result, the language model is told to name no illnesses. Results within the range get no list of dangers.
+  - All risk texts and interpretations count as outdated once, so that you can have them written again.
 - *Not enough data* on the overview is now two different things:
   - **Not judged:** there are recent results, but none that the app can judge, for example only antibodies against infections.
   - **No data:** nothing was measured. These areas have their own group at the end of the list.

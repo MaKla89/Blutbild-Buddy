@@ -35,6 +35,7 @@
 - In an AI review the model never learns what was read before, and fixed rules decide whether its answer counts. Whose report it is, dates, arterial or venous blood, the same sample in two reports, and every value that would be “Act soon” stay with a person.
 - Medical ranges, limits, factors and patterns need a source and a date to be `checked`. Without them they stay unchecked and are not used for “Notable” or “Act soon”. A comparison by an AI is marked as `source-check`, never as a check by a doctor.
 - What the language model writes is only shown if every number in it was given to it.
+- Consequences and symptoms in texts come from `effects` in the knowledge package, with a source, never from the memory of the language model.
 - New parts need a licence from `src/blutbild_buddy/allowed_licences.json`. GPL, LGPL and AGPL are not allowed.
 - After a change to `models.py`, add a migration. Never edit one that is already on GitHub.
 

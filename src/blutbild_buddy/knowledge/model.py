@@ -1,7 +1,7 @@
 """The format of a knowledge package.
 
 If the format changes, raise FORMAT and add a migration for stored packages and
-local changes.
+local changes. A new field with a default needs neither.
 """
 
 import datetime
@@ -37,6 +37,16 @@ class Notes(Part):
 
     de: Text
     en: Text
+
+
+Sentences = Annotated[Text, StringConstraints(min_length=1)]
+
+
+class BothLong(Part):
+    """Sentences in both languages."""
+
+    de: Sentences
+    en: Sentences
 
 
 class Review(Part):
@@ -176,6 +186,26 @@ class Pattern(Part):
     review: Review = Review()
 
 
+class EffectPart(Part):
+    marker: Id
+    # A word or titer that should not be there, such as blood in urine, is "above".
+    state: Literal["above", "below"]
+
+
+class Effect(Part):
+    """What can follow if one of these results lasts, and what a person may notice.
+
+    The language model gets it as background, so that it need not rely on its memory. Without
+    numbers, because the numbers in a text must come from the results.
+    """
+
+    id: Id
+    results: Annotated[list[EffectPart], Field(min_length=1, max_length=20)]
+    risk: BothLong
+    symptoms: BothLong
+    review: Review = Review()
+
+
 class Package(Part):
     format: Literal[1]
     version: Annotated[
@@ -189,11 +219,13 @@ class Package(Part):
     rules: Annotated[list[Rule], Field(max_length=50)]
     markers: Annotated[list[Marker], Field(max_length=2000)]
     patterns: Annotated[list[Pattern], Field(max_length=500)]
+    effects: Annotated[list[Effect], Field(max_length=1000)] = []
 
 
 # The kinds of entries that can be changed one by one.
 KINDS: dict[str, type[Part]] = {
     "areas": Area, "rules": Rule, "markers": Marker, "patterns": Pattern,
+    "effects": Effect,
 }
 
 RULES = (

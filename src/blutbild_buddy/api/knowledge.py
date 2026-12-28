@@ -93,6 +93,8 @@ def overview(request: Request, me: Admin, db: Db):
                                             "ranges": [dump(part) for part in one.ranges]}
                     for one in package.markers],
         "patterns": [seen("patterns", one) for one in package.patterns],
+        "effects": [seen("effects", one) | {"results": [dump(part) for part in one.results]}
+                    for one in package.effects],
         "areas": [seen("areas", one) for one in package.areas],
         "rules": [seen("rules", one) | {"value": one.value} for one in package.rules],
     }

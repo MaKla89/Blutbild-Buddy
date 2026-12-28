@@ -1,6 +1,6 @@
 {
  "format": 1,
- "version": "2026.12.10",
+ "version": "2026.12.11",
  "date": "2026-12-28",
  "notes": {
   "de": "Normbereiche, Grenzen und Umrechnungen mit veröffentlichten Quellen abgeglichen, aber nicht ärztlich geprüft.",
@@ -7266,6 +7266,568 @@
    "name": {"de": "Blutdruck hoch und Nierenfunktion vermindert", "en": "High blood pressure and low kidney function"},
    "results": [{"marker": "systolic", "state": "above"}, {"marker": "egfr_ckd_epi", "state": "below"}],
    "review": {"state": "checked", "source": "NIDDK, High Blood Pressure and Kidney Disease", "reviewer": "source-check", "date": "2026-12-27"}
+  }
+ ],
+ "effects": [
+  {
+   "id": "cholesterol_high",
+   "results": [{"marker": "ldl_cholesterol", "state": "above"}, {"marker": "non_hdl_cholesterol", "state": "above"}, {"marker": "total_cholesterol", "state": "above"}, {"marker": "apolipoprotein_b", "state": "above"}],
+   "risk": {"de": "Über Jahre kann sich Cholesterin in den Wänden der Schlagadern ablagern und sie verengen. Das erhöht das Risiko für Brustenge, Herzinfarkt, Schlaganfall und Durchblutungsstörungen in den Beinen.", "en": "Over years, cholesterol can build up in the walls of the arteries and narrow them. This raises the risk of angina, heart attack, stroke and poor circulation in the legs."},
+   "symptoms": {"de": "Meist spürt man nichts. Sehr hohe Werte können Knoten an Sehnen verursachen, etwa an der Achillessehne. Schmerzen oder Krämpfe bei Anstrengung, zum Beispiel in der Brust, können auf verengte Adern hinweisen.", "en": "Usually nothing is felt. Very high levels can cause bumps on tendons, such as the Achilles tendon. Pain or cramps during exertion, for example in the chest, can point to narrowed arteries."},
+   "review": {"state": "checked", "source": "MSD Manual, patient edition: Dyslipidemia (May 2025), Atherosclerosis (Oct 2025)", "reviewer": "source-check", "date": "2026-12-28"}
+  },
+  {
+   "id": "hdl_low",
+   "results": [{"marker": "hdl_cholesterol", "state": "below"}],
+   "risk": {"de": "Zu wenig HDL zählt zu den Fettstoffwechselstörungen, die zur Verkalkung der Schlagadern beitragen können. Mögliche Folgen sind Brustenge, Herzinfarkt, Schlaganfall und Durchblutungsstörungen in den Beinen.", "en": "Too little HDL is one of the lipid disorders that can contribute to hardening of the arteries. Possible results are angina, heart attack, stroke and poor circulation in the legs."},
+   "symptoms": {"de": "Der niedrige Wert selbst macht keine Beschwerden. Schmerzen oder Krämpfe bei Anstrengung, zum Beispiel in der Brust, können auf verengte Adern hinweisen.", "en": "The low level itself causes no symptoms. Pain or cramps during exertion, for example in the chest, can point to narrowed arteries."},
+   "review": {"state": "checked", "source": "MSD Manual, patient edition: Dyslipidemia (May 2025), Atherosclerosis (Oct 2025)", "reviewer": "source-check", "date": "2026-12-28"}
+  },
+  {
+   "id": "triglycerides_high",
+   "results": [{"marker": "triglycerides", "state": "above"}, {"marker": "vldl_cholesterol", "state": "above"}],
+   "risk": {"de": "Dauerhaft hohe Blutfette können zur Verkalkung der Schlagadern beitragen. Sehr hohe Triglyceride können außerdem das Risiko für eine Entzündung der Bauchspeicheldrüse erhöhen, die gefährlich werden kann.", "en": "Lasting high blood fats can contribute to hardening of the arteries. Very high triglycerides may also raise the risk of an inflamed pancreas, which can become dangerous."},
+   "symptoms": {"de": "Meist spürt man nichts. Bei sehr hohen Werten sind rötliche oder gelbliche Knötchen in der Haut und Kribbeln oder Brennen in Händen und Füßen möglich. Starke Bauchschmerzen sind ein Warnzeichen.", "en": "Usually nothing is felt. Very high levels can cause reddish or yellowish bumps in the skin and tingling or burning in hands and feet. Severe pain in the belly is a warning sign."},
+   "review": {"state": "checked", "source": "MSD Manual, patient edition: Dyslipidemia (May 2025)", "reviewer": "source-check", "date": "2026-12-28"}
+  },
+  {
+   "id": "lipoprotein_a_high",
+   "results": [{"marker": "lipoprotein_a", "state": "above"}],
+   "risk": {"de": "Hohe Werte sind ein eigenständiger Risikofaktor für Arterienverkalkung und Blutgerinnsel, und damit für Herzinfarkt und Schlaganfall. Zusammen mit einem hohen LDL ist das Risiko besonders hoch. Der Wert ist vor allem erblich.", "en": "High levels are a risk factor of their own for hardened arteries and blood clots, and so for heart attack and stroke. Together with a high LDL the risk is especially high. The level is mostly inherited."},
+   "symptoms": {"de": "Der hohe Wert selbst ist nicht zu spüren.", "en": "The high level itself cannot be felt."},
+   "review": {"state": "checked", "source": "gesundheit.gv.at, Laborwerte: Lipoprotein (a) (28.12.2026)", "reviewer": "source-check", "date": "2026-12-28"}
+  },
+  {
+   "id": "blood_sugar_high",
+   "results": [{"marker": "glucose_fasting", "state": "above"}, {"marker": "hba1c", "state": "above"}, {"marker": "glucose", "state": "above"}],
+   "risk": {"de": "Bleibt der Blutzucker über Jahre hoch, schädigt er große und kleine Blutgefäße und Nerven. Mögliche Folgen sind Herzinfarkt, Schlaganfall, Nierenschwäche, Sehverlust, schlecht heilende Wunden und Taubheit in den Füßen.", "en": "If blood sugar stays high for years, it damages large and small blood vessels and nerves. Possible results are heart attack, stroke, kidney disease, loss of vision, wounds that heal badly and numb feet."},
+   "symptoms": {"de": "Möglich sind starker Durst, häufiges Wasserlassen und ungewolltes Abnehmen. Starker Durst zusammen mit Erbrechen, tiefer schneller Atmung oder Verwirrtheit ist ein Notfall.", "en": "Possible signs are strong thirst, passing urine often and losing weight without trying. Strong thirst together with vomiting, deep fast breathing or confusion is an emergency."},
+   "review": {"state": "checked", "source": "MSD Manual, patient edition: Overview of Diabetes Mellitus (Dec 2025), Long-Term Complications of Diabetes Mellitus (Dec 2025)", "reviewer": "source-check", "date": "2026-12-28"}
+  },
+  {
+   "id": "blood_sugar_low",
+   "results": [{"marker": "glucose_fasting", "state": "below"}, {"marker": "glucose", "state": "below"}],
+   "risk": {"de": "Das Gehirn braucht Zucker als Energiequelle. Eine schwere Unterzuckerung kann zu Verwirrtheit, Krampfanfällen und Bewusstlosigkeit führen und das Gehirn dauerhaft schädigen, wenn sie lange anhält.", "en": "The brain needs sugar as its source of energy. Severe low blood sugar can lead to confusion, seizures and loss of consciousness, and can damage the brain for good if it lasts long."},
+   "symptoms": {"de": "Zuerst treten oft Schwitzen, Zittern, Nervosität, Herzklopfen und Hunger auf. Später folgen Schwindel, Kopfschmerzen, Verwirrtheit, undeutliche Sprache oder verschwommenes Sehen.", "en": "Sweating, shaking, nervousness, a pounding heart and hunger often come first. Dizziness, headache, confusion, slurred speech or blurred vision can follow."},
+   "review": {"state": "checked", "source": "MSD Manual, patient edition: Hypoglycemia (Dec 2025)", "reviewer": "source-check", "date": "2026-12-28"}
+  },
+  {
+   "id": "blood_pressure_high",
+   "results": [{"marker": "systolic", "state": "above"}, {"marker": "diastolic", "state": "above"}],
+   "risk": {"de": "Dauerhaft hoher Blutdruck belastet Herz und Gefäße. Das Herz verdickt sich, die Adern verhärten. Das erhöht das Risiko für Schlaganfall, Herzinfarkt, Herzschwäche, Nierenversagen und Demenz.", "en": "Lasting high blood pressure strains the heart and blood vessels. The heart thickens and the arteries harden. This raises the risk of stroke, heart attack, heart failure, kidney failure and dementia."},
+   "symptoms": {"de": "Die meisten Menschen spüren nichts, auch wenn schon Schäden entstehen. Brustschmerzen, Atemnot oder plötzliche Ausfälle beim Sehen, Sprechen oder Bewegen sind bei sehr hohem Druck ein Notfall.", "en": "Most people feel nothing, even while damage is being done. With very high pressure, chest pain, shortness of breath or sudden trouble seeing, speaking or moving is an emergency."},
+   "review": {"state": "checked", "source": "MSD Manual, patient edition: High Blood Pressure (Feb 2025)", "reviewer": "source-check", "date": "2026-12-28"}
+  },
+  {
+   "id": "kidney_function_low",
+   "results": [{"marker": "creatinine", "state": "above"}, {"marker": "cystatin_c", "state": "above"}, {"marker": "egfr_ckd_epi", "state": "below"}, {"marker": "egfr_mdrd", "state": "below"}, {"marker": "creatinine_clearance", "state": "below"}],
+   "risk": {"de": "Lässt die Nierenfunktion über längere Zeit nach, sammeln sich Abfallstoffe im Blut. Blutarmut, Knochenschäden und Gefäßverkalkung können folgen. Unbehandelt nimmt die Funktion meist weiter ab, bis zum Nierenversagen.", "en": "If the kidneys work less well for a long time, waste builds up in the blood. Anemia, bone damage and hardened arteries can follow. Without treatment the function usually keeps falling, up to kidney failure."},
+   "symptoms": {"de": "Am Anfang spürt man wenig, zum Beispiel nächtliches Wasserlassen. Später sind Müdigkeit, Übelkeit, Appetitlosigkeit, Juckreiz, Muskelkrämpfe, geschwollene Beine und Atemnot möglich.", "en": "At first little is felt, for example having to pass urine at night. Tiredness, nausea, loss of appetite, itching, muscle cramps, swollen legs and shortness of breath can come later."},
+   "review": {"state": "checked", "source": "MSD Manual, patient edition: Chronic Kidney Disease (Feb 2025)", "reviewer": "source-check", "date": "2026-12-28"}
+  },
+  {
+   "id": "urine_protein_high",
+   "results": [{"marker": "urine_albumin_creatinine_ratio", "state": "above"}, {"marker": "urine_albumin", "state": "above"}, {"marker": "urine_protein", "state": "above"}],
+   "risk": {"de": "Eiweiß im Urin kann vorübergehend sein oder zeigen, dass die Filter der Nieren undicht sind, etwa durch Diabetes. Bleibt das unbeachtet, kann daraus eine dauerhafte Nierenschwäche werden.", "en": "Protein in the urine can be temporary, or show that the filters of the kidneys leak, for example because of diabetes. If this goes unnoticed, it can become lasting kidney disease."},
+   "symptoms": {"de": "Kleine Mengen spürt man nicht. Bei großen Mengen sind schäumender Urin, geschwollene Augenlider oder Beine, Müdigkeit und Appetitlosigkeit möglich.", "en": "Small amounts are not felt. Large amounts can cause foamy urine, puffy eyelids or swollen legs, tiredness and loss of appetite."},
+   "review": {"state": "checked", "source": "MSD Manual, patient edition: Asymptomatic Proteinuria and Hematuria (Apr 2025), Nephrotic Syndrome (Apr 2025), Long-Term Complications of Diabetes Mellitus (Dec 2025)", "reviewer": "source-check", "date": "2026-12-28"}
+  },
+  {
+   "id": "urine_blood_found",
+   "results": [{"marker": "urine_blood", "state": "above"}],
+   "risk": {"de": "Blut im Urin kann vorübergehend sein, aber auch von einer Erkrankung der Nieren oder Harnwege kommen. Ohne Abklärung bliebe die Ursache unbemerkt.", "en": "Blood in the urine can be temporary, but can also come from a disease of the kidneys or urinary tract. Without a check, the cause would go unnoticed."},
+   "symptoms": {"de": "Kleine Mengen sieht man nicht. Möglich sind rosa, roter oder brauner Urin, Schmerzen in der Seite oder im Unterbauch und starker Harndrang.", "en": "Small amounts cannot be seen. Possible signs are pink, red or brown urine, pain in the side or lower belly and an urgent need to pass urine."},
+   "review": {"state": "checked", "source": "MSD Manual, patient edition: Blood in Urine (Sep 2024), Asymptomatic Proteinuria and Hematuria (Apr 2025)", "reviewer": "source-check", "date": "2026-12-28"}
+  },
+  {
+   "id": "urine_infection_signs",
+   "results": [{"marker": "urine_nitrite", "state": "above"}, {"marker": "urine_leukocytes", "state": "above"}],
+   "risk": {"de": "Das kann auf einen Harnwegsinfekt hinweisen. Eine Infektion der Blase kann bis zu den Nieren aufsteigen.", "en": "This can point to an infection of the urinary tract. An infection of the bladder can spread up to the kidneys."},
+   "symptoms": {"de": "Typisch sind häufiger Harndrang und Brennen beim Wasserlassen, manchmal fehlt beides. Schüttelfrost, Fieber, Schmerzen im Rücken und Erbrechen sprechen für eine Entzündung der Nieren.", "en": "Needing to pass urine often and burning while doing so are typical, but both can be absent. Chills, fever, back pain and vomiting point to an infection of the kidneys."},
+   "review": {"state": "checked", "source": "gesundheit.gv.at, Laborwerte: Harnwerte (28.12.2026); MSD Manual, patient edition: Bladder Infection (Mar 2026), Kidney Infection (Mar 2026)", "reviewer": "source-check", "date": "2026-12-28"}
+  },
+  {
+   "id": "urine_sugar_found",
+   "results": [{"marker": "urine_glucose", "state": "above"}],
+   "risk": {"de": "Zucker gelangt meist erst in den Urin, wenn der Blutzucker deutlich erhöht ist. Dauerhaft hoher Blutzucker schädigt Gefäße, Nerven, Augen und Nieren. Der Urin allein beweist aber keinen Diabetes.", "en": "Sugar usually gets into the urine only when blood sugar is clearly raised. Lasting high blood sugar damages blood vessels, nerves, eyes and kidneys. The urine alone does not prove diabetes, though."},
+   "symptoms": {"de": "Bei hohem Blutzucker sind starker Durst, häufiges Wasserlassen und ungewolltes Abnehmen möglich.", "en": "With high blood sugar, strong thirst, passing urine often and losing weight without trying are possible."},
+   "review": {"state": "checked", "source": "gesundheit.gv.at, Laborwerte: Harnwerte (28.12.2026); MSD Manual, patient edition: Overview of Diabetes Mellitus (Dec 2025)", "reviewer": "source-check", "date": "2026-12-28"}
+  },
+  {
+   "id": "uric_acid_high",
+   "results": [{"marker": "uric_acid", "state": "above"}],
+   "risk": {"de": "Aus zu viel Harnsäure können sich Kristalle in den Gelenken bilden. Viele Menschen bleiben gesund. Bei anderen entsteht Gicht, die unbehandelt Gelenke dauerhaft schädigen kann. Auch Nierensteine sind möglich.", "en": "Too much uric acid can form crystals in the joints. Many people stay well. Others develop gout, which can damage joints for good if it is not treated. Kidney stones are possible too."},
+   "symptoms": {"de": "Oft spürt man nichts. Ein Gichtanfall beginnt plötzlich, oft nachts: Ein Gelenk, häufig am großen Zeh, schmerzt stark, ist rot, warm und geschwollen.", "en": "Often nothing is felt. A gout attack starts suddenly, often at night: one joint, frequently the big toe, hurts badly and is red, warm and swollen."},
+   "review": {"state": "checked", "source": "MSD Manual, patient edition: Gout (Jul 2025)", "reviewer": "source-check", "date": "2026-12-28"}
+  },
+  {
+   "id": "sodium_high",
+   "results": [{"marker": "sodium", "state": "above"}],
+   "risk": {"de": "Meist fehlt dem Körper Wasser. Ein stark erhöhter Wert stört das Gehirn und kann zu Verwirrtheit, Krampfanfällen und Koma führen.", "en": "The body usually lacks water. A very high level disturbs the brain and can lead to confusion, seizures and coma."},
+   "symptoms": {"de": "Das wichtigste Zeichen ist Durst. Verwirrtheit und Muskelzucken sind Warnzeichen, die sofort ärztliche Hilfe brauchen.", "en": "Thirst is the main sign. Confusion and muscle twitching are warning signs that need medical help at once."},
+   "review": {"state": "checked", "source": "MSD Manual, patient edition: Hypernatremia (Jun 2025)", "reviewer": "source-check", "date": "2026-12-28"}
+  },
+  {
+   "id": "sodium_low",
+   "results": [{"marker": "sodium", "state": "below"}],
+   "risk": {"de": "Das Gehirn reagiert empfindlich auf zu wenig Natrium. Sinkt der Wert weiter oder schnell, sind Krampfanfälle und Bewusstlosigkeit möglich. Ältere Menschen trifft es oft stärker.", "en": "The brain is sensitive to too little sodium. If the level falls further or quickly, seizures and loss of consciousness are possible. Older people are often affected more severely."},
+   "symptoms": {"de": "Möglich sind Trägheit, Verwirrtheit, Übelkeit, unsicherer Gang und Stürze. Muskelzucken, Krampfanfälle oder starke Benommenheit sind ein Notfall.", "en": "Sluggishness, confusion, nausea, unsteadiness and falls are possible. Muscle twitching, seizures or being hard to wake is an emergency."},
+   "review": {"state": "checked", "source": "MSD Manual, patient edition: Hyponatremia (Jun 2025)", "reviewer": "source-check", "date": "2026-12-28"}
+  },
+  {
+   "id": "potassium_high",
+   "results": [{"marker": "potassium", "state": "above"}],
+   "risk": {"de": "Ein stark erhöhter Kaliumwert kann gefährliche Herzrhythmusstörungen auslösen, bis zum Herzstillstand. Das kann ohne Vorwarnung geschehen.", "en": "A very high potassium level can trigger dangerous heart rhythm problems, up to cardiac arrest. This can happen without warning."},
+   "symptoms": {"de": "Leicht erhöhte Werte spürt man kaum. Manchmal werden die Muskeln schwach. Fehlende Beschwerden bedeuten deshalb nicht, dass der Wert harmlos ist.", "en": "Slightly raised levels are hardly felt. Sometimes muscles become weak. Feeling well therefore does not mean that the level is harmless."},
+   "review": {"state": "checked", "source": "MSD Manual, patient edition: Hyperkalemia (Jun 2025)", "reviewer": "source-check", "date": "2026-12-28"}
+  },
+  {
+   "id": "potassium_low",
+   "results": [{"marker": "potassium", "state": "below"}],
+   "risk": {"de": "Zu wenig Kalium kann die Muskeln schwächen und Herzrhythmusstörungen auslösen, bei Herzkranken schon bei leichtem Mangel. Hält der Mangel lange an, können die Nieren leiden.", "en": "Too little potassium can weaken muscles and trigger heart rhythm problems, in people with heart disease even when it is only slightly low. If it lasts, the kidneys can suffer."},
+   "symptoms": {"de": "Einen leichten Mangel spürt man meist nicht. Bei stärkerem Mangel sind Muskelschwäche, Krämpfe, Zuckungen und Lähmungen möglich.", "en": "A slight lack is usually not felt. A stronger one can cause muscle weakness, cramps, twitching and paralysis."},
+   "review": {"state": "checked", "source": "MSD Manual, patient edition: Hypokalemia (Jun 2025)", "reviewer": "source-check", "date": "2026-12-28"}
+  },
+  {
+   "id": "calcium_high",
+   "results": [{"marker": "calcium", "state": "above"}, {"marker": "ionized_calcium", "state": "above"}],
+   "risk": {"de": "Bleibt Calcium lange zu hoch, können Nierensteine und Nierenschäden entstehen. Sehr hohe Werte können Verwirrtheit, Herzrhythmusstörungen und Koma auslösen.", "en": "If calcium stays too high for long, kidney stones and kidney damage can develop. Very high levels can cause confusion, heart rhythm problems and coma."},
+   "symptoms": {"de": "Oft spürt man wenig. Früh möglich sind Verstopfung, Übelkeit, Bauchschmerzen, Appetitlosigkeit, starker Durst und häufiges Wasserlassen.", "en": "Often little is felt. Early signs can be constipation, nausea, pain in the belly, loss of appetite, strong thirst and passing urine often."},
+   "review": {"state": "checked", "source": "MSD Manual, patient edition: Hypercalcemia (Jun 2025)", "reviewer": "source-check", "date": "2026-12-28"}
+  },
+  {
+   "id": "calcium_low",
+   "results": [{"marker": "calcium", "state": "below"}, {"marker": "ionized_calcium", "state": "below"}],
+   "risk": {"de": "Ein lange bestehender Mangel kann das Gehirn beeinträchtigen, etwa mit Verwirrtheit, Gedächtnisproblemen oder Depression. Ein extrem niedriger Wert kann Krampfanfälle und Herzrhythmusstörungen auslösen.", "en": "A long-lasting lack can affect the brain, for example with confusion, memory problems or depression. An extremely low level can trigger seizures and heart rhythm problems."},
+   "symptoms": {"de": "Einen mäßigen Mangel spürt man oft nicht. Möglich sind Muskelkrämpfe in Rücken und Beinen, trockene Haut und brüchige Nägel, bei starkem Mangel Kribbeln an Lippen, Fingern und Füßen.", "en": "A moderate lack is often not felt. Muscle cramps in back and legs, dry skin and brittle nails are possible, and with a severe lack tingling in lips, fingers and feet."},
+   "review": {"state": "checked", "source": "MSD Manual, patient edition: Hypocalcemia (Jun 2025)", "reviewer": "source-check", "date": "2026-12-28"}
+  },
+  {
+   "id": "magnesium_high",
+   "results": [{"marker": "magnesium", "state": "above"}],
+   "risk": {"de": "Ein stark erhöhter Wert kann den Blutdruck senken, die Atmung beeinträchtigen und im schlimmsten Fall das Herz zum Stillstand bringen.", "en": "A very high level can lower the blood pressure, impair breathing and, at worst, stop the heart."},
+   "symptoms": {"de": "Mögliche Zeichen sind schwache Muskeln und erschwerte Atmung.", "en": "Possible signs are weak muscles and trouble breathing."},
+   "review": {"state": "checked", "source": "MSD Manual, patient edition: Hypermagnesemia (Jun 2025)", "reviewer": "source-check", "date": "2026-12-28"}
+  },
+  {
+   "id": "magnesium_low",
+   "results": [{"marker": "magnesium", "state": "below"}],
+   "risk": {"de": "Ein Mangel stört Nerven und Muskeln. Ein schwerer Mangel kann Krampfanfälle auslösen.", "en": "A lack disturbs nerves and muscles. A severe lack can cause seizures."},
+   "symptoms": {"de": "Möglich sind Muskelkrämpfe, Zittern, Schwäche, Schläfrigkeit, Übelkeit und Appetitlosigkeit.", "en": "Muscle spasms, trembling, weakness, sleepiness, nausea and loss of appetite are possible."},
+   "review": {"state": "checked", "source": "MSD Manual, patient edition: Hypomagnesemia (Jun 2025)", "reviewer": "source-check", "date": "2026-12-28"}
+  },
+  {
+   "id": "phosphate_high",
+   "results": [{"marker": "phosphate", "state": "above"}],
+   "risk": {"de": "Vor allem bei schwacher Niere kann sich Phosphat mit Calcium verbinden und in den Gefäßwänden ablagern. Das kann die Adern stark verhärten und zu Herzinfarkt, Schlaganfall und schlechter Durchblutung führen.", "en": "Mainly when the kidneys are weak, phosphate can combine with calcium and settle in the walls of blood vessels. This can harden them severely and lead to heart attack, stroke and poor circulation."},
+   "symptoms": {"de": "Meist spürt man nichts. Möglich sind Muskelkrämpfe und starker Juckreiz.", "en": "Usually nothing is felt. Muscle cramps and severe itching are possible."},
+   "review": {"state": "checked", "source": "MSD Manual, patient edition: Hyperphosphatemia (Jun 2025)", "reviewer": "source-check", "date": "2026-12-28"}
+  },
+  {
+   "id": "phosphate_low",
+   "results": [{"marker": "phosphate", "state": "below"}],
+   "risk": {"de": "Ein lange bestehender leichter Mangel kann die Knochen schwächen, sodass sie leichter brechen. Ein sehr niedriger Wert kann zu Muskelschwäche und Bewusstseinsstörungen führen.", "en": "A mild lack that lasts can weaken the bones, so that they break more easily. A very low level can lead to muscle weakness and reduced consciousness."},
+   "symptoms": {"de": "Beschwerden entstehen meist erst bei deutlichem Mangel: Schwäche, Appetitlosigkeit und Knochenschmerzen.", "en": "Symptoms usually appear only with a marked lack: weakness, loss of appetite and bone pain."},
+   "review": {"state": "checked", "source": "MSD Manual, patient edition: Hypophosphatemia (Jun 2025)", "reviewer": "source-check", "date": "2026-12-28"}
+  },
+  {
+   "id": "acid_high",
+   "results": [{"marker": "lactate", "state": "above"}, {"marker": "bicarbonate", "state": "below"}, {"marker": "base_excess", "state": "below"}, {"marker": "blood_ph", "state": "below"}],
+   "risk": {"de": "Das kann bedeuten, dass das Blut zu sauer wird. Verschlimmert sich das, sind Herzprobleme, ein starker Abfall des Blutdrucks und Koma möglich.", "en": "This can mean that the blood is becoming too acidic. If it gets worse, heart problems, a sharp fall in blood pressure and coma are possible."},
+   "symptoms": {"de": "Leichte Störungen spürt man manchmal nicht. Möglich sind Müdigkeit, Übelkeit, Erbrechen und tiefere, schnellere Atmung. Starke Schwäche, Schläfrigkeit oder Verwirrtheit sind Warnzeichen.", "en": "Mild disturbances are sometimes not felt. Tiredness, nausea, vomiting and deeper, faster breathing are possible. Great weakness, drowsiness or confusion are warning signs."},
+   "review": {"state": "checked", "source": "MSD Manual, patient edition: Acidosis (Mar 2025)", "reviewer": "source-check", "date": "2026-12-28"}
+  },
+  {
+   "id": "acid_low",
+   "results": [{"marker": "bicarbonate", "state": "above"}, {"marker": "base_excess", "state": "above"}, {"marker": "blood_ph", "state": "above"}],
+   "risk": {"de": "Das kann bedeuten, dass das Blut zu wenig Säure enthält. Eine starke Störung kann schmerzhafte Muskelkrämpfe auslösen.", "en": "This can mean that the blood contains too little acid. A severe disturbance can cause painful muscle spasms."},
+   "symptoms": {"de": "Möglich sind Reizbarkeit, Muskelzucken, Krämpfe und Kribbeln in Fingern, Zehen und um den Mund. Manchmal spürt man nichts.", "en": "Irritability, muscle twitching, cramps and tingling in fingers, toes and around the mouth are possible. Sometimes nothing is felt."},
+   "review": {"state": "checked", "source": "MSD Manual, patient edition: Alkalosis (Mar 2025)", "reviewer": "source-check", "date": "2026-12-28"}
+  },
+  {
+   "id": "liver_enzymes_high",
+   "results": [{"marker": "alt", "state": "above"}, {"marker": "ast", "state": "above"}, {"marker": "ggt", "state": "above"}, {"marker": "gldh", "state": "above"}],
+   "risk": {"de": "Solche Werte können auf gereizte oder geschädigte Leberzellen hinweisen. Hält eine Schädigung über Jahre an, kann die Leber vernarben. Daraus kann eine Zirrhose werden, mit Bauchwasser, Blutungen und Leberversagen.", "en": "Such results can point to irritated or damaged liver cells. If damage goes on for years, the liver can scar. This can become cirrhosis, with fluid in the belly, bleeding and liver failure."},
+   "symptoms": {"de": "Die Leber leidet oft lange unbemerkt. Möglich sind Müdigkeit, Appetitlosigkeit und Gewichtsverlust, später gelbe Haut oder Augen, dunkler Urin, Juckreiz und ein geschwollener Bauch.", "en": "The liver often suffers unnoticed for a long time. Tiredness, loss of appetite and weight loss are possible, later yellow skin or eyes, dark urine, itching and a swollen belly."},
+   "review": {"state": "checked", "source": "MSD Manual, patient edition: Liver Blood Tests (Nov 2025), Fibrosis of the Liver (Mar 2026), Cirrhosis of the Liver (Mar 2026)", "reviewer": "source-check", "date": "2026-12-28"}
+  },
+  {
+   "id": "bilirubin_high",
+   "results": [{"marker": "bilirubin_total", "state": "above"}, {"marker": "bilirubin_direct", "state": "above"}, {"marker": "urine_bilirubin", "state": "above"}],
+   "risk": {"de": "Dahinter können eine kranke Leber, gestaute Galle oder ein verstärkter Abbau roter Blutkörperchen stehen. Bleibt eine solche Ursache unbehandelt, können etwa die Leber Schaden nehmen oder sich die Gallenblase entzünden.", "en": "A diseased liver, blocked bile or faster breakdown of red blood cells can be behind it. If such a cause is not treated, the liver can be harmed or the gallbladder can become inflamed, for example."},
+   "symptoms": {"de": "Möglich sind gelbe Haut und Augen, dunkler Urin, Juckreiz und Müdigkeit. Fieber oder starke Schmerzen im rechten Oberbauch sollten schnell abgeklärt werden.", "en": "Yellow skin and eyes, dark urine, itching and tiredness are possible. Fever or severe pain in the upper right belly should be checked quickly."},
+   "review": {"state": "checked", "source": "MSD Manual, patient edition: Jaundice in Adults (Aug 2025), Gallstones (Oct 2025); gesundheit.gv.at, Laborwerte: Harnwerte (28.12.2026)", "reviewer": "source-check", "date": "2026-12-28"}
+  },
+  {
+   "id": "ammonia_high",
+   "results": [{"marker": "ammonia", "state": "above"}],
+   "risk": {"de": "Bei schwerer Lebererkrankung gelangen Giftstoffe, die die Leber sonst abbaut, bis ins Gehirn. Das kann das Denken und das Bewusstsein immer stärker beeinträchtigen.", "en": "In severe liver disease, toxins that the liver normally removes reach the brain. This can impair thinking and consciousness more and more."},
+   "symptoms": {"de": "Früh fallen veränderte Stimmung, gestörter Schlaf und langsameres Denken auf. Verwirrtheit und zitternde, flatternde Hände sind Warnzeichen.", "en": "Changed mood, disturbed sleep and slower thinking are early signs. Confusion and trembling, flapping hands are warning signs."},
+   "review": {"state": "checked", "source": "MSD Manual, patient edition: Hepatic Encephalopathy (Aug 2025)", "reviewer": "source-check", "date": "2026-12-28"}
+  },
+  {
+   "id": "albumin_low",
+   "results": [{"marker": "albumin", "state": "below"}],
+   "risk": {"de": "Dahinter können eine Lebererkrankung, ein Eiweißverlust über Nieren oder Darm, eine Entzündung oder Mangelernährung stehen. Mit zu wenig Albumin kann sich Flüssigkeit im Gewebe sammeln.", "en": "Liver disease, loss of protein through the kidneys or bowel, inflammation or poor nutrition can be behind it. With too little albumin, fluid can collect in the tissue."},
+   "symptoms": {"de": "Möglich sind geschwollene Beine oder Augenlider, ein geschwollener Bauch, Müdigkeit und bei Eiweißverlust über die Nieren schäumender Urin.", "en": "Swollen legs or eyelids, a swollen belly and tiredness are possible, and foamy urine if protein is lost through the kidneys."},
+   "review": {"state": "checked", "source": "gesundheit.gv.at, Laborwerte: Albumin (28.12.2026); MSD Manual, patient edition: Nephrotic Syndrome (Apr 2025)", "reviewer": "source-check", "date": "2026-12-28"}
+  },
+  {
+   "id": "anemia",
+   "results": [{"marker": "hemoglobin", "state": "below"}, {"marker": "erythrocytes", "state": "below"}, {"marker": "hematocrit", "state": "below"}],
+   "risk": {"de": "Das Blut kann zu wenig Sauerstoff transportieren. Eine schwere Blutarmut kann Atemnot und Brustschmerzen auslösen, besonders bei Herz- oder Lungenkrankheiten. Auch die Ursache ist wichtig, etwa eine unbemerkte Blutung.", "en": "The blood may carry too little oxygen. Severe anemia can cause shortness of breath and chest pain, especially with heart or lung disease. The cause matters too, such as bleeding that nobody has noticed."},
+   "symptoms": {"de": "Leichte Blutarmut spürt man oft nicht. Möglich sind Müdigkeit, Schwäche, Blässe, Schwindel, Herzklopfen und Atemnot bei Anstrengung. Schwarzer Stuhl kann auf eine Blutung hinweisen.", "en": "Mild anemia is often not felt. Tiredness, weakness, paleness, dizziness, a fast pulse and shortness of breath on exertion are possible. Black stools can point to bleeding."},
+   "review": {"state": "checked", "source": "MSD Manual, patient edition: Overview of Anemia (Apr 2026)", "reviewer": "source-check", "date": "2026-12-28"}
+  },
+  {
+   "id": "red_cells_high",
+   "results": [{"marker": "hemoglobin", "state": "above"}, {"marker": "erythrocytes", "state": "above"}, {"marker": "hematocrit", "state": "above"}],
+   "risk": {"de": "Bei zu vielen roten Blutkörperchen kann das Blut dicker werden und leichter verklumpen. Dann sind Gerinnsel möglich, etwa in den Beinen, der Lunge, dem Herzen oder dem Gehirn.", "en": "With too many red blood cells, the blood can become thicker and clot more easily. Clots are then possible, for example in the legs, lungs, heart or brain."},
+   "symptoms": {"de": "Oft spürt man nichts. Möglich sind Schwäche, Müdigkeit, Kopfschmerzen, Benommenheit, Atemnot und Juckreiz nach dem Duschen.", "en": "Often nothing is felt. Weakness, tiredness, headache, light-headedness, shortness of breath and itching after a shower are possible."},
+   "review": {"state": "checked", "source": "MSD Manual, patient edition: Secondary Erythrocytosis (Sep 2025), Polycythemia Vera (Sep 2025)", "reviewer": "source-check", "date": "2026-12-28"}
+  },
+  {
+   "id": "iron_low",
+   "results": [{"marker": "soluble_transferrin_receptor", "state": "above"}, {"marker": "ferritin", "state": "below"}, {"marker": "iron", "state": "below"}, {"marker": "transferrin_saturation", "state": "below"}],
+   "risk": {"de": "Sind die Eisenspeicher leer, entsteht Blutarmut. Eine schwere Blutarmut belastet das Herz. Ein Mangel kann außerdem auf eine unbemerkte Blutung hinweisen, etwa im Magen oder Darm.", "en": "When the iron stores are empty, anemia develops. Severe anemia strains the heart. A lack of iron can also point to bleeding that nobody has noticed, for example in the stomach or bowel."},
+   "symptoms": {"de": "Möglich sind Müdigkeit, Schwäche, Blässe, schlechte Konzentration, unruhige Beine, eingedellte Nägel und Lust auf Eiswürfel. Bei schwerem Mangel kommen Atemnot, Schwindel und Herzrasen dazu.", "en": "Tiredness, weakness, paleness, poor concentration, restless legs, spoon-shaped nails and a craving for ice are possible. A severe lack adds shortness of breath, dizziness and a racing heart."},
+   "review": {"state": "checked", "source": "MSD Manual, patient edition: Iron Deficiency (May 2025), Iron Deficiency Anemia (Apr 2026)", "reviewer": "source-check", "date": "2026-12-28"}
+  },
+  {
+   "id": "red_cells_small",
+   "results": [{"marker": "mcv", "state": "below"}, {"marker": "mch", "state": "below"}],
+   "risk": {"de": "Kleine oder blasse rote Blutkörperchen entstehen oft durch Eisenmangel. Hält er an, führt er zu Blutarmut, und dahinter kann eine unbemerkte Blutung stecken.", "en": "Small or pale red blood cells often come from a lack of iron. If it goes on, it leads to anemia, and bleeding that nobody has noticed can be behind it."},
+   "symptoms": {"de": "Die Veränderung selbst spürt man nicht. Bei Blutarmut sind Müdigkeit, Schwäche, Blässe und Atemnot möglich.", "en": "The change itself is not felt. With anemia, tiredness, weakness, paleness and shortness of breath are possible."},
+   "review": {"state": "checked", "source": "MSD Manual, patient edition: Iron Deficiency Anemia (Apr 2026)", "reviewer": "source-check", "date": "2026-12-28"}
+  },
+  {
+   "id": "red_cells_large",
+   "results": [{"marker": "mcv", "state": "above"}],
+   "risk": {"de": "Große rote Blutkörperchen können von einem Mangel an Vitamin B12 oder Folsäure kommen. Ein anhaltender Mangel führt zu Blutarmut, und zu wenig Vitamin B12 kann auch Nerven schädigen.", "en": "Large red blood cells can come from a lack of vitamin B12 or folate. A lasting lack leads to anemia, and too little vitamin B12 can also damage nerves."},
+   "symptoms": {"de": "Die Veränderung selbst spürt man nicht. Möglich sind Müdigkeit, Schwäche und Blässe, bei Mangel an Vitamin B12 auch Kribbeln oder Taubheit.", "en": "The change itself is not felt. Tiredness, weakness and paleness are possible, and tingling or numbness if vitamin B12 is lacking."},
+   "review": {"state": "checked", "source": "MSD Manual, patient edition: Vitamin Deficiency Anemia (Apr 2026)", "reviewer": "source-check", "date": "2026-12-28"}
+  },
+  {
+   "id": "iron_high",
+   "results": [{"marker": "ferritin", "state": "above"}, {"marker": "transferrin_saturation", "state": "above"}],
+   "risk": {"de": "Ferritin steigt auch bei Entzündungen und Leberschäden. Ist wirklich zu viel Eisen im Körper, kann es sich über Jahre in Organen ablagern und Leber, Herz und Bauchspeicheldrüse schädigen, bis zu Zirrhose oder Diabetes.", "en": "Ferritin also rises with inflammation and liver damage. If there really is too much iron, it can settle in organs over years and damage the liver, heart and pancreas, up to cirrhosis or diabetes."},
+   "symptoms": {"de": "Lange spürt man oft nichts. Möglich sind anhaltende Müdigkeit, Gelenkschmerzen vor allem in den Händen, bronzefarbene Haut und bei Männern Potenzprobleme.", "en": "Often nothing is felt for a long time. Lasting tiredness, joint pain mainly in the hands, bronze-coloured skin and, in men, erection problems are possible."},
+   "review": {"state": "checked", "source": "MSD Manual, patient edition: Hemochromatosis (Jan 2025), Iron Deficiency Anemia (Apr 2026)", "reviewer": "source-check", "date": "2026-12-28"}
+  },
+  {
+   "id": "hemolysis_signs",
+   "results": [{"marker": "haptoglobin", "state": "below"}],
+   "risk": {"de": "Ein niedriger Wert kann zeigen, dass rote Blutkörperchen zu schnell zerfallen. Daraus kann Blutarmut entstehen, die bei schnellem Zerfall lebensgefährlich werden kann.", "en": "A low level can show that red blood cells break down too fast. This can lead to anemia, which can become life-threatening if the breakdown is rapid."},
+   "symptoms": {"de": "Möglich sind Müdigkeit, Schwäche und Blässe. Gelbe Haut oder Augen, Fieber, Brustschmerzen oder Ohnmacht sind Warnzeichen.", "en": "Tiredness, weakness and paleness are possible. Yellow skin or eyes, fever, chest pain or fainting are warning signs."},
+   "review": {"state": "checked", "source": "gesundheit.gv.at, Laborwerte: Haptoglobin (28.12.2026); MSD Manual, patient edition: Autoimmune Hemolytic Anemia (Apr 2026)", "reviewer": "source-check", "date": "2026-12-28"}
+  },
+  {
+   "id": "vitamin_b12_low",
+   "results": [{"marker": "methylmalonic_acid", "state": "above"}, {"marker": "vitamin_b12", "state": "below"}, {"marker": "holotranscobalamin", "state": "below"}],
+   "risk": {"de": "Ein Mangel führt langsam zu Blutarmut und kann Nerven schädigen. Nervenschäden und Gedächtnisprobleme können bleiben, auch wenn der Mangel später behoben wird.", "en": "A lack slowly leads to anemia and can damage nerves. Nerve damage and memory problems can remain, even if the lack is corrected later."},
+   "symptoms": {"de": "Möglich sind Müdigkeit, Blässe, Kribbeln oder Taubheit in Füßen und Händen, unsicherer Gang, Reizbarkeit und Verwirrtheit.", "en": "Tiredness, paleness, tingling or numbness in feet and hands, unsteady walking, irritability and confusion are possible."},
+   "review": {"state": "checked", "source": "MSD Manual, patient edition: Vitamin B12 Deficiency (Jun 2026)", "reviewer": "source-check", "date": "2026-12-28"}
+  },
+  {
+   "id": "folate_low",
+   "results": [{"marker": "folate", "state": "below"}],
+   "risk": {"de": "Ein Mangel führt nach und nach zu Blutarmut. In einer Schwangerschaft erhöht er das Risiko für Fehlbildungen an Gehirn und Rückenmark des Kindes.", "en": "A lack gradually leads to anemia. In pregnancy it raises the risk of birth defects of the baby's brain and spinal cord."},
+   "symptoms": {"de": "Müdigkeit ist oft das erste Zeichen. Möglich sind auch Blässe, Reizbarkeit, Atemnot und Schwindel, bei starkem Mangel eine rote, wunde Zunge und Durchfall.", "en": "Tiredness is often the first sign. Paleness, irritability, shortness of breath and dizziness are possible too, and with a severe lack a red, sore tongue and diarrhea."},
+   "review": {"state": "checked", "source": "MSD Manual, patient edition: Folate Deficiency (Jun 2026)", "reviewer": "source-check", "date": "2026-12-28"}
+  },
+  {
+   "id": "homocysteine_high",
+   "results": [{"marker": "homocysteine", "state": "above"}],
+   "risk": {"de": "Hohe Werte gelten als Risikofaktor für Blutgerinnsel in den Venen und für Durchblutungsstörungen von Herz und Gehirn. Oft steckt ein Mangel an Folsäure, Vitamin B6 oder Vitamin B12 dahinter.", "en": "High levels count as a risk factor for blood clots in the veins and for poor blood flow to the heart and brain. A lack of folate, vitamin B6 or vitamin B12 is often behind it."},
+   "symptoms": {"de": "Für den Wert selbst sind keine typischen Beschwerden angegeben.", "en": "No typical symptoms are given for the level itself."},
+   "review": {"state": "checked", "source": "gesundheit.gv.at, Laborwerte: Homocystein (28.12.2026)", "reviewer": "source-check", "date": "2026-12-28"}
+  },
+  {
+   "id": "vitamin_d_low",
+   "results": [{"marker": "vitamin_d", "state": "below"}],
+   "risk": {"de": "Hält ein Mangel lange an, werden Knochen und Muskeln schwächer. Bei älteren Menschen kann dann schon ein leichter Sturz zu einem Bruch führen, vor allem an der Hüfte.", "en": "If a lack lasts for long, bones and muscles become weaker. In older people even a minor fall can then break a bone, above all the hip."},
+   "symptoms": {"de": "Möglich sind Muskelschmerzen, Muskelschwäche und Knochenschmerzen.", "en": "Muscle aches, muscle weakness and bone pain are possible."},
+   "review": {"state": "checked", "source": "MSD Manual, patient edition: Vitamin D Deficiency (Jun 2026)", "reviewer": "source-check", "date": "2026-12-28"}
+  },
+  {
+   "id": "pth_high",
+   "results": [{"marker": "pth", "state": "above"}],
+   "risk": {"de": "Zu viel Parathormon löst mit der Zeit Calcium aus den Knochen und schwächt sie. Steigt dadurch das Calcium im Blut, sind auch Nierensteine und schwache Muskeln möglich.", "en": "Over time, too much parathyroid hormone takes calcium out of the bones and weakens them. If this raises calcium in the blood, kidney stones and weak muscles are possible too."},
+   "symptoms": {"de": "Oft spürt man nichts. Ist auch das Calcium hoch, sind Schwäche, Müdigkeit, Verstopfung, Appetitlosigkeit, schlechte Konzentration und häufiges Wasserlassen möglich.", "en": "Often nothing is felt. If calcium is high as well, weakness, tiredness, constipation, loss of appetite, poor concentration and passing urine often are possible."},
+   "review": {"state": "checked", "source": "MSD Manual, patient edition: Hyperparathyroidism (Jun 2026)", "reviewer": "source-check", "date": "2026-12-28"}
+  },
+  {
+   "id": "pth_low",
+   "results": [{"marker": "pth", "state": "below"}],
+   "risk": {"de": "Zu wenig Parathormon kann das Calcium im Blut zu weit absinken lassen. Ein extrem niedriges Calcium kann Krampfanfälle und Herzrhythmusstörungen auslösen.", "en": "Too little parathyroid hormone can let calcium in the blood fall too far. Extremely low calcium can trigger seizures and heart rhythm problems."},
+   "symptoms": {"de": "Möglich sind Kribbeln in den Händen oder um den Mund und Muskelkrämpfe.", "en": "Tingling in the hands or around the mouth and muscle cramps are possible."},
+   "review": {"state": "checked", "source": "MSD Manual, patient edition: Hypoparathyroidism (Jun 2026), Hypocalcemia (Jun 2025)", "reviewer": "source-check", "date": "2026-12-28"}
+  },
+  {
+   "id": "zinc_low",
+   "results": [{"marker": "zinc", "state": "below"}],
+   "risk": {"de": "Ein Mangel kann das Immunsystem schwächen und Wunden schlechter heilen lassen. Bei Männern kann die Bildung von Spermien nachlassen.", "en": "A lack can weaken the immune system and make wounds heal more slowly. In men, fewer sperm may be produced."},
+   "symptoms": {"de": "Möglich sind Appetitlosigkeit, Haarausfall, Hautausschlag, Trägheit, Reizbarkeit und ein schwächerer Geschmacks- und Geruchssinn.", "en": "Loss of appetite, hair loss, rash, sluggishness, irritability and a weaker sense of taste and smell are possible."},
+   "review": {"state": "checked", "source": "MSD Manual, patient edition: Zinc Deficiency (May 2025)", "reviewer": "source-check", "date": "2026-12-28"}
+  },
+  {
+   "id": "copper_low",
+   "results": [{"marker": "copper", "state": "below"}],
+   "risk": {"de": "Ein Mangel ist selten. Er kann zu Blutarmut, häufigeren Infektionen, schwachen Knochen und Nervenschäden führen.", "en": "A lack is rare. It can lead to anemia, more frequent infections, weak bones and nerve damage."},
+   "symptoms": {"de": "Möglich sind Müdigkeit, Schwäche, Kribbeln oder Taubheit in Händen und Füßen, Reizbarkeit und Verwirrtheit.", "en": "Tiredness, weakness, tingling or numbness in hands and feet, irritability and confusion are possible."},
+   "review": {"state": "checked", "source": "MSD Manual, patient edition: Copper Deficiency (May 2025)", "reviewer": "source-check", "date": "2026-12-28"}
+  },
+  {
+   "id": "selenium_high",
+   "results": [{"marker": "selenium", "state": "above"}],
+   "risk": {"de": "Zu viel Selen, meist durch Nahrungsergänzung, wirkt giftig und kann Nerven schädigen.", "en": "Too much selenium, usually from supplements, is toxic and can damage nerves."},
+   "symptoms": {"de": "Möglich sind Übelkeit, Durchfall, Haarausfall, veränderte Nägel, Hautausschlag, Müdigkeit und Atem, der nach Knoblauch riecht.", "en": "Nausea, diarrhea, hair loss, changed nails, rash, tiredness and breath that smells of garlic are possible."},
+   "review": {"state": "checked", "source": "MSD Manual, patient edition: Selenium Excess (May 2025)", "reviewer": "source-check", "date": "2026-12-28"}
+  },
+  {
+   "id": "vitamin_b1_low",
+   "results": [{"marker": "vitamin_b1", "state": "below"}],
+   "risk": {"de": "Ein schwerer Mangel kann Nerven, Muskeln, Herz und Gehirn schädigen, bis zur Herzschwäche.", "en": "A severe lack can damage nerves, muscles, heart and brain, up to heart failure."},
+   "symptoms": {"de": "Früh möglich sind Müdigkeit, Reizbarkeit, schlechtes Gedächtnis, Appetitlosigkeit und schlechter Schlaf. Später kommen Kribbeln in den Zehen, brennende Füße und Wadenkrämpfe dazu.", "en": "Tiredness, irritability, poor memory, loss of appetite and poor sleep can come early. Tingling toes, burning feet and leg cramps can follow."},
+   "review": {"state": "checked", "source": "MSD Manual, patient edition: Thiamine Deficiency (Jun 2026)", "reviewer": "source-check", "date": "2026-12-28"}
+  },
+  {
+   "id": "vitamin_b6_low",
+   "results": [{"marker": "vitamin_b6", "state": "below"}],
+   "risk": {"de": "Ein Mangel kann Haut und Nerven angreifen, zu Blutarmut führen und in schweren Fällen Krampfanfälle auslösen.", "en": "A lack can affect skin and nerves, lead to anemia and, in severe cases, cause seizures."},
+   "symptoms": {"de": "Möglich sind schuppiger Ausschlag, eine rote, wunde Zunge, eingerissene Mundwinkel, Kribbeln in Händen und Füßen und Reizbarkeit.", "en": "A scaly rash, a red, sore tongue, cracked corners of the mouth, tingling in hands and feet and irritability are possible."},
+   "review": {"state": "checked", "source": "MSD Manual, patient edition: Vitamin B6 Deficiency (Jun 2026)", "reviewer": "source-check", "date": "2026-12-28"}
+  },
+  {
+   "id": "vitamin_b6_high",
+   "results": [{"marker": "vitamin_b6", "state": "above"}],
+   "risk": {"de": "Sehr hohe Mengen, meist durch Nahrungsergänzung, können Nerven schädigen und das Gehen erschweren.", "en": "Very high amounts, usually from supplements, can damage nerves and make walking difficult."},
+   "symptoms": {"de": "Möglich sind Schmerzen und Taubheit in Füßen und Beinen und ein unsicherer Gang.", "en": "Pain and numbness in feet and legs and unsteady walking are possible."},
+   "review": {"state": "checked", "source": "MSD Manual, patient edition: Vitamin B6 Excess (Jun 2026)", "reviewer": "source-check", "date": "2026-12-28"}
+  },
+  {
+   "id": "vitamin_a_low",
+   "results": [{"marker": "vitamin_a", "state": "below"}],
+   "risk": {"de": "Ein anhaltender Mangel kann die Augen schädigen, bis zur Erblindung, und macht anfälliger für Infektionen.", "en": "A lasting lack can damage the eyes, up to blindness, and makes infections more likely."},
+   "symptoms": {"de": "Ein frühes Zeichen ist schlechtes Sehen im Dunkeln. Auch trockene Augen und trockene, schuppige Haut sind möglich.", "en": "Poor vision in the dark is an early sign. Dry eyes and dry, scaly skin are possible too."},
+   "review": {"state": "checked", "source": "MSD Manual, patient edition: Vitamin A Deficiency (Jun 2026)", "reviewer": "source-check", "date": "2026-12-28"}
+  },
+  {
+   "id": "vitamin_a_high",
+   "results": [{"marker": "vitamin_a", "state": "above"}],
+   "risk": {"de": "Zu viel Vitamin A über lange Zeit kann die Leber schädigen und Knochen schwächen. In einer Schwangerschaft kann es zu Fehlbildungen führen.", "en": "Too much vitamin A over a long time can damage the liver and weaken bones. In pregnancy it can cause birth defects."},
+   "symptoms": {"de": "Möglich sind Kopfschmerzen, Hautausschlag, Haarausfall, rissige Lippen, trockene Haut und Knochenschmerzen.", "en": "Headache, rash, hair loss, cracked lips, dry skin and bone pain are possible."},
+   "review": {"state": "checked", "source": "MSD Manual, patient edition: Vitamin A Excess (Jun 2026)", "reviewer": "source-check", "date": "2026-12-28"}
+  },
+  {
+   "id": "thyroid_underactive",
+   "results": [{"marker": "tsh", "state": "above"}, {"marker": "free_t4", "state": "below"}, {"marker": "total_t4", "state": "below"}],
+   "risk": {"de": "Das kann auf eine Unterfunktion der Schilddrüse hinweisen. Ohne genug Schilddrüsenhormone läuft der ganze Körper langsamer. Das entwickelt sich schleichend und wird leicht mit einer Depression verwechselt.", "en": "This can point to an underactive thyroid. Without enough thyroid hormone, the whole body slows down. This develops gradually and is easily mistaken for depression."},
+   "symptoms": {"de": "Möglich sind Müdigkeit, Frieren, Gewichtszunahme, Verstopfung, trockene Haut, dünnes Haar, heisere Stimme, Muskelkrämpfe und ein langsamer Puls.", "en": "Tiredness, feeling cold, weight gain, constipation, dry skin, thin hair, a hoarse voice, muscle cramps and a slow pulse are possible."},
+   "review": {"state": "checked", "source": "MSD Manual, patient edition: Hypothyroidism (Jan 2026)", "reviewer": "source-check", "date": "2026-12-28"}
+  },
+  {
+   "id": "thyroid_overactive",
+   "results": [{"marker": "free_t3", "state": "above"}, {"marker": "free_t4", "state": "above"}, {"marker": "total_t3", "state": "above"}, {"marker": "total_t4", "state": "above"}, {"marker": "tsh", "state": "below"}],
+   "risk": {"de": "Das kann auf eine Überfunktion der Schilddrüse hinweisen. Sie treibt Puls und Blutdruck hoch und kann Herzrhythmusstörungen auslösen. Bei älteren Menschen verläuft sie oft schwerer.", "en": "This can point to an overactive thyroid. It drives up pulse and blood pressure and can cause heart rhythm problems. It is often more serious in older people."},
+   "symptoms": {"de": "Möglich sind Herzklopfen, Schwitzen, Zittern, Nervosität, schlechter Schlaf, Gewichtsverlust trotz Appetit und häufiger Stuhlgang. Ältere wirken manchmal nur schwach, verwirrt oder niedergeschlagen.", "en": "A pounding heart, sweating, trembling, nervousness, poor sleep, weight loss despite a good appetite and frequent bowel movements are possible. Older people may just seem weak, confused or low."},
+   "review": {"state": "checked", "source": "MSD Manual, patient edition: Hyperthyroidism (Jan 2026)", "reviewer": "source-check", "date": "2026-12-28"}
+  },
+  {
+   "id": "thyroid_antibodies",
+   "results": [{"marker": "tpo_antibodies", "state": "above"}, {"marker": "thyroglobulin_antibodies", "state": "above"}],
+   "risk": {"de": "Die Antikörper können zu einer Entzündung passen, bei der das Immunsystem die Schilddrüse angreift. Die meisten Menschen mit dieser Krankheit bekommen mit der Zeit eine Unterfunktion.", "en": "The antibodies can fit an inflammation in which the immune system attacks the thyroid. Most people with this disease develop an underactive thyroid over time."},
+   "symptoms": {"de": "Am Anfang spürt man oft nichts oder nur ein Druckgefühl im Hals. Müdigkeit und Frieren können auf eine Unterfunktion hinweisen.", "en": "At first there is often nothing to feel, or just a feeling of fullness in the neck. Tiredness and feeling cold can point to an underactive thyroid."},
+   "review": {"state": "checked", "source": "MSD Manual, patient edition: Hashimoto Thyroiditis (Jan 2026)", "reviewer": "source-check", "date": "2026-12-28"}
+  },
+  {
+   "id": "white_cells_low",
+   "results": [{"marker": "leukocytes", "state": "below"}, {"marker": "neutrophils", "state": "below"}, {"marker": "segmented_neutrophils", "state": "below"}],
+   "risk": {"de": "Fehlen Abwehrzellen, vor allem Neutrophile, kann sich der Körper schlechter gegen Infektionen wehren. Bei starkem Mangel können sie lebensgefährlich werden.", "en": "If defence cells are lacking, above all neutrophils, the body is less able to fight infections. With a severe lack, infections can become life-threatening."},
+   "symptoms": {"de": "Den Mangel selbst spürt man nicht. Fieber, wunde Stellen im Mund und häufige oder ungewöhnliche Infektionen sind Warnzeichen.", "en": "The lack itself is not felt. Fever, sores in the mouth and frequent or unusual infections are warning signs."},
+   "review": {"state": "checked", "source": "MSD Manual, patient edition: Neutropenia (Feb 2025)", "reviewer": "source-check", "date": "2026-12-28"}
+  },
+  {
+   "id": "white_cells_high",
+   "results": [{"marker": "leukocytes", "state": "above"}, {"marker": "neutrophils", "state": "above"}],
+   "risk": {"de": "Meist wehrt sich der Körper gegen eine Infektion, Verletzung oder Entzündung. Auch Medikamente und selten eine Blutkrebserkrankung können der Grund sein. Ohne Kontrolle bliebe eine ernste Ursache unbemerkt.", "en": "The body is usually fighting an infection, injury or inflammation. Medication and, rarely, a cancer of the blood can be the reason too. Without a check, a serious cause would go unnoticed."},
+   "symptoms": {"de": "Beschwerden kommen von der Ursache, nicht vom Wert selbst.", "en": "Symptoms come from the cause, not from the level itself."},
+   "review": {"state": "checked", "source": "MSD Manual, patient edition: Neutrophilic Leukocytosis (Feb 2025)", "reviewer": "source-check", "date": "2026-12-28"}
+  },
+  {
+   "id": "lymphocytes_low",
+   "results": [{"marker": "lymphocytes", "state": "below"}],
+   "risk": {"de": "Häufige Gründe sind Virusinfektionen und Mangelernährung. Ein starker Mangel kann zu wiederholten Infektionen führen.", "en": "Viral infections and poor nutrition are common reasons. A severe lack can lead to repeated infections."},
+   "symptoms": {"de": "Einen leichten Mangel spürt man nicht. Häufige Infektionen, Fieber oder geschwollene Lymphknoten sollten abgeklärt werden.", "en": "A mild lack is not felt. Frequent infections, fever or swollen lymph nodes should be checked."},
+   "review": {"state": "checked", "source": "MSD Manual, patient edition: Lymphocytopenia (Feb 2025)", "reviewer": "source-check", "date": "2026-12-28"}
+  },
+  {
+   "id": "platelets_low",
+   "results": [{"marker": "platelets", "state": "below"}],
+   "risk": {"de": "Mit weniger Blutplättchen wächst die Neigung zu Blutungen. Bei sehr wenigen sind schwere Blutungen im Darm oder im Gehirn möglich, auch ohne Verletzung.", "en": "The fewer platelets there are, the greater the tendency to bleed. With very few, severe bleeding in the bowel or brain is possible, even without an injury."},
+   "symptoms": {"de": "Möglich sind winzige rote Punkte an den Unterschenkeln, schnelle blaue Flecken, Zahnfleischbluten, starke Regelblutungen und Blut im Stuhl oder Urin.", "en": "Tiny red dots on the lower legs, easy bruising, bleeding gums, heavy periods and blood in the stool or urine are possible."},
+   "review": {"state": "checked", "source": "MSD Manual, patient edition: Overview of Thrombocytopenia (Jun 2026)", "reviewer": "source-check", "date": "2026-12-28"}
+  },
+  {
+   "id": "platelets_high",
+   "results": [{"marker": "platelets", "state": "above"}],
+   "risk": {"de": "Meist ist eine andere Erkrankung der Grund, und Folgen sind selten. Kommt der Anstieg aus dem Knochenmark selbst, sind Blutgerinnsel möglich, etwa Thrombose, Schlaganfall oder Herzinfarkt, seltener Blutungen.", "en": "Another illness is usually the reason, and harm is rare. If the rise comes from the bone marrow itself, blood clots are possible, such as a thrombosis, stroke or heart attack, and more rarely bleeding."},
+   "symptoms": {"de": "Oft spürt man nichts. Möglich sind rote, brennende Hände oder Füße, Kribbeln, Kopfschmerzen und Schwindel.", "en": "Often nothing is felt. Red, burning hands or feet, tingling, headache and dizziness are possible."},
+   "review": {"state": "checked", "source": "MSD Manual, patient edition: Secondary Thrombocythemia (Sep 2025), Essential Thrombocythemia (Sep 2025)", "reviewer": "source-check", "date": "2026-12-28"}
+  },
+  {
+   "id": "inflammation_high",
+   "results": [{"marker": "crp", "state": "above"}],
+   "risk": {"de": "Der Wert zeigt eine Entzündung an, aber nicht wo. Gründe sind etwa Infektionen, Gelenkentzündungen, Verletzungen oder Tumoren. Leicht erhöhte Werte über lange Zeit gelten als Risikofaktor für Herz- und Gefäßkrankheiten.", "en": "The level shows inflammation, but not where it is. Infections, inflamed joints, injuries or tumours can be the reason. Slightly raised levels over a long time count as a risk factor for heart and vessel disease."},
+   "symptoms": {"de": "Beschwerden hängen von der Ursache ab.", "en": "Symptoms depend on the cause."},
+   "review": {"state": "checked", "source": "gesundheit.gv.at, Laborwerte: CRP (28.12.2026)", "reviewer": "source-check", "date": "2026-12-28"}
+  },
+  {
+   "id": "procalcitonin_high",
+   "results": [{"marker": "procalcitonin", "state": "above"}],
+   "risk": {"de": "Der Wert steigt bei schweren Entzündungen und kann auf eine Blutvergiftung hinweisen. Sie kann Organe schädigen und tödlich enden, wenn sie nicht schnell behandelt wird.", "en": "The level rises with severe inflammation and can point to sepsis. Sepsis can damage organs and be fatal if it is not treated quickly."},
+   "symptoms": {"de": "Beschwerden hängen von der Ursache ab. Wer sich schwer krank fühlt, braucht sofort ärztliche Hilfe.", "en": "Symptoms depend on the cause. Anyone who feels severely ill needs medical help at once."},
+   "review": {"state": "checked", "source": "gesundheit.gv.at, Laborwerte: Procalcitonin (28.12.2026)", "reviewer": "source-check", "date": "2026-12-28"}
+  },
+  {
+   "id": "antibodies_low",
+   "results": [{"marker": "igg", "state": "below"}, {"marker": "iga", "state": "below"}],
+   "risk": {"de": "Antikörper helfen gegen Infektionen. Fehlen sie, können sich Infektionen von Lunge und Nebenhöhlen häufen und die Atemwege schädigen. Fehlt nur IgA, bleiben die meisten Menschen gesund.", "en": "Antibodies help against infections. If they are lacking, infections of the lungs and sinuses can become frequent and damage the airways. If only IgA is low, most people stay well."},
+   "symptoms": {"de": "Möglich sind häufige Infektionen, dauernder Husten und Durchfall.", "en": "Frequent infections, a lasting cough and diarrhea are possible."},
+   "review": {"state": "checked", "source": "MSD Manual, patient edition: Common Variable Immunodeficiency (Nov 2026), Selective Immunoglobulin A Deficiency (Nov 2026)", "reviewer": "source-check", "date": "2026-12-28"}
+  },
+  {
+   "id": "rheumatoid_signs",
+   "results": [{"marker": "rheumatoid_factor", "state": "above"}, {"marker": "ccp_antibodies", "state": "above"}],
+   "risk": {"de": "Der Wert kann zu rheumatoider Arthritis passen, beweist sie aber nicht: Den Rheumafaktor haben auch manche gesunde Menschen. Bleibt die Krankheit unbehandelt, kann sie Gelenke und andere Organe schädigen.", "en": "The result can fit rheumatoid arthritis but does not prove it: some healthy people have rheumatoid factor too. If the disease is not treated, it can damage joints and other organs."},
+   "symptoms": {"de": "Typisch sind schmerzende, geschwollene Gelenke auf beiden Seiten, etwa an Händen und Füßen, die morgens lange steif sind. Dazu können Müdigkeit und leichtes Fieber kommen.", "en": "Painful, swollen joints on both sides, such as in hands and feet, that stay stiff for long in the morning are typical. Tiredness and a slight fever are possible too."},
+   "review": {"state": "checked", "source": "MSD Manual, patient edition: Rheumatoid Arthritis (May 2026)", "reviewer": "source-check", "date": "2026-12-28"}
+  },
+  {
+   "id": "celiac_signs",
+   "results": [{"marker": "ttg_iga", "state": "above"}, {"marker": "ttg_igg", "state": "above"}, {"marker": "gliadin_iga", "state": "above"}, {"marker": "gliadin_igg", "state": "above"}],
+   "risk": {"de": "Der Wert kann auf Zöliakie hinweisen, bei der Gluten den Dünndarm entzündet. Unbehandelt sind Mangelernährung, Blutarmut, dünne Knochen und auf lange Sicht ein höheres Risiko für bestimmte Tumoren im Darm möglich.", "en": "The result can point to celiac disease, in which gluten inflames the small bowel. Without treatment, poor nutrition, anemia, thin bones and, in the long run, a higher risk of certain tumours of the bowel are possible."},
+   "symptoms": {"de": "Viele Erwachsene haben keine Beschwerden im Bauch. Möglich sind Durchfall, Schwäche, Gewichtsverlust, wunde Stellen im Mund und ein juckender Ausschlag mit Bläschen.", "en": "Many adults have no trouble with their digestion. Diarrhea, weakness, weight loss, sores in the mouth and an itchy rash with blisters are possible."},
+   "review": {"state": "checked", "source": "MSD Manual, patient edition: Celiac Disease (Mar 2025)", "reviewer": "source-check", "date": "2026-12-28"}
+  },
+  {
+   "id": "pancreas_enzymes_high",
+   "results": [{"marker": "lipase", "state": "above"}, {"marker": "amylase", "state": "above"}, {"marker": "pancreatic_amylase", "state": "above"}],
+   "risk": {"de": "Hohe Werte können auf eine entzündete Bauchspeicheldrüse hinweisen. Eine akute Entzündung muss meist im Krankenhaus behandelt werden, weil sie auf andere Organe übergreifen kann.", "en": "High levels can point to an inflamed pancreas. An acute inflammation usually needs treatment in hospital, because it can affect other organs."},
+   "symptoms": {"de": "Starke Schmerzen im Oberbauch, die bis in den Rücken ziehen können, mit Übelkeit und Erbrechen sind ein Notfall.", "en": "Severe pain in the upper belly that can reach the back, with nausea and vomiting, is an emergency."},
+   "review": {"state": "checked", "source": "gesundheit.gv.at, Laborwerte: Lipase (28.12.2026); MSD Manual, patient edition: Acute Pancreatitis (Mar 2025)", "reviewer": "source-check", "date": "2026-12-28"}
+  },
+  {
+   "id": "pancreas_weak",
+   "results": [{"marker": "elastase", "state": "below"}],
+   "risk": {"de": "Die Bauchspeicheldrüse bildet wohl zu wenig Verdauungssäfte. Der Körper nimmt dann Nährstoffe schlechter auf. Dahinter kann eine chronische Entzündung stehen, aus der auch Diabetes entstehen kann.", "en": "The pancreas probably makes too little digestive juice. The body then absorbs nutrients less well. A chronic inflammation can be behind it, which can also lead to diabetes."},
+   "symptoms": {"de": "Möglich sind fettige, massige und stark riechende Stühle und Schmerzen im Oberbauch, oft nach dem Essen.", "en": "Greasy, bulky stools with a strong smell and pain in the upper belly, often after meals, are possible."},
+   "review": {"state": "checked", "source": "gesundheit.gv.at, Laborwerte: Pankreatische Elastase im Stuhl (28.12.2026); MSD Manual, patient edition: Chronic Pancreatitis (Mar 2025)", "reviewer": "source-check", "date": "2026-12-28"}
+  },
+  {
+   "id": "bowel_inflammation",
+   "results": [{"marker": "calprotectin", "state": "above"}, {"marker": "lactoferrin", "state": "above"}],
+   "risk": {"de": "Der Wert weist auf eine Entzündung im Darm hin. Ist es eine chronische Darmentzündung, kann sie zu Blutungen, Verengungen und nach vielen Jahren zu einem höheren Risiko für Darmkrebs führen.", "en": "The level points to inflammation in the bowel. If it is a chronic bowel disease, it can lead to bleeding, narrowing and, after many years, a higher risk of bowel cancer."},
+   "symptoms": {"de": "Möglich sind Durchfall, auch mit Blut, Bauchkrämpfe, Fieber, Appetitlosigkeit und Gewichtsverlust.", "en": "Diarrhea, sometimes with blood, cramps in the belly, fever, loss of appetite and weight loss are possible."},
+   "review": {"state": "checked", "source": "gesundheit.gv.at, Laborwerte: Calprotectin im Stuhl (28.12.2026); MSD Manual, patient edition: Crohn Disease (Mar 2026), Ulcerative Colitis (Mar 2026)", "reviewer": "source-check", "date": "2026-12-28"}
+  },
+  {
+   "id": "stool_blood_found",
+   "results": [{"marker": "stool_blood", "state": "above"}],
+   "risk": {"de": "Der Grund kann harmlos sein, etwa eine kleine Reizung, aber auch ein Geschwür oder Darmkrebs. Darmkrebs wächst lange unbemerkt, deshalb sollte die Quelle der Blutung gesucht werden.", "en": "The reason can be harmless, such as a small irritation, but also an ulcer or bowel cancer. Bowel cancer grows unnoticed for a long time, so the source of the bleeding should be found."},
+   "symptoms": {"de": "Oft spürt und sieht man nichts. Möglich sind Müdigkeit und Schwäche durch den Blutverlust oder sichtbares Blut im Stuhl.", "en": "Often nothing is felt or seen. Tiredness and weakness from losing blood, or visible blood in the stool, are possible."},
+   "review": {"state": "checked", "source": "MSD Manual, patient edition: Stool Occult Blood Tests (Jan 2025), Colorectal Cancer (May 2025)", "reviewer": "source-check", "date": "2026-12-28"}
+  },
+  {
+   "id": "muscle_damage",
+   "results": [{"marker": "ck", "state": "above"}, {"marker": "myoglobin", "state": "above"}],
+   "risk": {"de": "Oft reicht schon anstrengender Sport als Grund. Auch der Herzmuskel kann die Quelle sein. Zerfallen sehr viele Muskelfasern, kann das die Nieren akut schädigen.", "en": "Hard exercise is often reason enough. The heart muscle can be the source too. If very many muscle fibres break down, this can cause acute kidney damage."},
+   "symptoms": {"de": "Möglich sind Muskelschmerzen und Schwäche, manchmal spürt man nichts. Rotbrauner Urin ist ein Warnzeichen. Brustschmerzen sind ein Notfall.", "en": "Muscle pain and weakness are possible, but sometimes nothing is felt. Reddish-brown urine is a warning sign. Chest pain is an emergency."},
+   "review": {"state": "checked", "source": "gesundheit.gv.at, Laborwerte: Creatin-Kinase (28.12.2026); MSD Manual, patient edition: Rhabdomyolysis (Feb 2025)", "reviewer": "source-check", "date": "2026-12-28"}
+  },
+  {
+   "id": "heart_muscle_damage",
+   "results": [{"marker": "troponin_t", "state": "above"}, {"marker": "troponin_i", "state": "above"}, {"marker": "ck_mb", "state": "above"}],
+   "risk": {"de": "Der Wert steigt, wenn Zellen des Herzmuskels geschädigt werden, zum Beispiel bei einem Herzinfarkt. Ohne schnelle Behandlung kann mehr Herzmuskel verloren gehen, und eine Herzschwäche oder der Tod können folgen.", "en": "The level rises when cells of the heart muscle are damaged, for example in a heart attack. Without quick treatment more heart muscle can be lost, and heart failure or death can follow."},
+   "symptoms": {"de": "Druck oder Schmerz in der Brust, auch in Rücken, Kiefer oder Arm, Atemnot oder ungewohnte Erschöpfung sind ein Notfall. Bei Frauen sind die Zeichen oft weniger typisch.", "en": "Pressure or pain in the chest, also in the back, jaw or arm, shortness of breath or unusual exhaustion is an emergency. In women the signs are often less typical."},
+   "review": {"state": "checked", "source": "MSD Manual, patient edition: Acute Coronary Syndromes (Jul 2026)", "reviewer": "source-check", "date": "2026-12-28"}
+  },
+  {
+   "id": "heart_strain",
+   "results": [{"marker": "nt_probnp", "state": "above"}],
+   "risk": {"de": "Der Wert steigt, wenn die Wand des Herzens gedehnt wird. Das kann auf eine Herzschwäche hinweisen, bei der sich Flüssigkeit in Lunge, Bauch oder Beinen stauen kann.", "en": "The level rises when the wall of the heart is stretched. This can point to heart failure, in which fluid can build up in the lungs, belly or legs."},
+   "symptoms": {"de": "Anfangs spürt man oft nichts. Möglich sind Atemnot, Erschöpfung, geschwollene Beine und weniger Belastbarkeit. Plötzliche starke Atemnot ist ein Notfall.", "en": "At first nothing is felt in many cases. Shortness of breath, exhaustion, swollen legs and less stamina are possible. Sudden severe shortness of breath is an emergency."},
+   "review": {"state": "checked", "source": "gesundheit.gv.at, Laborwerte: NT-pro-BNP (28.12.2026); MSD Manual, patient edition: Heart Failure (Oct 2025)", "reviewer": "source-check", "date": "2026-12-28"}
+  },
+  {
+   "id": "d_dimer_high",
+   "results": [{"marker": "d_dimer", "state": "above"}],
+   "risk": {"de": "Der Wert hat viele mögliche Gründe. Einer davon ist ein Blutgerinnsel in einer Vene. Löst es sich, kann es in die Lunge wandern und dort lebensgefährlich werden.", "en": "The level has many possible reasons. One of them is a blood clot in a vein. If it breaks loose, it can travel to the lungs and become life-threatening."},
+   "symptoms": {"de": "Ein geschwollenes, warmes oder schmerzendes Bein kann auf eine Thrombose hinweisen. Plötzliche Atemnot, Brustschmerzen oder Ohnmacht sind ein Notfall.", "en": "A swollen, warm or painful leg can point to a clot. Sudden shortness of breath, chest pain or fainting is an emergency."},
+   "review": {"state": "checked", "source": "gesundheit.gv.at, Laborwerte: D-Dimer (28.12.2026); MSD Manual, patient edition: Deep Vein Thrombosis (Jan 2026), Pulmonary Embolism (Nov 2024)", "reviewer": "source-check", "date": "2026-12-28"}
+  },
+  {
+   "id": "clotting_strong",
+   "results": [{"marker": "cardiolipin_igg", "state": "above"}, {"marker": "cardiolipin_igm", "state": "above"}, {"marker": "beta2_glycoprotein_igg", "state": "above"}, {"marker": "beta2_glycoprotein_igm", "state": "above"}, {"marker": "antithrombin", "state": "below"}],
+   "risk": {"de": "Das Blut kann leichter gerinnen als nötig. Dadurch können Blutgerinnsel in den Beinen oder der Lunge entstehen, manchmal auch ein Schlaganfall, Herzinfarkt oder wiederholte Fehlgeburten.", "en": "The blood may clot more easily than it should. This can lead to blood clots in the legs or lungs, and sometimes to a stroke, heart attack or repeated miscarriages."},
+   "symptoms": {"de": "Ohne Gerinnsel spürt man nichts. Ein geschwollenes, warmes, schmerzendes Bein sollte schnell abgeklärt werden. Atemnot oder Brustschmerzen sind ein Notfall.", "en": "Without a clot nothing is felt. A swollen, warm, painful leg should be checked quickly. Shortness of breath or chest pain is an emergency."},
+   "review": {"state": "checked", "source": "MSD Manual, patient edition: Excessive Clotting (Jul 2025)", "reviewer": "source-check", "date": "2026-12-28"}
+  },
+  {
+   "id": "clotting_weak",
+   "results": [{"marker": "inr", "state": "above"}, {"marker": "aptt", "state": "above"}, {"marker": "prothrombin_time", "state": "below"}],
+   "risk": {"de": "Das Blut gerinnt langsamer. Mit Blutverdünnern kann das gewollt sein. Sonst können eine Leberkrankheit oder ein Mangel an Vitamin K dahinterstehen. Schwere Blutungen sind möglich, im Gehirn auch gefährlich kleine.", "en": "The blood clots more slowly. With blood thinners this can be intended. Otherwise a liver disease or a lack of vitamin K can be behind it. Severe bleeding is possible, and in the brain even a small one is dangerous."},
+   "symptoms": {"de": "Möglich sind schnelle blaue Flecken, Nasen- oder Zahnfleischbluten, starke Regelblutungen und lange blutende kleine Wunden. Schwarzer Stuhl oder blutiges Erbrechen ist ein Notfall.", "en": "Easy bruising, bleeding from nose or gums, heavy periods and small wounds that bleed for long are possible. Black stools or vomiting blood is an emergency."},
+   "review": {"state": "checked", "source": "gesundheit.gv.at, Laborwerte: INR (28.12.2026); MSD Manual, patient edition: Bruising and Bleeding (Sep 2025), Vitamin K Deficiency (Jun 2026)", "reviewer": "source-check", "date": "2026-12-28"}
+  },
+  {
+   "id": "cortisol_low",
+   "results": [{"marker": "cortisol", "state": "below"}],
+   "risk": {"de": "Das kann auf schwache Nebennieren hinweisen. Unbehandelt kann bei Belastung, etwa durch Infektion, Unfall oder Operation, eine lebensgefährliche Krise mit sehr niedrigem Blutdruck entstehen.", "en": "This can point to weak adrenal glands. Without treatment, stress such as an infection, accident or operation can lead to a life-threatening crisis with very low blood pressure."},
+   "symptoms": {"de": "Möglich sind Schwäche, Müdigkeit, Schwindel beim Aufstehen, Gewichtsverlust, Übelkeit und dunkle Hautflecken. Starke Bauchschmerzen mit großer Schwäche sind ein Notfall.", "en": "Weakness, tiredness, dizziness on standing up, weight loss, nausea and dark patches of skin are possible. Severe pain in the belly with great weakness is an emergency."},
+   "review": {"state": "checked", "source": "MSD Manual, patient edition: Adrenal Insufficiency (Jan 2026)", "reviewer": "source-check", "date": "2026-12-28"}
+  },
+  {
+   "id": "cortisol_high",
+   "results": [{"marker": "cortisol", "state": "above"}],
+   "risk": {"de": "Bleibt Cortisol lange zu hoch, kann es den Blutdruck steigern, die Knochen schwächen und anfälliger für Infektionen machen. Auch Diabetes, Nierensteine und Blutgerinnsel werden wahrscheinlicher.", "en": "If cortisol stays too high for long, it can raise blood pressure, weaken bones and make infections more likely. Diabetes, kidney stones and blood clots become more likely too."},
+   "symptoms": {"de": "Möglich sind Gewichtszunahme am Rumpf, ein rundes Gesicht, dünne Haut, schwache Muskeln und Niedergeschlagenheit.", "en": "Weight gain around the trunk, a round face, thin skin, weak muscles and low mood are possible."},
+   "review": {"state": "checked", "source": "MSD Manual, patient edition: Cushing Syndrome (Jan 2026)", "reviewer": "source-check", "date": "2026-12-28"}
+  },
+  {
+   "id": "prolactin_high",
+   "results": [{"marker": "prolactin", "state": "above"}],
+   "risk": {"de": "Bleibt Prolaktin hoch, kann es die Fruchtbarkeit stören. Weil dann oft Geschlechtshormone fehlen, steigt auch das Risiko für schwache Knochen. Manchmal steckt ein gutartiger Tumor der Hirnanhangdrüse dahinter.", "en": "If prolactin stays high, it can disturb fertility. Because sex hormones are then often low, the risk of weak bones rises too. Sometimes a benign tumour of the pituitary gland is behind it."},
+   "symptoms": {"de": "Möglich sind Milchfluss, ausbleibende Regelblutungen und bei Männern weniger Lust und Potenzprobleme. Kopfschmerzen oder ein eingeschränktes Sehfeld sollten schnell abgeklärt werden.", "en": "Milky discharge from the breasts, missed periods and, in men, less desire and erection problems are possible. Headaches or gaps in the field of vision should be checked quickly."},
+   "review": {"state": "checked", "source": "MSD Manual, patient edition: Prolactinoma (Jun 2025)", "reviewer": "source-check", "date": "2026-12-28"}
+  },
+  {
+   "id": "growth_hormone_high",
+   "results": [{"marker": "igf_1", "state": "above"}, {"marker": "growth_hormone", "state": "above"}],
+   "risk": {"de": "Zu viel Wachstumshormon kommt fast immer von einem gutartigen Tumor der Hirnanhangdrüse. Unbehandelt verändert es Knochen und Organe und kann zu Herzschwäche und Sehstörungen führen.", "en": "Too much growth hormone almost always comes from a benign tumour of the pituitary gland. Without treatment it changes bones and organs and can lead to heart failure and vision problems."},
+   "symptoms": {"de": "Hände und Füße werden größer, Ringe und Schuhe passen nicht mehr. Auch gröbere Gesichtszüge, eine tiefere Stimme und Schwäche sind möglich.", "en": "Hands and feet grow, and rings and shoes no longer fit. Coarser features, a deeper voice and weakness are possible too."},
+   "review": {"state": "checked", "source": "MSD Manual, patient edition: Gigantism and Acromegaly (Jun 2025)", "reviewer": "source-check", "date": "2026-12-28"}
+  },
+  {
+   "id": "aldosterone_high",
+   "results": [{"marker": "aldosterone", "state": "above"}],
+   "risk": {"de": "Zu viel Aldosteron kann den Blutdruck erhöhen und Kalium senken. Dauerhaft hoher Blutdruck schädigt Herz, Gefäße und Nieren.", "en": "Too much aldosterone can raise blood pressure and lower potassium. Lasting high blood pressure damages the heart, blood vessels and kidneys."},
+   "symptoms": {"de": "Oft spürt man nichts. Möglich sind Schwäche, Kribbeln, Muskelkrämpfe, starker Durst und häufiges Wasserlassen.", "en": "Often nothing is felt. Weakness, tingling, muscle spasms, strong thirst and passing urine often are possible."},
+   "review": {"state": "checked", "source": "MSD Manual, patient edition: Hyperaldosteronism (Jan 2026), High Blood Pressure (Feb 2025)", "reviewer": "source-check", "date": "2026-12-28"}
+  },
+  {
+   "id": "sedimentation_high",
+   "results": [{"marker": "esr", "state": "above"}],
+   "risk": {"de": "Der Wert ist ein Suchtest: Er steigt bei Entzündungen, bei Krankheiten des Immunsystems und auch bei Tumoren, sagt aber nicht, was dahintersteckt. Ohne Abklärung bliebe die Ursache unbemerkt.", "en": "This is a screening test: it rises with inflammation, diseases of the immune system and also tumours, but does not say which. Without a check, the cause would go unnoticed."},
+   "symptoms": {"de": "Beschwerden hängen von der Ursache ab.", "en": "Symptoms depend on the cause."},
+   "review": {"state": "checked", "source": "gesundheit.gv.at, Laborwerte: Blutsenkung (28.12.2026)", "reviewer": "source-check", "date": "2026-12-28"}
+  },
+  {
+   "id": "eosinophils_high",
+   "results": [{"marker": "eosinophils", "state": "above"}],
+   "risk": {"de": "Häufig stecken Allergien, Asthma oder Parasiten dahinter, selten eine Krebserkrankung. Sehr viele dieser Zellen können Gewebe entzünden und Organe wie Herz und Lunge schädigen.", "en": "Allergies, asthma or parasites are often behind it, rarely cancer. Very many of these cells can inflame tissue and damage organs such as the heart and lungs."},
+   "symptoms": {"de": "Bei leicht erhöhten Werten spürt man meist nichts. Möglich sind Hautausschlag, pfeifender Atem, Atemnot oder Schmerzen in Hals und Magen.", "en": "Slightly raised levels are usually not felt. A rash, wheezing, shortness of breath or pain in the throat and stomach are possible."},
+   "review": {"state": "checked", "source": "MSD Manual, patient edition: Eosinophilic Disorders (Feb 2025)", "reviewer": "source-check", "date": "2026-12-28"}
   }
  ]
 }

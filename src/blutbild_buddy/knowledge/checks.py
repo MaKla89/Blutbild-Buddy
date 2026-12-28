@@ -63,7 +63,7 @@ def check(package: Package) -> list[Fault]:
 
 
 def _twice(package: Package) -> Iterator[Fault]:
-    for part in ("units", "words", "areas", "rules", "markers", "patterns"):
+    for part in ("units", "words", "areas", "rules", "markers", "patterns", "effects"):
         seen = set()
         for one in getattr(package, part):
             if one.id in seen:
@@ -123,6 +123,16 @@ def _references(package: Package) -> Iterator[Fault]:
             yield Fault("unknown_marker", pattern.id, other)
         if len(set(named)) < len(named):
             yield Fault("marker_twice", pattern.id)
+    sides = set()
+    for effect in package.effects:
+        for part in effect.results:
+            if part.marker not in markers:
+                yield Fault("unknown_marker", effect.id, part.marker)
+            if effect.review.state == "rejected":
+                continue
+            if (part.marker, part.state) in sides:
+                yield Fault("effect_twice", effect.id, part.marker)
+            sides.add((part.marker, part.state))
 
 
 def _rules(package: Package) -> Iterator[Fault]:
@@ -232,7 +242,8 @@ def _conversions(marker: Marker, units: dict[str, Unit]) -> Iterator[Fault]:
 def _reviews(package: Package) -> Iterator[Fault]:
     today = datetime.date.today()
     parts: list[tuple[str, Review]] = [
-        *((one.id, one.review) for one in (*package.areas, *package.rules, *package.patterns))]
+        *((one.id, one.review) for one in (
+            *package.areas, *package.rules, *package.patterns, *package.effects))]
     for marker in package.markers:
         inner = [*marker.ranges, *marker.limits, *marker.conversions]
         if marker.clear_change:
