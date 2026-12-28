@@ -11,7 +11,7 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 
 - **With Docker, the way to update has changed.** Run `git pull` once more in your folder, then `docker compose pull` and `docker compose up -d`. From then on, the last two are enough. On a NAS, follow the [guide](docs/nas.md#4-backup-and-updates). Your data and your `.env` file stay.
 - **Open the data check once.** It now finds reports that are probably of the same sample but have different dates, so that all their values count twice. It also finds dates that cannot be right.
-- The database gets new rules. As always, a copy is saved before the upgrade. Blood pressure readings that are saved twice with the same time, values and pulse are reduced to one.
+- The database gets new rules. As always, a copy is saved before the upgrade. Blood pressure readings that are saved twice with the same time, values and pulse are reduced to one. The app remembers every import that contained them, so removing one of these imports keeps the reading.
 - For blood pressure files that were imported before this version, the app does not know which readings stood in several files. If you remove such an import, import the other file again.
 
 ### Added
@@ -38,13 +38,14 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 - A date that was corrected after *Read again* did not reach the values that were saved before. Now they move along, except those whose date you changed yourself.
 - With several samples of one day, a duplicate was only recognised if it was one of the first sample.
 - Blood pressure readings were saved twice if one of two exports left out the pulse or the time.
+- If you chose *Don’t import* after *Read again* for a finding that was already saved, it stayed saved. Now it is deleted. You can undo this under *Data check*.
 - Values below zero were accepted for markers that cannot be negative.
 - German sentences with the number 1, such as “1 Messungen an 1 Tagen”, and the sentence that says which areas the assistant uses.
 - The German text for deleting a finding now says until when it can be brought back.
 
 ### Tests
 
-- 714 server tests and 40 tests in a real browser, 0 failures.
+- 728 server tests and 40 tests in a real browser, 0 failures.
 
 ## [v2.0.5] — 2026-12-27
 
