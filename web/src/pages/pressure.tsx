@@ -106,32 +106,6 @@ function Figures(props: { data: PressureSummary }) {
         )}
       </div>
 
-      <section className="mt-7 rounded-lg bg-surface px-5 py-4.5">
-        <h2 className="text-[17px] font-semibold">{t.trends.meaning}</h2>
-        <p className="mb-2 text-[13px] text-quiet">{t.trends.meaningNote(person.name)}</p>
-        {interpretations.length > 0 ? (
-          <>
-            <div className="flex flex-wrap items-start gap-x-8 gap-y-5">
-              {interpretations.map((one) => (
-                <section key={one.id} className="min-w-0 flex-[1_1_280px]">
-                  <h3 className="mb-2 font-semibold">{one.name}</h3>
-                  <ModelText
-                    kind="interpretation"
-                    textKey={one.id}
-                    name={one.name}
-                    saved={text('interpretation', one.id)}
-                    large
-                  />
-                </section>
-              ))}
-            </div>
-            <p className="mt-3 text-[13px] text-quiet">{t.pressure.mayBeWrong}</p>
-          </>
-        ) : (
-          <p className="max-w-[72ch] text-[13px] text-quiet">{t.pressure.meaningEmpty}</p>
-        )}
-      </section>
-
       <Section title={t.pressure.overTime}>
         <div tabIndex={0} role="region" aria-label={t.pressure.overTime} className="relative overflow-x-auto outline-offset-2 focus-visible:outline-2 focus-visible:outline-accent">
           <table className="w-full min-w-[640px] text-left tabular-nums">
@@ -209,6 +183,32 @@ function Figures(props: { data: PressureSummary }) {
           </table>
         </details>
       </Section>
+
+      <section className="mt-7 rounded-lg bg-surface px-5 py-4.5">
+        <h2 className="text-[17px] font-semibold">{t.trends.meaning}</h2>
+        <p className="mb-2 text-[13px] text-quiet">{t.trends.meaningNote(person.name)}</p>
+        {interpretations.length > 0 ? (
+          <>
+            <div className="flex flex-wrap items-start gap-x-8 gap-y-5">
+              {interpretations.map((one) => (
+                <section key={one.id} className="min-w-0 flex-[1_1_280px]">
+                  <h3 className="mb-2 font-semibold">{one.name}</h3>
+                  <ModelText
+                    kind="interpretation"
+                    textKey={one.id}
+                    name={one.name}
+                    saved={text('interpretation', one.id)}
+                    large
+                  />
+                </section>
+              ))}
+            </div>
+            <p className="mt-3 text-[13px] text-quiet">{t.pressure.fixedRules}</p>
+          </>
+        ) : (
+          <p className="max-w-[72ch] text-[13px] text-quiet">{t.pressure.meaningEmpty}</p>
+        )}
+      </section>
     </>
   )
 }

@@ -246,7 +246,7 @@ class DemoModel(FakeModel):
                             ("Write the summary", "overall")):
             if question.startswith(start):
                 return words[kind]
-        newest = question.split(", newest last):")[-1].split("Related")[0]
+        newest = question.split(", newest last):")[-1].split("\n\n")[0]
         lines = [one for one in newest.splitlines() if one.startswith("- ") and "range" in one]
         return words["within" if lines and "within its range" in lines[-1] else "off"]
 
