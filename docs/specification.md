@@ -144,8 +144,8 @@ Everything medical lives in one versioned knowledge package, separate from the p
 | Result type | Number, in words or titer |
 | Units | Standard unit, accepted units and conversion factors |
 | Default ranges | Any number, each limited by sex, age and special conditions |
-| Limits for “Notable” | Per marker, above and below, or “no limit known” |
-| Limits for “Act soon” | Per marker, above and below, or “no limit known” |
+| Limits for “Notable” | Per marker, above and below, or “no limit known”. A second one only for a unit that cannot be converted |
+| Limits for “Act soon” | Per marker, above and below, or “no limit known”. A second one only for a unit that cannot be converted |
 | Meaningful direction | Whether high, low or both matter |
 | Counts as current for | For example 12 months |
 | Area and core marker | Where it appears on the body map, and whether the area needs it |
@@ -162,6 +162,8 @@ The package also holds the areas, the risk rules, the list of checked medical co
 - An unchecked default range is shown as such and never leads to “Notable” or “Act soon”.
 - An unchecked limit for “Notable” or “Act soon” is not used. The general rules under *Status and risk rules* apply instead.
 - Unit conversions must be checked before use. Until then, the app keeps units apart and says so. Different spellings of the same unit, such as 10³/µl and G/l, are not conversions and work from the start.
+
+**Ranges that depend on the test.** If the usual range differs so much between laboratories that one number could call a wrong result normal, the package has no range. This goes for free testosterone and troponin I. Without a printed range such a result is “Not assessed”, except beyond a checked limit.
 
 The app is useful even without checked entries, because the ranges printed in the reports always come first.
 

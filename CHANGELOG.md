@@ -5,6 +5,13 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+
+- **Three ranges in the medical knowledge were corrected.** This only matters for results without a printed or personal range. No doctor has checked the new limits.
+  - *Free testosterone* no longer has a range of its own. Calculated values are about eight times higher than those of a direct test, so a low result could be shown as too high.
+  - *Troponin I* no longer has a range of its own, because the upper limit differs from test to test. Above 78.5 ng/l, which is beyond the limit of every test compared, it now counts as “Act soon”.
+  - *Lipoprotein (a)* now has limits that fit together in both units: up to 30 mg/dl or 75 nmol/l is within range, and above 50 mg/dl or 125 nmol/l is “Notable”.
+
 ### Fixed
 
 - **Two people who edit the same entry no longer overwrite each other unnoticed.** Until now the app only noticed if the value, unit or range of a result was changed in the meantime. A new date or note was silently replaced by the old one. Now it checks every field, also of doctor's findings and personal targets, and asks you to reload the page.

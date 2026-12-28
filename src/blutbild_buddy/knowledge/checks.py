@@ -204,8 +204,15 @@ def _limits(marker: Marker, units: dict[str, Unit]) -> Iterator[Fault]:
         return (None, value) if unit is None else (units[unit].dimension, value * units[unit].scale)
 
     used = [one for one in marker.limits if one.review.state != "rejected"]
-    if len({(one.level, one.side) for one in used}) < len(used):
-        yield Fault("limit_twice", marker.id)
+    # A second one is only needed for a unit that cannot be converted, such as lipoprotein (a).
+    joined = {frozenset(units[unit].dimension for unit in (one.source, one.to))
+              for one in marker.conversions}
+    for first, second in combinations(used, 2):
+        kinds = frozenset(size(one.value, one.unit)[0] for one in (first, second))
+        if (first.level, first.side) == (second.level, second.side) and (
+                len(kinds) == 1 or None in kinds or kinds in joined):
+            yield Fault("limit_twice", marker.id)
+            break
     for limit in used:
         sign = 1 if limit.side == "above" else -1
         dimension, value = size(limit.value, limit.unit)
