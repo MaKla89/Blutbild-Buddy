@@ -5,6 +5,10 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- **Two people who edit the same entry no longer overwrite each other unnoticed.** Until now the app only noticed if the value, unit or range of a result was changed in the meantime. A new date or note was silently replaced by the old one. Now it checks every field, also of doctor's findings and personal targets, and asks you to reload the page.
+
 ## [v2.3.0] — 2026-12-28
 
 *Results that your doctor has explained no longer raise an alert, and texts about risks and trends say what a result can lead to.*
