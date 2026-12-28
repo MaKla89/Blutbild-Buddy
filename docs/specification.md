@@ -36,7 +36,7 @@ Blutbild-Buddy is a private, self-hosted web app that turns lab and doctor’s r
 
 - A second step when signing in. The app is therefore only meant for the home network and VPN.
 - Automatic backups at night, encrypted backups, and an export of everything in one file.
-- Ready-made images, and an import of the data of version 1.
+- An import of the data of version 1.
 - Joining two people to one.
 - Own ranges for children and during a pregnancy. For children, the ranges printed in the report count. The app does not know about a pregnancy, so its own ranges may not fit then.
 
@@ -75,7 +75,8 @@ This works because a household creates little load, and the language model handl
 **With Docker**
 
 - `docker compose up -d` starts everything. The compose file has exactly one service.
-- The image is built from this repository, for standard PCs (amd64) and for ARM devices. It needs no special functions of Docker.
+- A ready-made image is on GitHub, for standard PCs (amd64) and for ARM devices (arm64). GitHub builds it from this repository when a release is published, and checks first that the app starts.
+- The image can also be built by hand. That needs no special functions of Docker.
 - The app runs as a normal user, not as root, with a read-only file system apart from the data folder.
 - It listens only on the same computer by default. Opening it to the home network is one documented setting.
 

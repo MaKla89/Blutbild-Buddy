@@ -15,6 +15,7 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- A ready-made Docker image for PCs and ARM devices. Nobody has to build it any more, and `compose.yaml` uses it. The [README](README.md#start-with-docker) and the [NAS guide](docs/nas.md) say how to switch and how to update.
 - The review and the data check ask if a report has nearly the same values as another one from up to 60 days before or after. If it is one sample, its values are saved once, with the day of the sample.
 - The app asks back about values that are very far outside of their range, in the review and when you type something in. It asks about possible duplicates and lost decimal points as well when you type in a value or correct it. *It is right, save it* keeps the value.
 - Dates in the future or before the date of birth are not accepted any more. If a column of a report has such a date, the review asks for the right one.

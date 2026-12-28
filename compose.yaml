@@ -11,8 +11,7 @@
 
 services:
   blutbild-buddy:
-    build: .
-    image: blutbild-buddy:v2
+    image: ghcr.io/makla89/blutbild-buddy:latest
     container_name: blutbild-buddy
     restart: unless-stopped
     user: "${PUID:-1000}:${PGID:-1000}"
