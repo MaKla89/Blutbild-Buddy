@@ -11,7 +11,7 @@ from pydantic import BaseModel, Field, StringConstraints
 from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
-from blutbild_buddy import bloodgas, extract, files, records, review, tasks
+from blutbild_buddy import bloodgas, extract, files, places, records, review, tasks
 from blutbild_buddy.access import Db, Editor, Viewer
 from blutbild_buddy.api.fields import Day, Note, Short, Time, file_name
 from blutbild_buddy.api.results import FindingIn, finding_fields
@@ -177,6 +177,17 @@ def get_page(report_id: str, page: int, access: Viewer, request: Request, db: Db
     if not file.is_file():
         raise not_found()
     return Response(file.read_bytes(), media_type="image/jpeg")
+
+
+@router.get("/{report_id}/places")
+def get_places(report_id: str, access: Viewer, request: Request, db: Db):
+    """Where everything stands on the pages that no person has confirmed yet."""
+    report = find(db, access.person, report_id)
+    items = {name for table in (Result, Finding) for name in db.scalars(select(table.id).where(
+        table.report_id == report.id, table.ai.is_(True)))}
+    entries = list(db.scalars(select(Entry).where(Entry.report_id == report.id)
+                              .order_by(Entry.position)))
+    return places.find(request.app.state.database.folder, report, entries, items)
 
 
 def in_review(report: Report) -> None:

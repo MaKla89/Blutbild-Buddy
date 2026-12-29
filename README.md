@@ -16,7 +16,7 @@ A private, self-hosted web app that turns lab and doctor’s reports into an und
 ## What it does
 
 - **Reads reports.** Upload a PDF or a photo. It can be in any language. A language model reads it, fixed rules look for reading errors, impossible dates and values that are very far outside of their range, and nothing counts before you, or the AI review you started, has checked it.
-- **AI review, if you want it.** For one report or for all, the language model can answer the review questions by looking at the page again, one question at a time. Only clear answers count. They stay marked with “AI” until you confirm them, and you can undo everything.
+- **AI review, if you want it.** For one report or for all, the language model can answer the review questions by looking at the page again, one question at a time. Only clear answers count. They stay marked with “AI” until you confirm them, one list shows all of them beside the original report, and you can undo everything.
 - **Takes in blood pressure and pulse.** Import the CSV or PDF export of an Omron device, an Excel file or another table. Averages from the last days up to several years count for the heart area, the risks and the assistant.
 - **Takes in blood glucose from home.** Enter single readings or import the CSV or Excel file of a meter, with the situation of each measurement, such as fasting or after a meal. Averages have their own chart with your laboratory values beside them, and dangerously low or high readings stand out. The app also says if the readings do not fit your HbA1c.
 - **Takes in your weight.** Enter single readings in kg or lb or import a CSV or Excel file. The app shows the course and the BMI, and points out if your weight falls by more than 5 % within months.

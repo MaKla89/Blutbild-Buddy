@@ -5,6 +5,7 @@ import { usePerson, useTasks, useUploads } from '../data'
 import { reason, useWords } from '../i18n'
 import { UPLOAD_FILES, useSendFiles } from '../Shell'
 import { Button, LinkButton, Message, Notice, PageTitle, useAction } from '../ui'
+import { AiToReview } from './ai-notice'
 import { ReportPage } from './review'
 
 export function Reports() {
@@ -52,6 +53,7 @@ function ReportList() {
         </section>
       )}
       {canEdit && forAi.length > 0 && <AiReviewOfAll count={forAi.length} questions={forAi.reduce((sum, one) => sum + one.open, 0)} />}
+      <AiToReview className="mt-4.5" />
       <div className="mt-4.5 flex flex-wrap gap-4">
         {canEdit && <DropZone />}
         {running.map((one) => <Progress key={one.id} report={one} />)}

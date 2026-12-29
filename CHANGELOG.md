@@ -18,6 +18,7 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- **Review everything with the “AI” tag in one list.** The button *Review AI values* under Results, also linked from Reports, goes through all values and findings that only the AI has read, across all reports. Each one stands beside its row in the original report. Confirm it, correct it or leave it out, and stop whenever you like. For photos and scans the app shows the whole page, because it cannot be sure about the row.
 - **Weight at home.** Enter single readings in kg or lb under Results, Weight, or import a CSV or Excel file. Trends, Weight shows the course and the BMI. Weight also stands in the report for the doctor, the Excel file, the assistant and the Holistic Analysis.
 - **A hint if the weight falls by more than 5 %** within 6 months, or within 6 to 12 months. The app cannot know whether that was intended, and the text says so.
 - **The language model can find unknown columns** in files with blood glucose and weight too, as it already does for blood pressure. You check the columns before anything is saved.
@@ -34,6 +35,7 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- A finding that you deleted while the review of its report was still open came back with the next answer, if an AI review had saved it.
 - Values from a column such as “Vorwert” were called duplicates of the new results if the column had no date.
 - After *Read again*, a question could name the first reading as “saved so far”, although you had corrected the value since.
 - An empty column with an old date could give its date to the whole report.
