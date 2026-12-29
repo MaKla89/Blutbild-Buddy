@@ -8,7 +8,7 @@ from collections import defaultdict
 from dataclasses import asdict, dataclass
 from datetime import date, timedelta
 
-from blutbild_buddy.assess import ADULT, Profile, Risk, range_for
+from blutbild_buddy.assess import ADULT, Profile, Risk, months_before, range_for
 from blutbild_buddy.knowledge.lookup import Knowledge
 
 MARKERS = ("systolic", "diastolic", "pulse")
@@ -277,7 +277,22 @@ def charts(readings: list, point=_point) -> dict[str, dict]:
 def _chart(readings: list, point) -> dict:
     """One point for each day, week or month, whatever leaves the line readable."""
     span = (readings[-1].day - readings[0].day).days
-    step = "day" if span <= 92 else "week" if span <= 3 * 366 else "month"
+    return _steps(readings, "day" if span <= 92 else "week" if span <= 3 * 366 else "month", point)
+
+
+def simple(readings: list, point=_point) -> dict | None:
+    """The last twelve months in few points, for the report on paper: one average for each month,
+    or for each week if there are only three months."""
+    if not readings:
+        return None
+    start = months_before(readings[-1].day.replace(day=1), 11)
+    inside = [one for one in readings if one.day >= start]
+    short = (inside[-1].day - inside[0].day).days <= 92
+    found = _steps(inside, "week" if short else "month", point)
+    return found if len(found["points"]) > 1 else None
+
+
+def _steps(readings: list, step: str, point) -> dict:
     groups = defaultdict(list)
     for one in readings:
         groups[one.day if step == "day" else one.day.replace(day=1) if step == "month"

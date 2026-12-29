@@ -481,10 +481,13 @@ Reports print the same test under different names. A name that no marker has is 
 
 ## Report for the doctor
 
-A page to print or save as PDF, made by the browser from what the app already knows. The server and the language model write nothing for it.
+A page to print or save as PDF, made by the browser from what the app already knows. The language model writes nothing for it. Only ideas from a saved Holistic Analysis can be added, see below.
 
-- Order: person, own questions, points by urgency with reason, values, range and the values before, results that were clarified with a doctor, blood pressure, home glucose, open findings, values within range as one line per area, and a table of all newest values on request.
+- Order: person, own questions, points by urgency with reason, values, range and the values before, results that were clarified with a doctor, blood pressure, home glucose, other findings, ideas of the language model on request, values that are too old on request, values within range as one row per area, and a table of all newest values on request.
 - Sections and single points can be left out. A point that is left out appears nowhere in the report.
+- **Values that are too old** are a choice of their own, not ticked at first. They stand in their own part and never among the main points. Without them, no part of the report shows them, and its last lines say that some were left out.
+- **Charts** of the blood pressure and blood glucose at home are ticked at first and can be left out one by one. They show the last twelve months before the newest reading with one average per month, or per week if there are only about three months. Every day counts the same in the blood pressure. Below each chart stand the lowest and the highest single reading, because an average hides them. Blood glucose has one chart per context, with the same scale for the same unit.
+- **Ideas from the Holistic Analysis** can be ticked one by one, up to five, and none is at first. The report says that they are ideas of a language model, no diagnoses, and not checked, and it names the values behind each one. An idea that names a value or finding of a point that was left out cannot be chosen. If the analysis is not available in the language of the report, the other one is used, and the page says so.
 - The language of the report is chosen apart from the language of the app.
 - The questions are not saved.
 
@@ -636,7 +639,7 @@ The language model reads reports and writes explanations. It never decides a sta
 - It writes the big picture, up to five possible connections, and what is missing for a clearer picture. Each connection says how certain it is (fits well, possible, or rather unlikely but worth ruling out), what fits, what speaks against it, and what would clarify it. “No connections found” is a valid result.
 - Every number and reference is checked like in an answer of the assistant. Each connection has to name at least one result or finding. If the second attempt has mistakes as well, connections with a mistake are left out, and the better one of both attempts counts. If the big picture of both has a mistake, or no connection is left, nothing is shown.
 - The assistant gets the ideas in short, so that a person can ask about them: title, certainty, explanation, and what would clarify each. They are marked as earlier guesses of the model that are no facts, prove nothing, and have to be judged anew. They have no references, and a number that only stands there is refused. The assistant does not get them if the analysis is outdated, is written in another language, or if the conversation is only about one area. A conversation that began at the analysis gets all of it instead, see above.
-- It never changes a status, a risk or an urgency. If something is “Clear up soon”, the page says first that this comes before all ideas. The report for the doctor does not contain the analysis.
+- It never changes a status, a risk or an urgency. If something is “Clear up soon”, the page says first that this comes before all ideas. The report for the doctor only contains the connections that the person ticks there.
 - The overview only says how many connections were found, and names none.
 
 **Calculations.** The app does the maths, never the model.
