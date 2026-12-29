@@ -183,7 +183,7 @@ def test_the_course_keeps_contexts_units_and_extremes_apart(family):
     fasting, meal = ok(owner.get(f"{base}/glucose"))["courses"]
     assert (fasting["context"], fasting["unit"], fasting["count"]) == ("fasting", "mg/dl", 3)
     # The low reading stays visible beside the average of the day.
-    assert fasting["charts"]["quarter"] == {"step": "day", "points": [
+    assert fasting["charts"]["quarter"] == {"step": "day", "lab": [], "points": [
         {"day": str(today - timedelta(days=1)), "readings": 2, "average": 75, "most": 105,
          "least": 45}]}
     # The older one was in mmol/l.
@@ -292,3 +292,80 @@ def test_upload_report_finds_the_import_of_a_table(family, text, kind):
 def test_a_table_that_cannot_be_read_is_refused(family):
     base = f"/api/people/{family['person']}"
     refused(family["owner"].post(f"{base}/tables", content=b"\x89PNG123"), 422, "sheet_unknown")
+
+
+def lab(owner, base: str, marker: str, value: str, unit: str, day: date) -> str:
+    return ok(owner.post(f"{base}/results", json={
+        "marker_id": marker, "name": "", "value": value, "unit": unit, "range": "",
+        "date": str(day), "confirmed": True}))["id"]
+
+
+def test_laboratory_values_stand_beside_the_readings_and_in_no_average(family):
+    owner, base = family["owner"], f"/api/people/{family['person']}"
+    today = date.today()
+    add(owner, base, today - timedelta(days=200), "100", "mg/dl")
+    for context in ("fasting", "after_meal"):
+        add(owner, base, today - timedelta(days=10), "100", "mg/dl", context)
+    before = ok(owner.get(f"{base}/glucose"))
+    fasting = lab(owner, base, "glucose_fasting", "6", "mmol/l", today - timedelta(days=5))
+    # The same sample in the other unit is no second point, and "<" has no place on a scale.
+    lab(owner, base, "glucose_fasting", "108", "mg/dl", today - timedelta(days=5))
+    lab(owner, base, "glucose_fasting", "<40", "mg/dl", today - timedelta(days=4))
+    older = lab(owner, base, "glucose_fasting", "90", "mg/dl", today - timedelta(days=150))
+    lab(owner, base, "glucose_fasting", "90", "mg/dl", today - timedelta(days=2000))
+    other = lab(owner, base, "glucose", "130", "mg/dl", today - timedelta(days=5))
+
+    after = ok(owner.get(f"{base}/glucose"))
+    assert after["averages"] == before["averages"]
+    one, meal = after["courses"]
+    shown = {name: [item["id"] for item in chart["lab"]] for name, chart in one["charts"].items()}
+    assert shown == {"quarter": [fasting], "year": [older, fasting]}
+    assert 107.9 < one["charts"]["quarter"]["lab"][0]["value"] < 108.2
+    assert [item["id"] for item in meal["charts"]["quarter"]["lab"]] == [other]
+    assert [chart["points"] for chart in one["charts"].values()] == [
+        chart["points"] for chart in before["courses"][0]["charts"].values()]
+
+
+def test_the_average_from_home_is_compared_with_the_hba1c(family):
+    owner, base = family["owner"], f"/api/people/{family['person']}"
+    day = date.today() - timedelta(days=20)
+
+    def compared():
+        return ok(owner.get(f"{base}/glucose"))["hba1c"]
+
+    def days(numbers, value: str, context: str):
+        for ago in numbers:
+            add(owner, base, day - timedelta(days=ago), value, "mg/dl", context)
+
+    days(range(9), "150", "fasting")
+    assert compared() is None
+    result = lab(owner, base, "hba1c", "7", "%", day)
+    # Neither newer readings nor much older ones belong to this HbA1c.
+    add(owner, base, day + timedelta(days=1), "300", "mg/dl", "after_meal")
+    add(owner, base, day - timedelta(days=100), "300", "mg/dl", "after_meal")
+    few = compared()
+    assert (few["state"], few["days"], few["readings"], few["average"]) == ("few", 9, 9, None)
+    days(range(9, 12), "150", "fasting")
+    assert compared()["state"] == "one_sided"
+    days(range(12), "170", "after_meal")
+    found = compared()
+    assert (found["state"], found["average"], found["readings"]) == ("fits", 160, 24)
+    assert found["expected"] == {"average": 154, "low": 123, "high": 185}
+    assert found["result_id"] == result
+
+    before = ok(owner.get(f"{base}/results"))["risks"]
+    newer = lab(owner, base, "hba1c", "86", "mmol/mol", day)  # about 10 %
+    found = compared()
+    assert (found["result_id"], found["state"]) == (newer, "lower")
+    assert 192 < found["expected"]["low"] < 194
+    assert not [one for one in ok(owner.get(f"{base}/results"))["risks"]
+                if one["key"].startswith("glucose") and one not in before]
+    ok(owner.delete(f"{base}/results/{newer}"))
+    newer = lab(owner, base, "hba1c", "5.2", "%", day)
+    assert compared()["state"] == "higher"
+    ok(owner.delete(f"{base}/results/{newer}"))
+    lab(owner, base, "hba1c", "4.7", "%", day)
+    assert compared()["state"] == "no_table"
+    # The source is about adults.
+    ok(owner.patch(base, json={"birth_date": str(day - timedelta(days=3000))}))
+    assert compared() is None

@@ -421,6 +421,8 @@ export type GlucoseAverage = {
   period: string
 }
 type Bounds = { low: number | null; high: number | null }
+/** A laboratory value beside the readings, in their unit. It is in no average. */
+export type GlucoseLab = { id: string; day: string; time: string | null; value: number }
 export type GlucosePoint = { day: string; readings: number; average: number; most: number; least: number }
 /** One context over time, in the unit of its newest reading. */
 export type GlucoseCourse = {
@@ -432,12 +434,24 @@ export type GlucoseCourse = {
   target: Bounds | null
   /** Beyond these a single reading is a risk. */
   limits: Bounds
-  charts: Partial<Record<'quarter' | 'year' | 'all', { step: PressureChart['step']; points: GlucosePoint[] }>>
+  charts: Partial<Record<'quarter' | 'year' | 'all', { step: PressureChart['step']; points: GlucosePoint[]; lab: GlucoseLab[] }>>
 }
 export type GlucoseSummary = {
   count: number
   courses: GlucoseCourse[]
   averages: GlucoseAverage[]
+  /** Whether the readings before the newest HbA1c fit it. */
+  hba1c: {
+    result_id: string
+    from: string
+    to: string
+    state: 'few' | 'one_sided' | 'no_table' | 'fits' | 'lower' | 'higher'
+    readings: number
+    days: number
+    unit: string
+    average: number | null
+    expected: { average: number; low: number; high: number } | null
+  } | null
   files: ImportedFile[]
 }
 export type GlucoseColumnRole = '' | 'date' | 'time' | 'value' | 'unit' | 'context' | 'note'

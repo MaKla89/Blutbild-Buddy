@@ -5,11 +5,11 @@ import { useLoad, usePerson } from '../data'
 import { useWords } from '../i18n'
 import { LinkButton, Message } from '../ui'
 
-function useReadings<T>(page: 'readings' | 'glucose', count: number) {
+function useReadings<T>(page: 'readings' | 'glucose', count: number, more = '') {
   const { base, everything, update } = usePerson()
   const { data, error, reload } = useLoad<T>(`${base}/${page}`)
   // Somebody else imported something, or the personal target is another one.
-  const stamp = `${count} ${everything.ranges.map((one) => one.marker_id + one.printed).join()}`
+  const stamp = `${count} ${more} ${everything.ranges.map((one) => one.marker_id + one.printed).join()}`
   const seen = useRef(stamp)
   useEffect(() => {
     if (seen.current === stamp) return
@@ -20,7 +20,15 @@ function useReadings<T>(page: 'readings' | 'glucose', count: number) {
   return { data, error, reload, changed }
 }
 export const usePressure = () => useReadings<PressureSummary>('readings', usePerson().everything.readings)
-export const useGlucose = () => useReadings<GlucoseSummary>('glucose', usePerson().everything.glucose_readings)
+/** Laboratory values stand beside the readings, so a corrected one has to appear there as well. */
+export const useGlucose = () => {
+  const { everything } = usePerson()
+  const lab = everything.results.filter((one) => ['glucose', 'glucose_fasting', 'hba1c'].includes(one.marker_id ?? ''))
+  return useReadings<GlucoseSummary>(
+    'glucose', everything.glucose_readings,
+    lab.map((one) => [one.id, one.date, one.time, one.sign, one.value, one.unit, one.used].join()).join(' '),
+  )
+}
 
 export const pair = (one: Pressure | null) => (one ? `${one.systolic}/${one.diastolic}` : '–')
 

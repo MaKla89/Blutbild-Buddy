@@ -745,6 +745,38 @@ export const de: Texts = {
     new: (fresh, known) => `${fresh === 1 ? '1 neue Messung' : `${fresh} neue Messungen`}${known ? `, ${known} schon gespeichert` : ''}.`,
     defaultUnit: 'Einheit, wenn die Datei sie nicht nennt', unitFromFile: 'Aus der Datei übernehmen',
     roles: { nothing: 'Nicht verwendet', date: 'Datum', time: 'Uhrzeit', value: 'Blutzuckerwert', unit: 'Einheit', context: 'Messsituation', note: 'Notiz' },
+    lab: {
+      value: 'Laborwert',
+      legend: {
+        glucose_fasting: 'Nüchternglukose aus dem Labor. Sie zählt nicht zu den Durchschnitten.',
+        glucose: 'Glukose aus dem Labor, nicht nüchtern oder ohne Angabe. Sie zählt nicht zu den Durchschnitten.',
+      },
+      notStated: 'Laborwerte ohne die Angabe „nüchtern“ stehen bei den anderen Messsituationen.',
+      all: { glucose_fasting: 'Alle Nüchternwerte aus dem Labor', glucose: 'Alle anderen Laborwerte' },
+      table: 'Laborwerte im Diagramm',
+    },
+    hba1c: {
+      title: 'Passen die Messungen zum HbA1c?',
+      states: {
+        fits: 'Die Messungen passen zum HbA1c.',
+        lower: 'Die Messungen sind niedriger, als der HbA1c vermuten lässt.',
+        higher: 'Die Messungen sind höher, als der HbA1c vermuten lässt.',
+      },
+      home: 'Durchschnitt zu Hause vor dem HbA1c',
+      expected: (value) => `Üblicher Durchschnitt bei einem HbA1c von ${value}`,
+      usual: 'mit dem Bereich, in dem 95 % der Menschen liegen',
+      meaning: {
+        fits: 'Der Durchschnitt liegt in dem Bereich, der bei diesem HbA1c üblich ist.',
+        lower: 'Vielleicht wurden hohe Phasen nicht gemessen, zum Beispiel nach dem Essen oder nachts.',
+        higher: 'Vielleicht wurde vor allem dann gemessen, wenn der Blutzucker hoch war.',
+      },
+      reasons: 'Auch das Messgerät kann abweichen, und der HbA1c selbst kann täuschen, zum Beispiel bei manchen Formen von Blutarmut, nach einer Bluttransfusion, bei Nierenversagen oder in der Schwangerschaft. Sprich es beim nächsten Termin an.',
+      few: (day, days) => `Der HbA1c vom ${day} spiegelt ungefähr die drei Monate davor wider. Aus dieser Zeit gibt es Messungen von ${days === 1 ? '1 Tag' : `${days} Tagen`}, für einen Vergleich sind mindestens 10 nötig.`,
+      oneSided: 'Mehr als drei Viertel der Messungen vor dem HbA1c stammen nur aus der Zeit vor dem Essen oder nur aus der Zeit danach. Für einen Vergleich braucht es beides.',
+      noTable: (value) => `Für einen HbA1c von ${value} ist kein Vergleich möglich. Die Quelle reicht von 5 bis 12 %.`,
+      source: 'Quelle: American Diabetes Association 2026, nach einer Studie mit 507 Erwachsenen. Das ist ein Hinweis, keine Diagnose, und ändert keinen Status.',
+      open: 'HbA1c öffnen',
+    },
   },
   pressure: {
     name: 'Blutdruck',

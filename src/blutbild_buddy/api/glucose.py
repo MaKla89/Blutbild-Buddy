@@ -9,7 +9,7 @@ from pydantic import BaseModel, StringConstraints
 from sqlalchemy import delete, exists, func, insert, select, update
 from sqlalchemy.orm import Session
 
-from blutbild_buddy import glucose, glucose_file, records, sheets
+from blutbild_buddy import glucose, glucose_file, glucose_lab, records, sheets
 from blutbild_buddy.access import Db, Editor, Viewer
 from blutbild_buddy.api import imports
 from blutbild_buddy.api.fields import Day, Note, Short, Time, file_name
@@ -142,11 +142,15 @@ def import_file(access: Editor, request: Request, db: Db, columns: imports.Colum
 def summary(access: Viewer, request: Request, db: Db):
     knowledge = request.app.state.knowledge.knowledge(db)
     rows = glucose.readings(db, access.person)
+    results, _findings, ranges = records.load(db, access.person)
+    profile = records.profile(access.person)
+    courses = glucose.courses(rows, knowledge, profile, ranges, date.today())
+    glucose_lab.beside(courses, results, knowledge)
     return {
         "count": len(rows),
         "averages": [_average_out(one) for one in glucose.averages(rows, knowledge, date.today())],
-        "courses": glucose.courses(rows, knowledge, records.profile(access.person),
-                                   records.load(db, access.person)[2], date.today()),
+        "courses": courses,
+        "hba1c": glucose_lab.hba1c(rows, results, knowledge, profile),
         "files": imports.files(db, access.person, GlucoseReading, GlucoseFile),
     }
 

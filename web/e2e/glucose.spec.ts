@@ -98,3 +98,39 @@ test('home glucose: the preview shows what is saved, targets count at once, low 
   await page.getByRole('checkbox', { name: 'Low blood glucose readings at home' }).click()
   await expect(page.getByText('Home blood glucose, measured with a meter')).toBeHidden()
 })
+
+test('home glucose: laboratory values stand beside it, and the average is compared with the HbA1c', async ({ server, open }) => {
+  const page = await open()
+  await setUp(page, server.code)
+  await addPerson(page, 'Alex Sample')
+  const base = await pagesOf(page, 'Alex Sample')
+  const day = (ago: number) => new Date(Date.now() - ago * 86_400_000).toISOString().slice(0, 10)
+  const post = async (path: string, body: object) => expect((await page.request.post(
+    `/api/people/${base.split('/')[2]}/${path}`, { headers: { 'x-blutbild-buddy': '1' }, ...body })).ok()).toBe(true)
+  const lab = (marker_id: string, value: string, unit: string, ago: number) => post('results', {
+    data: { marker_id, name: '', value, unit, range: '', date: day(ago), confirmed: true } })
+  const rows = Array.from({ length: 14 }, (_, index) => index + 5).flatMap((ago) => [
+    `${day(ago)},07:00,fasting,${100 + (ago % 5)},mg/dl`, `${day(ago)},13:00,after_meal,${120 + (ago % 7)},mg/dl`])
+  await post('glucose/import?name=meter.csv', { data: Buffer.from(['Date,Time,Context,Value,Unit', ...rows].join('\n')) })
+  await lab('glucose_fasting', '5.2', 'mmol/l', 4)
+  await lab('glucose', '141', 'mg/dl', 4)
+  await lab('hba1c', '8.0', '%', 4)
+
+  await page.goto(`${base}/trends/glucose/fasting`)
+  const chart = page.getByRole('img', { name: /^Chart of the home blood glucose, fasting/ })
+  await expect(chart.locator('[data-lab]')).toHaveCount(1)
+  await expect(page.getByText('Fasting glucose from the laboratory. It is not part of the averages.')).toBeVisible()
+  // The newest point is the one of the laboratory.
+  await chart.focus()
+  await page.keyboard.press('ArrowRight')
+  await expect(page.getByRole('status').filter({ hasText: 'Laboratory value' })).toContainText('93.7 mg/dl')
+  await expect(page.getByText('The readings are lower than the HbA1c suggests.')).toBeVisible()
+  await page.getByText('All 14 values as a table').click()
+  await expect(page.getByRole('table', { name: 'Laboratory values in the chart' })).toContainText('93.7')
+  await checkPage(page)
+
+  await page.getByRole('link', { name: /^After a meal/ }).click()
+  await expect(page.getByText(/not fasting or not stated\. It is not part/)).toBeVisible()
+  await page.getByRole('link', { name: 'Open HbA1c' }).click()
+  await expect(page).toHaveURL(/trends\/marker\/hba1c$/)
+})
