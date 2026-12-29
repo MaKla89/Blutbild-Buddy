@@ -47,7 +47,7 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Tests
 
-- 949 server tests and 57 tests in a real browser, 0 failures.
+- 949 server tests and 58 tests in a real browser, 0 failures.
 
 ## [v2.4.0] — 2026-12-28
 
