@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process'
-import { devices, expect } from '@playwright/test'
+import { devices, expect, type Route } from '@playwright/test'
 import { addPerson, checkPage, demo, pagesOf, PASSWORD, setUp, signIn, test } from './server'
 
 const SHOTS = process.env.SHOTS
@@ -920,6 +920,81 @@ demo('antibodies belong to the immune system, and names nobody knows are not ove
   await checkPage(page)
 })
 
+for (const [name, options] of [
+  ['desktop, English, dark', { viewport: { width: 1280, height: 900 } }],
+  ['phone, German, light', { ...devices['iPhone SE'], locale: 'de-DE', colorScheme: 'light' }],
+] as const) {
+  demo(`everything that only the AI has checked, in one list: ${name}`, async ({ open }) => {
+    const { defaultBrowserType: _, ...rest } = { defaultBrowserType: '', ...options }
+    const page = await open(rest)
+    const base = await signIn(page)
+    const german = name.includes('German')
+    const say = (en: string, de: string) => (german ? de : en)
+    const picture = await page.screenshot({ clip: { x: 0, y: 0, width: 150, height: 540 } })
+    await page.getByTestId('upload').setInputFiles({ name: 'letter.png', mimeType: 'image/png', buffer: picture })
+    await page.goto(`${base}/reports`)
+    await page.getByRole('button', { name: say('Start AI review of all', 'KI-Prüfung für alle starten') }).click()
+    await expect(page.getByText(say('entries count without your confirmation', 'Einträge zählen ohne deine Bestätigung'))).toHaveCount(2)
+    await page.goto(`${base}/results`)
+    const link = page.getByRole('link', { name: say('Review AI values', 'KI-Werte prüfen') })
+    await expect(link).toBeVisible()
+    await checkPage(page)
+    if (SHOTS) await page.screenshot({ path: `${SHOTS}/ai-list-link-${say('en', 'de')}.png` })
+    await page.goto(`${base}/reports`)
+    await link.click()
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText(say('Review AI values', 'KI-Werte prüfen'))
+    const cards = page.getByRole('main').locator('li[data-open-card]')
+    await expect(cards.first()).toBeVisible()
+    const all = await cards.count()
+    const left = (count: number) => expect(page.getByText(say(`${count} of ${all} left`, `Noch ${count} von ${all}`), { exact: true })).toBeVisible()
+    await left(all)
+
+    // From the PDF the row itself, with the value marked. A photo is shown as a whole.
+    const part = page.getByRole('region', { name: say('Part of the report: Creatinine', 'Ausschnitt aus dem Bericht: Kreatinin'), exact: true })
+    await expect(part).toBeVisible()
+    await expect(page.getByText(say('In photos and scans', 'In Fotos und Scans'))).toHaveCount(1)
+    await page.waitForLoadState('networkidle')
+    await checkPage(page)
+    if (SHOTS) await page.screenshot({ path: `${SHOTS}/ai-list-${say('en', 'de')}.png`, fullPage: true })
+
+    const right = say('It is right', 'Stimmt so')
+    await page.getByRole('button', { name: new RegExp(`^${right}: ${say('Creatinine', 'Kreatinin')}`) }).click()
+    await left(all - 1)
+    // Corrected without leaving the list.
+    await page.getByRole('button', { name: new RegExp(`^${say('Correct: Magnesium', 'Korrigieren: Magnesium')}`) }).click()
+    await page.getByLabel(say('Value', 'Wert'), { exact: true }).fill(say('0.87', '0,87'))
+    await checkPage(page)
+    if (SHOTS) await page.screenshot({ path: `${SHOTS}/ai-list-form-${say('en', 'de')}.png` })
+    await page.getByRole('button', { name: say('Save correction', 'Korrektur speichern') }).click()
+    await left(all - 2)
+    // Left out: a value, and a finding.
+    const leaveOut = (what: RegExp) => page.getByRole('button', { name: what }).click()
+    await leaveOut(german ? /^Nicht verwenden: Harnsäure/ : /^Leave out: Uric acid/)
+    await left(all - 3)
+    await leaveOut(german ? /^Nicht verwenden: Leichte Fettleber/ : /^Leave out: Leichte Fettleber/)
+    await left(all - 4)
+    await checkPage(page)
+
+    // The next visit only shows the rest, and the values are what was said here.
+    await page.goto(`${base}/results/ai`)
+    await expect(cards).toHaveCount(all - 4)
+    const saved = await page.evaluate((path) => fetch(`/api${path}/results`).then((one) => one.json()), base.replace('/p/', '/people/'))
+    const newest = (marker: string) => saved.results.filter((one: { marker_id: string }) => one.marker_id === marker).at(-1)
+    expect(newest('creatinine')).toMatchObject({ ai: false, used: true })
+    expect(newest('magnesium')).toMatchObject({ ai: false, value: 0.87, corrected: true })
+    expect(newest('uric_acid')).toMatchObject({ ai: false, used: false })
+    expect(saved.findings.some((one: { title: string }) => one.title.startsWith('Leichte Fettleber'))).toBe(false)
+    while (await cards.count()) {
+      const count = await cards.count()
+      await cards.first().getByRole('button', { name: new RegExp(`^${right}`) }).click()
+      await expect(cards).toHaveCount(count - 1)
+    }
+    await expect(page.getByText(say('Everything is reviewed', 'Alles geprüft'))).toBeVisible()
+    await page.getByRole('link', { name: say('Back to the results', 'Zurück zu den Ergebnissen') }).last().click()
+    await expect(link).toBeHidden()
+  })
+}
+
 demo('one answer for the same name, and one list for all findings', async ({ open }) => {
   const page = await open()
   const base = await signIn(page)
@@ -986,16 +1061,16 @@ demo('the AI answers the review, and a person has the last word', async ({ open 
 
   // The values are marked everywhere until a person confirms them.
   await page.goto(`${base}/results`)
-  await page.getByRole('button', { name: /^Only checked by the AI/ }).click()
-  await expect(page.getByText('AI: counts because of an AI review')).toBeVisible()
-  await page.getByRole('button', { name: /^Mustermarker, 11 March 2024.*only checked by the AI/ }).click()
+  await page.getByRole('button', { name: /^Only read by the AI/ }).click()
+  await expect(page.getByText('AI: only read by the AI')).toBeVisible()
+  await page.getByRole('button', { name: /^Mustermarker, 11 March 2024.*only read by the AI/ }).click()
   await expect(page.getByText('You have not confirmed it yet.')).toBeVisible()
   await checkPage(page)
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/ai-results.png`, fullPage: true })
   await page.getByRole('button', { name: 'It is right' }).click()
   await expect(page.getByText('You have not confirmed it yet.')).toBeHidden()
   await page.goto(`${base}/doctor`)
-  await expect(page.getByText('Values marked with “AI” were only checked by a language model')).toBeVisible()
+  await expect(page.getByText('Values marked with “AI” were only read by a language model')).toBeVisible()
   await checkPage(page)
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/ai-doctor.png`, fullPage: true })
 
@@ -1195,6 +1270,41 @@ demo('a sample with a date that cannot be right', async ({ open }) => {
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/odd.png`, fullPage: true })
 })
 
+demo('accept all suggestions of a report at once', async ({ open }) => {
+  const { defaultBrowserType: _, ...phone } = devices['iPhone 13']
+  const page = await open(phone)
+  const base = await signIn(page)
+  await page.goto(`${base}/reports`)
+  await page.getByRole('link', { name: 'Review now' }).click()
+  await page.getByRole('button', { name: 'Accept all suggestions' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Accept 2 suggestions without checking them?' })
+  await expect(dialog.getByText('This is a shortcut and not recommended')).toBeVisible()
+  await expect(dialog.getByText('Nothing is imported yet')).toBeVisible()
+  await checkPage(page)
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/accept-all-phone.png` })
+  await dialog.getByRole('button', { name: 'Cancel' }).click()
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('2 questions are left')
+  await page.getByRole('button', { name: 'Accept all suggestions' }).click()
+  await dialog.getByRole('button', { name: 'Accept 2 suggestions' }).click()
+  await expect(page.getByRole('heading', { level: 1, name: 'Ready to import' })).toBeInViewport()
+  await expect(page.getByRole('button', { name: 'Accept all suggestions' })).toBeHidden()
+  await expect(page.getByText('suggestion accepted, not checked').first()).toBeVisible()
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/accept-all-done.png`, fullPage: true })
+  await page.getByRole('button', { name: /^Import 7/ }).click()
+  // Nobody has checked these, so the mark stays.
+  await expect(page.getByRole('link', { name: 'Go to the overview' })).toBeVisible()
+  await page.goto(`${base}/results`)
+  await expect(page.getByRole('button', { name: /^Only read by the AI/ })).toBeVisible()
+  await checkPage(page)
+  // And they wait in the list of everything that no person has confirmed.
+  await page.getByRole('link', { name: 'Review AI values' }).click()
+  const cards = page.getByRole('main').locator('li[data-open-card]')
+  await expect(cards.first()).toBeVisible()
+  const all = await cards.count()
+  await page.getByRole('button', { name: /^It is right: / }).first().click()
+  await expect(page.getByText(`${all - 1} of ${all} left`, { exact: true })).toBeVisible()
+})
+
 test('without a language model: enter the values of a report by hand', async ({ server, open }) => {
   const page = await open()
   await setUp(page, server.code)
@@ -1297,6 +1407,59 @@ demo('a marker that was added by hand can be chosen again', async ({ open }) => 
   await page.getByLabel('Value', { exact: true }).fill('14')
   await page.getByRole('button', { name: 'Add', exact: true }).click()
   await expect(page.getByRole('button', { name: /^Invented factor/ })).toBeVisible()
+})
+
+demo('if two readings differ, the review shows both', async ({ open }) => {
+  const page = await open()
+  const base = await signIn(page)
+  const report = await page.evaluate(async (path) => {
+    const list = await fetch(`/api${path}/reports`).then((one) => one.json())
+    return (list.reports ?? list).find((one: { state: string }) => one.state === 'review').id
+  }, base.replace('/p/', '/people/'))
+  // The question about potassium, as each kind of second reading leaves it.
+  let entry: object = {}
+  const answer = async (route: Route) => {
+    const response = await route.fetch()
+    const body = await response.json()
+    const item = body.items.find((one: { printed: { name?: string } }) => one.printed.name === 'Kalium')
+    item.printed = { ...item.printed, value: '4,9' }
+    item.content = { ...item.content, value: '4,9' }
+    Object.assign(item, { decision: null }, entry)
+    await route.fulfill({ response, json: body })
+  }
+  const show = async (now: object, on = page) => {
+    entry = now
+    await on.goto(`${base}/reports/${report}`)
+    await on.getByRole('button', { name: /^Kalium|^Potassium/ }).first().click()
+  }
+  const ai = { state: 'unsure', why: 'differs', value: '4,1', unit: 'mmol/l', range: '3,5 - 5,1' }
+  const twice = { code: 'readings_differ', other: ['4,8', 'mmol/l', '3,5 - 5,1'] }
+  await page.route(`**/reports/${report}?*`, answer)
+
+  await show({ questions: [{ code: 'hard_to_read' }], ai })
+  await expect(page.getByText('It read something else than the first time.')).toBeVisible()
+  await expect(page.locator('dl', { hasText: 'AI review' }).locator('dt')).toHaveText(['First reading', 'AI review'])
+  await expect(page.locator('dl', { hasText: 'AI review' }).locator('dd')).toHaveText(['4,9 mmol/l (3,5 - 5,1)', '4,1 mmol/l (3,5 - 5,1)'])
+  await checkPage(page)
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/both-readings.png`, fullPage: true })
+
+  await show({ questions: [twice], ai })
+  await expect(page.getByText('First time: 4,9 mmol/l (3,5 - 5,1). Second time: 4,8 mmol/l (3,5 - 5,1).')).toBeVisible()
+  await expect(page.locator('dl', { hasText: 'AI review' }).locator('dt')).toHaveText(['First reading', 'Second reading', 'AI review'])
+
+  await show({ questions: [{ code: 'hard_to_read' }], ai: { ...ai, value: '', unit: '', range: '' } })
+  await expect(page.locator('dl', { hasText: 'AI review' }).locator('dd')).toHaveText(['4,9 mmol/l (3,5 - 5,1)', 'nothing'])
+
+  await show({ questions: [{ code: 'differs_from_saved', saved: { value: '4,6', unit: 'mmol/l', range: '3,5 - 5,1' } }] })
+  await expect(page.getByText('Saved so far: 4,6 mmol/l (3,5 - 5,1). Read now: 4,9 mmol/l (3,5 - 5,1).')).toBeVisible()
+
+  const phone = await open({ ...devices['iPhone SE'], locale: 'de-DE', colorScheme: 'light' })
+  await signIn(phone)
+  await phone.route(`**/reports/${report}?*`, answer)
+  await show({ questions: [twice], ai }, phone)
+  await expect(phone.getByText('Erstes Einlesen')).toBeVisible()
+  await checkPage(phone)
+  if (SHOTS) await phone.screenshot({ path: `${SHOTS}/both-readings-phone.png`, fullPage: true })
 })
 
 demo('on a phone, the review goes on where the next question starts', async ({ open }) => {

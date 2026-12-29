@@ -6,6 +6,8 @@ import { usePerson } from '../data'
 import { useWords } from '../i18n'
 import { Button, LinkButton, Notice, PageTitle, SubTabs } from '../ui'
 import { AiMark, isOff, markerPage, rowKey, series, statusSign, useValues } from '../values'
+import { AiList } from './ai-list'
+import { AiToReview } from './ai-notice'
 import { DataCheck, useCheck } from './check'
 import { Findings } from './findings'
 import { GlucosePage } from './glucose'
@@ -26,6 +28,7 @@ export function Results() {
   const open = Boolean(id || search.get('value') || search.get('add'))
   // Trends used to be a part of this page.
   if (view === 'trends') return <Navigate replace to={to(id ? markerPage(rest.slice('trends/'.length)) : 'trends')} />
+  if (view === 'ai') return <AiList />
   return (
     <>
       {/* On narrow screens the opened entry takes the place of the title. */}
@@ -47,6 +50,7 @@ export function Results() {
             <LinkButton to={to('reports')}>{t.results.toReview}</LinkButton>
           </Notice>
         )}
+        <AiToReview className="mt-4" />
       </div>
       {view === 'pressure' ? <PressurePage />
         : view === 'glucose' ? <GlucosePage />

@@ -298,7 +298,7 @@ Nothing from a report counts until a person has reviewed it, or until the *AI re
 | Reason | Example |
 | --- | --- |
 | Decimal point | 94 instead of 0.94, about 100 times the earlier values |
-| Hard to read, or two readings differ | 4.3 or 4.8 |
+| Hard to read, or two readings differ | 4.3 or 4.8. The question names both, also if a value is read differently from the saved one |
 | Another value in the row of the PDF | The PDF contains text, and it has 23 in this row instead of 17, or has the value in another column. The review suggests what stands there. If many rows differ after a second reading, there is one question for the whole page |
 | Number not in the text of the PDF | The PDF contains text, but not this number. Not asked for scans, whose text is only guessed by the scanner. If many numbers differ, there is one question for the whole page |
 | Very far outside of the range | Potassium 9.8. Beyond the checked limit for “Act soon”, or without one, more than ten times beyond the range. Not asked if a similar value was saved before |
@@ -328,6 +328,15 @@ A missing range is a note beside the value and not a question, because a person 
 
 **One answer for the same name.** If a person says what a name means, or keeps it as another marker, this goes for the same printed name in all reports of the person that are not imported yet, and in those that are read later. It does not go for names such as “IgG” that mean nothing alone, for another material, for a value whose unit does not fit the marker, or where another marker was suggested. Everything else that is unclear about such a value stays a question. If the answer is changed, the values that followed it change too. Values that were settled this way are shown as answered and can be changed one by one.
 
+**Accept all suggestions.** A shortcut for one report, for people who do not want to look at every question. It is not recommended, and a dialog says so before anything happens, with the number of questions that it answers and that stay open.
+
+- It takes the value that the app suggests. Without one, it assumes that the value, the unit, the range and the sentence were read correctly. If the same value is already there for this day, the second one is left out.
+- These stay open: every value that would be “Act soon”, a value that cannot be read, stands in another column of the PDF or differs from another one of the same day, one that would replace a saved value, a suggestion that the rules doubt as well, a name with several meanings or with similar markers to choose from, and names such as “IgG” that mean nothing alone.
+- Of the questions about the whole report, it only answers the one about numbers that differ from the text of the PDF, and only if no other one is open and no rows seem to have slipped. Whose report it is, dates and times, the kind of blood, the role of a column, samples with the same values and the same sample in two reports stay with a person. Without a date of the report, nothing is accepted.
+- No person has checked what is accepted this way, so it carries the mark “AI” everywhere, as after an AI review, and the review says “suggestion accepted, not checked”. Finishing the review does not remove this mark. Only confirming or changing the single value does. If the question about numbers that differ from the text is accepted, all values of that page that had no question get the mark as well.
+- The answers can be changed one by one, and nothing is imported before the review is finished. If an AI review was started before, they count right away, as every other answer does.
+- Questions in other open reports stay open, also for the same name, and accepted names are not remembered.
+
 **AI review.** A person with the right to edit can hand the open questions to the language model, for one report or for all that wait for a review. Without that click it never runs.
 
 - The model gets one small question at a time, together with pictures of the page: copy this row, which marker of the list is it, what does this word mean, does this column hold results, copy this sentence. It is not told what was read before.
@@ -335,12 +344,14 @@ A missing range is a note beside the value and not a question, because a person 
 - Some programs accept only one picture, or have little room. Then the review goes on with the page alone, and if that is still too much, with a smaller one.
 - For an unknown name, the list of markers has all names that the medical knowledge has, in German, English and other spellings. If the context of the model is too small for all of them, or not known, each marker gets fewer, with English and German first.
 - The day of a column stays with a person. Only reports that an older version of the app has read can still have this question at single values.
-- Fixed rules compare its answer with the first reading. It counts only if the model says that it saw the place clearly, both readings agree (or it agrees with the second reading, the text of the PDF or the suggested decimal point), and no rule has a doubt left. Otherwise the question stays open and shows what the model read and why that was not enough.
+- Fixed rules compare its answer with the first reading. It counts only if the model says that it saw the place clearly, both readings agree (or it agrees with the second reading, the text of the PDF or the suggested decimal point), and no rule has a doubt left. Otherwise the question stays open and says why that was not enough. If the readings differ, it shows all of them below each other, with unit and range.
 - These always stay with a person: whose report it is, a missing or unclear date and the times of samples, arterial or venous blood, the same sample in two reports, a value that differs from a saved one, and every value that would be “Act soon”.
 - What is answered, and what was read without doubt, counts right away, while the review stays open. As long as a question about the whole report is open, nothing from it counts. An open question about the day of a column only holds back this column.
 - Answers of the AI are light blue in the review and say “answered by the AI”. Everything that no person has confirmed carries the mark “AI” in the overview, the results, the trends, the risks, the assistant, the report for the doctor and the Excel file.
-- A mark goes away when a person confirms or changes the value, or finishes the review. Every answer can be taken back, and so can the whole AI review of a report. What a person confirmed or changed stays then.
+- A mark goes away when a person confirms or changes the value, or finishes the review, except for suggestions that were accepted unchecked. Every answer can be taken back, and so can the whole AI review of a report. What a person confirmed or changed stays then.
 - An answer of the AI about a name counts for this report only. Names are remembered only if a person confirmed them.
+
+**One list of everything with the mark.** “Review AI values” under Results, also linked from Reports, lists every value and finding with the mark “AI”, which no person has confirmed, across all reports. Each one stands beside its row in the report, with the value marked, and a person confirms it, corrects it or leaves it out. Every answer is saved at once. The app only marks a row if the text of the PDF leaves no doubt about the place. For photos, scans and all other cases it shows the whole page. A finding that is left out is deleted, which can be undone, and does not come back when the review of its report goes on.
 
 **After an update.** At its first start, a version with new rules looks at the reports that wait for a review and removes questions it would not ask any more. Answers stay.
 
@@ -765,13 +776,14 @@ This table lists what each screen must do.
 | Trends: Blood glucose | Preferred unit, six-month averages per context, chart of the chosen context with laboratory values beside it, comparison with the HbA1c, explanation, interpretation, its personal target, link to the single readings |
 | Risks | List by urgency, then the clarified ones, detail with rule, meaning, consequences, symptoms, next step and links to the results |
 | Results: Lab values | Table by marker and date, search, filters, correction beside the table (closed with a button, Escape or the same value again), Excel export |
+| Results: Review AI values | Everything that no person has confirmed yet, by report and page, beside its row or the whole page, confirm, correct or leave out in the list, how many are left, link from the reports |
 | Results: Blood pressure | One line with the average of 30 days and a link to the trend, import with preview, files and single readings with removal |
 | Results: Blood glucose | One line with the six-month averages and a link to the trend, manual readings and CSV/XLSX import with preview, files and single readings with removal |
 | Results: Weight | One line with the newest reading and the BMI and a link to the trend, manual readings and CSV/XLSX import with preview, files and single readings with removal |
 | Results: Findings | Quotes, area, follow-up, due date, add by hand |
 | Results: Data check | Suggestions with preview, names the app does not know, recent changes with undo |
 | Reports | Upload, progress, waiting reviews, list of all reports, open the original file |
-| Review | Page beside questions, suggestion, correct as read, don’t import, skip for now |
+| Review | Page beside questions, suggestion, correct as read, don’t import, skip for now, accept all suggestions |
 | Assistant | Conversations, choice of results, the risk or analysis that a conversation is about, answers with the results behind them and links to edit them, cards with suggested changes, deleting a conversation after a question |
 | Settings, everyone | Account, people and sharing, about |
 | Settings, admins | Users, language model, medical knowledge, background tasks, backup, activity |

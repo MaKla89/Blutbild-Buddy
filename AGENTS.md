@@ -11,7 +11,7 @@
 | `src/blutbild_buddy/app.py` | Protection that applies to every request |
 | `src/blutbild_buddy/knowledge/` | Medical knowledge as data, with its checks |
 | `src/blutbild_buddy/reading.py`, `assess.py`, `datacheck.py` | Rules: reading a value, status and risks, data check |
-| `src/blutbild_buddy/extract.py`, `meaning.py`, `review.py`, `aireview.py`, `cutout.py`, `pdfrows.py`, `pages.py` | Reading reports, questions, AI review, import |
+| `src/blutbild_buddy/extract.py`, `meaning.py`, `review.py`, `aireview.py`, `cutout.py`, `places.py`, `pdfrows.py`, `pages.py` | Reading reports, questions, AI review, import |
 | `src/blutbild_buddy/sheets.py`, `pressure_file.py`, `pressure.py` | Blood pressure: opening a table, its columns, averages and their rules |
 | `src/blutbild_buddy/glucose_file.py`, `glucose.py` | Blood glucose at home: columns of a table, averages and rules for single readings |
 | `src/blutbild_buddy/weight_file.py`, `weight.py` | Weight at home: columns of a table, course, BMI and its rules |
@@ -36,7 +36,7 @@
 - The app must run on a NAS with 2 GB of memory and a processor without AVX. No pandas, no polling on the server, no writes to the disk while nobody uses it.
 - Status, urgency and corrections come from fixed rules, never from the language model.
 - The language model may say what an unknown name or word means (`meaning.py`), but a person has to confirm it, or an AI review that a person started.
-- Nothing from a report counts before a person has confirmed it, or an AI review that a person started has checked it. What only the AI has checked is marked everywhere, also for the doctor, until a person confirms it.
+- Nothing from a report counts before a person has confirmed it, an AI review that a person started has checked it, or a person has chosen “accept all suggestions” and finished the review. What only the AI has checked, or what was accepted with “accept all suggestions”, is marked everywhere, also for the doctor, until a person confirms it.
 - In an AI review the model never learns what was read before, and fixed rules decide whether its answer counts. Whose report it is, dates, arterial or venous blood, the same sample in two reports, and every value that would be “Act soon” stay with a person.
 - Medical ranges, limits, factors and patterns need a source and a date to be `checked`. Without them they stay unchecked and are not used for “Notable” or “Act soon”. A comparison by an AI is marked as `source-check`, never as a check by a doctor.
 - What the language model writes is only shown if every number in it was given to it. The app does all calculations (`calculate.py`). The model may only name a formula, with references instead of measured values. Only the assistant and the holistic analysis may add numbers from general knowledge, in braces, and the interface marks them.

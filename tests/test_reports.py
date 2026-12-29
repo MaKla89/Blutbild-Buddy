@@ -383,6 +383,28 @@ def test_two_samples_that_stay_the_same_are_a_question(owner, base, home, model)
             if not one.get("confirmed")] == ["same_values"]
 
 
+@pytest.mark.usefixtures("no_text")
+def test_the_question_names_the_value_that_is_really_saved(owner, base, home, model):
+    model.otherwise = copied(samples.BLOOD)
+    report = upload(owner, base)
+    home.work()
+    path = f"{base}/reports/{report}"
+    [entry] = [one for one in get(owner, base, report)["items"]
+               if one["printed"].get("name") == "Kalium"]
+    ok(owner.put(f"{path}/entries/{entry['id']}", json={
+        "decision": "use", "value": entry["content"] | {"value": "4,6"}, "confirmed": True}))
+    ok(owner.put(path, json={"date": "2024-03-11", "confirmed": True}))
+    ok(owner.post(f"{path}/import"))
+    model.otherwise = copied(changed(samples.BLOOD, Kalium=(["4,8"], "3,5 - 5,1", "mmol/l")))
+    ok(owner.post(f"{path}/read"))
+    home.work()
+    [entry] = [one for one in get(owner, base, report)["items"] if one["questions"]]
+    question = entry["questions"][0]
+    assert question["code"] == "differs_from_saved", entry["questions"]
+    # Not what was read the first time, because a person had corrected it.
+    assert (question["saved"]["value"], entry["printed"]["value"]) == ("4,6", "4,8")
+
+
 def one_sample(header: str, clock: str = "") -> dict:
     page = two_samples(same=False)
     page["columns"][1] |= {"header": header, "time": clock}
@@ -1199,3 +1221,119 @@ def test_reports_that_an_older_version_has_read(owner, base, home, model):
         db.commit()
     found = get(owner, base, other)
     assert found["open"] == 0 and {one[0] for one in factors(found)} == {"alt"}
+
+
+@pytest.mark.usefixtures("no_text")
+def test_accept_all_suggestions(owner, base, home, model):
+    page = changed(samples.BLOOD, Kreatinin=(["94"], "0,50 - 0,90", "mg/dl"),
+                   Kalium=(["7,2"], "3,5 - 5,1", "mmol/l"),
+                   Natrium=(["139"], "136 - 145", "Bananen"),
+                   CRP=(["s. Kommentar"], "< 5,0", "mg/l"))
+    answer = copied(page, findings=[
+        {"quote": f"Satz {number}.", "title": f"Satz {number}", "area": "other",
+         "follow_up": False} for number in range(2)])
+    answer["rows"][2]["unsure"] = True
+    answer["rows"][4]["name"] = "Erfundener Faktor"
+    model.otherwise = answer
+    report = upload(owner, base, page)
+    home.work()
+    found = get(owner, base, report)
+    # Nobody can read one value, and another one would be "act soon".
+    assert (found["open"], found["suggestions"]) == (7, 5)
+    path = f"{base}/reports/{report}"
+    assert ok(owner.post(f"{path}/suggestions")) == {"count": 5}
+    found = get(owner, base, report)
+    assert (found["open"], found["suggestions"]) == (2, 0)
+    assert {one["content"]["name"] for one in found["items"]
+            if one["questions"] and one["decision"] is None} == {"Kalium", "CRP"}
+    creatinine = next(one for one in found["items"] if one["content"].get("name") == "Kreatinin")
+    assert (creatinine["content"]["value"], creatinine["edited"]) == ("0,94", True)
+    assert ok(owner.get(f"{base}/results"))["results"] == []  # the review is still open
+    refused(owner.post(f"{path}/import"), 409, "questions_open")
+    # Every answer can be taken back, and is a suggestion again.
+    back = ok(owner.put(f"{path}/entries/{creatinine['id']}", json={"decision": None}))
+    assert (back["content"]["value"], back["edited"]) == ("94", False)
+    assert get(owner, base, report)["suggestions"] == 1
+    assert get(owner, base, report)["by_ai"] == 0  # nothing counts yet
+    assert ok(owner.post(f"{path}/suggestions")) == {"count": 1}
+    answer_all(owner, base, report, CRP={"decision": "skip"})
+    ok(owner.post(f"{path}/import"))
+    results = {one["marker_id"]: one for one in ok(owner.get(f"{base}/results"))["results"]}
+    assert results["creatinine"]["value"] == 0.94 and results["creatinine"]["corrected"]
+    # Nobody has checked these. The mark stays after the import, until a person confirms them.
+    marked = {name for name, one in results.items() if one["ai"]}
+    assert {"creatinine", "sodium"} <= marked and not marked & {"potassium", "tsh"}
+    findings = ok(owner.get(f"{base}/results"))["findings"]
+    assert [one["ai"] for one in findings] == [True, True]
+    assert get(owner, base, report)["by_ai"] == 5 + 1  # both sentences were one question
+    assert ok(owner.get(f"{base}/reports"))[0]["by_ai"] == 6
+    ok(owner.put(f"{base}/results/{results['creatinine']['id']}/confirm", json={}))
+    assert get(owner, base, report)["by_ai"] == 5
+    refused(owner.post(f"{path}/suggestions"), 409, "not_in_review")
+
+
+def test_accept_all_leaves_the_person_and_the_date_open(owner, base, home, model):
+    model.otherwise = copied(samples.BLOOD, person="Robin Other")
+    model.otherwise["rows"][2]["unsure"] = True
+    report = upload(owner, base, samples.BLOOD)
+    home.work()
+    ok(owner.post(f"{base}/reports/{report}/suggestions"))
+    found = get(owner, base, report)
+    assert [one["code"] for one in found["head"]["questions"] if not one.get("confirmed")] == [
+        "name_differs"]
+    assert found["open"] == 1
+
+
+@pytest.mark.usefixtures("no_text")
+def test_accept_all_does_nothing_without_a_date(owner, base, home, model):
+    page = dataclasses.replace(samples.BLOOD, taken="", reported="")
+    model.otherwise = copied(page)
+    model.otherwise["rows"][2]["unsure"] = True
+    report = upload(owner, base, page)
+    home.work()
+    found = get(owner, base, report)
+    assert (found["date"], found["open"], found["suggestions"]) == (None, 2, 0)
+    assert ok(owner.post(f"{base}/reports/{report}/suggestions")) == {"count": 0}
+
+
+@pytest.mark.usefixtures("no_text")
+@pytest.mark.parametrize(("value", "left", "decision"), [("4,3", 0, "skip"), ("4,6", 1, None)])
+def test_accept_all_and_a_value_of_the_same_day(owner, base, home, model, value, left, decision):
+    ok(owner.post(f"{base}/results", json={
+        "marker_id": "potassium", "date": "2024-05-02", "value": value, "unit": "mmol/l"}))
+    page = changed(samples.BLOOD, Kalium=(["4,3"], "3,5 - 5,1", "mmol/l"))
+    model.otherwise = copied(page)
+    next(one for one in model.otherwise["rows"] if one["name"] == "Kalium")["unsure"] = True
+    report = upload(owner, base, page)
+    home.work()
+    assert ok(owner.post(f"{base}/reports/{report}/suggestions")) == {"count": 1 - left}
+    found = get(owner, base, report)
+    assert found["open"] == left
+    assert [one["decision"] for one in found["items"]
+            if one["content"]["marker_id"] == "potassium"] == [decision]
+
+
+def test_accept_all_is_only_for_this_report(owner, base, home, model):
+    first, other = two_reports_with_a_name(
+        owner, base, home, model, dataclasses.replace(FACTOR, dates=["02.07.2024", "02.08.2024"]))
+    assert ok(owner.post(f"{base}/reports/{first}/suggestions")) == {"count": 2}
+    assert [get(owner, base, one)["open"] for one in (first, other)] == [0, 2]
+
+
+def test_accept_all_marks_every_value_of_a_page_that_was_not_compared(owner, base, home, model):
+    report = ok(send(owner, base, scanned(picture=0.3, text=GUESSED)))["id"]
+    home.work()
+    assert ok(owner.post(f"{base}/reports/{report}/suggestions")) == {"count": 1}
+    ok(owner.post(f"{base}/reports/{report}/import"))
+    results = ok(owner.get(f"{base}/results"))["results"]
+    assert len(results) == 14 and all(one["ai"] for one in results)
+
+
+def test_accepted_names_are_not_remembered(owner, base, home, model):
+    first, _other = two_reports_with_a_name(owner, base, home, model)
+    ok(owner.post(f"{base}/reports/{first}/suggestions"))
+    ok(owner.post(f"{base}/reports/{first}/import"))
+    model.answers = [copied(dataclasses.replace(FACTOR, dates=["02.09.2024", "02.10.2024"]))]
+    third = upload(owner, base, samples.SHORT, name="three.pdf")
+    home.work()
+    assert factors(get(owner, base, third)) == [(None, None, ["marker_unknown"])] * 2

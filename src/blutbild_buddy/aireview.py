@@ -209,14 +209,25 @@ def _beginning(quote: str) -> str:
     return " ".join(words[:max(1, min(4, len(words) // 2))])
 
 
+def _sentence_spot(entry: Entry) -> Spot:
+    return Spot(_beginning(entry.printed["quote"]), sentence=True,
+                length=len(name_key(entry.printed["quote"])))
+
+
+def spot_of(report: Report, entries: list[Entry], entry: Entry) -> Spot:
+    """Where a value or a finding stands. `entries` are all of the report, in their order."""
+    if entry.kind == "finding":
+        return _sentence_spot(entry)
+    return _spot(entry, entries, (report.printed or {}).get("columns", {}))
+
+
 def _sentence(entry: Entry) -> Question:
     return Question(f"sentence:{entry.id}", "sentence", entry.page, (
         f"Find the text on this page that begins with {_quoted(_beginning(entry.printed['quote']))}"
         '. Copy the whole statement into "quote", exactly as printed and up to the end of its last '
         'sentence. Say in "about" whether it is a finding, an assessment, a diagnosis or a '
         'recommendation for this patient ("patient") or a general note, a method or an address '
-        '("general").'), Spot(_beginning(entry.printed["quote"]), sentence=True,
-                              length=len(name_key(entry.printed["quote"]))))
+        '("general").'), _sentence_spot(entry))
 
 
 def plan(knowledge: Knowledge, report: Report, entries: list[Entry]) -> Plan:
