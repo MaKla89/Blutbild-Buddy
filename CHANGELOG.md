@@ -5,6 +5,17 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [v2.5.0] — 2026-12-29
+
+*Correct values and talk about single risks right in the chat, see blood glucose from home beside the laboratory values, and give the assistant more room to think.*
+
+### Please read before updating
+
+- **Save a backup first,** under Settings, Backup, and keep a copy on another device. The database gets two new columns, for the suggested changes and for the topic of a conversation. As always, the app also saves a copy of the database before the upgrade. An older version cannot open the database afterwards.
+- **Check the context length of your language model.** 32768 is now recommended for the assistant and the Holistic Analysis, if the memory of your graphics card allows it. Set it in the program that runs the model. If you entered a number in the app under Settings, Language model, change it there too, because it counts first. Then run the connection test there once. Reading reports still works from 16384.
+- **On a NAS, change only the version number** in the YAML text. Everything else, such as your port, stays as it is.
+- **The new features of the assistant were only tested with a pretend language model.** How well they work depends on your model, so look closely at a suggested change before you press the button.
+
 ### Added
 
 - **Change values from the chat.** Tell the assistant that a value was a measurement error, what the right number is, or that your doctor has explained it. A card with the change appears below the answer, and nothing happens until you press the button. Changes of values are in the list of changes and can be undone there. If you mean several values, you tick the right ones, and for very high ones you confirm that a doctor has seen exactly this value.
@@ -20,8 +31,7 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 ### Changed
 
 - **Two bars in the blood pressure chart.** Each day, week or month now has one bar for the range of the upper value and one for the lower value, instead of a single bar across both.
-- **More room for the assistant and the Holistic Analysis.** They may think twice as long before they write, know up to 600 instead of 250 results if the context is large enough, and send less if it is not. The settings now recommend a context length of 32768. Reading reports still works from 16384. If you use Ollama, please check `OLLAMA_CONTEXT_LENGTH`: with less than 24 GB of graphics memory, its default is only 4096. With many results, a saved analysis can be marked as outdated once.
-- The database gets two new columns, for these suggestions and for the topic of a conversation. An older version cannot open the database afterwards.
+- **More room for the assistant and the Holistic Analysis.** They may think twice as long before they write, know up to 600 instead of 250 results if the context is large enough, and send less if it is not. If you use Ollama, please check `OLLAMA_CONTEXT_LENGTH`: with less than 24 GB of graphics memory, its default is only 4096. With many results, a saved analysis can be marked as outdated once.
 
 ### Fixed
 
@@ -34,6 +44,10 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 - When you removed a range or a limit in the medical knowledge, the fields below showed the numbers of the removed one. If you typed something that is no number, the old number was saved without a word. Now nothing is saved until the number is right.
 - A value that the AI review had answered, but that was then left out because another report already contains it, still looked as if it counted. Confirming it would have saved it twice.
 - If the first of several tables could not be read, the others were never opened.
+
+### Tests
+
+- 949 server tests and 58 tests in a real browser, 0 failures.
 
 ## [v2.4.0] — 2026-12-28
 
@@ -428,6 +442,7 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 
 The changes up to v1.0.0 are in the [changelog of version 1](https://github.com/MaKla89/Blutbild-Buddy/blob/v1.0.0/CHANGELOG.md).
 
+[v2.5.0]: https://github.com/MaKla89/Blutbild-Buddy/compare/v2.4.0...v2.5.0
 [v2.4.0]: https://github.com/MaKla89/Blutbild-Buddy/compare/v2.3.1...v2.4.0
 [v2.3.1]: https://github.com/MaKla89/Blutbild-Buddy/compare/v2.3.0...v2.3.1
 [v2.3.0]: https://github.com/MaKla89/Blutbild-Buddy/compare/v2.2.1...v2.3.0
