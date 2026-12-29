@@ -59,6 +59,7 @@ def unsure_page():
     return page, first
 
 
+@pytest.mark.usefixtures("no_text")
 def test_clear_answers_count_at_once_and_are_marked(owner, base, home, model):
     page, first = unsure_page()
     report, before = read(owner, base, home, model, page, first)
@@ -77,6 +78,7 @@ def test_clear_answers_count_at_once_and_are_marked(owner, base, home, model):
     assert saved["creatinine"]["value"] == 0.94 and all(one["ai"] for one in saved.values())
 
 
+@pytest.mark.usefixtures("no_text")
 def test_the_model_is_never_told_what_was_read(owner, base, home, model):
     page, first = unsure_page()
     read(owner, base, home, model, page, first)
@@ -119,6 +121,7 @@ def test_a_person_goes_on_afterwards(owner, base, home, model):
     assert get(owner, base, report)["by_ai"] == 0
 
 
+@pytest.mark.usefixtures("no_text")
 def test_undo_the_whole_ai_review(owner, base, home, model):
     page, first = unsure_page()
     report, before = read(owner, base, home, model, page, first)
@@ -172,6 +175,7 @@ def test_two_equal_readings_do_not_overrule_the_rules(owner, base, home, model):
     assert (entry["decision"], entry["ai"]["why"], entry["ai"]["value"]) == (None, "rules", "9,8")
 
 
+@pytest.mark.usefixtures("no_text")
 def test_nothing_counts_while_the_person_is_unclear(owner, base, home, model):
     page, first = unsure_page()
     report, _before = read(owner, base, home, model, page, first | {"person": "Robin Other"})
@@ -248,6 +252,7 @@ def test_findings(owner, base, home, model):
     assert len(ok(owner.get(f"{base}/results"))["findings"]) == 1
 
 
+@pytest.mark.usefixtures("no_text")
 def test_samples_with_the_same_values_are_read_again(owner, base, home, model):
     model.otherwise = two_samples(same=True)
     report = upload(owner, base, LARGE)
@@ -306,6 +311,7 @@ def test_what_a_person_decides_in_the_meantime_stays(owner, base, home, model):
     assert "hemoglobin" not in results(owner, base)
 
 
+@pytest.mark.usefixtures("no_text")
 def test_an_answer_that_cannot_be_used_leaves_the_question(owner, base, home, model):
     page, first = unsure_page()
     model.look = lambda _question: {"nonsense": 1}
@@ -327,6 +333,7 @@ def test_a_value_is_confirmed_or_corrected_among_the_results(owner, base, home, 
         assert len(list(db.scalars(select(Result)))) == 2
 
 
+@pytest.mark.usefixtures("no_text")
 def test_an_enlarged_row_beside_the_page(owner, base, home, model):
     read(owner, base, home, model, *unsure_page())
     assert model.pictures == [2, 2, 2]
@@ -347,6 +354,7 @@ def test_the_date_is_asked_for_only_if_it_is_in_question():
     assert "date" not in aireview.KINDS["cell"][1]["required"]
 
 
+@pytest.mark.usefixtures("no_text")
 def test_a_program_that_takes_one_picture_only(owner, base, home, model):
     model.most_pictures = 1
     report, _before = read(owner, base, home, model, *unsure_page())

@@ -15,6 +15,7 @@ from blutbild_buddy import (
     llm,
     meaning,
     modeltest,
+    pdfrows,
     pressure_file,
     review,
     settings,
@@ -50,6 +51,7 @@ def read_report(run: Run) -> dict:
     with run.database.read() as db:
         areas = list(run.store.knowledge(db).areas)
     twice = run.model.read_twice
+    lines = _lines(run, original, kind, count)
     for number in range(1, count + 1):
         for again in range(2 if twice else 1):
             key = f"{number}b" if again else str(number)
@@ -61,7 +63,12 @@ def read_report(run: Run) -> dict:
                 from blutbild_buddy import pages as pictures
 
                 jpeg = pictures.second_look(jpeg)
-            done[key] = extract.read_page(client, jpeg, areas).model_dump()
+
+            def slipped(page, of=lines.get(number, [])) -> str:
+                page = columns.check(page)
+                return pdfrows.told(page, pdfrows.compare(page, of))
+
+            done[key] = extract.read_page(client, jpeg, areas, slipped=slipped).model_dump()
             run.progress(number if again or not twice else number - 1, pages=done)
     pages = [(number, columns.check(extract.Page(**done[str(number)])),
               columns.check(extract.Page(**done[f"{number}b"])) if f"{number}b" in done else None,
@@ -75,13 +82,23 @@ def read_report(run: Run) -> dict:
         person = db.get(Person, report.person_id)
         knowledge = run.store.knowledge(db)
         head, found = extract.entries(knowledge, pages, review.known(db, person, report),
-                                      meant)
+                                      meant, lines)
         review.save_reading(db, person, report, head, found, knowledge)
         db.flush()
         review.ask_same_sample(db, person, report, knowledge)
         db.commit()
     empty = [number for number, page, *_rest in pages if not page.rows and not page.findings]
     return {"entries": len(found), "empty_pages": empty}
+
+
+def _lines(run: Run, original, kind: str, count: int) -> dict[int, list]:
+    """What the PDF says itself, word by word. Not for scans, whose text was only guessed."""
+    if kind != "pdf":
+        return {}
+    from blutbild_buddy import cutout
+
+    return {number: cutout.words(original, number) for number in range(1, count + 1)
+            if files.page_file(run.folder, run.report_id, number, "txt").stat().st_size}
 
 
 def review_report(run: Run) -> dict:

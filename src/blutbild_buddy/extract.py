@@ -15,7 +15,7 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, BeforeValidator, Field, ValidationError, model_validator
 
-from blutbild_buddy import bloodgas, llm, meaning, reading, records
+from blutbild_buddy import bloodgas, llm, meaning, pdfrows, reading, records
 from blutbild_buddy.assess import Profile, in_unit, judge
 from blutbild_buddy.knowledge import names
 from blutbild_buddy.knowledge.lookup import Knowledge, name_key
@@ -250,9 +250,11 @@ def _told_same(page: Page, twins: list[int]) -> str:
     return SAME.format(columns=" and ".join(map(str, twins)), example=f'"{row.name}": {text}')
 
 
-def read_page(client: llm.Client, jpeg: bytes, areas: list[str], on_text=None) -> Page:
+def read_page(client: llm.Client, jpeg: bytes, areas: list[str], on_text=None,
+              slipped=lambda _page: "") -> Page:
     """Asks again if the answer is not valid, and says why. After three times it fails.
-    Asks once more as well if two samples have the same values.
+    Asks once more as well if two samples have the same values, or if `slipped` says that the
+    values stand in other rows.
 
     An answer that was cut off would only be cut off again.
     """
@@ -268,10 +270,14 @@ def read_page(client: llm.Client, jpeg: bytes, areas: list[str], on_text=None) -
             page = parse(client.chat(system, content + told, schema(areas), MAX_TOKENS,
                                      thinking=False, on_text=on_text, shrink=True))
             twins = same_values(page)
-            if usable or not twins or len(faults) + 1 >= ATTEMPTS:
-                return page  # the review asks about columns that are still the same
+            told_rows = slipped(page)
+            if usable or not (twins or told_rows) or len(faults) + 1 >= ATTEMPTS:
+                return page  # the review asks about what is still the same
             usable = page
-            faults.append(_told_same(page, twins))
+            if twins:
+                faults.append(_told_same(page, twins))
+            if told_rows:
+                faults.append(told_rows)
         except llm.Unreachable:
             raise
         except llm.ModelError as error:
@@ -426,8 +432,9 @@ def _not_in_text(page: Page, page_text: str) -> tuple[set[str], int]:
 
 
 def check_value(knowledge: Knowledge, content: dict, day: date | None, known: Known,
-                item_id: str | None = None) -> list[dict]:
-    """Questions about one value, from what it would be saved as."""
+                item_id: str | None = None, proven: bool = False) -> list[dict]:
+    """Questions about one value, from what it would be saved as. `proven`: the text of the PDF
+    has it in the same row, so it was not misread. Only "act soon" is still asked about."""
     marker = knowledge.markers.get(content["marker_id"]) if content["marker_id"] else None
     questions = []
     text = content | {"date": day, "date_source": "sample", "note": ""}
@@ -446,7 +453,8 @@ def check_value(knowledge: Knowledge, content: dict, day: date | None, known: Kn
                 knowledge.units[one].dimension for one in marker.units}:
             questions.append(_question("unit_unusual", usual=marker.unit))
     elif fields["kind"] == "titer":
-        if marker and "titer" not in marker.results or not _usual_titer(fields["titer"]):
+        if marker and "titer" not in marker.results or not (
+                proven or _usual_titer(fields["titer"])):
             questions.append(_question("titer"))
     elif fields["word"] not in ("negative", "normal") and marker and (
             "words" not in marker.results):
@@ -461,11 +469,11 @@ def check_value(knowledge: Knowledge, content: dict, day: date | None, known: Kn
         one.marker_id == marker.id if marker
         else one.marker_id is None and name_key(one.name) == name_key(content["name"]))]
     if number:
-        doubt = decimal_point(knowledge, marker, fields, [one for one in saved
-                                                           if one.date != day])
+        doubt = None if proven else decimal_point(
+            knowledge, marker, fields, [one for one in saved if one.date != day])
         if doubt:
             questions.append(doubt)
-        elif unlikely(knowledge, marker, fields, day or date.today(), known, saved):
+        elif unlikely(knowledge, marker, fields, day or date.today(), known, saved, proven):
             questions.append(_question("unlikely"))
     # Several samples can be of this day. One with the same value is enough.
     same_day = [(same_value(knowledge, marker, one, fields), one) for one in saved
@@ -502,10 +510,10 @@ FAR_OUTSIDE = 10
 
 
 def unlikely(knowledge: Knowledge, marker, fields: dict, day: date, known: Known,
-             saved: list) -> bool:
+             saved: list, proven: bool = False) -> bool:
     """So far outside that a reading error is as likely as an illness: beyond the checked limit
     for "act soon", or without one, ten times beyond the range. Not if a value like this one
-    was saved before."""
+    was saved before. If it is proven, only the limit for "act soon" is left."""
     if marker is None or fields["kind"] != "number":
         return False
     value, unit = fields["value"], fields["unit"]
@@ -517,7 +525,7 @@ def unlikely(knowledge: Knowledge, marker, fields: dict, day: date, known: Known
                    Profile(known.birth_date, known.sex))
     if judged.act_soon:
         return True
-    if judged.used is None or not judged.off or judged.urgency_known or fields["sign"]:
+    if proven or judged.used is None or not judged.off or judged.urgency_known or fields["sign"]:
         return False
     low, high = judged.used.low, judged.used.high
     return bool(high and high > 0 and value > high * FAR_OUTSIDE
@@ -711,10 +719,16 @@ def month_first(pages, known: Known) -> bool | None:
     return None if english else False
 
 
+# What the text of the PDF can disprove, if it has the value in the same row.
+MISREAD = ("hard_to_read", "readings_differ", "not_in_text")
+
+
 def entries(knowledge: Knowledge, pages: list[tuple[int, Page, Page | None, str]],
-            known: Known, meant: meaning.Meanings | None = None) -> tuple[dict, list[dict]]:
+            known: Known, meant: meaning.Meanings | None = None,
+            lines: dict[int, list[pdfrows.Line]] | None = None) -> tuple[dict, list[dict]]:
     """(what is known about the whole report, entries). Pages: number, reading,
-    second reading if there was one, and the text inside the PDF."""
+    second reading if there was one, and the text inside the PDF. `lines`: this text again,
+    with the place of every word."""
     meant = meant or meaning.Meanings()
     american = month_first(pages, known)
     head = _head(pages, known, american)
@@ -734,7 +748,14 @@ def entries(knowledge: Knowledge, pages: list[tuple[int, Page, Page | None, str]
         if len(missing) > max(3, count * 0.2):
             # Not that many mistakes, but a text that does not fit. One question is enough.
             head["questions"].append(_question("text_differs", page=number, count=len(missing)))
-            missing = set()
+            missing, rows = set(), pdfrows.Rows()
+        else:
+            rows = pdfrows.compare(page, (lines or {}).get(number, []))
+        if rows.many:
+            # The model was asked twice. Then the text may be printed in another order.
+            head["questions"].append(
+                _question("text_differs", page=number, count=len(rows.other), rows=True))
+            rows = pdfrows.Rows()
         columns = {one.index: one for one in page.columns if one.role == "result"}
         head["columns"][str(number)] = [
             {"header": one.header or one.date, "role": one.role} for one in page.columns
@@ -758,13 +779,16 @@ def entries(knowledge: Knowledge, pages: list[tuple[int, Page, Page | None, str]
                 "examples": [f"{row.name}: {cell.text}" for row in page.rows
                              for cell in row.values if cell.column == index][:3]})
         twins = [samples[index] for index in same_values(page)
-                 if index in samples and index not in page.doubtful]
+                 if index in samples and index not in page.doubtful and not all(
+                     (place, index) in rows.proven or (place, index) in rows.other
+                     for place, row in enumerate(page.rows)
+                     for cell in row.values if cell.column == index)]
         if len(twins) > 1:
             head["questions"].append(_question("same_values", page=number, samples=[
                 {"id": one.id, "header": one.header} for one in twins]))
         other = _cells(second) if second else None
         seen = Counter()
-        for row in page.rows:
+        for place, row in enumerate(page.rows):
             for cell in row.values:
                 column = columns.get(cell.column)
                 printed_day = column.date or column.header if column else ""
@@ -819,16 +843,26 @@ def entries(knowledge: Knowledge, pages: list[tuple[int, Page, Page | None, str]
                     questions.append(_question("hard_to_read"))
                 if cell.text in missing:
                     questions.append(_question("not_in_text"))
+                # A strange value can also mean that the name was not understood.
+                proven = (place, cell.column) in rows.proven
+                sure = proven and not any(one["code"].startswith("marker_") for one in questions)
+                if proven:
+                    questions = [one for one in questions if one["code"] not in MISREAD]
+                elif elsewhere := rows.other.get((place, cell.column)):
+                    questions = [one for one in questions if one["code"] != "not_in_text"]
+                    questions.append(_question("not_in_row", column=elsewhere.column) | (
+                        {"suggest": {"value": elsewhere.text}} if elsewhere.text else {}))
                 questions += check_value(
                     knowledge, content,
-                    None if cell.column in no_day else day or report_day, known)
+                    None if cell.column in no_day else day or report_day, known, proven=sure)
                 found.append({
                     "page": number, "kind": "value", "content": content,
                     "printed": {"name": row.name, "value": cell.text, "unit": row.unit,
                                 "range": row.range, "material": row.material,
                                 "column": column.header if column else "", "sample": sample.id}
                     | ({"meant": as_word} if as_word else {})
-                    | ({"heading": row.heading} if row.heading else {}),
+                    | ({"heading": row.heading} if row.heading else {})
+                    | ({"proven": True} if proven else {}),
                     "questions": [] if note else _once(questions)}
                     | ({"decision": "skip"} if note else {}))
         for (_name, _urine, _column, _count), (value, unit, value_range) in (other or {}).items():

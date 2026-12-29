@@ -13,6 +13,7 @@ import json
 import re
 import tempfile
 import time
+from dataclasses import replace
 from datetime import date, timedelta
 from pathlib import Path
 
@@ -431,10 +432,12 @@ class Demo:
                 raise RuntimeError("the background work does not end")
             time.sleep(0.05)
 
-    def upload(self, base: str, one: samples.Sample, **head) -> str:
+    def upload(self, base: str, one: samples.Sample, printed: samples.Sample | None = None,
+               **head) -> str:
+        """`printed`: what the page says, if the model misreads it."""
         self.model.pages.append(copied(one, **head))
         answer = self.client.post(f"/api{base}/reports", params={"name": f"{one.name}.pdf"},
-                                  content=samples.pdf(one))
+                                  content=samples.pdf(printed or one))
         answer.raise_for_status()
         self.wait()
         return answer.json()["id"]
@@ -474,7 +477,8 @@ class Demo:
                 self.call("post", "/explanations", language=language, only_needed=True,
                           markers=sorted(markers))
                 self.wait()
-            self.upload(base, OPEN)
+            right = [("Kalium", ["4,4"], *OPEN.rows[0][2:]), *OPEN.rows[1:]]
+            self.upload(base, OPEN, replace(OPEN, rows=right))
 
     def answer(self, path: str, item: dict) -> None:
         body = {"decision": "use", item["kind"]: item["content"]}

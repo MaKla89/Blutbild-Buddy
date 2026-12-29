@@ -183,6 +183,7 @@ def test_huge_pictures_need_little_memory(tmp_path):
         assert error.value.code == "picture_too_large"
 
 
+@pytest.mark.usefixtures("no_text")
 def test_questions(owner, base, home, model):
     page = changed(samples.BLOOD, Kreatinin=(["94"], "0,50 - 0,90", "mg/dl"),
                    Kalium=(["4,3"], "3,5 - 5,1", "Bananen"), TSH=(["2,13"], "4,2 - 0,27", "mU/l"),
@@ -344,6 +345,7 @@ def test_one_sample_that_was_copied_twice(owner, base, home, model):
     assert potassium(owner, base) == {"08:10": 4.0, "14:30": 4.4}
 
 
+@pytest.mark.usefixtures("no_text")
 def test_two_samples_that_stay_the_same_are_a_question(owner, base, home, model):
     model.otherwise = two_samples(same=True)
     report = upload(owner, base, LARGE)
@@ -412,6 +414,7 @@ def test_a_column_that_is_called_differently_the_next_time(owner, base, home, mo
     assert [one["id"] for one in after] == before and {one["time"] for one in after} == {saved}
 
 
+@pytest.mark.usefixtures("no_text")
 def test_the_data_check_looks_inside_a_report(owner, base, home, model):
     # Two samples of one day without times that agree in some values: both stay.
     page = two_samples(same=False)
@@ -459,6 +462,7 @@ def test_the_data_check_looks_inside_a_report(owner, base, home, model):
     assert unused == set(copied_ids) - {keep["results"][0]}
 
 
+@pytest.mark.usefixtures("no_text")
 def test_the_data_check_finds_samples_that_were_copied(owner, base, home, model):
     model.otherwise = two_samples(same=True)
     report = upload(owner, base, LARGE)
@@ -476,6 +480,7 @@ def test_the_data_check_finds_samples_that_were_copied(owner, base, home, model)
     assert ok(owner.post(f"{base}/check/leave_out_copies")) == {"count": 0}
 
 
+@pytest.mark.usefixtures("no_text")
 def test_a_second_answer_that_cannot_be_used(owner, base, home, model):
     model.answers = [two_samples(same=True), "no JSON"]
     report = upload(owner, base, LARGE)
@@ -484,6 +489,7 @@ def test_a_second_answer_that_cannot_be_used(owner, base, home, model):
         "same_values"]
 
 
+@pytest.mark.usefixtures("no_text")
 def test_samples_that_agree_in_some_values_are_fine(owner, base, home, model):
     page = two_samples(same=False)
     page["rows"][0]["values"][1]["text"] = "4,0"
@@ -747,6 +753,7 @@ def test_two_reports_that_were_read_before_the_first_import(owner, base, home, m
     assert len(ok(owner.get(f"{base}/results"))["results"]) == 16 and 4.8 in values
 
 
+@pytest.mark.usefixtures("no_text")
 def test_jump_by_a_factor_of_ten_compared_with_earlier_values(owner, base, home, model):
     ok(owner.post(f"{base}/results", json={
         "marker_id": "ferritin", "date": "2023-01-01", "value": "45", "unit": "µg/l"}))
@@ -759,6 +766,7 @@ def test_jump_by_a_factor_of_ten_compared_with_earlier_values(owner, base, home,
         "decimal_point", 45, {"value": "45"})
 
 
+@pytest.mark.usefixtures("no_text")
 def test_reading_twice(owner, base, home, model):
     with home.app.state.database.write() as db:
         save_model(db, home.folder, dataclasses.replace(load_model(db), read_twice=True))
@@ -872,6 +880,7 @@ def test_an_interrupted_reading_goes_on_with_the_next_page(owner, base, home, mo
         assert db.query(Task).one().payload == {}  # nothing about health stays in the queue
 
 
+@pytest.mark.usefixtures("no_text")
 def test_reading_again_asks_only_about_differences(owner, base, home, model):
     report = upload(owner, base)
     home.work()
@@ -1148,6 +1157,7 @@ def test_all_findings_are_one_question(owner, base, home, model):
         ["Satz 0", "Satz 1"], ["Satz 1", "Satz 0"])
 
 
+@pytest.mark.usefixtures("no_text")
 def test_words_and_titers_that_look_wrong(owner, base, home, model):
     page = samples.Sample("odd", "Alex Sample", "15.03.1980", "02.05.2024", "", "", [
         ("ANA", ["1:380"], "< 1:80", ""), ("Kalium", ["Spur"], "3,5 - 5,1", "mmol/l"),

@@ -299,6 +299,7 @@ Nothing from a report counts until a person has reviewed it, or until the *AI re
 | --- | --- |
 | Decimal point | 94 instead of 0.94, about 100 times the earlier values |
 | Hard to read, or two readings differ | 4.3 or 4.8 |
+| Another value in the row of the PDF | The PDF contains text, and it has 23 in this row instead of 17, or has the value in another column. The review suggests what stands there. If many rows differ after a second reading, there is one question for the whole page |
 | Number not in the text of the PDF | The PDF contains text, but not this number. Not asked for scans, whose text is only guessed by the scanner. If many numbers differ, there is one question for the whole page |
 | Very far outside of the range | Potassium 9.8. Beyond the checked limit for “Act soon”, or without one, more than ten times beyond the range. Not asked if a similar value was saved before |
 | Unknown or unusual unit | Iron in µmol/l instead of µg/dl |
@@ -316,6 +317,15 @@ Nothing from a report counts until a person has reviewed it, or until the *AI re
 
 A missing range is a note beside the value and not a question, because a person can seldom add one. The value is then not judged.
 
+**The text of the PDF as a second witness.** Many PDFs contain their text, with the place of every word. After reading a page, fixed rules look for the row of each value in it:
+
+- A value is *proven* if exactly one row has this name, the value, the unit and the range agree with it, and nothing else is left over in the row, apart from marks such as “+” or “H”. If a cell of the row is empty, the place of the value has to fit its column too.
+- A proven value was not misread. So the app does not ask about it because it was hard to read, because two readings differ, because of its decimal point, an unusual titer, or because it is far out of range. A value that would be “Act soon” is still asked about, and so is everything that the text cannot answer: what a name means, the unit, the range, the day and duplicates. As long as the name itself is a question, a value far out of range stays one too, because it can be a sign that the name was understood wrongly.
+- If another number stands in the row, the review asks and suggests it. An AI review can settle this if it reads the same as the text.
+- If more than three values and more than 20 % of a page stand in other rows or columns, the model probably slipped by a row. The page is then read once more. The model learns which tests are affected, but not what the text says. If it stays that way, there is one question for the page, and the text of this page proves nothing.
+- Whenever a row is not certain, for example because a name stands there twice as often as it was read, or a value stands on two lines, nothing changes and the other checks go on as before.
+- Photos have no text, and the text of a scan is only guessed by the scanner. Both prove nothing.
+
 **One answer for the same name.** If a person says what a name means, or keeps it as another marker, this goes for the same printed name in all reports of the person that are not imported yet, and in those that are read later. It does not go for names such as “IgG” that mean nothing alone, for another material, for a value whose unit does not fit the marker, or where another marker was suggested. Everything else that is unclear about such a value stays a question. If the answer is changed, the values that followed it change too. Values that were settled this way are shown as answered and can be changed one by one.
 
 **AI review.** A person with the right to edit can hand the open questions to the language model, for one report or for all that wait for a review. Without that click it never runs.
@@ -325,7 +335,7 @@ A missing range is a note beside the value and not a question, because a person 
 - Some programs accept only one picture, or have little room. Then the review goes on with the page alone, and if that is still too much, with a smaller one.
 - For an unknown name, the list of markers has all names that the medical knowledge has, in German, English and other spellings. If the context of the model is too small for all of them, or not known, each marker gets fewer, with English and German first.
 - The day of a column stays with a person. Only reports that an older version of the app has read can still have this question at single values.
-- Fixed rules compare its answer with the first reading. It counts only if the model says that it saw the place clearly, both readings agree (or it agrees with the second reading or the suggested decimal point), and no rule has a doubt left. Otherwise the question stays open and shows what the model read and why that was not enough.
+- Fixed rules compare its answer with the first reading. It counts only if the model says that it saw the place clearly, both readings agree (or it agrees with the second reading, the text of the PDF or the suggested decimal point), and no rule has a doubt left. Otherwise the question stays open and shows what the model read and why that was not enough.
 - These always stay with a person: whose report it is, a missing or unclear date and the times of samples, arterial or venous blood, the same sample in two reports, a value that differs from a saved one, and every value that would be “Act soon”.
 - What is answered, and what was read without doubt, counts right away, while the review stays open. As long as a question about the whole report is open, nothing from it counts. An open question about the day of a column only holds back this column.
 - Answers of the AI are light blue in the review and say “answered by the AI”. Everything that no person has confirmed carries the mark “AI” in the overview, the results, the trends, the risks, the assistant, the report for the doctor and the Excel file.

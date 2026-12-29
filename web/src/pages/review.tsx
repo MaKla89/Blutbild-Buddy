@@ -28,6 +28,9 @@ type Question = {
   header?: string
   missing?: boolean
   reversed?: boolean
+  /** Other rows or columns, and not other numbers. */
+  rows?: boolean
+  column?: string
   unreadable?: boolean
   printed?: string
   confirmed?: boolean
@@ -684,7 +687,7 @@ function Answered(props: { title: string; good?: boolean; ai?: boolean; text?: s
 }
 
 /** Questions that are answered when a person types in the value. */
-const ABOUT_THE_VALUE = ['decimal_point', 'not_in_text', 'hard_to_read', 'readings_differ', 'duplicate', 'differs_from_saved', 'new_in_report', 'correction']
+const ABOUT_THE_VALUE = ['decimal_point', 'not_in_text', 'not_in_row', 'hard_to_read', 'readings_differ', 'duplicate', 'differs_from_saved', 'new_in_report', 'correction']
 
 const ABOUT_THE_NAME = ['marker_unknown', 'marker_unclear', 'marker_meant', 'marker_likely']
 
@@ -783,7 +786,7 @@ function Head(props: { byAi: boolean; report: Detail; path: string; answered: bo
       )}
       {doubts.filter((one) => one.code !== 'same_sample').map((one) => (
         <p key={`${one.code}${one.page ?? ''}`} className="mt-1.5 max-w-[60ch]">
-          {one.code === 'name_differs' ? t.review.nameDiffers(one.printed ?? '') : one.code === 'date_order' ? t.review.dateOrder : one.code === 'same_values' ? t.review.sameValuesText(one.page ?? 1) : one.code === 'same_day' ? t.review.sameDayText : one.code === 'day_odd' ? t.review.dayOddText : one.code === 'column_day' ? t.review.columnDayText : one.code === 'column_role' ? t.review.columnRoleText : one.code === 'blood_kind' ? t.review.blood.text : one.code === 'text_differs' ? t.review.textDiffers(one.page ?? 1, one.count ?? 0) : t.review.birthDiffers(one.printed ? date(one.printed) : '')}
+          {one.code === 'name_differs' ? t.review.nameDiffers(one.printed ?? '') : one.code === 'date_order' ? t.review.dateOrder : one.code === 'same_values' ? t.review.sameValuesText(one.page ?? 1) : one.code === 'same_day' ? t.review.sameDayText : one.code === 'day_odd' ? t.review.dayOddText : one.code === 'column_day' ? t.review.columnDayText : one.code === 'column_role' ? t.review.columnRoleText : one.code === 'blood_kind' ? t.review.blood.text : one.code === 'text_differs' ? (one.rows ? t.review.textDiffersRows : t.review.textDiffers)(one.page ?? 1, one.count ?? 0) : t.review.birthDiffers(one.printed ? date(one.printed) : '')}
         </p>
       ))}
       {wrongPerson && <p className="mt-1.5 max-w-[60ch] text-[13px] text-quiet">{t.review.wrongPerson}</p>}
@@ -963,6 +966,7 @@ function useQuestionText() {
       case 'unit_unusual': return words.unitUnusual(String(one.usual ?? ''))
       case 'range_odd': return one.same ? words.rangeSame : one.reversed ? words.rangeReversed : words.rangeOdd
       case 'words': return words.words
+      case 'not_in_row': return words.not_in_row(one.suggest?.value ?? '', one.column ?? '')
       case 'columns': return words.columns(one.header ?? '')
       case 'hard_to_read': return one.unreadable ? words.unreadable : words.hard
       case 'duplicate': return one.here ? words.twiceHere(pair(one.text, one.unit)) : one.same ? words.duplicateSame : words.duplicateOther(pair(one.text, one.unit))
