@@ -5,10 +5,11 @@ import { type AreaId, BodyMap } from '../BodyMap'
 import { canDraw, Spark, TrendChart } from '../chart'
 import { usePerson } from '../data'
 import { useWords } from '../i18n'
-import { Folded, ModelText, WriteTexts } from '../texts'
+import { Folded, ModelText } from '../texts'
 import { Button, LinkButton, PageTitle } from '../ui'
 import { AiMark, byUnit, chartUnit, Dot, isOff, series, StateIcon, trendPage, useValues } from '../values'
 import { FindingCard } from './finding-card'
+import { WriteTexts } from './write-texts'
 
 const GROUPS: [name: 'attention' | 'fine' | 'unclear' | 'nothing', states: AreaState[]][] = [
   ['attention', ['notable', 'finding', 'watch']],
