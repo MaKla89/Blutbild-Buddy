@@ -307,7 +307,7 @@ Nothing from a report counts until a person has reviewed it, or until the *AI re
 | Probable meaning of a name, code or word | “Kaliémie” is potassium, “HS” beside “HST” is uric acid. All of these can be confirmed together, and a confirmed name is not asked again for this person |
 | Day and month may be swapped | 03/04/2026 in an English report |
 | Result in words or titer that looks misread | `Spur` for potassium, which is always a number, or `1:380`, which no laboratory dilutes to |
-| Several result columns | Which column belongs to which date |
+| A column without a clear date | “Vorwert” without a day. Asked once for the whole column, which can also be left out |
 | Two samples with the same values | Potassium 4.0 and sodium 138 at 08:10 and at 14:30 as well |
 | The same sample as in another report | Nearly the same values, but another date |
 | A date that cannot be right | A column from 2099, or from before the date of birth |
@@ -324,10 +324,10 @@ A missing range is a note beside the value and not a question, because a person 
 - It sees the whole page, made from the original again and about 15 % larger than at the first reading (about 230 instead of 200 DPI for A4). If the PDF has text, it also gets an enlarged cutout: the row with two rows above and below, under the headings of the columns, at up to 400 DPI and 2400 pixels wide. The text of the PDF only says where the row stands, and is not sent to the model. If the place is not certain, for example because the name stands there more often than it was read, there is no cutout. Photos, and scans without text, never have one.
 - Some programs accept only one picture, or have little room. Then the review goes on with the page alone, and if that is still too much, with a smaller one.
 - For an unknown name, the list of markers has all names that the medical knowledge has, in German, English and other spellings. If the context of the model is too small for all of them, or not known, each marker gets fewer, with English and German first.
-- The date of a sample is only asked for if it is in question.
+- The day of a column stays with a person. Only reports that an older version of the app has read can still have this question at single values.
 - Fixed rules compare its answer with the first reading. It counts only if the model says that it saw the place clearly, both readings agree (or it agrees with the second reading or the suggested decimal point), and no rule has a doubt left. Otherwise the question stays open and shows what the model read and why that was not enough.
 - These always stay with a person: whose report it is, a missing or unclear date and the times of samples, arterial or venous blood, the same sample in two reports, a value that differs from a saved one, and every value that would be “Act soon”.
-- What is answered, and what was read without doubt, counts right away, while the review stays open. As long as a question about the whole report is open, nothing from it counts.
+- What is answered, and what was read without doubt, counts right away, while the review stays open. As long as a question about the whole report is open, nothing from it counts. An open question about the day of a column only holds back this column.
 - Answers of the AI are light blue in the review and say “answered by the AI”. Everything that no person has confirmed carries the mark “AI” in the overview, the results, the trends, the risks, the assistant, the report for the doctor and the Excel file.
 - A mark goes away when a person confirms or changes the value, or finishes the review. Every answer can be taken back, and so can the whole AI review of a report. What a person confirmed or changed stays then.
 - An answer of the AI about a name counts for this report only. Names are remembered only if a person confirmed them.
@@ -365,6 +365,8 @@ A missing range is a note beside the value and not a question, because a person 
 Counts such as “0-5” in urine and “<0.35” in allergy tests can be real results and stay. If a page has several columns of results, the review shows below the page how its columns were read.
 
 **Several samples in one report.** Every column with values is a sample of its own, with day and time. Two samples of one day are no duplicate if their times differ, they get a column each in the table of results, and the later one decides about the status. If the times cannot be read, the review asks for them once for the whole report. Values without a time stay possible: then the worst result of the day counts.
+
+**The day of a column.** A column without a date of its own, such as “Ergebnis”, has the day of the sample at the top of the page if it is the only one of its kind and all other columns with values are older. Columns without values do not matter. In every other case the review asks once for each column and never guesses: if the heading says that the values are from before (“Vorwert”), if several columns have no date, if there is no day of the sample on the page, or if day and month can be swapped. Until then the values of this column are not compared with saved ones, and they do not count. After an AI review, the rest of the report counts meanwhile.
 
 **Samples with the same values.** Models tend to read one of two samples and write it down for both. If two columns of a page share at least three numbers in the same rows and at least 80 % of them are equal, the page is read once more, and the model is told why. Values with a sign do not count, because “<0.35” is often in every column. If the columns stay the same, there is one question for the page: both samples side by side, where values can be corrected or a sample left out. This also happens if a report that was imported before is read again.
 

@@ -502,9 +502,11 @@ def test_a_column_that_may_hold_references(owner, base, home, model):
     report = upload(owner, base, GASES)
     home.work()
     found = get(owner, base, report)
-    [question] = found["head"]["questions"]
-    assert (question["code"], question["samples"]) == ("column_role", [{
-        "id": "1 Zielwert", "header": "Zielwert", "examples": ["PH: 7.40", "Kalium: 4,4"]}])
+    role, day = found["head"]["questions"]
+    sample = {"id": "1 Zielwert", "header": "Zielwert", "examples": ["PH: 7.40", "Kalium: 4,4"]}
+    assert (role["code"], role["samples"]) == ("column_role", [sample])
+    # If it holds results, their day is missing. One answer settles both.
+    assert (day["code"], day["samples"]) == ("column_day", [sample | {"date": None}])
     ok(owner.put(f"{base}/reports/{report}", json={
         "date": "2026-06-09", "confirmed": True, "no_results": ["1 Zielwert"]}))
     ok(owner.post(f"{base}/reports/{report}/import"))
@@ -533,10 +535,142 @@ def test_columns_without_dates_are_a_question(owner, base, home, model):
     report = upload(owner, base, samples.COLUMNS)
     home.work()
     found = get(owner, base, report)
-    assert found["date"] is None and found["head"]["questions"] == [{"code": "date_missing"}]
-    assert all(one["questions"][0]["code"] == "columns" for one in found["items"])
+    missing, days = found["head"]["questions"]
+    assert found["date"] is None and missing == {"code": "date_missing"}
+    # One question for the columns, and none for the single values.
+    assert not questions(found) and days["code"] == "column_day"
+    assert [(one["id"], one["date"]) for one in days["samples"]] == [
+        ("1 liegend", None), ("1 stehend", None)]
     refused(owner.put(f"{base}/reports/{report}/entries/{found['items'][0]['id']}",
                       json={"decision": "use"}), 422, "date_missing_first")
+
+
+def photo(client, base):
+    """Without a text inside, to which the values could be compared."""
+    stream = io.BytesIO()
+    Image.new("RGB", (900, 1200), "white").save(stream, "JPEG")
+    return ok(send(client, base, stream.getvalue(), "photo.jpg"))["id"]
+
+
+def beside(*headers, old=("4,0", "139"), day="02.05.2024"):
+    """The usual German sheet: the new results, and those from before in the next column."""
+    page = copied(samples.Sample("beside", "Alex Sample", "15.03.1980", day, "", "Labor", [
+        ("Kalium", ["4,3", old[0]], "3,5 - 5,1", "mmol/l"),
+        ("Natrium", ["141", old[1]], "136 - 145", "mmol/l")], list(headers)))
+    for column in page["columns"]:
+        column["date"] = ""
+    for row in page["rows"]:
+        row["values"] = [one for one in row["values"] if one["text"]]
+    return page
+
+
+@pytest.mark.parametrize(("page", "days"), [
+    (beside("Ergebnis", "Vorwert", old=("", "")), {"2024-05-02"}),
+    (beside("Ergebnis", "Vorwert 04.09.2023"), {"2024-05-02", "2023-09-04"}),
+])
+def test_the_day_of_the_new_results_is_no_question(owner, base, home, model, page, days):
+    model.otherwise = page
+    report = photo(owner, base)
+    home.work()
+    found = get(owner, base, report)
+    assert (found["date"], found["open"], found["head"]["questions"]) == ("2024-05-02", 0, [])
+    ok(owner.post(f"{base}/reports/{report}/import"))
+    assert {one["date"] for one in ok(owner.get(f"{base}/results"))["results"]} == days
+
+
+@pytest.mark.parametrize(("page", "asked"), [
+    # A newer column, the same day once more, and no day at the top of the page.
+    (beside("Ergebnis", "09.06.2025"), ["1 Ergebnis"]),
+    (beside("Ergebnis", "02.05.2024"), ["1 Ergebnis"]),
+    (beside("Ergebnis", "Vorwert 04.09.2023", day=""), ["1 Ergebnis"]),
+    (beside("Probe A", "Probe B"), ["1 Probe A", "1 Probe B"]),
+    (beside("Vorwert", "", old=("", "")), ["1 Vorwert"]),
+])
+def test_an_unclear_day_is_never_guessed(owner, base, home, model, page, asked):
+    model.otherwise = page
+    report = photo(owner, base)
+    home.work()
+    [question] = [one for one in get(owner, base, report)["head"]["questions"]
+                  if one["code"] == "column_day"]
+    assert [one["id"] for one in question["samples"]] == asked
+
+
+def test_an_empty_column_does_not_date_the_report(owner, base, home, model):
+    model.otherwise = beside("Ergebnis", "Vorwert 04.09.2023", old=("", ""), day="") | {
+        "report_date": "03.05.2024"}
+    report = photo(owner, base)
+    home.work()
+    found = get(owner, base, report)
+    assert (found["date"], found["date_source"]) == ("2024-05-03", "report")
+
+
+def test_one_answer_for_a_column_without_a_day(owner, base, home, model):
+    # The value from before is saved already. It is found again as soon as its day is known.
+    ok(owner.post(f"{base}/results", json={
+        "marker_id": "sodium", "value": "139", "unit": "mmol/l", "date": "2023-09-04"}))
+    model.otherwise = beside("Ergebnis", "Vorwert")
+    report = photo(owner, base)
+    home.work()
+    found = get(owner, base, report)
+    [question] = found["head"]["questions"]
+    assert found["open"] == 1 and not questions(found)
+    assert question == {"code": "column_day", "samples": [{
+        "id": "1 Vorwert", "header": "Vorwert", "date": None,
+        "examples": ["Kalium: 4,0", "Natrium: 139"]}]}
+    path = f"{base}/reports/{report}"
+    refused(owner.post(f"{path}/import"), 409, "questions_open")
+    ok(owner.put(path, json={"date": "2024-05-02", "confirmed": True}))
+    assert get(owner, base, report)["open"] == 1  # no import without the day
+    ok(owner.put(path, json={"date": "2024-05-02", "confirmed": True, "days": [
+        {"id": "1 Vorwert", "date": "2023-09-04"}]}))
+    found = get(owner, base, report)
+    assert found["open"] == 0
+    assert [one["decision"] for one in found["items"]] == [None, None, None, "skip"]
+    ok(owner.post(f"{path}/import"))
+    saved = ok(owner.get(f"{base}/results"))["results"]
+    assert sorted((one["marker_id"], one["date"], one["value"]) for one in saved) == [
+        ("potassium", "2023-09-04", 4.0), ("potassium", "2024-05-02", 4.3),
+        ("sodium", "2023-09-04", 139), ("sodium", "2024-05-02", 141)]
+    # Read again: the day of the column is known from the first time.
+    ok(owner.post(f"{path}/read"))
+    home.work()
+    found = get(owner, base, report)
+    assert found["open"] == 0 and [one["decision"] for one in found["items"]] == [
+        "use", "use", "use", "skip"]
+
+
+def test_a_column_from_before_can_be_left_out(owner, base, home, model):
+    model.otherwise = beside("Ergebnis", "Vorwert")
+    report = photo(owner, base)
+    home.work()
+    path = f"{base}/reports/{report}"
+    ok(owner.put(path, json={"date": "2024-05-02", "confirmed": True,
+                             "no_results": ["1 Vorwert"]}))
+    ok(owner.post(f"{path}/import"))
+    assert [one["value"] for one in ok(owner.get(f"{base}/results"))["results"]] == [4.3, 141]
+
+
+def test_columns_that_an_older_version_has_read(owner, base, home, model):
+    """It asked for the day of every single value, and took both columns for one sample."""
+    model.otherwise = beside("Ergebnis", "Vorwert")
+    report = photo(owner, base)
+    home.work()
+    with home.app.state.database.write() as db:
+        row = db.get(Report, report)
+        row.printed = row.printed | {"questions": []}
+        for entry in db.scalars(select(Entry).where(Entry.report_id == report)):
+            old = entry.printed["column"] == "Vorwert"
+            entry.questions = [{"code": "columns", "header": entry.printed["column"]}] + [
+                {"code": "duplicate", "same": False, "here": True, "text": "4,3", "unit": ""}] * old
+        db.get(Setting, review.RULES).value = {"number": 1}
+        db.commit()
+        assert get(owner, base, report)["open"] == 4
+        assert review.use_new_rules(db, home.app.state.knowledge.knowledge(db))
+        db.commit()
+    found = get(owner, base, report)
+    [question] = found["head"]["questions"]
+    assert found["open"] == 1 and not questions(found)
+    assert [one["id"] for one in question["samples"]] == ["1 Vorwert"]
 
 
 def test_report_of_somebody_else(owner, base, home, model):

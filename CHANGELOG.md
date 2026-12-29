@@ -14,6 +14,13 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 ### Changed
 
 - **Weight is no longer part of the profile.** The profile links to the readings instead. A weight that was saved there stays, marked as undated, until the first reading exists. The database gets new tables, so save a backup first.
+- **One question for a column without a date, instead of one for every value.** Many reports have a column such as “Vorwert” beside the new results. If it had no date, or was empty, the app asked you to check the date of every single value. Now the new results simply get the day of the sample, and you are asked once for each column whose day is not clear. You can also leave such a column out. Reports that are already waiting for a review change at the first start.
+- **A column without a date no longer holds back the AI review.** The other values of the report count meanwhile.
+
+### Fixed
+
+- Values from a column such as “Vorwert” were called duplicates of the new results if the column had no date.
+- An empty column with an old date could give its date to the whole report.
 
 ## [v2.6.0] — 2026-12-29
 
