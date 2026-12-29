@@ -5,6 +5,17 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [v2.7.0] — 2026-12-29
+
+*Keep track of your weight at home, and answer fewer questions after uploading a report, while more reading mistakes are noticed.*
+
+### Please read before updating
+
+- **Save a backup first,** under Settings, Backup, and keep a copy on another device. The database gets three new tables for your weight. As always, the app also saves a copy of the database before the upgrade. An older version cannot open the database afterwards.
+- **Reports that are already uploaded only profit from the new check against the PDF after *Read again*.** What you decided before stays, and differences become questions. Only the single question for a column without a date also reaches reports that still wait for a review, at the first start.
+- **On a NAS, change only the version number** in the YAML text. Everything else, such as your port, stays as it is.
+- **The new checks were only tested with invented reports and a pretend language model,** not with real laboratory PDFs. Keep comparing important values with your original reports.
+
 ### Added
 
 - **Weight at home.** Enter single readings in kg or lb under Results, Weight, or import a CSV or Excel file. Trends, Weight shows the course and the BMI. Weight also stands in the report for the doctor, the Excel file, the assistant and the Holistic Analysis.
@@ -13,7 +24,7 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
-- **Weight is no longer part of the profile.** The profile links to the readings instead. A weight that was saved there stays, marked as undated, until the first reading exists. The database gets new tables, so save a backup first.
+- **Weight is no longer part of the profile.** The profile links to the readings instead. A weight that was saved there stays, marked as undated, until the first reading exists.
 - **One question for a column without a date, instead of one for every value.** Many reports have a column such as “Vorwert” beside the new results. If it had no date, or was empty, the app asked you to check the date of every single value. Now the new results simply get the day of the sample, and you are asked once for each column whose day is not clear. You can also leave such a column out. Reports that are already waiting for a review change at the first start.
 - **Fewer questions about PDFs that contain their text.** The app now looks up every value in the text of the PDF. If the name, value, unit and range stand there in one row, it no longer asks because a value was hard to read or is far out of range. Values that would be “Act soon” still need your check. Photos and scans have no reliable text, so nothing changes for them.
 - **Values from the wrong row are noticed.** If the text of the PDF has another value in a row or column, the app asks and suggests it. Until now this went unnoticed if the wrong value was possible and stood elsewhere on the page. If a whole page slipped, the model reads it once more. Reports that were read before only profit after *Read again*.
@@ -493,6 +504,7 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 
 The changes up to v1.0.0 are in the [changelog of version 1](https://github.com/MaKla89/Blutbild-Buddy/blob/v1.0.0/CHANGELOG.md).
 
+[v2.7.0]: https://github.com/MaKla89/Blutbild-Buddy/compare/v2.6.0...v2.7.0
 [v2.6.0]: https://github.com/MaKla89/Blutbild-Buddy/compare/v2.5.0...v2.6.0
 [v2.5.0]: https://github.com/MaKla89/Blutbild-Buddy/compare/v2.4.0...v2.5.0
 [v2.4.0]: https://github.com/MaKla89/Blutbild-Buddy/compare/v2.3.1...v2.4.0

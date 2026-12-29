@@ -7,7 +7,7 @@ A private, self-hosted web app that turns lab and doctor’s reports into an und
 
 ![The overview: a body map, the status of every health area, and the newest results of one area](docs/images/overview.webp)
 
-> **New in version 2.6.** Choose in which unit you want to see a value, for example HbA1c in % or mmol/mol. The page of the HbA1c also shows the average blood glucose that usually belongs to it. The assistant now remembers as much of a conversation as fits into your model, not only the last eight messages, and says so if it had to leave something out. The report for your doctor is easier to read, can show charts of your readings from home, and lets you add ideas from the Holistic Analysis. A new section explains [what the context length changes](#what-the-context-length-changes). The [changelog](CHANGELOG.md) lists everything and says what to do before updating.
+> **New in version 2.7.** Keep track of your weight at home, with its course and your BMI. Reading reports leads to fewer questions: the app now looks up every value in the text of the PDF, if it has one, notices values from the wrong row, and asks only once about a column without a date. The [changelog](CHANGELOG.md) lists everything and says what to do before updating.
 
 > **Coming from version 1?** Version 2 was written from scratch. Data of [version 1](https://github.com/MaKla89/Blutbild-Buddy/releases/tag/v1.0.0) cannot be taken over. Version 2 is in use on a Synology DS720+, with real reports and Mistral 5 Nano as a local language model. Reports from other laboratories, other devices and other models can still cause surprises, so keep your original reports.
 
@@ -19,6 +19,7 @@ A private, self-hosted web app that turns lab and doctor’s reports into an und
 - **AI review, if you want it.** For one report or for all, the language model can answer the review questions by looking at the page again, one question at a time. Only clear answers count. They stay marked with “AI” until you confirm them, and you can undo everything.
 - **Takes in blood pressure and pulse.** Import the CSV or PDF export of an Omron device, an Excel file or another table. Averages from the last days up to several years count for the heart area, the risks and the assistant.
 - **Takes in blood glucose from home.** Enter single readings or import the CSV or Excel file of a meter, with the situation of each measurement, such as fasting or after a meal. Averages have their own chart with your laboratory values beside them, and dangerously low or high readings stand out. The app also says if the readings do not fit your HbA1c.
+- **Takes in your weight.** Enter single readings in kg or lb or import a CSV or Excel file. The app shows the course and the BMI, and points out if your weight falls by more than 5 % within months.
 - **Sorts out names.** The same test has many names. The language model suggests which unknown names belong together, and ranges that look wrong are pointed out. You decide.
 - **Counts every sample once.** The app points out values that were saved twice, also if two reports give different dates for the same sample. Overlapping blood pressure exports are recognised as well. Deleting a report keeps the values that another report contains too.
 - **Prepares the appointment.** A short report for your doctor with the main points first, in German or English, to print or save as PDF. You decide what is in it, such as charts of your readings from home or ideas from the Holistic Analysis.
@@ -74,7 +75,7 @@ docker compose pull
 docker compose up -d
 ```
 
-`latest` in `compose.yaml` is always the newest release. To stay on one version, write its number instead, for example `2.6.0`. All versions are on the [page of the image](https://github.com/MaKla89/blutbild-buddy/pkgs/container/blutbild-buddy).
+`latest` in `compose.yaml` is always the newest release. To stay on one version, write its number instead, for example `2.7.0`. All versions are on the [page of the image](https://github.com/MaKla89/blutbild-buddy/pkgs/container/blutbild-buddy).
 
 If you built the image yourself before, run `git pull` once in the same folder and then the two commands above. Your data and your `.env` file stay.
 
