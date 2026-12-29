@@ -7,7 +7,7 @@ A private, self-hosted web app that turns lab and doctor’s reports into an und
 
 ![The overview: a body map, the status of every health area, and the newest results of one area](docs/images/overview.webp)
 
-> **New in version 2.7.** Keep track of your weight at home, with its course and your BMI. Reading reports leads to fewer questions: the app now looks up every value in the text of the PDF, if it has one, notices values from the wrong row, and asks only once about a column without a date. The [changelog](CHANGELOG.md) lists everything and says what to do before updating.
+> **New in version 2.7.** Keep track of your weight at home, with its course and your BMI. Reading reports leads to fewer questions: the app now looks up every value in the text of the PDF, if it has one, notices values from the wrong row, and asks only once about a column without a date. If you are in a hurry, you can accept all suggestions of a report at once, which is not recommended, and check everything with the mark “AI” later in one list. The [changelog](CHANGELOG.md) lists everything and says what to do before updating.
 
 > **Coming from version 1?** Version 2 was written from scratch. Data of [version 1](https://github.com/MaKla89/Blutbild-Buddy/releases/tag/v1.0.0) cannot be taken over. Version 2 is in use on a Synology DS720+, with real reports and Mistral 5 Nano as a local language model. Reports from other laboratories, other devices and other models can still cause surprises, so keep your original reports.
 

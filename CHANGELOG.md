@@ -7,7 +7,7 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [v2.7.0] — 2026-12-29
 
-*Keep track of your weight at home, and answer fewer questions after uploading a report, or all of them at once, while more reading mistakes are noticed.*
+*Keep track of your weight at home, answer fewer questions after uploading a report, and go through everything that only the AI has read in one list.*
 
 ### Please read before updating
 
@@ -18,11 +18,11 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 
-- **Review everything with the “AI” tag in one list.** The button *Review AI values* under Results, also linked from Reports, goes through all values and findings that only the AI has read, across all reports. Each one stands beside its row in the original report. Confirm it, correct it or leave it out, and stop whenever you like. For photos and scans the app shows the whole page, because it cannot be sure about the row.
 - **Weight at home.** Enter single readings in kg or lb under Results, Weight, or import a CSV or Excel file. Trends, Weight shows the course and the BMI. Weight also stands in the report for the doctor, the Excel file, the assistant and the Holistic Analysis.
 - **A hint if the weight falls by more than 5 %** within 6 months, or within 6 to 12 months. The app cannot know whether that was intended, and the text says so.
 - **The language model can find unknown columns** in files with blood glucose and weight too, as it already does for blood pressure. You check the columns before anything is saved.
 - **Accept all suggestions.** A shortcut in the review of a report: the app takes its own suggestions, and assumes that the rest was read correctly. This is not recommended, because reading errors can slip through. What was accepted this way carries the mark “AI” everywhere, also after the import, until you confirm the single value. Values that would be “Act soon”, values that contradict each other, names with several meanings, and questions about dates or the person stay open for you.
+- **Review everything with the “AI” tag in one list.** The button *Review AI values* under Results, also linked from Reports, goes through all values and findings that only the AI has read, across all reports. Each one stands beside its row in the original report. Confirm it, correct it or leave it out, and stop whenever you like. For photos and scans the app shows the whole page, because it cannot be sure about the row.
 
 ### Changed
 
@@ -31,6 +31,7 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 - **Fewer questions about PDFs that contain their text.** The app now looks up every value in the text of the PDF. If the name, value, unit and range stand there in one row, it no longer asks because a value was hard to read or is far out of range. Values that would be “Act soon” still need your check. Photos and scans have no reliable text, so nothing changes for them.
 - **Values from the wrong row are noticed.** If the text of the PDF has another value in a row or column, the app asks and suggests it. Until now this went unnoticed if the wrong value was possible and stood elsewhere on the page. If a whole page slipped, the model reads it once more. Reports that were read before only profit after *Read again*.
 - **Both readings are shown if they differ.** If the AI review, the second reading of a page or *Read again* finds something else, the question now names what was read before and what was read now, with unit and range. Until now you saw only one of them.
+- **The mark “AI” now means “only read by the AI”,** also in the Excel file and in the report for your doctor. Until now it said “only checked by the AI”, but suggestions that you accept without checking carry it too.
 - **A column without a date no longer holds back the AI review.** The other values of the report count meanwhile.
 
 ### Fixed
@@ -39,6 +40,10 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 - Values from a column such as “Vorwert” were called duplicates of the new results if the column had no date.
 - After *Read again*, a question could name the first reading as “saved so far”, although you had corrected the value since.
 - An empty column with an old date could give its date to the whole report.
+
+### Tests
+
+- 1,037 server tests and 69 tests in a real browser, 0 failures.
 
 ## [v2.6.0] — 2026-12-29
 

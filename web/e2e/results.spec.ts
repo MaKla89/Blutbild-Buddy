@@ -1270,6 +1270,41 @@ demo('a sample with a date that cannot be right', async ({ open }) => {
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/odd.png`, fullPage: true })
 })
 
+demo('accept all suggestions of a report at once', async ({ open }) => {
+  const { defaultBrowserType: _, ...phone } = devices['iPhone 13']
+  const page = await open(phone)
+  const base = await signIn(page)
+  await page.goto(`${base}/reports`)
+  await page.getByRole('link', { name: 'Review now' }).click()
+  await page.getByRole('button', { name: 'Accept all suggestions' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Accept 2 suggestions without checking them?' })
+  await expect(dialog.getByText('This is a shortcut and not recommended')).toBeVisible()
+  await expect(dialog.getByText('Nothing is imported yet')).toBeVisible()
+  await checkPage(page)
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/accept-all-phone.png` })
+  await dialog.getByRole('button', { name: 'Cancel' }).click()
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('2 questions are left')
+  await page.getByRole('button', { name: 'Accept all suggestions' }).click()
+  await dialog.getByRole('button', { name: 'Accept 2 suggestions' }).click()
+  await expect(page.getByRole('heading', { level: 1, name: 'Ready to import' })).toBeInViewport()
+  await expect(page.getByRole('button', { name: 'Accept all suggestions' })).toBeHidden()
+  await expect(page.getByText('suggestion accepted, not checked').first()).toBeVisible()
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/accept-all-done.png`, fullPage: true })
+  await page.getByRole('button', { name: /^Import 7/ }).click()
+  // Nobody has checked these, so the mark stays.
+  await expect(page.getByRole('link', { name: 'Go to the overview' })).toBeVisible()
+  await page.goto(`${base}/results`)
+  await expect(page.getByRole('button', { name: /^Only read by the AI/ })).toBeVisible()
+  await checkPage(page)
+  // And they wait in the list of everything that no person has confirmed.
+  await page.getByRole('link', { name: 'Review AI values' }).click()
+  const cards = page.getByRole('main').locator('li[data-open-card]')
+  await expect(cards.first()).toBeVisible()
+  const all = await cards.count()
+  await page.getByRole('button', { name: /^It is right: / }).first().click()
+  await expect(page.getByText(`${all - 1} of ${all} left`, { exact: true })).toBeVisible()
+})
+
 test('without a language model: enter the values of a report by hand', async ({ server, open }) => {
   const page = await open()
   await setUp(page, server.code)
@@ -1425,34 +1460,6 @@ demo('if two readings differ, the review shows both', async ({ open }) => {
   await expect(phone.getByText('Erstes Einlesen')).toBeVisible()
   await checkPage(phone)
   if (SHOTS) await phone.screenshot({ path: `${SHOTS}/both-readings-phone.png`, fullPage: true })
-})
-
-demo('accept all suggestions of a report at once', async ({ open }) => {
-  const { defaultBrowserType: _, ...phone } = devices['iPhone 13']
-  const page = await open(phone)
-  const base = await signIn(page)
-  await page.goto(`${base}/reports`)
-  await page.getByRole('link', { name: 'Review now' }).click()
-  await page.getByRole('button', { name: 'Accept all suggestions' }).click()
-  const dialog = page.getByRole('dialog', { name: 'Accept 2 suggestions without checking them?' })
-  await expect(dialog.getByText('This is a shortcut and not recommended')).toBeVisible()
-  await expect(dialog.getByText('Nothing is imported yet')).toBeVisible()
-  await checkPage(page)
-  if (SHOTS) await page.screenshot({ path: `${SHOTS}/accept-all-phone.png` })
-  await dialog.getByRole('button', { name: 'Cancel' }).click()
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('2 questions are left')
-  await page.getByRole('button', { name: 'Accept all suggestions' }).click()
-  await dialog.getByRole('button', { name: 'Accept 2 suggestions' }).click()
-  await expect(page.getByRole('heading', { level: 1, name: 'Ready to import' })).toBeInViewport()
-  await expect(page.getByRole('button', { name: 'Accept all suggestions' })).toBeHidden()
-  await expect(page.getByText('suggestion accepted, not checked').first()).toBeVisible()
-  if (SHOTS) await page.screenshot({ path: `${SHOTS}/accept-all-done.png`, fullPage: true })
-  await page.getByRole('button', { name: /^Import 7/ }).click()
-  // Nobody has checked these, so the mark stays.
-  await expect(page.getByRole('link', { name: 'Go to the overview' })).toBeVisible()
-  await page.goto(`${base}/results`)
-  await expect(page.getByRole('button', { name: /^Only read by the AI/ })).toBeVisible()
-  await checkPage(page)
 })
 
 demo('on a phone, the review goes on where the next question starts', async ({ open }) => {
