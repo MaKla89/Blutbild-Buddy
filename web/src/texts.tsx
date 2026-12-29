@@ -3,7 +3,7 @@ import { useState } from 'react'
 import { isActive, post, type SavedText, type Task } from './api'
 import { usePerson, useTasks } from './data'
 import { reason, useWords } from './i18n'
-import { Button, Message, useAction } from './ui'
+import { Button, LinkButton, Message, useAction } from './ui'
 
 type Kind = Exclude<SavedText['kind'], 'explanation'>
 
@@ -107,6 +107,16 @@ export function ModelText(props: {
       <Message text={writing.error ?? (task ? null : writing.failure(kind, textKey, saved))} />
     </div>
   )
+}
+
+/** Begins a conversation about a risk or the Holistic Analysis. See pages/assistant.tsx. */
+export function TalkButton(props: { about: 'risk' | 'holistic'; textKey?: string; className?: string }) {
+  const { t } = useWords()
+  const { to } = usePerson()
+  const { model } = useTasks()
+  if (!model) return null
+  const search = new URLSearchParams({ about: props.about, ...(props.textKey && { key: props.textKey }) })
+  return <LinkButton look="normal" className={props.className} to={to(`assistant?${search}`)}>{t.assistant.talk}</LinkButton>
 }
 
 export function Paragraphs(props: { text: string; className?: string }) {

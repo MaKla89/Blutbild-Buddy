@@ -1,14 +1,14 @@
 import { useEffect, useRef, useState } from 'react'
-import { Link, useNavigate, useParams } from 'react-router'
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router'
 import { isIncomplete, post, remove, type Suggestion, type TaskState } from '../api'
 import type { AreaId } from '../BodyMap'
 import { Cited, GeneralNote, Sources } from '../cited'
 import { useLoad, usePerson, useTasks } from '../data'
 import { reason, useWords } from '../i18n'
 import { Button, FormDialog, LinkButton, Message, Notice, onSubmit, PageTitle, useAction } from '../ui'
+import { useRiskWords } from './risks'
 import { SuggestionCard } from './suggestion'
 
-type Conversation = { id: string; title: string; areas: string[]; updated_at: string }
 type Turn = {
   id: number
   role: 'user' | 'assistant'
@@ -19,6 +19,9 @@ type Turn = {
   error: string | null
   task_id: string | null
 }
+/** The risk or the analysis where the conversation began. */
+type About = { kind: 'risk' | 'holistic'; key: string }
+type Conversation = { id: string; title: string; areas: string[]; about: About | null; updated_at: string }
 type Opened = Conversation & { messages: Turn[] }
 
 export function Assistant() {
@@ -26,9 +29,13 @@ export function Assistant() {
   const { base, everything, to } = usePerson()
   const { model, ended } = useTasks()
   const { '*': id = '' } = useParams()
+  const [search] = useSearchParams()
+  const about = search.get('about')
+  const begins = about === 'risk' || about === 'holistic' ? { kind: about, key: search.get('key') ?? '' } as const : null
   const { data: list, reload } = useLoad<Conversation[]>(`${base}/conversations`)
   const { data, error, reload: again } = useLoad<Opened>(id ? `${base}/conversations/${id}` : null)
   const { problem } = useWords()
+  const topicOf = useTopic()
   useEffect(() => {
     void again()
   }, [ended, again])
@@ -45,6 +52,7 @@ export function Assistant() {
                 <li key={one.id}>
                   <Link to={to(`assistant/${one.id}`)} aria-current={one.id === id ? 'page' : undefined} className={`block min-h-11 rounded-md px-3 py-2 break-words hover:bg-surface ${one.id === id ? 'bg-surface font-semibold' : ''}`}>
                     {one.title}
+                    {one.about && topicOf(one.about) && <span className="block text-[13px] font-normal">{topicOf(one.about)!.name}</span>}
                     <span className="block text-[13px] font-normal text-quiet">{dateTime(one.updated_at)}</span>
                   </Link>
                 </li>
@@ -59,18 +67,33 @@ export function Assistant() {
         {!model && <Notice className="mb-4">{t.texts.noModel}</Notice>}
         {id && error ? <p role="alert">{problem(error)}</p>
           : id && !data ? <p className="text-quiet">{t.common.loading}</p>
-          : <Talk key={id} opened={id ? data : null} locked={!model || empty} onChange={async () => void (await Promise.all([reload(), again()]))} />}
+          : <Talk key={id || `${search}`} opened={id ? data : null} begins={id ? null : begins} locked={!model || empty} onChange={async () => void (await Promise.all([reload(), again()]))} />}
       </div>
     </div>
   )
 }
 
-function Talk(props: { opened: Opened | null; locked: boolean; onChange: () => Promise<void> }) {
+/** Its name and its page, as long as it is there. */
+function useTopic() {
+  const { t } = useWords()
+  const { everything, text, to } = usePerson()
+  const { title } = useRiskWords()
+  return (about: About | null, begins = false) => {
+    if (about?.kind === 'holistic')
+      return !begins || text('holistic', '') ? { kind: about.kind, name: t.holistic.title, to: to('risks/holistic') } : null
+    const risk = about && [...everything.risks, ...everything.settled].find((one) => one.key === about.key)
+    return risk ? { kind: about.kind, name: title(risk), to: to(`risks/${encodeURIComponent(risk.key)}`) } : null
+  }
+}
+
+function Talk(props: { opened: Opened | null; begins: About | null; locked: boolean; onChange: () => Promise<void> }) {
   const { t, language, list } = useWords()
   const { base, everything, knowledge, person, reports, to } = usePerson()
   const { refresh } = useTasks()
   const navigate = useNavigate()
-  const { opened } = props
+  const { opened, begins } = props
+  const about = opened?.about ?? begins
+  const topic = useTopic()(about, !opened)
   const [text, setText] = useState('')
   const [area, setArea] = useState('')
   const { busy, error, setError, run } = useAction()
@@ -82,6 +105,10 @@ function Talk(props: { opened: Opened | null; locked: boolean; onChange: () => P
   useEffect(() => {
     if (messages.length > 2) end.current?.scrollIntoView({ block: 'nearest' })
   }, [messages.length])
+  // The button that leads here stands far down on long pages.
+  useEffect(() => {
+    if (begins) scrollTo(0, 0)
+  }, [])
   const areaName = (id: string) => t.areas[id as AreaId] ?? knowledge.area(id)
 
   const ask = (question: string) =>
@@ -89,7 +116,7 @@ function Talk(props: { opened: Opened | null; locked: boolean; onChange: () => P
       if (opened) {
         await post(`${base}/conversations/${opened.id}`, { text: question, language })
       } else {
-        const { id } = await post<{ id: string }>(`${base}/conversations`, { text: question, language, areas: area ? [area] : [] })
+        const { id } = await post<{ id: string }>(`${base}/conversations`, { text: question, language, areas: area ? [area] : [], about: topic ? about : null })
         navigate(to(`assistant/${id}`))
       }
       setText('')
@@ -100,7 +127,7 @@ function Talk(props: { opened: Opened | null; locked: boolean; onChange: () => P
   return (
     <>
       <div className="flex flex-wrap items-start justify-between gap-x-6">
-        <PageTitle>{opened?.title ?? t.assistant.title}</PageTitle>
+        <PageTitle>{opened?.title ?? (topic ? t.assistant.titleAbout(topic.name) : t.assistant.title)}</PageTitle>
         {opened && (
           <Button look="link" disabled={busy} onClick={() => { setError(null); setDeleting(true) }}>
             {t.assistant.delete}
@@ -122,10 +149,12 @@ function Talk(props: { opened: Opened | null; locked: boolean; onChange: () => P
       )}
       <Notice className="mt-3.5 flex flex-wrap items-center justify-between gap-x-6 gap-y-2">
         <p className="min-w-0 flex-[1_1_260px]">
+          {opened && about && `${topic ? t.assistant.about(topic.name) : t.assistant.aboutGone} `}
           {opened ? t.assistant.uses(opened.areas.length ? list(opened.areas.map(areaName)) : t.assistant.everything, person.name) : t.assistant.scope(person.name)}{' '}
           {waiting > 0 && t.assistant.notReviewed(waiting)}
         </p>
-        {!opened && (
+        {topic && <LinkButton to={topic.to}>{t.assistant.toTopic[topic.kind]}</LinkButton>}
+        {!opened && !topic && (
           <select aria-label={t.assistant.choose} value={area} onChange={(event) => setArea(event.target.value)} className="field sm:max-w-[260px]">
             <option value="">{t.assistant.all}</option>
             {filled.map((one) => <option key={one.id} value={one.id}>{areaName(one.id)}</option>)}
@@ -158,9 +187,9 @@ function Talk(props: { opened: Opened | null; locked: boolean; onChange: () => P
       <div ref={end} />
       {!opened && (
         <>
-          <p className="max-w-[66ch]">{t.assistant.intro}</p>
+          <p className="max-w-[66ch]">{topic ? t.assistant[topic.kind === 'risk' ? 'introRisk' : 'introHolistic'] : t.assistant.intro}</p>
           <div className="mt-3 flex flex-wrap gap-2">
-            {t.assistant.examples.map((one) => (
+            {(topic ? t.assistant[topic.kind === 'risk' ? 'examplesRisk' : 'examplesHolistic'] : t.assistant.examples).map((one) => (
               <button key={one} type="button" disabled={props.locked} onClick={() => setText(one)} className="min-h-11 rounded-full border border-line px-4 text-left disabled:opacity-50">
                 {one}
               </button>

@@ -8,6 +8,7 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 ### Added
 
 - **Change values from the chat.** Tell the assistant that a value was a measurement error, what the right number is, or that your doctor has explained it. A card with the change appears below the answer, and nothing happens until you press the button. Changes of values are in the list of changes and can be undone there. If you mean several values, you tick the right ones, and for very high ones you confirm that a doctor has seen exactly this value.
+- **Talk about a risk or the Holistic Analysis with the assistant.** Every risk and the Holistic Analysis have a button that opens a new conversation about it. The assistant then knows the risk with its values, its explanation and what you noted about it, or the whole analysis, and everything else as before. This stays the topic of the conversation, also if the text is written again later.
 - **Edit a value right from an answer.** Every result below an answer of the assistant or the Holistic Analysis has a link to edit it.
 - **The app finds out the context length by itself** where the program says it, as vLLM and new versions of llama.cpp do. Run the connection test once after the update. A number that you enter still counts first.
 - **Ask the assistant about the Holistic Analysis.** It now knows the ideas of the analysis in short, as long as the analysis is not outdated and the conversation is about everything. It is told that they are earlier guesses, not facts, and has to judge them anew.
@@ -16,7 +17,7 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 ### Changed
 
 - **More room for the assistant and the Holistic Analysis.** They may think twice as long before they write, know up to 600 instead of 250 results if the context is large enough, and send less if it is not. The settings now recommend a context length of 32768. Reading reports still works from 16384. If you use Ollama, please check `OLLAMA_CONTEXT_LENGTH`: with less than 24 GB of graphics memory, its default is only 4096. With many results, a saved analysis can be marked as outdated once.
-- The database gets one new column for these suggestions. An older version cannot open the database afterwards.
+- The database gets two new columns, for these suggestions and for the topic of a conversation. An older version cannot open the database afterwards.
 
 ### Fixed
 

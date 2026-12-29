@@ -15,7 +15,7 @@ from blutbild_buddy import extract, pressure, records, review
 from blutbild_buddy.access import Db, Editor, Viewer
 from blutbild_buddy.api.fields import Day, Note, Short, Time
 from blutbild_buddy.assess import Judged, Seen, area_of, comparable, in_order, in_unit
-from blutbild_buddy.models import Change, Person, PersonalRange, Report, Result, RiskMark
+from blutbild_buddy.models import Change, Person, PersonalRange, Report, Result
 from blutbild_buddy.problems import Problem, not_found
 
 router = APIRouter(prefix="/api/people/{person_id}")
@@ -71,17 +71,10 @@ def list_results(access: Viewer, request: Request, db: Db):
         one.date, one.time or "",
         one.marker_id in knowledge.markers and one.unit == knowledge.markers[one.marker_id].unit))
     series = _in_one_unit(knowledge, results, found.seen)
-    marks = {one.key: {"date": one.date, "note": one.note, "by": one.by} for one in db.scalars(
-        select(RiskMark).where(RiskMark.person_id == access.person.id))}
+    marks = records.discussed(db, access.person, [*found.risks, *found.settled], results)
 
     def risk_out(one) -> dict:
-        mark = marks.get(one.key)
-        # What was said before an older result was clarified was about that one.
-        if mark and any(old.used and old.clarified and old.marker_id in one.markers
-                        and old.id not in one.to_clarify
-                        and mark["date"].isoformat() <= old.clarified["date"] for old in results):
-            mark = None
-        return asdict(one) | {"discussed": mark}
+        return asdict(one) | {"discussed": marks.get(one.key)}
 
     return {
         "results": [result_out(knowledge, one, found.seen[one.id]) | series.get(one.id, {})

@@ -19,6 +19,7 @@ from blutbild_buddy.models import (
     PersonalRange,
     Report,
     Result,
+    RiskMark,
 )
 from blutbild_buddy.problems import Problem, not_found
 
@@ -287,6 +288,21 @@ def assessment(db: Session, person: Person, knowledge: Knowledge, today: date) -
              *glucose.risks(knowledge, about, glucose_rows, today)]
     return Everything(assess(knowledge, about, results, findings, ranges, today, extra),
                       results, findings, ranges, rows, limits, glucose_rows)
+
+
+def discussed(db: Session, person: Person, risks: list, results: list) -> dict[str, dict]:
+    """What a doctor said about these risks, by their keys."""
+    marks = {one.key: one for one in db.scalars(
+        select(RiskMark).where(RiskMark.person_id == person.id))}
+    found = {}
+    for risk in risks:
+        mark = marks.get(risk.key)
+        # What was said before an older result was clarified was about that one.
+        if mark and not any(old.used and old.clarified and old.marker_id in risk.markers
+                            and old.id not in risk.to_clarify
+                            and mark.date.isoformat() <= old.clarified["date"] for old in results):
+            found[risk.key] = {"date": mark.date, "note": mark.note, "by": mark.by}
+    return found
 
 
 def result_value(one, knowledge, language: str):

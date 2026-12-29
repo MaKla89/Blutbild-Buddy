@@ -6,10 +6,14 @@ only names a formula.
 """
 
 import re
+from typing import TYPE_CHECKING
 
 from blutbild_buddy import calculate, llm, numbers, records, suggest, texts
 from blutbild_buddy.assess import in_unit
 from blutbild_buddy.texts import AREA, BASE, LANGUAGE, Facts
+
+if TYPE_CHECKING:
+    from blutbild_buddy.topic import Topic
 
 # For everything that may look for connections, see also holistic.py.
 THINKING = """\
@@ -66,6 +70,7 @@ FACTS
 FINDING = "finding:"  # before its id, to tell it from a result
 MOST_RESULTS = 600
 LESS_RESULTS = (250, 120, 60, 0)  # one after the other, until they fit. 0: one for each marker
+KEPT = 6  # results of each marker that a conversation is about, however little room there is
 ASSUMED_CONTEXT = 32768  # if nobody knows it. As much as the settings recommend
 MESSAGES_BEFORE = 8
 MOST_CALCULATIONS = 8  # in one answer of the model
@@ -77,8 +82,12 @@ _REFERENCES = re.compile(r"\[\s*([RF]\d+(?:\s*[,;/]\s*[RF]\d+)*)\s*\]")
 _GENERAL = re.compile(r"\{([^{}\n]{1,80})\}")  # numbers from the knowledge of the model
 
 
-def facts(about: Facts, areas: list[str], most: int = MOST_RESULTS) -> tuple[str, dict[str, str]]:
-    """(text, results and findings by reference). Only the chosen areas; none means all."""
+def facts(about: Facts, areas: list[str], most: int = MOST_RESULTS,
+          keep: list[str] = ()) -> tuple[str, dict[str, str]]:
+    """(text, results and findings by reference). Only the chosen areas; none means all.
+
+    `keep`: markers that the question is about. They get at least a few results.
+    """
     lines, refs = [*about.profile(), "Areas:"], {}
     chosen = [one for one in about.assessment.areas if not areas or one.id in areas]
     for one in chosen:
@@ -95,10 +104,11 @@ def facts(about: Facts, areas: list[str], most: int = MOST_RESULTS) -> tuple[str
     lines += ["", "Results, oldest first:"]
     for marker_id in markers:
         line = about.by_marker[marker_id]
-        left = len(line) - each
+        shown = max(each, KEPT) if marker_id in keep else each
+        left = len(line) - shown
         lines.append(f"{about.marker_name(marker_id)}:" + (
             f" ({left} older results are not shown)" if left > 0 else ""))
-        for one in line[-each:]:
+        for one in line[-shown:]:
             name = f"R{len(refs) + 1}"
             refs[name] = one.id
             lines.append(f"- [{name}] {about.line(one)}")
@@ -171,7 +181,7 @@ def _values(about: Facts, refs: dict[str, str]) -> dict[str, calculate.Value]:
 
 
 def fitting(client: llm.Client, about: Facts, areas: list[str],
-            said: list[str]) -> tuple[str, dict[str, str]]:
+            said: list[str], keep: list[str] = ()) -> tuple[str, dict[str, str]]:
     """As many facts as there is room for, beside everything else that is `said`."""
     known, refs = facts(about, areas)
     # Half of the room is for the answer. Newer results are worth more than older ones.
@@ -179,7 +189,7 @@ def fitting(client: llm.Client, about: Facts, areas: list[str],
     for most in LESS_RESULTS:
         if llm.tokens([{"content": known}]) <= room:
             break
-        known, refs = facts(about, areas, most)
+        known, refs = facts(about, areas, most, keep)
     return known, refs
 
 
@@ -197,15 +207,23 @@ def named_in(text: str) -> list[str]:
 
 def answer(client: llm.Client, about: Facts, areas: list[str], history: list[tuple[str, str]],
            question: str, may_edit: bool = False, decided: list[dict] = (),
-           ideas: str = "") -> tuple[str, list[str], list[dict]]:
+           ideas: str = "", topic: "Topic | None" = None) -> tuple[str, list[str], list[dict]]:
     """(text, results and findings behind it, suggested changes).
 
     In the text, [1] means the first of the results. `decided`: see suggest.read.
     `ideas`: see holistic.for_chat. They are no facts, so their numbers may not be used.
+    `topic`: where the person began the conversation.
     """
     extra = suggest.offer(about, areas, {}).text() if may_edit else suggest.ONLY_LOOKING
+    keep = topic.markers if topic else []
+    all_refs = facts(about, areas)[1] if topic else {}
+    more = topic.facts(all_refs) + topic.read(all_refs) if topic else ""
     known, refs = fitting(client, about, areas, [
-        SYSTEM + extra + ideas + question, *(text for _role, text in history[-MESSAGES_BEFORE:])])
+        SYSTEM + extra + more + ideas + question,
+        *(text for _role, text in history[-MESSAGES_BEFORE:])], keep)
+    if topic:
+        known += topic.facts(refs)
+        ideas = topic.read(refs) + ideas
     offer = suggest.offer(about, areas, refs) if may_edit else None
     known += offer.text() if offer else extra
     system = SYSTEM.replace("{language}", LANGUAGE[about.language]) + known + ideas
