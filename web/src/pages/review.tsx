@@ -45,7 +45,7 @@ type Question = {
   other_day?: string
   use?: string
   samples?: {
-    id: string; header: string; examples?: string[]; date?: string
+    id: string; header: string; examples?: string[]; date?: string | null
     said?: Blood | null; ranges?: Blood | null; values?: Blood | null
   }[]
 }
@@ -723,7 +723,10 @@ function Head(props: { byAi: boolean; report: Detail; path: string; answered: bo
   // Samples whose own day cannot be right, and reports that may be of the same sample.
   const odd = of('day_odd')
   const [days, setDays] = useState<Record<string, string>>({})
-  const oddKey = (one: { id: string; date?: string }) => `${one.id} ${one.date}`
+  const oddKey = (one: { id: string; date?: string | null }) => `${one.id} ${one.date}`
+  // Columns without a day, or with one that can be read in two ways. That one is filled in.
+  const undated = of('column_day')
+  const dayOf = (one: { id: string }) => days[one.id] ?? undated.find((each) => each.id === one.id)?.date ?? ''
   const same = doubts.filter((one) => one.code === 'same_sample')
   const [dateToo, setDateToo] = useState(false)
   const answerSame = async (one: Question, isSame: boolean) => {
@@ -737,14 +740,17 @@ function Head(props: { byAi: boolean; report: Detail; path: string; answered: bo
         date: day, date_source: source, lab, confirmed: true, no_results: references,
         times: Object.fromEntries(Object.entries(times).filter(([, time]) => time)),
         blood: Object.fromEntries(Object.entries(blood).filter(([, kind]) => kind === 'arterial' || kind === 'venous')),
-        days: odd.flatMap((one) => (days[oddKey(one)] ? [{ id: one.id, was: one.date, date: days[oddKey(one)] }] : [])),
+        days: [
+          ...odd.flatMap((one) => (days[oddKey(one)] ? [{ id: one.id, was: one.date, date: days[oddKey(one)] }] : [])),
+          ...undated.flatMap((one) => (dayOf(one) && !references.includes(one.id) ? [{ id: one.id, was: null, date: dayOf(one) }] : [])),
+        ],
       })
     }, confirmed)
     if (!done) return
     setChanging(false)
     await props.onDone()
   }
-  const wrongPerson = doubts.some((one) => !['date_order', 'text_differs', 'same_values', 'same_day', 'column_role', 'blood_kind', 'day_odd', 'same_sample'].includes(one.code))
+  const wrongPerson = doubts.some((one) => !['date_order', 'text_differs', 'same_values', 'same_day', 'column_role', 'blood_kind', 'day_odd', 'column_day', 'same_sample'].includes(one.code))
   const compare = !wrongPerson && doubts.some((one) => one.code === 'text_differs')
   const onlySame = same.length > 0 && same.length === doubts.length && Boolean(report.date) && !dateToo
   if (props.answered && !changing)
@@ -756,7 +762,7 @@ function Head(props: { byAi: boolean; report: Detail; path: string; answered: bo
     )
   return (
     <>
-      <h2 className={TITLE}>{wrongPerson ? t.review.whose(person.name) : compare ? t.review.compare : twins.length ? t.review.sameValues : gases.length ? t.review.blood.title : doubtful.length ? t.review.columnRole : samples.length ? t.review.sameDay(samples.length) : odd.length ? t.review.dayOdd : same.length ? t.review.sameSample : t.review.dateAndLab}</h2>
+      <h2 className={TITLE}>{wrongPerson ? t.review.whose(person.name) : compare ? t.review.compare : twins.length ? t.review.sameValues : gases.length ? t.review.blood.title : doubtful.length ? t.review.columnRole : samples.length ? t.review.sameDay(samples.length) : odd.length ? t.review.dayOdd : undated.length ? t.review.columnDay(undated.length) : same.length ? t.review.sameSample : t.review.dateAndLab}</h2>
       {same.map((one) => {
         const other = reports.find((each) => each.id === one.report)
         return (
@@ -777,7 +783,7 @@ function Head(props: { byAi: boolean; report: Detail; path: string; answered: bo
       )}
       {doubts.filter((one) => one.code !== 'same_sample').map((one) => (
         <p key={`${one.code}${one.page ?? ''}`} className="mt-1.5 max-w-[60ch]">
-          {one.code === 'name_differs' ? t.review.nameDiffers(one.printed ?? '') : one.code === 'date_order' ? t.review.dateOrder : one.code === 'same_values' ? t.review.sameValuesText(one.page ?? 1) : one.code === 'same_day' ? t.review.sameDayText : one.code === 'day_odd' ? t.review.dayOddText : one.code === 'column_role' ? t.review.columnRoleText : one.code === 'blood_kind' ? t.review.blood.text : one.code === 'text_differs' ? t.review.textDiffers(one.page ?? 1, one.count ?? 0) : t.review.birthDiffers(one.printed ? date(one.printed) : '')}
+          {one.code === 'name_differs' ? t.review.nameDiffers(one.printed ?? '') : one.code === 'date_order' ? t.review.dateOrder : one.code === 'same_values' ? t.review.sameValuesText(one.page ?? 1) : one.code === 'same_day' ? t.review.sameDayText : one.code === 'day_odd' ? t.review.dayOddText : one.code === 'column_day' ? t.review.columnDayText : one.code === 'column_role' ? t.review.columnRoleText : one.code === 'blood_kind' ? t.review.blood.text : one.code === 'text_differs' ? t.review.textDiffers(one.page ?? 1, one.count ?? 0) : t.review.birthDiffers(one.printed ? date(one.printed) : '')}
         </p>
       ))}
       {wrongPerson && <p className="mt-1.5 max-w-[60ch] text-[13px] text-quiet">{t.review.wrongPerson}</p>}
@@ -891,6 +897,32 @@ function Head(props: { byAi: boolean; report: Detail; path: string; answered: bo
                 value={references.includes(one.id) ? 'skip' : 'use'}
                 onPick={(role) => setReferences(role === 'skip' ? [...references, one.id] : references.filter((id) => id !== one.id))}
                 options={[['use', t.review.sampleThere], ['skip', t.review.sampleNotThere]]}
+              />
+            )}
+          </div>
+        ))}
+        {undated.map((one) => (
+          <div key={one.id} className="col-span-full grid grid-cols-2 items-start gap-3">
+            <p className="col-span-full break-words">
+              <strong className="font-semibold">{one.header || t.review.columnNoHeading}</strong>
+              <span className="block text-[13px] text-quiet tabular-nums">{one.examples?.join('; ')}</span>
+            </p>
+            <TextField
+              label={t.review.columnDayOf(one.header)}
+              type="date"
+              required={!references.includes(one.id)}
+              disabled={references.includes(one.id)}
+              max={today()}
+              value={references.includes(one.id) ? '' : dayOf(one)}
+              onChange={(event) => setDays({ ...days, [one.id]: event.target.value })}
+            />
+            {/* The question whether it holds results at all has the same answer. */}
+            {!doubtful.some((each) => each.id === one.id) && (
+              <SelectField
+                label={t.review.columnUse}
+                value={references.includes(one.id) ? 'skip' : 'use'}
+                onPick={(role) => setReferences(role === 'skip' ? [...references, one.id] : references.filter((id) => id !== one.id))}
+                options={[['use', t.review.columnImport], ['skip', t.review.columnSkip]]}
               />
             )}
           </div>

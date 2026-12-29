@@ -188,13 +188,13 @@ class HeadIn(BaseModel):
                           Field(max_length=100)] = []
     # Arterial or venous, by the name of the sample.
     blood: Annotated[dict[str, Literal["arterial", "venous"]], Field(max_length=100)] = {}
-    # The right day for samples whose own day cannot be right.
+    # The right day for samples whose own day cannot be right, or is not known.
     days: Annotated[list["RightDay"], Field(max_length=100)] = []
 
 
 class RightDay(BaseModel):
     id: Annotated[str, StringConstraints(max_length=120)]
-    was: date
+    was: date | None = None  # None: the day of the whole column was asked for
     date: Day
 
 
@@ -207,20 +207,21 @@ def change_head(report_id: str, body: HeadIn, access: Editor, request: Request, 
     moved = report.date != body.date
     review.set_head_day(report, body.date, body.date_source)
     report.lab = body.lab
-    days = {(one.id, one.was.isoformat()): one.date.isoformat() for one in body.days}
+    days = {(one.id, _iso(one.was)): one.date.isoformat() for one in body.days}
     head = dict(report.printed or {})
     # Whether two reports are of the same sample has its own answer. And no sample
     # is imported with a day that cannot be right.
     head["questions"] = [one | ({"confirmed": True, "by_ai": False} if body.confirmed and (
-        one["code"] != "same_sample" and (one["code"] != "day_odd" or all(
-            (each["id"], each["date"]) in days or each["id"] in body.no_results
-            for each in one["samples"]))) else {})
+        one["code"] != "same_sample" and (one["code"] not in ("day_odd", "column_day") or all(
+            (each["id"], each["date"] if one["code"] == "day_odd" else None) in days
+            or each["id"] in body.no_results for each in one["samples"]))) else {})
         for one in head.get("questions", ())]
+    asked = review.undated(report)
     report.printed = head
     changed = set()
     for entry in _entries(db, report):
         sample = entry.printed.get("sample", "")
-        if day := days.get((sample, entry.content["date"])):
+        if day := days.get((sample, None if sample in asked else entry.content["date"])):
             entry.content = entry.content | {"date": day}
             changed.add(entry.id)
         if sample and sample in body.no_results:

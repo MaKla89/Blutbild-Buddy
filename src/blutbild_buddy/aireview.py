@@ -466,7 +466,7 @@ def apply(db: Session, person: Person, report: Report, knowledge: Knowledge,
         asked = [now_asked.questions[key] for key in now_asked.entries[entry.id]]
         if any(one.key not in answers for one in asked):
             continue
-        found = judge(knowledge, entry, asked, answers, review.day_of(report, entry.content), known)
+        found = judge(knowledge, entry, asked, answers, review.sure_day(report, entry), known)
         agreed[entry.id] = found["state"] == "answered"
         if not entry.questions or entry.decision is not None:
             continue  # only read again because of its page

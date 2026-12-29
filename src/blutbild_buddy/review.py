@@ -24,7 +24,7 @@ from blutbild_buddy.models import (
 from blutbild_buddy.problems import Problem
 
 # Questions about the columns, which come up with every reading.
-COLUMNS = ("same_values", "day_odd")
+COLUMNS = ("same_values", "day_odd", "column_day")
 SAVED = {"value": Result, "finding": Finding}
 # The import changes a result that was saved before: read differently, or corrected in the review.
 REPLACES = ("differs_from_saved", "correction")
@@ -108,10 +108,12 @@ def _matches(old: list[Entry], found: list[dict], day: date | None) -> list[Entr
     return matches
 
 
-def save_reading(db: Session, report: Report, head: dict, found: list[dict]) -> None:
+def save_reading(db: Session, person: Person, report: Report, head: dict, found: list[dict],
+                 knowledge: Knowledge) -> None:
     """Replace the entries. What was decided before stays, if it was read the same way."""
     old = list(db.scalars(select(Entry).where(Entry.report_id == report.id)
                           .order_by(Entry.position)))
+    days = _days_of_columns(head, old)
     report.reading += 1
     if report.imported_at is None:
         report.date = date.fromisoformat(head["date"]) if head["date"] else None
@@ -123,7 +125,7 @@ def save_reading(db: Session, report: Report, head: dict, found: list[dict]) -> 
             *(one for one in (report.printed or {}).get("questions", ())
               if one["code"] not in COLUMNS),
             *(one for one in head["questions"] if one["code"] in COLUMNS)]}
-    matches = _matches(old, found, report.date)
+    matches, dated = _matches(old, found, report.date), []
     for position, (new, before) in enumerate(zip(found, matches, strict=True)):
         entry = Entry(report_id=report.id, reading=report.reading, position=position, **new)
         questions = new["questions"]
@@ -152,6 +154,9 @@ def save_reading(db: Session, report: Report, head: dict, found: list[dict]) -> 
         entry.questions = questions
         if entry.decision is None and _already_there(questions):
             entry.decision = "skip"
+        if entry.decision is None and (day := days.get(entry.printed.get("sample"))):
+            entry.content = entry.content | {"date": day}
+            dated.append(entry)
         db.add(entry)
     for entry in old:
         if entry.item_id is None and not entry.edited:
@@ -163,7 +168,46 @@ def save_reading(db: Session, report: Report, head: dict, found: list[dict]) -> 
             entry.decision, entry.questions = None, [{"code": "not_read_again"}]
     db.flush()
     leave_out_deleted(db, report)
+    _only_open_columns(db, report, set(days))
+    check_again(db, person, report, dated, knowledge)
     report.state, report.error = "review", None
+
+
+def _days_of_columns(head: dict, old: list[Entry]) -> dict[str, str]:
+    """What a person said about columns without a day, when the report was read before."""
+    asked = {each["id"] for one in head["questions"] if one["code"] == "column_day"
+             for each in one["samples"]}
+    found = defaultdict(set)
+    for entry in old:
+        if entry.kind == "value" and entry.printed.get("sample") in asked and (
+                entry.decision != "skip" or is_copy(entry)):
+            found[entry.printed["sample"]].add(entry.content["date"])
+    return {sample: next(iter(days)) for sample, days in found.items()
+            if len(days) == 1 and None not in days}
+
+
+def _only_open_columns(db: Session, report: Report, known_days: set[str]) -> None:
+    """The day of a column is not asked for again if it is known from the last reading, or if
+    all its values were decided before."""
+    left = {entry.printed.get("sample") for entry in db.scalars(select(Entry).where(
+        Entry.report_id == report.id, Entry.decision.is_(None)))} - known_days
+    head = dict(report.printed or {})
+    questions = [one | {"samples": [each for each in one["samples"] if each["id"] in left]}
+                 if one["code"] == "column_day" else one for one in head.get("questions", ())]
+    head["questions"] = [one for one in questions if one["code"] != "column_day" or one["samples"]]
+    report.printed = head
+
+
+def undated(report: Report) -> set[str]:
+    """The samples whose day the review still asks for."""
+    return {each["id"] for one in (report.printed or {}).get("questions", ())
+            if one["code"] == "column_day" and not one.get("confirmed") for each in one["samples"]}
+
+
+def sure_day(report: Report, entry: Entry) -> date | None:
+    """The day of an entry, unless it stands in a column whose day is not known yet."""
+    return None if entry.printed.get("sample") in undated(report) else day_of(
+        report, entry.content)
 
 
 def leave_out_deleted(db: Session, report: Report) -> None:
@@ -177,12 +221,12 @@ def leave_out_deleted(db: Session, report: Report) -> None:
 def saved_meanwhile(db: Session, person: Person, report: Report, knowledge: Knowledge) -> bool:
     """Two reports with the same values can be read before one of them is imported.
     True if somebody has to look at a value again."""
-    around, asks = known(db, person, report), False
+    around, asks, waiting = known(db, person, report), False, undated(report)
     quotes = {(one.date, name_key(one.quote)) for one in db.scalars(select(Finding).where(
         Finding.person_id == person.id, Finding.report_id != report.id)) if one.quote}
     for entry in db.scalars(select(Entry).where(
             Entry.report_id == report.id, Entry.item_id.is_(None))):
-        if entry.decision == "skip" or any(
+        if entry.decision == "skip" or entry.printed.get("sample") in waiting or any(
                 one["code"] == "duplicate" and not one.get("here") for one in entry.questions):
             continue
         day = day_of(report, entry.content)
@@ -227,7 +271,7 @@ def check_again(db: Session, person: Person, report: Report, entries: list[Entry
                      or one["code"] == "range_odd" and one.get("same")]
         seen = {one["code"] for one in questions}
         questions += [one for one in extract.check_value(
-            knowledge, entry.content, day_of(report, entry.content), around, entry.item_id)
+            knowledge, entry.content, sure_day(report, entry), around, entry.item_id)
             if one["code"] not in {*KEPT, *seen}]
         entry.questions = questions
         entry.decision = "skip" if _already_there(questions) else None
@@ -311,8 +355,10 @@ def is_live(report: Report) -> bool:
 
 
 def head_open(report: Report) -> bool:
+    """Whether a question about the whole report is open. One about the day of a column only
+    holds back the values of this column."""
     return report.date is None or any(
-        one["code"] != "date_missing" and not one.get("confirmed")
+        one["code"] not in ("date_missing", "column_day") and not one.get("confirmed")
         for one in (report.printed or {}).get("questions", ()))
 
 
@@ -328,12 +374,12 @@ def go_live(db: Session, person: Person, report: Report, knowledge: Knowledge, b
     saved_meanwhile(db, person, report, knowledge)
     if head_open(report):
         return 0  # perhaps the same sample as in another report
-    count, head = 0, dict(report.printed)
+    count, head, waiting = 0, dict(report.printed), undated(report)
     moved = head.pop("moved_from", None)
     report.printed = head
     for entry in list(db.scalars(select(Entry).where(Entry.report_id == report.id)
                                  .order_by(Entry.position))):
-        if entry.questions and entry.decision is None:
+        if entry.questions and entry.decision is None or entry.printed.get("sample") in waiting:
             continue
         mine = entry.decision is None or by_ai(entry)  # no person has looked at it
         if mine and entry.item_id is None and entry.decision != "skip" and entry.kind == "value":
@@ -439,7 +485,7 @@ def _twice_here(db: Session, report: Report, entries: list[Entry]) -> None:
                 "here": True, "text": first.content["value"], "unit": first.content["unit"]}]
 
 
-RULES, RULES_NOW = "review_rules", 1
+RULES, RULES_NOW = "review_rules", 2
 
 
 def use_new_rules(db: Session, knowledge: Knowledge) -> bool:
@@ -453,12 +499,56 @@ def use_new_rules(db: Session, knowledge: Knowledge) -> bool:
         person = db.get(Person, report.person_id)
         entries = list(db.scalars(select(Entry).where(Entry.report_id == report.id)
                                   .order_by(Entry.position)))
+        _ask_for_columns(db, report, entries)
         check_again(db, person, report, entries, knowledge)
         for entry in entries:
             settle_name(db, person, entry, entry.content.get("marker_id"), knowledge)
     db.merge(Setting(key=RULES, value={"number": RULES_NOW}))
     db.flush()
     return True
+
+
+def _ask_for_columns(db: Session, report: Report, entries: list[Entry]) -> None:
+    """Up to version 2.6 the day of a column was asked for with every single value."""
+    def asks(entry: Entry) -> bool:
+        return any(one["code"] == "columns" for one in entry.questions)
+
+    waiting, dated = defaultdict(list), []
+    for entry in entries:
+        if entry.kind == "value" and entry.decision is None and entry.reading and asks(entry):
+            waiting[entry.printed.get("sample", "")].append(entry)
+        elif entry.kind == "value" and entry.reading and not asks(entry):
+            dated.append(day_of(report, entry.content))
+    if not waiting:
+        return
+    headings = {sample: mine[0].printed.get("column", "") for sample, mine in waiting.items()}
+    if any(not sample and extract.is_earlier(headings[sample]) for sample in waiting):
+        return  # no name for this column. The old questions stay
+    new = [one for one, heading in headings.items() if not extract.is_earlier(heading)]
+    days = {day_of(report, one.content) for sample in new for one in waiting[sample]}
+    others = [reading.day(one["header"]) for page in (report.printed or {}).get(
+        "columns", {}).values() for one in page if one["role"] == "result"]
+    if len(new) == 1 and len(days) == 1 and None not in days and (
+            report.date_source == "sample") and all(
+            one is None or one < min(days) for one in [*dated, *others]):
+        settled = waiting.pop(new[0])
+    elif "" in waiting:
+        return
+    else:
+        settled = []
+    for entry in [*settled, *(one for mine in waiting.values() for one in mine)]:
+        # Values of two columns were called duplicates, because both had the same day.
+        entry.questions = [one for one in entry.questions if one["code"] != "columns" and not (
+            one["code"] == "duplicate" and one.get("here"))]
+    if waiting:
+        head = dict(report.printed or {})
+        head["questions"] = [*head.get("questions", ()), {"code": "column_day", "samples": [
+            {"id": sample, "header": headings[sample], "date": None, "examples": [
+                f"{one.printed['name']}: {one.printed['value']}" for one in mine[:3]]}
+            for sample, mine in waiting.items()]}]
+        report.printed = head
+    db.flush()
+    _twice_here(db, report, [*settled, *(one for mine in waiting.values() for one in mine)])
 
 
 def _by_day(rows, day_of_row) -> dict:
@@ -473,7 +563,7 @@ def same_samples(db: Session, person: Person, report: Report, knowledge: Knowled
     own = defaultdict(list)
     for entry in db.scalars(select(Entry).where(
             Entry.report_id == report.id, Entry.kind == "value", Entry.item_id.is_(None))):
-        day = day_of(report, entry.content)
+        day = sure_day(report, entry)
         if entry.decision == "skip" or day is None:
             continue
         try:
