@@ -8,6 +8,8 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 ### Changed
 
 - **One question for a column without a date, instead of one for every value.** Many reports have a column such as “Vorwert” beside the new results. If it had no date, or was empty, the app asked you to check the date of every single value. Now the new results simply get the day of the sample, and you are asked once for each column whose day is not clear. You can also leave such a column out. Reports that are already waiting for a review change at the first start.
+- **Fewer questions about PDFs that contain their text.** The app now looks up every value in the text of the PDF. If the name, value, unit and range stand there in one row, it no longer asks because a value was hard to read or is far out of range. Values that would be “Act soon” still need your check. Photos and scans have no reliable text, so nothing changes for them.
+- **Values from the wrong row are noticed.** If the text of the PDF has another value in a row or column, the app asks and suggests it. Until now this went unnoticed if the wrong value was possible and stood elsewhere on the page. If a whole page slipped, the model reads it once more. Reports that were read before only profit after *Read again*.
 - **A column without a date no longer holds back the AI review.** The other values of the report count meanwhile.
 
 ### Fixed

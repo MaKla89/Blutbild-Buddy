@@ -29,6 +29,13 @@ def folder(tmp_path):
     return folder
 
 
+@pytest.fixture
+def no_text(monkeypatch):
+    """The text of the PDF does not say what stands in a row, as with a scan. For tests about
+    doubts that it would settle."""
+    monkeypatch.setattr("blutbild_buddy.jobs._lines", lambda *_args: {})
+
+
 class Home:
     """A running server and the browsers of its users."""
 

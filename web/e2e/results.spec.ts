@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process'
 import { devices, expect } from '@playwright/test'
 import { addPerson, checkPage, demo, pagesOf, PASSWORD, setUp, signIn, test } from './server'
 
@@ -1516,4 +1517,29 @@ demo('a long conversation says what the assistant no longer knows', async ({ ope
   await page.goto(`${base}/assistant/${chat.split('/').at(-1)}`)
   await expect(page.getByText(/^This conversation has become long\. The assistant no longer knows your first \d messages and its first \d answers\./)).toBeVisible()
   await checkPage(page)
+})
+
+demo('a value from the wrong row of a PDF', async ({ open }) => {
+  const page = await open()
+  const base = await signIn(page)
+  // The pretend model always reads 23 and 17 in these two rows. In this PDF it is the other way round.
+  const pdf = execFileSync('../.venv/bin/python', ['-c', [
+    'import sys', 'from blutbild_buddy import samples', 'page = samples.pdf(samples.BLOOD)',
+    'page = page.replace(b"(23) Tj", b"(xx) Tj").replace(b"(17) Tj", b"(23) Tj").replace(b"(xx) Tj", b"(17) Tj")',
+    'sys.stdout.buffer.write(page)'].join('\n')])
+  await page.getByTestId('upload').setInputFiles({ name: 'rows.pdf', mimeType: 'application/pdf', buffer: pdf })
+  await page.goto(`${base}/reports`)
+  await page.getByRole('link', { name: /^Review.*2 May 2024/ }).click()
+  await page.getByRole('button', { name: 'Yes, it belongs to Alex Sample' }).click()
+  await expect(page.getByText('The text of the PDF has 17 in this row.')).toBeVisible()
+  await checkPage(page)
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/row-computer.png` })
+  const phone = await open({ viewport: { width: 390, height: 844 }, locale: 'de-DE', deviceScaleFactor: 2 })
+  await signIn(phone)
+  await phone.goto(new URL(page.url()).pathname)
+  await expect(phone.getByText('Im Text des PDFs steht in dieser Zeile 17.')).toBeVisible()
+  await checkPage(phone)
+  if (SHOTS) await phone.screenshot({ path: `${SHOTS}/row-phone.png` })
+  await page.getByRole('button', { name: 'Use the suggestion: 17 U/l' }).click()
+  await expect(page.getByText('The text of the PDF has 23 in this row.')).toBeVisible()
 })

@@ -31,7 +31,7 @@ REPLACES = ("differs_from_saved", "correction")
 # Questions about what a name means. One answer is enough for the same name.
 NAMES = ("marker_unknown", "marker_unclear", "marker_meant", "marker_likely")
 # Questions about the page itself. Another date does not answer them.
-KEPT = ("readings_differ", "not_in_text", "columns", *NAMES, "word_meant",
+KEPT = ("readings_differ", "not_in_text", "not_in_row", "columns", *NAMES, "word_meant",
         "differs_from_saved", "correction", "new_in_report", "not_read_again", "hard_to_read")
 
 
@@ -245,6 +245,13 @@ def saved_meanwhile(db: Session, person: Person, report: Report, knowledge: Know
     return ask_same_sample(db, person, report, knowledge) or asks
 
 
+def proven(entry: Entry, content: dict | None = None) -> bool:
+    """The text of the PDF has this value in its row, nobody has changed it since, and nothing
+    is open about the name. `content`: what it would be changed to."""
+    return bool(entry.printed.get("proven")) and not _asks_for_name(entry) and all(
+        (content or entry.content)[one] == text for one, text in as_read(entry).items())
+
+
 def is_copy(entry: Entry) -> bool:
     """Left out because the same value was saved from somewhere else."""
     return entry.decision == "skip" and entry.item_id is None and any(
@@ -271,7 +278,8 @@ def check_again(db: Session, person: Person, report: Report, entries: list[Entry
                      or one["code"] == "range_odd" and one.get("same")]
         seen = {one["code"] for one in questions}
         questions += [one for one in extract.check_value(
-            knowledge, entry.content, sure_day(report, entry), around, entry.item_id)
+            knowledge, entry.content, sure_day(report, entry), around, entry.item_id,
+            proven(entry))
             if one["code"] not in {*KEPT, *seen}]
         entry.questions = questions
         entry.decision = "skip" if _already_there(questions) else None

@@ -8,7 +8,7 @@ Only the background worker imports this, because the libraries need memory.
 
 import io
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 import pypdfium2 as pdfium
@@ -16,6 +16,7 @@ from PIL import Image
 
 from blutbild_buddy.aireview import Spot
 from blutbild_buddy.knowledge.lookup import name_key
+from blutbild_buddy.pdfrows import Word
 
 DPI = 400
 WIDEST = 2400  # pixels; many models make wider pictures smaller again
@@ -30,6 +31,7 @@ class _Line:
     left: float
     right: float
     cells: list[str]  # as keys, from left to right
+    words: list[Word] = field(default_factory=list)  # as printed
 
     @property
     def height(self) -> float:
@@ -54,6 +56,16 @@ def cut(file: Path, number: int, spot: Spot) -> bytes | None:
             return _picture(page, strips)
     except pdfium.PdfiumError:
         return None
+
+
+def words(file: Path, number: int) -> list[list[Word]]:
+    """The printed lines of a page, to compare them with what the model has read."""
+    try:
+        with pdfium.PdfDocument(file) as document:
+            page = document[number - 1]
+            return [] if page.get_rotation() else [one.words for one in _lines(page)]
+    except pdfium.PdfiumError:
+        return []
 
 
 def _lines(page) -> list[_Line]:
@@ -81,14 +93,19 @@ def _lines(page) -> list[_Line]:
 
 def _line(signs: list) -> _Line:
     top, bottom = max(box[3] for box, _sign in signs), min(box[1] for box, _sign in signs)
-    cells, end = [], None
+    cells, words, end = [], [], None
     for box, sign in signs:
-        if end is None or box[0] - end > (top - bottom) * 0.8:
+        gap = (box[0] - end) / (top - bottom) if end is not None else 1
+        if gap > 0.8:
             cells.append("")
         cells[-1] += sign
+        if gap > 0.15:
+            words.append(Word(box[0], box[2], sign, gap > 0.8))
+        else:
+            words[-1] = Word(words[-1].left, box[2], words[-1].text + sign, words[-1].first)
         end = box[2]
     return _Line(top, bottom, signs[0][0][0], max(box[2] for box, _sign in signs),
-                 [_key(one) for one in cells])
+                 [_key(one) for one in cells], words)
 
 
 def _key(text: str) -> str:

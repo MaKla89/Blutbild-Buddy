@@ -381,9 +381,10 @@ def _judge_cell(knowledge: Knowledge, entry: Entry, read: dict,
         second = dict(zip(("value", "unit", "range"), other, strict=True))
         if _same_row(knowledge, marker, second, read):
             return content | second, None
-    suggested = codes.get("decimal_point", {}).get("suggest")
-    if suggested and _same_row(knowledge, marker, printed | suggested, read):
-        return content | {"value": read["value"]}, None
+    for code in ("decimal_point", "not_in_row"):
+        suggested = codes.get(code, {}).get("suggest")
+        if suggested and _same_row(knowledge, marker, printed | suggested, read):
+            return content | {"value": read["value"]}, None
     return content, "differs"
 
 
@@ -442,7 +443,7 @@ def judge(knowledge: Knowledge, entry: Entry, asked: list[Question],
         why = why or doubt
     if why is None and entry.kind == "value":
         left = {one["code"] for one in extract.check_value(
-            knowledge, content, day, known, entry.item_id)
+            knowledge, content, day, known, entry.item_id, review.proven(entry, content))
             if one["code"] in DOUBTS or one.get("unreadable")}
         why = "rules" if left else None
     result = {"state": "unsure" if why else "answered"} | hint
