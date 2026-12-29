@@ -5,6 +5,7 @@ no status and no urgency.
 """
 
 import hashlib
+import re
 from dataclasses import dataclass, field
 from datetime import date
 
@@ -17,6 +18,8 @@ from blutbild_buddy.knowledge.lookup import Knowledge
 from blutbild_buddy.knowledge.model import Effect
 from blutbild_buddy.models import Person, WrittenText
 
+WEIGHT_HEAD = "Weight at home, one average for each month, oldest first:"
+UNDATED = " (from the profile, without a date)"
 VERSION = 1  # a new one makes all texts count as outdated
 KINDS = ("interpretation", "area", "risk", "overall", "holistic")
 MOST_VALUES = 12  # per marker, the newest ones
@@ -124,6 +127,8 @@ REASON = {
     "rise": "The newest result is clearly higher than the one before.",
     "fall": "The newest result is clearly lower than the one before.",
     "obesity": "The body mass index is in the obesity range (from 30 kg/m², WHO).",
+    "fast_loss": "The weight has fallen by more than 5% within 6 months. If this was not "
+                 "intended, a doctor should know (MSD Manual).",
     "loss": "The weight has fallen by more than 5% within 6 to 12 months. If this was not "
             "intended, a doctor should know.",
     "pattern": "Several results together fit a known medical connection.",
@@ -270,6 +275,15 @@ class Facts:
         lines.append(f"- {len(self.glucose_readings)} single meter readings are kept separately.")
         return lines
 
+    def weight(self) -> list[str]:
+        """The course of the weight at home. The newest one is in the profile."""
+        found = weight.months(self.weight_readings, self.knowledge)
+        if not found:
+            return []
+        return ["", WEIGHT_HEAD, *(
+            f"- Month from {self.day(one['day'])}: {numbers.written(one['average'], self.language)}"
+            f" {one['unit']} (readings: {one['readings']})" for one in found)]
+
     def pressure(self, markers=None) -> list[str]:
         """Blood pressure at home, from the last days to the long view."""
         if not self.readings or markers is not None and not {*markers} & {*pressure.MARKERS}:
@@ -329,7 +343,7 @@ class Facts:
         if current:
             kg, from_series = current
             lines.append(f"Weight: {numbers.written(kg, self.language)} kg" + (
-                "" if from_series else " (from the profile, without a date)"))
+                "" if from_series else UNDATED))
             if person.height_cm:
                 lines.append(calculate.bmi(person.height_cm, kg, age, self.language))
         if person.context:
@@ -356,6 +370,10 @@ class Facts:
                        if one.key.startswith("glucose:") and marker_id in one.markers), None)
         if single:
             return "below" if single.key == "glucose:low" else "above"
+        own = next((one for one in self.assessment.risks
+                    if one.area == weight.AREA and marker_id in one.markers), None)
+        if own:
+            return "below" if own.reason in ("loss", "fast_loss") else "above"
         if marker_id not in self.by_marker:
             return None
         one = self._newest(marker_id)
@@ -502,8 +520,11 @@ class Facts:
         if risk in found.settled:
             lines.append("A doctor has clarified it, so nothing is open for these results.")
         for one in risk.markers:
-            lines += ["", *self.marker(one, 4)]
+            if one in self.by_marker:
+                lines += ["", *self.marker(one, 4)]
         lines += self.pressure(risk.markers)
+        if risk.area == weight.AREA:
+            lines += self.weight()
         lines += [self.finding(one) for one in self.findings if one.id == risk.finding]
         lines += self.background(risk.markers) if risk.markers else [
             "", "There is no background about consequences and symptoms for this finding. Name "
@@ -511,7 +532,8 @@ class Facts:
         return "\n".join(lines)
 
     def overall(self, _key: str = "") -> str | None:
-        if not (self.by_marker or self.findings or self.readings or self.glucose_readings):
+        if not (self.by_marker or self.findings or self.readings or self.glucose_readings
+                or self.weight_readings):
             return None
         lines = [*self.profile(), "Areas:"]
         for one in self.assessment.areas:
@@ -534,6 +556,7 @@ class Facts:
             lines += ["", "Newest results behind these points:"]
             lines += [f"- {self.marker_name(one.marker_id)}, {self.line(one)}" for one in current]
         lines += self.glucose()
+        lines += self.weight()
         lines += self.pressure()
         return "\n".join(lines)
 
@@ -555,7 +578,7 @@ class Facts:
             "risk": lambda: [one.key for one in (*self.assessment.risks,
                                                  *self.assessment.settled)],
             "overall": lambda: [""] if self.by_marker or self.findings or self.readings
-                               or self.glucose_readings else [],
+                               or self.glucose_readings or self.weight_readings else [],
             "holistic": lambda: [""] if self.by_marker or self.findings else [],
         }
         return [(kind, key) for kind in KINDS if kind in kinds for key in keys[kind]()]
@@ -594,7 +617,22 @@ def marker_facts(knowledge: Knowledge, marker_id: str, language: str) -> str:
     return "\n".join(lines)
 
 
+def _steady(facts: str) -> str:
+    """The facts without the numbers of the weight, which are others after every reading.
+
+    What they mean stays: the category of the BMI, and each point that the rules found. So a
+    text is only outdated if one of these changes. The old weight of the profile never does.
+    """
+    if UNDATED in facts:
+        return facts.replace(UNDATED, "")
+    facts = re.sub(r"^Weight: .*\n?", "", facts, flags=re.MULTILINE)
+    facts = re.sub(r"^BMI: \S+", "BMI:", facts, flags=re.MULTILINE)
+    facts = re.sub(rf"\n{re.escape(WEIGHT_HEAD)}(\n- .*)*", "", facts)
+    return re.sub(rf"(?<={re.escape(REASON['obesity'])}) .*?(?= Urgency:)", "", facts)
+
+
 def basis(facts: str) -> str:
+    facts = _steady(facts)
     return hashlib.sha256(f"{VERSION}\n{facts}".encode()).hexdigest()
 
 

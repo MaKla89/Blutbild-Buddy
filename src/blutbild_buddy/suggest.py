@@ -9,7 +9,7 @@ import re
 import unicodedata
 from dataclasses import dataclass, field
 
-from blutbild_buddy import numbers, pressure, reading
+from blutbild_buddy import numbers, pressure, reading, weight
 from blutbild_buddy.texts import Facts
 
 MOST = 5  # suggestions below one answer
@@ -103,7 +103,8 @@ def offer(about: Facts, areas: list[str], refs: dict[str, str]) -> Offer:
     # A copy that was left out only repeats a value that counts.
     unused = [one for one in known if not one.used
               and (one.marker_id, one.date, about.value(one)) not in used][-MOST_UNUSED:]
-    points = [one for one in about.assessment.risks if chosen(one.area)][:MOST_POINTS]
+    points = [one for one in about.assessment.risks
+              if chosen(one.area) or one.area == weight.AREA][:MOST_POINTS]
     return Offer(
         about, {name: saved[one] for name, one in refs.items() if one in saved},
         {f"U{number}": one for number, one in enumerate(unused, 1)},

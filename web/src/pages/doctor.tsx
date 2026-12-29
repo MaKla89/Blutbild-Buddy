@@ -402,7 +402,8 @@ function useWhy() {
     const day = one.detail ? date(one.detail.day) : ''
     switch (one.reason) {
       case 'obesity': return why.obesity(reading, day)
-      case 'loss': return why.loss(reading, day)
+      case 'loss':
+      case 'fast_loss': return why[one.reason](reading, day)
       case 'very_high': return why.very_high(one.detail?.count ?? 0, reading, day)
       case 'very_high_once': return why.very_high_once(reading, day)
       case 'recent': return why.recent(one.detail?.count ?? 0, reading)

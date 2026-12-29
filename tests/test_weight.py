@@ -226,3 +226,187 @@ def test_the_excel_export_has_a_weight_sheet(family):
     page = book["Weight"]
     assert [cell.value for cell in page[1]] == ["Date", "Time", "Value", "Unit", "Note"]
     assert page[2][2].value == 80 and page[2][3].value == "kg"
+
+
+def facts(home, person, areas=()):
+    from blutbild_buddy import assistant, texts
+    from blutbild_buddy.models import Person
+
+    with home.app.state.database.read() as db:
+        about = texts.facts_of(db, db.get(Person, person),
+                               home.app.state.knowledge.knowledge(db), "en")
+        return about, assistant.facts(about, list(areas))[0]
+
+
+def test_the_language_model_knows_the_course_and_the_risks(home, family):
+    owner, base = family["owner"], f"/api/people/{family['person']}"
+    ok(owner.patch(base, json={"height_cm": 170}))
+    add(owner, base, date.today() - timedelta(days=240), "100")
+    add(owner, base, date.today(), "92")
+    # Weight belongs to no area, so it is there whatever area was chosen.
+    for areas in ((), ("lipids",)):
+        about, known = facts(home, family["person"], areas)
+        assert "obesity range" in known and "8% less than on" in known
+        assert "100 kg (readings: 1)" in known and "92 kg (readings: 1)" in known
+    for key in ("weight:obesity", "weight:loss"):
+        text = about.risk(key)
+        assert "No reason for a warning" not in text and "0 results" not in text
+        assert "Name none for it" in text
+    assert "Weight at home" in about.overall()
+
+
+def test_a_new_weight_alone_does_not_make_texts_outdated(home, family):
+    from blutbild_buddy import texts
+
+    owner, base = family["owner"], f"/api/people/{family['person']}"
+    ok(owner.patch(base, json={"height_cm": 170}))
+
+    def now():
+        return texts.basis(facts(home, family["person"])[0].overall())
+
+    add(owner, base, date.today() - timedelta(days=3), "80")
+    before = now()
+    add(owner, base, date.today() - timedelta(days=2), "80.4")
+    assert now() == before
+    add(owner, base, date.today() - timedelta(days=1), "87")  # obesity now
+    obese = now()
+    assert obese != before
+    add(owner, base, date.today(), "87.3")
+    assert now() == obese
+
+
+def test_the_preferred_unit_is_only_for_showing(family):
+    owner, base = family["owner"], f"/api/people/{family['person']}"
+    add(owner, base, date.today() - timedelta(days=1), "82.4")
+    add(owner, base, date.today(), "80")
+    ok(owner.put("/api/me/units", json={"marker_id": "weight", "unit": "lb"}))
+    found = ok(owner.get(f"{base}/weight"))
+    assert found["unit"] == "lb"
+    assert (found["newest"]["value"], found["newest"]["unit"]) == (176.4, "lb")
+    assert found["newest"]["original"] == {"value": 80, "unit": "kg"}
+    assert found["charts"]["quarter"]["points"][-1]["average"] == round(80 / 0.45359237, 2)
+    rows = ok(owner.get(f"{base}/weight/list"))["readings"]
+    assert [one["value"] for one in rows] == [176.4, 181.7]
+    # Others see their own unit.
+    assert ok(family["viewer"].get(f"{base}/weight"))["newest"]["unit"] == "kg"
+
+
+def test_an_old_weight_says_nothing_about_today(family):
+    owner, base = family["owner"], f"/api/people/{family['person']}"
+    ok(owner.patch(base, json={"height_cm": 170}))
+    add(owner, base, date.today() - timedelta(days=400), "100")
+    assert ok(owner.get(f"{base}/results"))["risks"] == []
+
+
+def test_only_the_column_with_the_weight_is_used(family):
+    owner, base = family["owner"], f"/api/people/{family['person']}"
+    for head, row in (
+            ("Date,Value,Weight (kg)", "2026-03-05,12,80"),
+            ("Date,Weight Change (kg),Weight (kg)", "2026-03-05,0.5,80"),
+            ("Date,Fat-free Body Weight(kg),Weight(kg)", "2026-03-05,60,80"),
+            ("Datum;Gewicht Fett (kg);Gewicht (kg)", "05.03.2026;20,5;80"),
+            ("Datum;Messwert;Einheit", "05.03.2026;80;kg")):
+        content = table([row], head)
+        assert ok(owner.post(f"{base}/tables", content=content)) == {"kind": "weight"}
+        seen = ok(owner.post(f"{base}/weight/preview", content=content))
+        assert [one["value"] for one in seen["examples"]] == [80], head
+    # The others are unknown, but the language model is asked about the right kind of table.
+    for head, row in (("Data;Peso (kg)", "05/03/2026;80"),
+                      ("Time of Measurement,Weight(kg)", "2026-03-05 07:01:00,80")):
+        assert ok(owner.post(f"{base}/tables", content=table([row], head))) == {"kind": "weight"}
+
+
+def ask_model(home, owner, model, base, kind, content, holds):
+    import json
+
+    asked = []
+
+    def reply(body):
+        asked.append(body["messages"][-1]["content"])
+        return json.dumps({"columns": [
+            {"number": number, "holds": one} for number, one in enumerate(holds, 1)]})
+
+    model.otherwise = reply
+    task = ok(owner.post(f"{base}/{kind}/columns", content=content))["task"]
+    home.work()
+    found = next(one for one in ok(owner.get("/api/tasks"))["tasks"] if one["id"] == task)
+    return found, asked[0]
+
+
+def test_the_language_model_finds_unknown_columns(home, family, model):
+    owner, base = family["owner"], f"/api/people/{family['person']}"
+    for kind, content, holds, value in (
+            ("weight", b"Quando;Peso (kg)\n05/03/2026;80,5\n14/03/2026;81\n",
+             ["date", "value"], 80.5),
+            ("glucose", b"Quando;Prima;Unita\n05/03/2026;110;mg/dl\n14/03/2026;99;mg/dl\n",
+             ["date", "value", "unit"], 110)):
+        assert not ok(owner.post(f"{base}/{kind}/preview", content=content))["certain"]
+        found, asked = ask_model(home, owner, model, base, kind, content, holds)
+        assert found["outcome"] == {"columns": holds} and "1: Quando" in asked
+        seen = ok(owner.post(f"{base}/{kind}/preview?columns={','.join(holds)}", content=content))
+        assert (seen["new"], seen["examples"][0]["value"]) == (2, value)
+        assert ok(owner.get(f"{base}/{kind}"))["count"] == 0  # nothing is saved by itself
+    # An answer that cannot be true is not used.
+    for kind, holds in (("weight", ["date", "value", "value"]), ("glucose", ["date", "other"])):
+        found, _asked = ask_model(home, owner, model, base, kind, b"A;B;C\n05/03/2026;8;9\n", holds)
+        assert (found["state"], found["error"]) == ("failed", "columns_unknown")
+
+
+def test_the_weight_of_a_profile_survives_the_upgrade(folder):
+    import sqlite3
+
+    from alembic import command
+
+    from blutbild_buddy import db
+
+    command.upgrade(db._alembic(folder.database), "0013")
+    connection = sqlite3.connect(folder.database)
+    connection.execute(
+        "INSERT INTO accounts (id, name, name_key, password_hash, is_admin, created_at, "
+        "password_changed_at) VALUES ('a', 'Olga', 'olga', '', 0, '2026-01-01', '2026-01-01')")
+    connection.execute("INSERT INTO people (id, owner_id, name, weight_kg, context, created_at) "
+                       "VALUES ('p', 'a', 'Alex Sample', 82.5, '', '2026-01-01')")
+    connection.commit()
+    connection.close()
+    db.upgrade(folder)
+    connection = sqlite3.connect(folder.database)
+    assert connection.execute("SELECT weight_kg FROM people").fetchall() == [(82.5,)]
+    assert connection.execute("SELECT count(*) FROM weight_readings").fetchone() == (0,)
+    connection.close()
+
+
+def losses(owner, base):
+    return [(one["key"], one["detail"]["before_value"], one["detail"]["percent"])
+            for one in ok(owner.get(f"{base}/results"))["risks"] if "loss" in one["key"]]
+
+
+def test_a_fast_loss_is_a_risk_of_its_own(home, family):
+    owner, base = family["owner"], f"/api/people/{family['person']}"
+    for ago, value in ((60, "80"), (40, "79"), (20, "75.5"), (0, "75")):
+        add(owner, base, date.today() - timedelta(days=ago), value)
+    assert losses(owner, base) == [("weight:fast_loss", 80, 6.2)]
+    text = facts(home, family["person"])[0].risk("weight:fast_loss")
+    assert "within 6 months" in text and "No reason for a warning" not in text
+    # It is not shown a second time as a slow one.
+    add(owner, base, date.today() - timedelta(days=240), "82")
+    assert [one[0] for one in losses(owner, base)] == ["weight:fast_loss"]
+
+
+def test_two_readings_are_enough_for_a_fast_loss(family):
+    owner, base = family["owner"], f"/api/people/{family['person']}"
+    add(owner, base, date.today() - timedelta(days=30), "80")
+    add(owner, base, date.today() - timedelta(days=1), "76")  # exactly 5%
+    assert losses(owner, base) == []
+    add(owner, base, date.today(), "75")
+    assert losses(owner, base) == []  # the one before does not say the same yet
+    add(owner, base, date.today(), "74.9", time="08:00")
+    assert losses(owner, base) == [("weight:fast_loss", 80, 6.4)]
+
+
+def test_one_wrong_reading_is_no_fast_loss(family):
+    owner, base = family["owner"], f"/api/people/{family['person']}"
+    for ago, value in ((50, "80"), (40, "110"), (30, "80.5"), (10, "80")):
+        add(owner, base, date.today() - timedelta(days=ago), value)
+    assert losses(owner, base) == []  # somebody else was on the scale 40 days ago
+    add(owner, base, date.today(), "30")
+    assert losses(owner, base) == []  # and today

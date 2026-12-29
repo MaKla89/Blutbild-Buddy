@@ -173,7 +173,7 @@ export function WeightPaperChart(props: { data: WeightSummary }) {
       />
       <figcaption className="text-[0.92em] text-quiet">
         {t.doctor.chart[step]}{' '}
-        {t.doctor.weightExtremes(show(Math.min(...points.map((point) => point.least))), show(Math.max(...points.map((point) => point.most))))} {props.data.unit}
+        {t.doctor.weightExtremes(show(Math.min(...points.map((point) => point.least))), `${show(Math.max(...points.map((point) => point.most)))} ${props.data.unit}`)}
       </figcaption>
     </figure>
   )

@@ -104,7 +104,8 @@ def facts(about: Facts, areas: list[str], most: int = MOST_RESULTS,
         if one.reason != "nothing":
             lines.append(f"- {about.name(about.knowledge.areas[one.id])}: {AREA[one.status]}")
     ids = {one.id for one in chosen}
-    risks = [one for one in about.assessment.risks if one.area in ids]
+    risks = [one for one in about.assessment.risks
+             if one.area in ids or one.area == weight.AREA]  # belongs to the person, not an area
     if risks:
         lines += ["", "Points found by the rules:"]
         lines += [f"- {about.risk_line(one)}" for one in risks[:20]]
@@ -123,6 +124,7 @@ def facts(about: Facts, areas: list[str], most: int = MOST_RESULTS,
             refs[name] = one.id
             lines.append(f"- [{name}] {about.line(one)}")
     lines += _common(about, refs)
+    lines += about.weight()
     lines += about.pressure([*markers, *(name for one in risks for name in one.markers)])
     findings = [one for one in about.findings if one.area in ids]
     if findings:

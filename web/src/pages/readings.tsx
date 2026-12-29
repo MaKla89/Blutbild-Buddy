@@ -21,7 +21,10 @@ function useReadings<T>(page: 'readings' | 'glucose' | 'weight', count: number, 
   return { data, error, reload, changed }
 }
 export const usePressure = () => useReadings<PressureSummary>('readings', usePerson().everything.readings)
-export const useWeight = () => useReadings<WeightSummary>('weight', usePerson().everything.weight_readings)
+export const useWeight = () => {
+  const { me } = useSignedIn()
+  return useReadings<WeightSummary>('weight', usePerson().everything.weight_readings, me.units.weight)
+}
 /** Laboratory values stand beside the readings, so a corrected one has to appear there as well. */
 export const useGlucose = () => {
   const { everything } = usePerson()
@@ -58,13 +61,13 @@ export function TrendLine(props: { page: string; children: ReactNode }) {
 }
 
 /** Says that something was saved, with the way to its trend. */
-export function Saved(props: { text: string | null; page: string; label?: string }) {
+export function Saved(props: { text: string | null; page: string }) {
   const { t } = useWords()
   const { to } = usePerson()
   return (
     <div className="flex flex-wrap items-center gap-x-4">
       <Message good text={props.text} />
-      {props.text && <LinkButton to={to(props.page)}>{props.label ?? t.trends.open}</LinkButton>}
+      {props.text && <LinkButton to={to(props.page)}>{t.trends.open}</LinkButton>}
     </div>
   )
 }

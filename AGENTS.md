@@ -14,6 +14,8 @@
 | `src/blutbild_buddy/extract.py`, `meaning.py`, `review.py`, `aireview.py`, `cutout.py`, `pages.py` | Reading reports, questions, AI review, import |
 | `src/blutbild_buddy/sheets.py`, `pressure_file.py`, `pressure.py` | Blood pressure: opening a table, its columns, averages and their rules |
 | `src/blutbild_buddy/glucose_file.py`, `glucose.py` | Blood glucose at home: columns of a table, averages and rules for single readings |
+| `src/blutbild_buddy/weight_file.py`, `weight.py` | Weight at home: columns of a table, course, BMI and its rules |
+| `src/blutbild_buddy/llm_columns.py` | The language model names unknown columns, for all three home tables |
 | `src/blutbild_buddy/glucose_lab.py` | Laboratory glucose and HbA1c beside the readings from home, compared but never mixed |
 | `src/blutbild_buddy/units.py` | The unit that an account prefers. Only for showing, never for rules |
 | `src/blutbild_buddy/llm.py`, `texts.py`, `assistant.py`, `topic.py`, `suggest.py`, `holistic.py`, `calculate.py`, `tasks.py`, `worker.py` | Language model, texts, background tasks |

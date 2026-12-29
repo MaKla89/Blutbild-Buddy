@@ -7383,7 +7383,7 @@
     "percent": 5.0,
     "review": {
      "state": "checked",
-     "source": "BMJ Best Practice, Evaluation of unintentional weight loss; Mayo Clinic, definition of unexplained weight loss: more than 5% of the usual body weight within 6 to 12 months is clinically significant",
+     "source": "More than 5% of the body weight: Mayo Clinic and BMJ Best Practice, unintentional weight loss (within 6 to 12 months); MSD Manual, Involuntary Weight Loss, Jan 2026 (over 6 months); GLIM criteria 2019 (within the past 6 months)",
      "reviewer": "source-check",
      "date": "2026-12-29"
     }

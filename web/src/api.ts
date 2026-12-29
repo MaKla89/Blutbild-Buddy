@@ -201,7 +201,7 @@ export type Area = {
   clarified: string[]
 }
 export type Urgency = 'act' | 'discuss' | 'watch'
-export type WeightReason = 'obesity' | 'loss'
+export type WeightReason = 'obesity' | 'loss' | 'fast_loss'
 export type RiskReason =
   | 'act_limit' | 'notable' | 'again' | 'once' | 'above' | 'below' | 'rise' | 'fall' | 'pattern'
   | 'missing' | 'overdue' | 'due' | 'needed' | 'very_high' | 'very_high_once' | 'recent' | GlucoseReason | WeightReason
@@ -495,6 +495,8 @@ export type WeightReading = {
   time: string | null
   value: number
   unit: WeightUnit
+  /** As it was saved, if the account prefers the other unit. */
+  original?: { value: number; unit: WeightUnit }
   note: string
   file_id: string | null
 }
@@ -505,7 +507,7 @@ export type WeightCourseChart = {
 }
 export type WeightSummary = {
   count: number
-  /** The unit of the newest reading; older readings are converted for the charts. */
+  /** The preferred unit of the account, or else the one of the newest reading. */
   unit: WeightUnit
   newest: { day: string; time: string | null; value: number; unit: WeightUnit } | null
   /** The old profile value, only until the first series entry exists. It has no date. */

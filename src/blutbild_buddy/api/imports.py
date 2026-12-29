@@ -1,4 +1,4 @@
-"""What the imports of blood pressure and blood glucose from home have in common."""
+"""What the imports of blood pressure, blood glucose and weight from home have in common."""
 
 from datetime import date
 from typing import Annotated, Literal
@@ -58,8 +58,10 @@ def kind_of(access: Editor, request: Request, db: Db):
         return {"kind": "glucose"}
     found = weight_file.understand(
         table, date.today(), knowledge=knowledge, default_unit="kg")
-    sure = found and found.layout.certain and found.readings
-    return {"kind": "weight" if sure else "pressure"}
+    if found and found.layout.certain and found.readings:
+        return {"kind": "weight"}
+    # The language model can only find the columns if it knows what the table is about.
+    return {"kind": "weight" if weight_file.mentioned(table) else "pressure"}
 
 
 def roles(columns: str | None, known: tuple[str, ...]) -> list[str] | None:
