@@ -284,7 +284,8 @@ def test_a_deleted_reading_can_be_brought_back(family):
     ("Date,Value\n2026-03-05,121/81\n", "pressure"),
     # Both. It opens where such tables opened before.
     ("Date,Systolic,Diastolic,Glucose (mg/dl)\n2026-03-05,121,81,98\n", "pressure"),
-    ("Date,Weight\n2026-03-05,80\n", "pressure"),
+    # A scale table opens the import of weight.
+    ("Date,Weight\n2026-03-05,80\n", "weight"),
 ])
 def test_upload_report_finds_the_import_of_a_table(family, text, kind):
     base = f"/api/people/{family['person']}"

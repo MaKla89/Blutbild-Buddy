@@ -15,7 +15,8 @@ FAMILIES = (GLUCOSE, (
     "total_cholesterol", "ldl_cholesterol", "hdl_cholesterol", "non_hdl_cholesterol",
     "vldl_cholesterol", "triglycerides"))
 # As laboratories print them: 48 mmol/mol and 6.5 %.
-_PLACES = {("hba1c", "%"): 1, ("hba1c", "mmol/mol"): 0}
+# Scales show one decimal place.
+_PLACES = {("hba1c", "%"): 1, ("hba1c", "mmol/mol"): 0, ("weight", "kg"): 1, ("weight", "lb"): 1}
 
 
 def family(marker: str) -> tuple[str, ...]:

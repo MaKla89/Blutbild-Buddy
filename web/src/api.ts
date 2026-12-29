@@ -201,9 +201,10 @@ export type Area = {
   clarified: string[]
 }
 export type Urgency = 'act' | 'discuss' | 'watch'
+export type WeightReason = 'obesity' | 'loss' | 'fast_loss'
 export type RiskReason =
   | 'act_limit' | 'notable' | 'again' | 'once' | 'above' | 'below' | 'rise' | 'fall' | 'pattern'
-  | 'missing' | 'overdue' | 'due' | 'needed' | 'very_high' | 'very_high_once' | 'recent' | GlucoseReason
+  | 'missing' | 'overdue' | 'due' | 'needed' | 'very_high' | 'very_high_once' | 'recent' | GlucoseReason | WeightReason
 export type Risk = {
   key: string
   kind: 'outside' | 'trend' | 'change' | 'pattern' | 'missing' | 'finding' | 'readings'
@@ -222,6 +223,10 @@ export type Risk = {
   detail:
     | { systolic: number; diastolic: number; day: string; count: number }
     | { value: number; unit: string; day: string; count: number }
+    | {
+        value: number; unit: string; day: string; count: number
+        before_day: string; before_value: number; before_unit: string; percent: number
+      }
     | null
   discussed: { date: string; note: string; by: string } | null
   /** The results that a doctor can explain. Once all are, the risk is settled. */
@@ -251,6 +256,8 @@ export type Everything = {
   readings: number
   /** How many home blood glucose readings there are. */
   glucose_readings: number
+  /** How many home weight readings there are. */
+  weight_readings: number
   findings: Finding[]
   ranges: PersonalRange[]
   areas: Area[]
@@ -477,4 +484,48 @@ export type GlucoseColumnRole = '' | 'date' | 'time' | 'value' | 'unit' | 'conte
 export type GlucosePreview = ImportPreview<GlucoseColumnRole> & {
   kind: 'csv' | 'xlsx'
   examples: Omit<GlucoseReading, 'id' | 'file_id'>[]
+}
+
+// Weight from a scale at home
+
+export type WeightUnit = 'kg' | 'lb'
+export type WeightReading = {
+  id: number
+  day: string
+  time: string | null
+  value: number
+  unit: WeightUnit
+  /** As it was saved, if the account prefers the other unit. */
+  original?: { value: number; unit: WeightUnit }
+  note: string
+  file_id: string | null
+}
+export type WeightPoint = { day: string; readings: number; average: number; most: number; least: number }
+export type WeightCourseChart = {
+  step: PressureChart['step']
+  points: WeightPoint[]
+}
+export type WeightSummary = {
+  count: number
+  /** The preferred unit of the account, or else the one of the newest reading. */
+  unit: WeightUnit
+  newest: { day: string; time: string | null; value: number; unit: WeightUnit } | null
+  /** The old profile value, only until the first series entry exists. It has no date. */
+  fallback_kg: number | null
+  bmi: {
+    value: number
+    category: 'underweight' | 'normal' | 'overweight' | 'obesity' | null
+    adult: boolean
+    day: string | null
+    fallback: boolean
+  } | null
+  charts: Partial<Record<'quarter' | 'year' | 'all', WeightCourseChart>>
+  /** The last twelve months in few points, for the report on paper. */
+  simple: WeightCourseChart | null
+  files: ImportedFile[]
+}
+export type WeightColumnRole = '' | 'date' | 'time' | 'value' | 'unit' | 'note'
+export type WeightPreview = ImportPreview<WeightColumnRole> & {
+  kind: 'csv' | 'xlsx'
+  examples: Omit<WeightReading, 'id' | 'file_id'>[]
 }

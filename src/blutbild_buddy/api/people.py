@@ -26,7 +26,8 @@ class PersonIn(BaseModel):
     birth_date: date | None = None
     sex: Literal["female", "male", "diverse"] | None = None
     height_cm: Annotated[float, Field(ge=20, le=280, allow_inf_nan=False)] | None = None
-    weight_kg: Annotated[float, Field(ge=0.3, le=600, allow_inf_nan=False)] | None = None
+    # The weight is kept in the home weight series. An older value stays in the profile
+    # as an undated fallback until the first entry of the series exists.
     context: Annotated[str, StringConstraints(strip_whitespace=True, max_length=4000)] = ""
 
 

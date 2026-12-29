@@ -1,14 +1,14 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import {
-  type ColumnRole, isActive, post, type PressureSummary, type Reading, type ReadingsPreview,
+  type ColumnRole, post, type PressureSummary, type Reading, type ReadingsPreview,
 } from '../api'
-import { usePerson, useTasks } from '../data'
+import { usePerson } from '../data'
 import { reason, useWords } from '../i18n'
 import { Message, SelectField, useAction } from '../ui'
 import { Dot, useValues } from '../values'
 import {
   type Again, type Changed, Columns, DayOrder, Files, type First, ImportBox, LeftOut, RemovedBefore,
-  SaveImport, SingleReadings,
+  SaveImport, SingleReadings, useColumnTask,
 } from './imports'
 import { pair, Saved, TrendLine, usePressure, usePressureNow } from './readings'
 
@@ -80,14 +80,11 @@ const NOTHING_ELSE: Also = { shifted: 'skip', removed: 'skip' }
 function Import(props: { first: boolean; onImport: Changed }) {
   const { t, date } = useWords()
   const { base } = usePerson()
-  const { model, refresh, tasks } = useTasks()
   const { busy, error, run, setError } = useAction()
   const [file, setFile] = useState<File | null>(null)
   const [seen, setSeen] = useState<ReadingsPreview | null>(null)
   const [first, setFirst] = useState<First>('')
   const [also, setAlso] = useState(NOTHING_ELSE)
-  const [asked, setAsked] = useState<string | null>(null)
-  const [source, setSource] = useState<'' | 'model' | 'person'>('')
   const [done, setDone] = useState<string | null>(null)
 
   const query = (columns: (ColumnRole | null)[] | null, order: First, more: Also) =>
@@ -97,34 +94,27 @@ function Import(props: { first: boolean; onImport: Changed }) {
     setSeen(found)
     return found
   }
+  const columns = useColumnTask('readings', file, (answer) => {
+    void run(() => look(file!, answer as (ColumnRole | null)[], first, also))
+  })
   const choose = (picked: File) =>
     run(async () => {
       setFile(picked)
       setSeen(null)
-      setAsked(null)
-      setSource('')
+      columns.reset()
       setFirst('')
       setAlso(NOTHING_ELSE)
       setDone(null)
       const found = await look(picked, null, '', NOTHING_ELSE)
-      if (found.certain || found.kind === 'pdf' || !model) return
+      if (found.certain || found.kind === 'pdf' || !columns.model) return
       // Unknown headings: the language model works out what they mean.
-      setAsked((await post<{ task: string }>(`${base}/readings/columns`, picked)).task)
-      await refresh()
+      await columns.ask(picked)
     })
-  const task = tasks.find((one) => one.id === asked)
-  const working = asked !== null && (!task || isActive(task))
-  const answer = task?.state === 'done' ? (task.outcome?.columns as ColumnRole[] | undefined) : undefined
-  useEffect(() => {
-    if (!answer || !file || source) return
-    setSource('model')
-    void run(() => look(file, answer, first, also))
-  }, [answer])
   const close = () => {
     setFile(null)
     setSeen(null)
     setError(null)
-    setAsked(null)
+    columns.reset()
   }
   const save = () =>
     run(async () => {
@@ -176,28 +166,28 @@ function Import(props: { first: boolean; onImport: Changed }) {
           ) : (
             <p className="font-semibold">{t.imports.nothing}</p>
           )}
-          {working && (
+          {columns.working && (
             <p role="status" className="mt-2">
-              {task?.state === 'no_model' ? t.texts.waits : t.pressure.asking}
+              {columns.task?.state === 'no_model' ? t.texts.waits : t.pressure.asking}
             </p>
           )}
-          {task?.state === 'failed' && !source && <p className="mt-2">{reason(t, task.error ?? '')}</p>}
-          {!working && (!seen.certain || source !== '') && (
-            <p className="mt-2">{source === 'model' ? t.pressure.byModel : seen.kind === 'pdf' ? t.pressure.checkPdf : t.imports.check}</p>
+          {columns.task?.state === 'failed' && !columns.source && <p className="mt-2">{reason(t, columns.task.error ?? '')}</p>}
+          {!columns.working && (!seen.certain || columns.source !== '') && (
+            <p className="mt-2">{columns.source === 'model' ? t.pressure.byModel : seen.kind === 'pdf' ? t.pressure.checkPdf : t.imports.check}</p>
           )}
           <DayOrder seen={seen} value={first} busy={busy} onPick={(order) => void choosing(order, also)} />
           <Columns
             seen={seen}
             roles={ROLES.map((one) => [one, t.pressure.roles[one || 'nothing']])}
-            open={!seen.certain || source !== ''}
+            open={!seen.certain || columns.source !== ''}
             busy={busy}
-            onPick={(columns) => {
-              setSource('person')
-              void run(() => look(file!, columns, first, also))
+            onPick={(picked) => {
+              columns.setSource('person')
+              void run(() => look(file!, picked, first, also))
             }}
           />
           <LeftOut seen={seen} />
-          <SaveImport count={seen.new} busy={busy} waiting={working} onSave={() => void save()} onClose={close} />
+          <SaveImport count={seen.new} busy={busy} waiting={columns.working} onSave={() => void save()} onClose={close} />
         </div>
       )}
     </ImportBox>

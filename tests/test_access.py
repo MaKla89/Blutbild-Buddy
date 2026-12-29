@@ -26,6 +26,8 @@ GLUCOSE_TABLE = (b"Date,Time,Context,Value,Unit\n"
 CONTENT = {"marker_id": "potassium", "value": "4", "unit": "mmol/l"}
 GLUCOSE_READING = {"day": "2026-01-02", "time": "07:00", "context": "fasting",
                    "value": "5.5", "unit": "mmol/l"}
+WEIGHT_TABLE = b"Date,Weight (kg)\n2026-01-03,80\n"
+WEIGHT_READING = {"day": "2026-01-02", "time": "07:00", "value": "80", "unit": "kg"}
 
 # Valid bodies, so that a refusal is never just a wrong input.
 EXAMPLES = {
@@ -73,6 +75,7 @@ EXAMPLES = {
         "decision": "use"},
     ("PUT", "/api/people/{person_id}/findings/{finding_id}"): FINDING,
     ("POST", "/api/people/{person_id}/glucose"): GLUCOSE_READING,
+    ("POST", "/api/people/{person_id}/weight"): WEIGHT_READING,
 }
 
 
@@ -123,18 +126,23 @@ IDS = {"link_id": "0" * 16, "device_id": "0" * 16, "kind": "markers", "entry_id"
        "marker_id": "potassium", "page": 1, "key": "outside:potassium",
        "conversation_id": "0" * 16, "task_id": "0" * 16, "name": "some.zip",
        "message_id": 0, "number": 0,
-       "glucose_file_id": "0" * 16, "glucose_reading_id": 0}
+       "glucose_file_id": "0" * 16, "glucose_reading_id": 0,
+       "weight_file_id": "0" * 16, "weight_reading_id": 0}
 
 
 def ask(client, method, path, person, account="0" * 16, ids=None):
     known = IDS | {"person_id": person, "account_id": account} | (ids or {})
     if "/glucose" in path:  # its files and readings have IDs of their own
         known |= {"file_id": known["glucose_file_id"], "reading_id": known["glucose_reading_id"]}
+    if "/weight" in path:
+        known |= {"file_id": known["weight_file_id"], "reading_id": known["weight_reading_id"]}
     address = re.sub(r"{(\w+)(:path)?}", lambda one: str(known[one[1]]), path)
     if (method, path) == ("POST", "/api/people/{person_id}/reports"):
         return client.post(address, content=samples.pdf(samples.URINE))
     if method == "POST" and "/readings" in path:
         return client.post(address, content=TABLE.replace(b"120", b"121"))
+    if method == "POST" and "/weight/" in path:
+        return client.post(address, content=WEIGHT_TABLE)
     if method == "POST" and ("/glucose/" in path or path.endswith("/tables")):
         return client.post(address, content=GLUCOSE_TABLE)
     return client.request(method, address, json=EXAMPLES.get((method, path)))
@@ -158,9 +166,14 @@ def things(family):
     ok(owner.post(f"{base}/glucose", json=GLUCOSE_READING))
     glucose_rows = ok(owner.get(f"{base}/glucose/list"))["readings"]
     glucose_reading = next(one["id"] for one in glucose_rows if one["file_id"] is None)
+    weight_file = ok(owner.post(f"{base}/weight/import", content=WEIGHT_TABLE))["id"]
+    ok(owner.post(f"{base}/weight", json=WEIGHT_READING))
+    weight_rows = ok(owner.get(f"{base}/weight/list"))["readings"]
+    weight_reading = next(one["id"] for one in weight_rows if one["file_id"] is None)
     return {"result_id": result["id"], "finding_id": finding["id"], "change_id": change,
             "report_id": report, "file_id": readings, "reading_id": str(reading),
-            "glucose_file_id": glucose_file, "glucose_reading_id": glucose_reading}
+            "glucose_file_id": glucose_file, "glucose_reading_id": glucose_reading,
+            "weight_file_id": weight_file, "weight_reading_id": weight_reading}
 
 
 def test_without_signing_in_nothing_is_open(family, routes, things):

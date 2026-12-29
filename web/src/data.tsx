@@ -94,7 +94,7 @@ export function useTasks(): Tasks {
 // Uploads. They go on while the user looks at another page.
 
 /** The import that a table belongs to. */
-export type TableKind = 'pressure' | 'glucose'
+export type TableKind = 'pressure' | 'glucose' | 'weight'
 
 export type Upload = {
   id: number

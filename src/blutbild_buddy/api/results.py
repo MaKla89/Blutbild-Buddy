@@ -94,6 +94,7 @@ def list_results(access: Viewer, request: Request, db: Db):
         "results": [shown(one) for one in results],
         "readings": len(everything.readings),
         "glucose_readings": len(everything.glucose_readings),
+        "weight_readings": len(everything.weight_readings),
         "findings": [finding_out(one) for one in everything.findings],
         "ranges": [range_out(one) for one in everything.ranges.values()],
         "areas": [asdict(one) for one in found.areas],
@@ -439,7 +440,7 @@ def export(access: Viewer, request: Request, db: Db, language: Literal["de", "en
     knowledge = request.app.state.knowledge.knowledge(db)
     found = records.assessment(db, access.person, knowledge, date.today())
     content = excel.workbook(knowledge, found.printed, found.findings, found.assessment, language,
-                             found.readings, found.glucose_readings)
+                             found.readings, found.glucose_readings, found.weight_readings)
     return Response(
         content, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         headers={"Content-Disposition":

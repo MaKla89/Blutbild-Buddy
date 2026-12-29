@@ -309,7 +309,8 @@ def told(model):
 
 
 def test_the_app_calculates_the_bmi(owner, base, home, model):
-    ok(owner.patch(base, json={"height_cm": 186, "weight_kg": 105}))
+    ok(owner.patch(base, json={"height_cm": 186}))
+    ok(owner.post(f"{base}/weight", json={"day": "2026-12-01", "value": "105", "unit": "kg"}))
     model.otherwise = "Dein BMI ist 30,4. Das zählt als starkes Übergewicht."
     answer = ask(owner, base, home, "Wie ist mein BMI?")
     assert answer["text"] == model.otherwise
@@ -394,8 +395,9 @@ def test_common_values_come_from_one_sample(owner, base, home, model):
 
 
 def test_the_assistant_knows_findings_and_the_whole_profile(owner, base, home, model):
-    ok(owner.patch(base, json={"height_cm": 170, "weight_kg": 60,
+    ok(owner.patch(base, json={"height_cm": 170,
                                "context": "Hashimoto, nimmt L-Thyroxin. Vater mit Diabetes."}))
+    ok(owner.post(f"{base}/weight", json={"day": "2026-12-01", "value": "60", "unit": "kg"}))
     for title, area, follow in (("Leichte Fettleber", "liver", "none"),
                                 ("Zyste in der Niere", "kidneys", "needed")):
         ok(owner.post(f"{base}/findings", json={
