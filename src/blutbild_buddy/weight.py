@@ -87,6 +87,21 @@ def _point(group: list[Reading]) -> dict:
             "most": round(max(values), 2), "least": round(min(values), 2)}
 
 
+def months(rows: list[Reading], knowledge: Knowledge, unit: str | None = None) -> list[dict]:
+    """One average for each month of the last twelve with readings, for the language model."""
+    known = course(rows, knowledge, unit)
+    if not known:
+        return []
+    start = months_before(known[-1].day.replace(day=1), 11)
+    groups: dict[date, list[Reading]] = {}
+    for one in known:
+        if one.day >= start:
+            groups.setdefault(one.day.replace(day=1), []).append(one)
+    return [{"day": day, "readings": len(group), "unit": group[0].unit,
+             "average": round(sum(one.value for one in group) / len(group), 1)}
+            for day, group in groups.items()]
+
+
 def charts_of(rows: list[Reading]) -> dict:
     return charts(rows, _point)
 
@@ -151,10 +166,15 @@ def risks(knowledge: Knowledge, profile: Profile, person, rows: list[Reading],
     """Obesity from the BMI, and a loss beyond the checked limit within 6 to 12 months.
 
     Both are fixed rules for adults. Home readings cannot be clarified with a doctor,
-    so both risks have the kind of the other home series.
+    so both risks have the kind of the other home series. A weight that is older than the
+    knowledge package allows says nothing about today, so it is no risk.
     """
     age = profile.age(today)
     if age is not None and age < ADULT:  # the limits come from sources about adults
+        return []
+    known_weight = marker(knowledge)
+    if not rows or known_weight is None or rows[-1].day < months_before(
+            today, known_weight.current_months):
         return []
     found = []
     marked = bmi_of(knowledge, person.height_cm, rows)
@@ -171,9 +191,8 @@ def risks(knowledge: Knowledge, profile: Profile, person, rows: list[Reading],
                 "weight:obesity", "readings", "discuss", AREA, "obesity", [BMI],
                 newest=newest.day, detail={"count": len(rows), "day": newest.day.isoformat(),
                                            "value": value, "unit": known.unit}))
-    known_weight = marker(knowledge)
-    change = known_weight.clear_change if known_weight else None
-    if rows and change and change.review.state == "checked":
+    change = known_weight.clear_change
+    if change and change.review.state == "checked":
         newest = rows[-1]
         last = in_kg(knowledge, newest)
         # The oldest reading of the window gives the longest allowed comparison.

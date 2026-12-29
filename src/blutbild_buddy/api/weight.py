@@ -9,7 +9,7 @@ from pydantic import BaseModel, StringConstraints
 from sqlalchemy import delete, exists, func, insert, select, update
 from sqlalchemy.orm import Session
 
-from blutbild_buddy import llm_columns, records, settings, tasks, weight, weight_file
+from blutbild_buddy import llm_columns, records, settings, tasks, units, weight, weight_file
 from blutbild_buddy.access import Db, Editor, Viewer
 from blutbild_buddy.api import imports
 from blutbild_buddy.api.fields import Day, Note, Short, Time, file_name
@@ -157,14 +157,18 @@ def import_file(access: Editor, request: Request, db: Db, columns: imports.Colum
 
 @router.get("")
 def summary(access: Viewer, request: Request, db: Db):
+    knowledge, chosen = request.app.state.knowledge.knowledge(db), access.me.account.units or {}
     rows = weight.readings(db, access.person)
-    course = weight.course(rows, request.app.state.knowledge.knowledge(db))
+    # The unit that this account prefers, or else the one of the newest reading.
+    unit = chosen.get(weight.MARKER) or weight.display_unit(rows)
+    course = weight.course(rows, knowledge, unit)
     newest = rows[-1] if rows else None
     return {
         "count": len(rows),
-        "unit": weight.display_unit(rows),
-        "newest": {"day": newest.day, "time": newest.time, "value": newest.value,
-                   "unit": newest.unit} if newest else None,
+        "unit": unit,
+        "newest": units.show(knowledge, chosen, weight.MARKER, {
+            "day": newest.day, "time": newest.time, "value": newest.value,
+            "unit": newest.unit}) if newest else None,
         # The undated value of the profile is a fallback until the first entry exists.
         "fallback_kg": access.person.weight_kg if not rows else None,
         "bmi": _bmi_out(request, db, access.person, rows),
@@ -175,10 +179,12 @@ def summary(access: Viewer, request: Request, db: Db):
 
 
 @router.get("/list")
-def list_readings(access: Viewer, db: Db, skip: imports.Skip = 0):
+def list_readings(access: Viewer, request: Request, db: Db, skip: imports.Skip = 0):
     """Newest first."""
     rows, more = imports.newest(db, access.person, WeightReading, skip)
-    return {"more": more, "readings": [_out(row) for row in rows]}
+    knowledge, chosen = request.app.state.knowledge.knowledge(db), access.me.account.units or {}
+    return {"more": more, "readings": [
+        units.show(knowledge, chosen, weight.MARKER, _out(row)) for row in rows]}
 
 
 @router.delete("/files/{file_id}")

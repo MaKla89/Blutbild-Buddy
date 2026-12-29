@@ -47,7 +47,7 @@ export function useRiskWords() {
           return t.weight.rules.obesity(count, `${number(one.detail.value)} ${one.detail.unit}`, date(day))
         if ('percent' in one.detail)
           return t.weight.rules.loss(
-            one.detail.percent,
+            number(one.detail.percent),
             `${number(one.detail.before_value)} ${one.detail.before_unit}`,
             date(one.detail.before_day),
             `${number(one.detail.value)} ${one.detail.unit}`,
@@ -260,7 +260,7 @@ function Detail(props: { risk: Risk }) {
       </ul>
       {risk.kind === 'readings' && (
         isWeightRisk(risk)
-          ? <LinkButton to={to('results/weight')}>{t.weight.open}</LinkButton>
+          ? <LinkButton to={to('trends/weight')}>{t.weight.open}</LinkButton>
           : isGlucoseRisk(risk)
             ? <LinkButton to={to(homePage(risk.markers[0] ?? '') ?? 'trends/glucose')}>{t.glucose.open}</LinkButton>
             : <LinkButton to={to('trends/pressure')}>{t.pressure.open}</LinkButton>

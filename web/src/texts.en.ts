@@ -429,7 +429,7 @@ export const en = {
       due: (date: string) => `check-up is due on ${date}`,
       needed: 'check-up recommended, no date yet',
       obesity: (value: string, date: string) => `BMI ${value} on ${date}, in the checked obesity range`,
-      loss: (value: string, date: string) => `weight loss beyond the checked limit, newest ${value} on ${date}; the reason is not known`,
+      loss: (value: string, date: string) => `weight loss of more than 5% within 6 to 12 months, newest ${value} on ${date}; the reason is not known`,
       very_high: (count: number, value: string, date: string) => `${count === 1 ? '1 reading' : `${count} readings`} beyond 180/120 in the last 30 days, the newest ${value} on ${date}`,
       very_high_once: (value: string, date: string) => `${value} on ${date}, later readings lower`,
       recent: (count: number, value: string) => `average of the last ${count} days ${value}, average of 30 days still within the limit`,
@@ -465,7 +465,7 @@ export const en = {
     glucose: 'Home blood glucose, measured with a meter',
     glucosePeriod: 'Average of the last six calendar months for each measurement context; laboratory results are separate.',
     weight: 'Weight and BMI, measured at home',
-    weightPeriod: 'The newest scale reading decides the unit. A profile value without a date is marked as a fallback.',
+    weightPeriod: 'Newest reading. The chart uses the same unit for all readings.',
     weightExtremes: (low: string, high: string) => `Single readings: ${low} to ${high}.`,
     periods: { month: 'Last 30 days', quarter: 'Last 3 months', year: 'Last 12 months', all: 'All readings' },
     pressureLine: (count: number, days: number, high: number, limit: string) =>
@@ -824,6 +824,7 @@ export const en = {
     newest: 'Newest reading',
     profileFallback: (value: string) => `Old profile value without a date: ${value} kg. It is used only until the first weight reading is saved.`,
     undated: 'no date',
+    noCategory: 'The categories apply to adults only',
     bmi: 'BMI',
     categories: { underweight: 'underweight', normal: 'normal range', overweight: 'overweight', obesity: 'obesity' },
     chart: 'Course',
@@ -852,7 +853,7 @@ export const en = {
     rules: {
       obesity: (count: number, value: string, day: string) =>
         `${count === 1 ? '1 reading' : `${count} readings`}, the newest with BMI ${value} on ${day}. This is a fixed-rule hint for adults, not a diagnosis; discuss it at your next appointment.`,
-      loss: (percent: number, before: string, beforeDay: string, value: string, day: string) =>
+      loss: (percent: string, before: string, beforeDay: string, value: string, day: string) =>
         `The weight fell by ${percent}% from ${before} on ${beforeDay} to ${value} on ${day}. The reason is not known; discuss the change at your next appointment.`,
     },
   },
@@ -939,6 +940,7 @@ export const en = {
     glucose: 'Preferred unit for all blood glucose values',
     lipids: 'Preferred unit for all blood lipids',
     printed: 'As in the reports',
+    measured: 'As measured',
     was: (value: string) => `from ${value}`,
     shown: (value: string) => `Shown to you as ${value}. This page shows the value as it was saved.`,
   },

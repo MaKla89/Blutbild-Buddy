@@ -1,17 +1,15 @@
 import { useState } from 'react'
-import { WeightChart } from '../chart'
 import {
-  type WeightColumnRole, type WeightPreview, type WeightReading, type WeightSummary, post,
+  type WeightColumnRole, type WeightPreview, type WeightReading, type WeightSummary, type WeightUnit, post,
 } from '../api'
 import { usePerson } from '../data'
 import { reason, useWords } from '../i18n'
-import { useSignedIn } from '../session'
 import { Button, Message, Section, SelectField, TextField, onSubmit, useAction } from '../ui'
 import {
   type Again, type Changed, Columns, DayOrder, Files, type First, ImportBox, LeftOut, RemovedBefore,
   SaveImport, SingleReadings, useColumnTask,
 } from './imports'
-import { Saved, useWeight } from './readings'
+import { Saved, TrendLine, useWeight } from './readings'
 import { FORM } from './result-form'
 import { today } from './risks'
 
@@ -27,7 +25,6 @@ export function WeightPage() {
   const [added, setAdded] = useState(0)
   const adding = async (work: () => Promise<unknown>) => { await changed(work); setAdded((now) => now + 1) }
   if (!data) return <p className="mt-6 text-quiet">{error ? problem(error) : t.common.loading}</p>
-  const chart = data.charts.all ?? data.charts.year ?? data.charts.quarter
   return (
     <div className="mt-5">
       <h2 className="text-[17px] font-semibold">{t.weight.name}</h2>
@@ -35,13 +32,7 @@ export function WeightPage() {
         {data.count === 0 ? canEdit ? t.weight.empty : t.weight.emptyView : t.weight.count(data.count)}
       </p>
       {(data.newest || data.fallback_kg !== null) && <Now data={data} />}
-      {chart && (
-        <Section title={t.weight.chart}>
-          <WeightChart chart={chart} unit={data.unit} />
-          <p className="mt-2 max-w-[72ch] text-[13px] text-quiet">{t.weight.steps[chart.step]}</p>
-        </Section>
-      )}
-      {canEdit && <Manual onChange={adding} />}
+      {canEdit && <Manual unit={data.unit} onChange={adding} />}
       {canEdit && <Import first={data.count === 0} onChange={adding} />}
       {data.files.length > 0 && <Files page="weight" files={data.files} onChange={changed} />}
       {data.count > 0 && (
@@ -51,7 +42,7 @@ export function WeightPage() {
           count={data.count}
           onChange={changed}
           show={(one) => ({
-            title: <span className="font-semibold tabular-nums">{number(one.value)} {one.unit}</span>,
+            title: <><span className="font-semibold tabular-nums">{number(one.value)} {one.unit}</span>{one.original && <span className="text-quiet"> ({t.units.was(`${number(one.original.value)} ${one.original.unit}`)})</span>}</>,
             detail: [day(one.day), one.time, one.note],
             name: `${number(one.value)} ${one.unit}, ${day(one.day)}`,
           })}
@@ -61,41 +52,37 @@ export function WeightPage() {
   )
 }
 
+/** One line with the newest weight, so that nobody has to change the page for it. */
 function Now(props: { data: WeightSummary }) {
   const { t, date, number } = useWords()
-  const { data } = props
-  const bmi = data.bmi
+  const { newest, bmi, fallback_kg: fallback } = props.data
   return (
-    <div className="mt-3 rounded-lg bg-surface px-4 py-3">
-      {data.newest ? (
-        <p>
-          {t.weight.newest}: <strong className="font-semibold tabular-nums">{number(data.newest.value)} {data.newest.unit}</strong>
-          {' '}<span className="text-quiet">({date(data.newest.day)}{data.newest.time ? `, ${data.newest.time}` : ''})</span>
-        </p>
-      ) : (
-        <p>{t.weight.profileFallback(number(data.fallback_kg!))}</p>
-      )}
+    <TrendLine page="trends/weight">
+      {newest ? (
+        <span>
+          {t.weight.newest}: <strong className="font-semibold tabular-nums">{number(newest.value)} {newest.unit}</strong>
+          {' '}<span className="text-quiet">({date(newest.day)}{newest.time ? `, ${newest.time}` : ''})</span>
+        </span>
+      ) : <span>{t.weight.profileFallback(number(fallback!))}</span>}
       {bmi && (
-        <p className="mt-1">
+        <span>
           {t.weight.bmi}: <strong className="font-semibold tabular-nums">{number(bmi.value)}</strong>
           {bmi.category && <> ({t.weight.categories[bmi.category]})</>}
           {bmi.fallback && <span className="text-quiet"> · {t.weight.undated}</span>}
-          {!bmi.fallback && bmi.day && <span className="text-quiet"> · {date(bmi.day)}</span>}
-        </p>
+        </span>
       )}
-    </div>
+    </TrendLine>
   )
 }
 
-function Manual(props: { onChange: Changed }) {
+function Manual(props: { unit: WeightUnit; onChange: Changed }) {
   const { t } = useWords()
   const { base } = usePerson()
-  const { me } = useSignedIn()
   const { busy, error, run } = useAction()
   const [day, setDay] = useState(today())
   const [time, setTime] = useState('')
   const [value, setValue] = useState('')
-  const [unit, setUnit] = useState<'kg' | 'lb'>(me.units.weight === 'lb' ? 'lb' : 'kg')
+  const [unit, setUnit] = useState(props.unit)
   const [note, setNote] = useState('')
   const [saved, setSaved] = useState(false)
   const send = () => run(async () => {
@@ -118,7 +105,7 @@ function Manual(props: { onChange: Changed }) {
         <TextField className="col-span-full" label={t.values.note} maxLength={200} value={note} onChange={(event) => setNote(event.target.value)} />
         <div className="col-span-full grid gap-3">
           <Message text={error} />
-          <Saved text={saved ? t.weight.saved : null} page="results/weight" label={t.weight.open} />
+          <Saved text={saved ? t.weight.saved : null} page="trends/weight" />
           <div><Button type="submit" look="primary" disabled={busy}>{t.common.save}</Button></div>
         </div>
       </form>
@@ -179,7 +166,7 @@ function Import(props: { first: boolean; onChange: Changed }) {
   return (
     <ImportBox kind="weight" onClose={close} title={props.first ? t.weight.importFirst : t.weight.import} label={t.weight.import} text={t.weight.importText} file={file} seen={seen !== null} busy={busy} testId="weight" onChoose={(picked) => void choose(picked)}>
       <Message text={error} />
-      <Saved text={done} page="results/weight" label={t.weight.open} />
+      <Saved text={done} page="trends/weight" />
       {columnTask.working && <p role="status" className="mt-2">{columnTask.task?.state === 'no_model' ? t.texts.waits : t.weight.asking}</p>}
       {columnTask.task?.state === 'failed' && !columnTask.source && <p className="mt-2">{reason(t, columnTask.task.error ?? '')}</p>}
       {seen && (

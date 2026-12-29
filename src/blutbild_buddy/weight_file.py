@@ -20,14 +20,19 @@ _HEADINGS = [(role, re.compile(text, re.IGNORECASE)) for role, text in (
     ("date", r"time ?stamp|zeitstempel|\bdat(e|um|a|o)\b|\btag\b|\bday\b"
              r"|\bjour\b|\bgiorno\b|\bd[ií]a\b|fecha"),
     ("time", r"\buhrzeit\b|\bzeit\b|\btime\b|\bheure\b|\bhora\b|\bora\b|\btijd\b"),
-    ("value", r"\bwert\b|\bvalue\b|\breadings?\b|\bwiegen\b"),
+    ("value", r"\bmesswert\b|\bwert\b|\bvalue\b|\breadings?\b|\bwiegen\b"),
     ("unit", r"\beinheit\b|\bunit\b|\beinheiten\b"),
     ("note", r"\bnot[aei]|\bnotiz\b|bemerk|kommentar|comment|remark"),
 )]
 _WEIGHT = re.compile(r"\bweight\b|\bgewicht\b|körpergewicht|koerpergewicht|body ?weight"
                      r"|\bmass(e|en)\b|\bscale\b|\bwaage\b", re.IGNORECASE)
-# A target or an ideal weight is no measurement.
-_NOT_WEIGHT = re.compile(r"target|goal|ideal|\bziel\b|soll", re.IGNORECASE)
+# Neither a target, a change or an average is a measurement, nor is the weight of a part of the
+# body, such as "Fat-free Body Weight" in the files of many scales.
+_NOT_WEIGHT = re.compile(
+    r"target|goal|ideal|\bziel|soll|chang|\bdiff|delta|veränder|verlust|\bloss\b|\bgain|zunahme"
+    r"|abnahme|\bfat\b|fett|\blean\b|mager|musc|muskel|\bbone|knochen|\bwater\b|wasser"
+    r"|average|\bmean\b|durchschnitt|mittel|\btrend\b|\bbirth|geburt|\btype?\b|\bid\b",
+    re.IGNORECASE)
 _UNIT_IN_HEADING = re.compile(r"\bkg\b|\blbs?\b|\bpounds?\b", re.IGNORECASE)
 _DAY_WITH_HYPHENS = re.compile(r"(?<!\d)(\d{1,2})-(\d{1,2})-(\d{4})(?!\d)")
 
@@ -45,16 +50,29 @@ class Layout:
 
 def role_of(heading: str) -> str | None:
     text = heading.casefold().strip()
-    if _WEIGHT.search(text) and not _NOT_WEIGHT.search(text):
+    if _NOT_WEIGHT.search(text):
+        return None
+    if _WEIGHT.search(text) and not re.search(r"\bunit\b|\beinheit\b", text):
         return "value"
     return next((role for role, words in _HEADINGS if words.search(text)), None)
+
+
+def _roles_of(row: list[str]) -> list[str | None]:
+    """A column that names the weight is better than one that is only called "Value"."""
+    roles = [role_of(one) if one else None for one in row]
+    named = [role == "value" and bool(_WEIGHT.search(one))
+             for role, one in zip(roles, row, strict=True)]
+    if any(named):
+        roles = [None if role == "value" and not sure else role
+                 for role, sure in zip(roles, named, strict=True)]
+    return roles
 
 
 def layout(rows: list[list[str]]) -> Layout:
     columns = width(rows)
     best = None
     for index, row in enumerate(rows[:40]):
-        roles = [role_of(one) if one else None for one in padded(row, columns)]
+        roles = _roles_of(padded(row, columns))
         known = {one for one in roles if one}
         if {"date", "value"} <= known and (best is None or len(known) > best[1]):
             best = (index, len(known), roles)
@@ -180,6 +198,13 @@ def named(content: dict) -> bool:
         for role, one in zip(found.roles, rows[found.header], strict=False))
         for rows in (one["rows"] for one in content["sheets"]) if rows
         for found in [layout(rows)])
+
+
+def mentioned(content: dict) -> bool:
+    """Whether a heading names a weight or its unit, even if the other columns are unknown."""
+    return any(not re.search(r"\d", one) and not _NOT_WEIGHT.search(one)
+               and (_WEIGHT.search(one) or _UNIT_IN_HEADING.search(one))
+               for table in content["sheets"] for row in table["rows"][:1] for one in row)
 
 
 def compare(rows: list[Reading], saved) -> tuple[

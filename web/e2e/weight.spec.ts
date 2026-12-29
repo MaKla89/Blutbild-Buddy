@@ -66,11 +66,19 @@ test('home weight: pounds convert for BMI and fixed-rule risks stay outside body
   await expect(page.getByText('Newest reading:').locator('..')).toContainText('220 lb')
   await expect(page.getByText('BMI:').locator('..')).toContainText('44.4')
 
+  // The course is under the trends, like that of the other home readings.
+  await page.getByRole('link', { name: 'See the trend' }).first().click()
+  await expect(page).toHaveURL(/trends\/weight$/)
+  await expect(page.getByRole('img', { name: /Chart of the home weight/ })).toBeVisible()
+  await page.getByLabel('Preferred unit').selectOption('kg')
+  await expect(page.getByText('99.8', { exact: true })).toBeVisible()
+  await checkPage(page)
+
   await page.goto(`${base}/risks`)
   await expect(page.getByText('BMI in the obesity range', { exact: true }).first()).toBeVisible()
   await expect(page.getByText('Weight loss within 6 to 12 months', { exact: true }).first()).toBeVisible()
   await expect(page.getByText(/Weight, .*2026/).first()).toBeVisible()
   await page.getByRole('link', { name: 'Open weight at home' }).first().click()
-  await expect(page).toHaveURL(/results\/weight$/)
+  await expect(page).toHaveURL(/trends\/weight$/)
   await checkPage(page)
 })

@@ -1,4 +1,4 @@
-/** What the imports of blood pressure and blood glucose from home have in common. */
+/** What the imports of blood pressure, blood glucose and weight from home have in common. */
 import { type ReactNode, useEffect, useRef, useState } from 'react'
 import { get, isActive, type ImportedFile, type ImportPreview, post, remove } from '../api'
 import { type TableKind, usePerson, useTasks, useUploads } from '../data'
@@ -225,7 +225,7 @@ export function SaveImport(props: { count: number; busy: boolean; waiting?: bool
   )
 }
 
-/** `page` is the part of the address: readings or glucose. */
+/** `page` is the part of the address: readings, glucose or weight. */
 export function Files(props: { page: string; files: ImportedFile[]; onChange: Changed }) {
   const { t, day, dateTime } = useWords()
   const { base, canEdit } = usePerson()
