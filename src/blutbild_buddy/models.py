@@ -540,6 +540,8 @@ class Conversation(Base):
     person_id: Mapped[str] = _person_id()
     title: Mapped[str] = mapped_column(String(120))
     areas: Mapped[list]  # empty: all results
+    # Where it began, if at a risk or the holistic analysis, and what stood there. See topic.py.
+    topic: Mapped[dict | None]
     created_at: Mapped[datetime] = mapped_column(default=now)
     updated_at: Mapped[datetime] = mapped_column(default=now)
 

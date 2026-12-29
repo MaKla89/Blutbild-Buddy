@@ -18,6 +18,7 @@ from blutbild_buddy import (
     review,
     settings,
     texts,
+    topic,
     unknown,
 )
 from blutbild_buddy.models import (
@@ -230,8 +231,11 @@ def answer_question(run: Run) -> dict:
             .order_by(Message.id)))
         about = texts.facts_of(db, person, run.store.knowledge(db), run.payload["language"])
         areas = conversation.areas
+        began = conversation.topic and topic.Topic.load(db, about, conversation.topic)
         # Its ideas come from all areas and from what was saved at that time.
-        analysis = None if areas else texts.saved(db, person.id, about.language).get(
+        # Whoever asks about the analysis itself gets all of it.
+        whole = began and began.saved["kind"] == "holistic"
+        analysis = None if areas or whole else texts.saved(db, person.id, about.language).get(
             ("holistic", ""))
         may_edit = person.owner_id == run.account_id or db.scalar(select(Share.role).where(
             Share.person_id == person.id, Share.account_id == run.account_id)) == "edit"
@@ -244,7 +248,7 @@ def answer_question(run: Run) -> dict:
         analysis.basis == texts.basis(everything)) else ""
     text, sources, suggestions = assistant.answer(
         client, about, areas, [(one.role, one.text) for one in earlier], question.text,
-        may_edit, decided, ideas)
+        may_edit, decided, ideas, began)
     with run.database.write() as db:
         message = db.get(Message, run.payload["message"])
         if message is not None:

@@ -571,7 +571,7 @@ The language model reads reports and writes explanations. It never decides a sta
 | Overall summary | Status, risks and area summaries | Short text for the overview | No |
 | Risk text | One risk with its results, consequences and symptoms from the knowledge package | Meaning, why it matters, what one might notice, what to do | No |
 | Holistic Analysis | Everything that the assistant knows | The big picture, up to five possible connections, and what is missing | No |
-| Assistant | Question, selected results and written findings, profile, blood pressure, points found by the rules, ideas of the Holistic Analysis | Answer with the results and findings behind it, calculations, and possible causes as ideas | No |
+| Assistant | Question, selected results and written findings, profile, blood pressure, points found by the rules, ideas of the Holistic Analysis, the risk or analysis where the conversation began | Answer with the results and findings behind it, calculations, and possible causes as ideas | No |
 
 **Rules for all texts**
 
@@ -596,6 +596,14 @@ The language model reads reports and writes explanations. It never decides a sta
 - These ideas come from the memory of the model and are not checked. Below every conversation it says that they are ideas and not a diagnosis.
 - Every statement names the results and findings behind it. A reference that does not exist is refused like a wrong number.
 
+**Conversations about a risk or the Holistic Analysis**
+
+- Every risk, also a clarified one, and the Holistic Analysis have the button “Talk about this with the assistant”. It opens the assistant with a new conversation about it and some fitting questions. Nothing is sent before the person asks. Without a language model there is no button.
+- Such a conversation always knows all areas, like one about everything. In addition, the assistant is told what the conversation is about, so that “this” is clear.
+- For a risk it gets the point with its rule and urgency, the results and the finding behind it, consequences and symptoms from the knowledge package, whether a doctor clarified it, and the note about a discussion. The risk text comes along as an explanation of the model, not as a source. If space is tight, at least the last six results of each marker of the risk stay.
+- For the Holistic Analysis it gets all of it: the big picture, every connection with all its parts, and what is missing. The references lead to the same results as in the analysis. It is marked as guesses that are no facts, and a number that only stands there is refused, except as general knowledge in braces.
+- The text that the person read is saved with the conversation, and is deleted with it. So it stays the topic if the text is written again or the language is changed. Results and the state of the risk are looked up for every answer. If the rules do not find the risk any more, the assistant is told so.
+
 **Changes that the assistant suggests**
 
 - If a person says in a conversation that a value was wrong, should count again or was explained by a doctor, a card with the change appears below the answer. Nothing happens until the person presses its button. The change then goes through the same addresses and checks as on the normal pages.
@@ -615,7 +623,7 @@ The language model reads reports and writes explanations. It never decides a sta
 - The model gets the same facts as the assistant: all results, trends, findings, blood pressure, points of the rules, and the whole profile.
 - It writes the big picture, up to five possible connections, and what is missing for a clearer picture. Each connection says how certain it is (fits well, possible, or rather unlikely but worth ruling out), what fits, what speaks against it, and what would clarify it. “No connections found” is a valid result.
 - Every number and reference is checked like in an answer of the assistant. Each connection has to name at least one result or finding. If the second attempt has mistakes as well, connections with a mistake are left out, and the better one of both attempts counts. If the big picture of both has a mistake, or no connection is left, nothing is shown.
-- The assistant gets the ideas in short, so that a person can ask about them: title, certainty, explanation, and what would clarify each. They are marked as earlier guesses of the model that are no facts, prove nothing, and have to be judged anew. They have no references, and a number that only stands there is refused. The assistant does not get them if the analysis is outdated, is written in another language, or if the conversation is only about one area.
+- The assistant gets the ideas in short, so that a person can ask about them: title, certainty, explanation, and what would clarify each. They are marked as earlier guesses of the model that are no facts, prove nothing, and have to be judged anew. They have no references, and a number that only stands there is refused. The assistant does not get them if the analysis is outdated, is written in another language, or if the conversation is only about one area. A conversation that began at the analysis gets all of it instead, see above.
 - It never changes a status, a risk or an urgency. If something is “Clear up soon”, the page says first that this comes before all ideas. The report for the doctor does not contain the analysis.
 - The overview only says how many connections were found, and names none.
 
@@ -715,7 +723,7 @@ This table lists what each screen must do.
 | Results: Data check | Suggestions with preview, names the app does not know, recent changes with undo |
 | Reports | Upload, progress, waiting reviews, list of all reports, open the original file |
 | Review | Page beside questions, suggestion, correct as read, don’t import, skip for now |
-| Assistant | Conversations, choice of results, answers with the results behind them and links to edit them, cards with suggested changes, deleting a conversation after a question |
+| Assistant | Conversations, choice of results, the risk or analysis that a conversation is about, answers with the results behind them and links to edit them, cards with suggested changes, deleting a conversation after a question |
 | Settings, everyone | Account, people and sharing, about |
 | Settings, admins | Users, language model, medical knowledge, background tasks, backup, activity |
 

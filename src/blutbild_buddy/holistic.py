@@ -45,14 +45,17 @@ SAID = {"likely": "likely", "possible": "possible",
         "rule_out": "unlikely, but worth ruling out"}
 CERTAINTY = tuple(SAID)
 MOST = 5
+JUDGE = """\
+- If one of them comes up, judge it anew from the facts above. Say so if you see it differently.
+- Never give them as a reason or a source. Only the facts have references.
+"""
 FOR_CHAT = """
 
 IDEAS FROM THE HOLISTIC ANALYSIS
 The language model wrote these ideas earlier, from the same facts. They are guesses and no facts. \
 That they stand here makes none of them more likely. The person can read them in the app and may \
 ask about them.
-- If one of them comes up, judge it anew from the facts above. Say so if you see it differently.
-- Never give them as a reason or a source. Only the facts have references.
+""" + JUDGE + """\
 - Bring one up yourself only if it helps with the question, and call it an idea.
 """
 SCHEMA = {
