@@ -15,7 +15,7 @@ from blutbild_buddy import extract, glucose_lab, pressure, records, review, unit
 from blutbild_buddy.access import Db, Editor, Viewer
 from blutbild_buddy.api.fields import Day, Note, Short, Time
 from blutbild_buddy.assess import Judged, Seen, area_of, comparable, in_order, in_unit
-from blutbild_buddy.models import Change, Person, PersonalRange, Report, Result
+from blutbild_buddy.models import Change, Entry, Person, PersonalRange, Report, Result
 from blutbild_buddy.problems import Problem, not_found
 
 router = APIRouter(prefix="/api/people/{person_id}")
@@ -101,6 +101,38 @@ def list_results(access: Viewer, request: Request, db: Db):
         "risks": [risk_out(one) for one in found.risks],
         "settled": [risk_out(one) for one in found.settled],
     }
+
+
+@router.get("/unconfirmed")
+def list_unconfirmed(access: Viewer, request: Request, db: Db):
+    """Everything with the mark "AI", which no person has confirmed, in the order of the reports.
+    With the units as printed, because it is compared with them."""
+    knowledge = request.app.state.knowledge.knowledge(db)
+    everything = records.assessment(db, access.person, knowledge, date.today())
+    reports = {one.id: one for one in db.scalars(
+        select(Report).where(Report.person_id == access.person.id))}
+    entries = {one.item_id: one for one in db.scalars(select(Entry).where(
+        Entry.report_id.in_(reports), Entry.item_id.is_not(None)))}
+    found = []
+    for kind, rows in (("result", everything.printed), ("finding", everything.findings)):
+        for one in rows:
+            if not one.ai:
+                continue
+            entry = entries.get(one.id)
+            out = (result_out(knowledge, one, everything.assessment.seen[one.id])
+                   if kind == "result" else finding_out(one))
+            found.append((_place(reports.get(one.report_id), one, entry), {
+                "kind": kind, "item": out, "report_id": one.report_id, "page": one.page,
+                "column": entry.printed.get("column", "") if entry else "",
+                "printed": one.printed if kind == "result" else None}))
+    return [one for _place_of, one in sorted(found, key=lambda each: each[0])]
+
+
+def _place(report: Report | None, one, entry: Entry | None) -> tuple:
+    """The newest report first."""
+    day = (report and report.date) or one.date
+    return -day.toordinal(), one.report_id or "", one.page or 0, (
+        entry.position if entry else 0), one.id
 
 
 def _in_one_unit(knowledge, results, judged, chosen: dict[str, str]) -> dict[str, dict]:
@@ -404,7 +436,12 @@ def change_finding(finding_id: str, body: FindingChange, access: Editor, request
 
 @router.delete("/findings/{finding_id}")
 def delete_finding(finding_id: str, access: Editor, db: Db):
+    one = records.get(db, access.person, "finding", finding_id)
+    report = db.get(Report, one.report_id) if one.report_id else None
     records.write(db, access.person, "finding", finding_id, None, access.me.account.name)
+    if report is not None and report.state == "review":
+        # Else the next answer in this review, or its end, would save the finding again.
+        review.leave_out_deleted(db, report)
     db.commit()
     return {"ok": True}
 

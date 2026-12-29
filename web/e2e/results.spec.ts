@@ -920,6 +920,81 @@ demo('antibodies belong to the immune system, and names nobody knows are not ove
   await checkPage(page)
 })
 
+for (const [name, options] of [
+  ['desktop, English, dark', { viewport: { width: 1280, height: 900 } }],
+  ['phone, German, light', { ...devices['iPhone SE'], locale: 'de-DE', colorScheme: 'light' }],
+] as const) {
+  demo(`everything that only the AI has checked, in one list: ${name}`, async ({ open }) => {
+    const { defaultBrowserType: _, ...rest } = { defaultBrowserType: '', ...options }
+    const page = await open(rest)
+    const base = await signIn(page)
+    const german = name.includes('German')
+    const say = (en: string, de: string) => (german ? de : en)
+    const picture = await page.screenshot({ clip: { x: 0, y: 0, width: 150, height: 540 } })
+    await page.getByTestId('upload').setInputFiles({ name: 'letter.png', mimeType: 'image/png', buffer: picture })
+    await page.goto(`${base}/reports`)
+    await page.getByRole('button', { name: say('Start AI review of all', 'KI-Prüfung für alle starten') }).click()
+    await expect(page.getByText(say('entries count without your confirmation', 'Einträge zählen ohne deine Bestätigung'))).toHaveCount(2)
+    await page.goto(`${base}/results`)
+    const link = page.getByRole('link', { name: say('Review AI values', 'KI-Werte prüfen') })
+    await expect(link).toBeVisible()
+    await checkPage(page)
+    if (SHOTS) await page.screenshot({ path: `${SHOTS}/ai-list-link-${say('en', 'de')}.png` })
+    await page.goto(`${base}/reports`)
+    await link.click()
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText(say('Review AI values', 'KI-Werte prüfen'))
+    const cards = page.getByRole('main').locator('li[data-open-card]')
+    await expect(cards.first()).toBeVisible()
+    const all = await cards.count()
+    const left = (count: number) => expect(page.getByText(say(`${count} of ${all} left`, `Noch ${count} von ${all}`), { exact: true })).toBeVisible()
+    await left(all)
+
+    // From the PDF the row itself, with the value marked. A photo is shown as a whole.
+    const part = page.getByRole('region', { name: say('Part of the report: Creatinine', 'Ausschnitt aus dem Bericht: Kreatinin'), exact: true })
+    await expect(part).toBeVisible()
+    await expect(page.getByText(say('In photos and scans', 'In Fotos und Scans'))).toHaveCount(1)
+    await page.waitForLoadState('networkidle')
+    await checkPage(page)
+    if (SHOTS) await page.screenshot({ path: `${SHOTS}/ai-list-${say('en', 'de')}.png`, fullPage: true })
+
+    const right = say('It is right', 'Stimmt so')
+    await page.getByRole('button', { name: new RegExp(`^${right}: ${say('Creatinine', 'Kreatinin')}`) }).click()
+    await left(all - 1)
+    // Corrected without leaving the list.
+    await page.getByRole('button', { name: new RegExp(`^${say('Correct: Magnesium', 'Korrigieren: Magnesium')}`) }).click()
+    await page.getByLabel(say('Value', 'Wert'), { exact: true }).fill(say('0.87', '0,87'))
+    await checkPage(page)
+    if (SHOTS) await page.screenshot({ path: `${SHOTS}/ai-list-form-${say('en', 'de')}.png` })
+    await page.getByRole('button', { name: say('Save correction', 'Korrektur speichern') }).click()
+    await left(all - 2)
+    // Left out: a value, and a finding.
+    const leaveOut = (what: RegExp) => page.getByRole('button', { name: what }).click()
+    await leaveOut(german ? /^Nicht verwenden: Harnsäure/ : /^Leave out: Uric acid/)
+    await left(all - 3)
+    await leaveOut(german ? /^Nicht verwenden: Leichte Fettleber/ : /^Leave out: Leichte Fettleber/)
+    await left(all - 4)
+    await checkPage(page)
+
+    // The next visit only shows the rest, and the values are what was said here.
+    await page.goto(`${base}/results/ai`)
+    await expect(cards).toHaveCount(all - 4)
+    const saved = await page.evaluate((path) => fetch(`/api${path}/results`).then((one) => one.json()), base.replace('/p/', '/people/'))
+    const newest = (marker: string) => saved.results.filter((one: { marker_id: string }) => one.marker_id === marker).at(-1)
+    expect(newest('creatinine')).toMatchObject({ ai: false, used: true })
+    expect(newest('magnesium')).toMatchObject({ ai: false, value: 0.87, corrected: true })
+    expect(newest('uric_acid')).toMatchObject({ ai: false, used: false })
+    expect(saved.findings.some((one: { title: string }) => one.title.startsWith('Leichte Fettleber'))).toBe(false)
+    while (await cards.count()) {
+      const count = await cards.count()
+      await cards.first().getByRole('button', { name: new RegExp(`^${right}`) }).click()
+      await expect(cards).toHaveCount(count - 1)
+    }
+    await expect(page.getByText(say('Everything is reviewed', 'Alles geprüft'))).toBeVisible()
+    await page.getByRole('link', { name: say('Back to the results', 'Zurück zu den Ergebnissen') }).last().click()
+    await expect(link).toBeHidden()
+  })
+}
+
 demo('one answer for the same name, and one list for all findings', async ({ open }) => {
   const page = await open()
   const base = await signIn(page)

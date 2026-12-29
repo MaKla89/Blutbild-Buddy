@@ -342,6 +342,8 @@ A missing range is a note beside the value and not a question, because a person 
 - A mark goes away when a person confirms or changes the value, or finishes the review. Every answer can be taken back, and so can the whole AI review of a report. What a person confirmed or changed stays then.
 - An answer of the AI about a name counts for this report only. Names are remembered only if a person confirmed them.
 
+**One list of everything with the mark.** “Review AI values” under Results, also linked from Reports, lists every value and finding with the mark “AI”, which no person has confirmed, across all reports. Each one stands beside its row in the report, with the value marked, and a person confirms it, corrects it or leaves it out. Every answer is saved at once. The app only marks a row if the text of the PDF leaves no doubt about the place. For photos, scans and all other cases it shows the whole page. A finding that is left out is deleted, which can be undone, and does not come back when the review of its report goes on.
+
 **After an update.** At its first start, a version with new rules looks at the reports that wait for a review and removes questions it would not ask any more. Answers stay.
 
 **Rules**
@@ -765,6 +767,7 @@ This table lists what each screen must do.
 | Trends: Blood glucose | Preferred unit, six-month averages per context, chart of the chosen context with laboratory values beside it, comparison with the HbA1c, explanation, interpretation, its personal target, link to the single readings |
 | Risks | List by urgency, then the clarified ones, detail with rule, meaning, consequences, symptoms, next step and links to the results |
 | Results: Lab values | Table by marker and date, search, filters, correction beside the table (closed with a button, Escape or the same value again), Excel export |
+| Results: Review AI values | Everything that no person has confirmed yet, by report and page, beside its row or the whole page, confirm, correct or leave out in the list, how many are left, link from the reports |
 | Results: Blood pressure | One line with the average of 30 days and a link to the trend, import with preview, files and single readings with removal |
 | Results: Blood glucose | One line with the six-month averages and a link to the trend, manual readings and CSV/XLSX import with preview, files and single readings with removal |
 | Results: Weight | One line with the newest reading and the BMI and a link to the trend, manual readings and CSV/XLSX import with preview, files and single readings with removal |
