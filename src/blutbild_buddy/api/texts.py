@@ -7,7 +7,7 @@ from pydantic import AfterValidator, BaseModel, Field, StringConstraints
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from blutbild_buddy import records, settings, tasks, texts
+from blutbild_buddy import records, settings, tasks, texts, topic
 from blutbild_buddy.access import CurrentMe, Db, Editor, Viewer
 from blutbild_buddy.models import Conversation, Message, Person, Share, Task, now
 from blutbild_buddy.problems import Problem, not_found
@@ -129,8 +129,14 @@ class AskIn(BaseModel):
     language: Language
 
 
+class AboutIn(BaseModel):
+    kind: Literal["risk", "holistic"]
+    key: Annotated[str, Field(max_length=80)] = ""
+
+
 class ConversationIn(AskIn):
     areas: Annotated[list[Annotated[str, Field(max_length=60)]], Field(max_length=50)] = []
+    about: AboutIn | None = None  # where the person began it. It then knows all areas
 
 
 def _conversation(db: Session, access, conversation_id: str) -> Conversation:
@@ -140,6 +146,10 @@ def _conversation(db: Session, access, conversation_id: str) -> Conversation:
             access.person.id, access.me.account.id):
         raise not_found()
     return found
+
+
+def _about(one: Conversation) -> dict | None:
+    return one.topic and {"kind": one.topic["kind"], "key": one.topic["key"]}
 
 
 def _ask(db: Session, request: Request, access, conversation: Conversation, body: AskIn) -> None:
@@ -165,7 +175,8 @@ def list_conversations(access: Viewer, db: Db):
     rows = db.scalars(select(Conversation).where(
         Conversation.person_id == access.person.id,
         Conversation.account_id == access.me.account.id).order_by(Conversation.updated_at.desc()))
-    return [{"id": one.id, "title": one.title, "areas": one.areas, "updated_at": one.updated_at}
+    return [{"id": one.id, "title": one.title, "areas": one.areas, "about": _about(one),
+             "updated_at": one.updated_at}
             for one in rows]
 
 
@@ -174,10 +185,18 @@ def start_conversation(body: ConversationIn, access: Viewer, request: Request, d
     knowledge = request.app.state.knowledge.knowledge(db)
     if not set(body.areas) <= set(knowledge.areas):
         raise Problem(422, "invalid", fields=["areas"])
+    began = None
+    if body.about:
+        if body.areas:
+            raise Problem(422, "invalid", fields=["areas"])
+        began = topic.begin(db, texts.facts_of(db, access.person, knowledge, body.language),
+                            body.about.kind, body.about.key)
+        if began is None:
+            raise not_found()
     title = " ".join(body.text.split())
     conversation = Conversation(account_id=access.me.account.id, person_id=access.person.id,
                                 title=title if len(title) <= 80 else title[:79] + "…",
-                                areas=body.areas)
+                                areas=body.areas, topic=began)
     db.add(conversation)
     db.flush()
     _ask(db, request, access, conversation, body)
@@ -203,6 +222,7 @@ def get_conversation(conversation_id: str, access: Viewer, db: Db):
                 "error": task.error if task else None, "task_id": one.task_id}
 
     return {"id": conversation.id, "title": conversation.title, "areas": conversation.areas,
+            "about": _about(conversation),
             "messages": [out(one) for one in messages]}
 
 

@@ -363,7 +363,7 @@ class DemoModel(FakeModel):
                     pressure=last(words["upper"]), fat=last("Triglyceride"), sugar=last("HbA1c"),
                     hdl=last("HDL"), ldl=last("LDL"), tsh=last("TSH"), vitamin=last("Vitamin D"),
                     cyst="[F1]", bmi=re.search(r"BMI: ([\d.,]+)", messages[0]["content"])[1])
-            if "holistic analysis" in question:
+            if "Write the holistic analysis" in question:
                 found = words["holistic"]
                 return json.dumps(
                     {one: filled(found[one]) for one in ("summary", "missing")}

@@ -4,7 +4,7 @@ import { type GlucoseReason, isIncomplete, put, remove, type Result, type Risk, 
 import type { AreaId } from '../BodyMap'
 import { usePerson } from '../data'
 import { useWords } from '../i18n'
-import { ModelText, WriteTexts } from '../texts'
+import { ModelText, TalkButton, WriteTexts } from '../texts'
 import { Button, FormDialog, LinkButton, Message, Notice, PageTitle, SubTabs, TextField, useAction } from '../ui'
 import { Dot, homePage, isHomeGlucose, StateIcon, trendPage, URGENCY_STATE, useValues } from '../values'
 import { FindingCard } from './finding-card'
@@ -212,6 +212,7 @@ function Detail(props: { risk: Risk }) {
       <div className="mt-5 rounded-lg bg-surface px-4.5 py-4">
         <ModelText kind="risk" textKey={risk.key} name={title(risk)} saved={text('risk', risk.key)} />
       </div>
+      <TalkButton about="risk" textKey={risk.key} className="mt-3" />
 
       <h3 className="mt-5 border-b border-line pb-1 font-semibold">{t.risks.basedOn}</h3>
       {finding && <FindingCard finding={finding} />}
