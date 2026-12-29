@@ -557,5 +557,7 @@ class Message(Base):
     sources: Mapped[list | None]  # results behind the answer
     # Changes that the assistant offers, and what became of them. See suggest.py.
     suggestions: Mapped[list | None]
+    # How many earlier questions and answers had no room when this answer was written.
+    forgotten: Mapped[dict | None]
     task_id: Mapped[str | None] = mapped_column(String(16))
     created_at: Mapped[datetime] = mapped_column(default=now)

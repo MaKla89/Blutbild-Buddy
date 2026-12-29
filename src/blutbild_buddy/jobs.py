@@ -246,7 +246,7 @@ def answer_question(run: Run) -> dict:
     everything = about.holistic() if analysis else None
     ideas = holistic.for_chat(analysis.content) if everything and (
         analysis.basis == texts.basis(everything)) else ""
-    text, sources, suggestions = assistant.answer(
+    text, sources, suggestions, forgotten = assistant.answer(
         client, about, areas, [(one.role, one.text) for one in earlier], question.text,
         may_edit, decided, ideas, began)
     with run.database.write() as db:
@@ -254,6 +254,7 @@ def answer_question(run: Run) -> dict:
         if message is not None:
             message.text, message.sources = text, sources
             message.suggestions = suggestions or None
+            message.forgotten = forgotten
             db.commit()
     return {}
 

@@ -5,6 +5,10 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+
+- **The assistant remembers much more of a conversation.** Until now it only knew the last eight messages. Now it gets as much as fits into the context of your model, and what you wrote yourself stays longest. If something has to be left out, a small note below the newest answer says so. For this, the app has to know the context length: run the connection test, or enter it under Settings, Language model. The database gets one new column, so save a backup before the update.
+
 ## [v2.5.0] — 2026-12-29
 
 *Correct values and talk about single risks right in the chat, see blood glucose from home beside the laboratory values, and give the assistant more room to think.*

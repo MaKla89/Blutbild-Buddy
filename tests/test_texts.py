@@ -5,7 +5,7 @@ import pytest
 from conftest import ok, refused
 from test_results import add
 
-from blutbild_buddy import numbers, tasks
+from blutbild_buddy import assistant, llm, numbers, tasks
 from blutbild_buddy.settings import decrypt, load_model, save_model
 
 
@@ -459,6 +459,83 @@ def test_the_history_alternates(owner, base, home, model):
     for number in range(4):
         sent = ask(f"Frage {number}?")
         assert [role for role, _text in sent] == ["user", "assistant"] * (len(sent) // 2) + ["user"]
+
+
+def talk(client, base, home, questions: list[str]) -> list[dict]:
+    """One conversation. All of its messages at the end."""
+    path = f"{base}/conversations"
+    for number, text in enumerate(questions):
+        found = ok(client.post(path, json={"language": "de", "text": text}))
+        home.work()
+        if number == 0:
+            path += f"/{found['id']}"
+    return ok(client.get(path))["messages"]
+
+
+def set_context(home, context: int) -> None:
+    with home.app.state.database.write() as db:
+        save_model(db, home.app.state.database.folder, dataclasses.replace(
+            load_model(db), context=context))
+        db.commit()
+
+
+def test_a_whole_conversation_is_remembered(owner, base, home, model):
+    set_context(home, 32768)
+    model.otherwise = "Ja, das kann sein."
+    messages = talk(owner, base, home, ["Ich habe oft Kopfschmerzen.",
+                                        *(f"Frage {number}?" for number in range(12))])
+    sent = model.requests[-1]["messages"]
+    assert sent[1]["content"] == "Ich habe oft Kopfschmerzen." and len(sent) == 26
+    assert "EARLIER IN THIS CONVERSATION" not in sent[0]["content"]
+    assert all(one["forgotten"] is None for one in messages)
+
+
+def test_own_words_stay_longer_than_answers(owner, base, home, model):
+    set_context(home, 16384)
+    model.otherwise = "Das kann viele Gründe haben. " * 100
+    messages = talk(owner, base, home, ["Ich habe oft Kopfschmerzen.",
+                                        *(f"Frage {number}?" for number in range(12))])
+    system, *sent = model.requests[-1]["messages"]
+    assert "- Ich habe oft Kopfschmerzen.\n- Frage 0?" in system["content"]
+    assert "Kopfschmerzen" not in str(sent)
+    assert sent[0]["role"] == "user" and sent[-1]["content"] == "Frage 11?"
+    answers = 12 - (len(sent) - 1) // 2
+    assert 0 < answers < 12
+    assert messages[-1]["forgotten"] == {"questions": 0, "answers": answers}
+    assert messages[1]["forgotten"] is None
+    # The facts are still there.
+    assert "168 mg/dl" in system["content"]
+
+
+def test_what_is_left_out_of_a_conversation():
+    history = [(role, f"{role} {letter} " + "word " * 60) for letter in "abcdef"
+               for role in ("user", "assistant")]
+    seen = [assistant.remembered(history, room) for room in range(0, 2000, 10)]
+    assert seen[0].recent == history[-2:] and not seen[0].own
+    assert seen[0].forgotten == {"questions": 5, "answers": 5}
+    assert "(left out)" in seen[0].text()
+    assert seen[-1] == assistant.Memory([], history, None) and seen[-1].text() == ""
+    for one in seen:
+        # Nothing is missing in the middle, and only the oldest is.
+        assert one.recent == history[-len(one.recent):] and one.recent[0][0] == "user"
+        questions = [text for role, text in history if role == "user"]
+        assert one.said() == questions[::-1][:len(one.said())]
+        if one.forgotten:
+            assert len(one.said()) == 6 - one.forgotten["questions"]
+            assert len(one.recent) // 2 == 6 - one.forgotten["answers"]
+    known = [len(one.said()) + len(one.recent) for one in seen]
+    assert known == sorted(known)  # more room is never worse
+    assert assistant.remembered([], 0) == assistant.Memory([], [], None)
+    # However long the last exchange is, nothing before it was forgotten.
+    assert assistant.remembered(history[:2], -500).forgotten is None
+
+
+def test_without_a_known_context_a_conversation_stays_small(owner, base, home, model):
+    model.otherwise = "Das kann viele Gründe haben. " * 100
+    talk(owner, base, home, [f"Frage {number}?" for number in range(12)])
+    sent = model.requests[-1]["messages"]
+    assert llm.tokens(sent) < assistant.CAREFUL_CONTEXT // 2
+    assert "- Frage 0?" in sent[0]["content"]
 
 
 def test_assistant_tries_again(owner, base, home, model):
