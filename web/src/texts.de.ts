@@ -479,6 +479,7 @@ export const de: Texts = {
     sources: (count, first, last, labs) =>
       `Aus ${count === 1 ? '1 Bericht' : `${count} Berichten`}${first === last ? ` vom ${last}` : ` vom ${first} bis ${last}`}${labs ? ` (${labs})` : ''}.`,
     aiNote: 'Mit „KI“ markierte Werte hat nur ein Sprachmodell geprüft, sie sind noch nicht von einem Menschen bestätigt. Bitte mit dem Originalbericht vergleichen.',
+    unitNote: 'Einige Werte wurden in eine andere Einheit umgerechnet als im Originalbericht.',
     note: 'Zusammengestellt mit Blutbild-Buddy. Die Werte wurden aus Berichten eingelesen und von einem Menschen bestätigt, sofern nicht anders markiert. Es gelten die Normbereiche aus den Berichten, sonst übliche Normbereiche. Auswahl und Reihenfolge folgen festen Regeln und sind keine Diagnose. Maßgeblich sind die Originalberichte.',
   },
   findings: {
@@ -782,6 +783,8 @@ export const de: Texts = {
       table: 'Laborwerte im Diagramm',
     },
     hba1c: {
+      titleEstimate: 'Durchschnittlicher Blutzucker zu diesem HbA1c',
+      column: 'Blutzucker (Schätzung)',
       title: 'Passen die Messungen zum HbA1c?',
       states: {
         fits: 'Die Messungen passen zum HbA1c.',
@@ -789,7 +792,7 @@ export const de: Texts = {
         higher: 'Die Messungen sind höher, als der HbA1c vermuten lässt.',
       },
       home: 'Durchschnitt zu Hause vor dem HbA1c',
-      expected: (value) => `Üblicher Durchschnitt bei einem HbA1c von ${value}`,
+      expected: (value) => `Geschätzter Durchschnitt bei einem HbA1c von ${value}`,
       usual: 'mit dem Bereich, in dem 95 % der Menschen liegen',
       meaning: {
         fits: 'Der Durchschnitt liegt in dem Bereich, der bei diesem HbA1c üblich ist.',
@@ -881,6 +884,14 @@ export const de: Texts = {
       again: (count) => `Der Durchschnitt von 30 Tagen lag ${count}-mal hintereinander über der Grenze.`,
       once: 'Der Durchschnitt der letzten 30 Tage mit Messungen liegt über der Grenze.',
     },
+  },
+  units: {
+    label: 'Bevorzugte Einheit',
+    glucose: 'Bevorzugte Einheit für alle Blutzuckerwerte',
+    lipids: 'Bevorzugte Einheit für alle Blutfette',
+    printed: 'Wie in den Berichten',
+    was: (value) => `aus ${value}`,
+    shown: (value) => `Wird dir als ${value} angezeigt. Hier steht der Wert so, wie er gespeichert ist.`,
   },
   trends: {
     explanations: 'Erklärungen, für alle gleich',

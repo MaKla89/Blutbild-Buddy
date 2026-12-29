@@ -371,3 +371,92 @@ def test_the_average_from_home_is_compared_with_the_hba1c(family):
     # The source is about adults.
     ok(owner.patch(base, json={"birth_date": str(day - timedelta(days=3000))}))
     assert compared() is None
+
+
+def choose(client, marker: str, unit: str | None):
+    return client.put("/api/me/units", json={"marker_id": marker, "unit": unit})
+
+
+def test_everybody_sees_the_values_in_the_unit_they_chose(family):
+    owner, base = family["owner"], f"/api/people/{family['person']}"
+    today = date.today()
+
+    def result(client, one):
+        return next(each for each in ok(client.get(f"{base}/results"))["results"]
+                    if each["id"] == one)
+
+    sugar = ok(owner.post(f"{base}/results", json={
+        "marker_id": "hba1c", "name": "", "value": "6.5", "unit": "%", "range": "4-5.6",
+        "date": str(today - timedelta(days=9)), "confirmed": True}))["id"]
+    fasting = lab(owner, base, "glucose_fasting", "126", "mg/dl", today)
+    add(owner, base, today, "7", "mmol/l", "fasting")
+    plain = result(owner, sugar)
+    assert "original" not in plain
+
+    # One choice for everything that is compared with blood glucose, and only for this account.
+    ok(choose(owner, "glucose_fasting", "mg/dl"))
+    ok(choose(owner, "hba1c", "mmol/mol"))
+    mine = ok(owner.get("/api/me"))["units"]
+    assert mine["glucose"] == mine["glucose_home_fasting"] == "mg/dl"
+    shown = result(owner, sugar)
+    assert (shown["value"], shown["unit"]) == (48, "mmol/mol")
+    assert (shown["range"]["low"], shown["range"]["high"], shown["range"]["unit"]) == (
+        20, 38, "mmol/mol")
+    assert (shown["original"]["value"], shown["original"]["unit"]) == (6.5, "%")
+    assert shown["status"] == plain["status"] == "above"
+    assert shown["estimate"] == {"average": 140, "low": 111.5, "high": 168.5, "unit": "mg/dl"}
+    assert "original" not in result(owner, fasting)
+    assert result(family["viewer"], sugar) == plain | {
+        "estimate": result(family["viewer"], sugar)["estimate"]}
+
+    summary = ok(owner.get(f"{base}/glucose"))
+    course = summary["courses"][0]
+    assert course["unit"] == summary["averages"][0]["unit"] == summary["hba1c"]["unit"] == "mg/dl"
+    assert summary["averages"][0]["value"] == 126
+    assert ok(owner.get(f"{base}/glucose/list"))["readings"][0]["value"] == 126
+    # What is corrected or exported is what was printed.
+    assert ok(owner.get(f"{base}/results/{sugar}"))["value"] == 6.5
+
+    ok(choose(owner, "hba1c", None))
+    assert result(owner, sugar) == plain | {"estimate": shown["estimate"]}
+    refused(choose(owner, "hba1c", "mg/dl"), 422, "invalid")
+    refused(choose(owner, "tsh", "mU/l"), 422, "invalid")  # every unit gives the same number
+    refused(choose(owner, "nothing", "mg/dl"), 422, "invalid")
+
+
+def test_a_chosen_unit_draws_one_line_and_leaves_apart_what_cannot_be_converted(family):
+    owner, base = family["owner"], f"/api/people/{family['person']}"
+    day = date.today() - timedelta(days=20)
+    first = lab(owner, base, "hba1c", "5.9", "%", day)
+    second = lab(owner, base, "hba1c", "41", "mmol/mol", day)
+    cells = lab(owner, base, "neutrophils", "4.2", "10³/µl", day)
+    share = lab(owner, base, "neutrophils", "60", "%", day)
+    below = lab(owner, base, "creatinine", "<0.5", "mg/dl", day)
+    for marker, unit in (("hba1c", "%"), ("neutrophils", "/µl"), ("creatinine", "µmol/l")):
+        ok(choose(owner, marker, unit))
+    rows = ok(owner.get(f"{base}/results"))["results"]
+    found = {one["id"]: one for one in rows}
+    assert "same" not in found[first]
+    assert found[second]["same"] == {"value": 5.9, "unit": "%"}
+    # The value that was printed in the chosen unit is the newest one.
+    assert [one["id"] for one in rows if one["marker_id"] == "hba1c"] == [second, first]
+    assert (found[cells]["value"], found[cells]["unit"]) == (4200, "/µl")
+    assert (found[share]["value"], found[share]["unit"]) == (60, "%")
+    assert (found[below]["sign"], found[below]["value"]) == ("<", 44.2)
+
+
+def test_no_estimate_for_children_or_outside_of_the_source(family):
+    owner, base = family["owner"], f"/api/people/{family['person']}"
+    day = date.today() - timedelta(days=20)
+    lab(owner, base, "hba1c", "4.7", "%", day)
+    lab(owner, base, "hba1c", "<5", "%", day)
+
+    def estimates():
+        return [one["estimate"] for one in ok(owner.get(f"{base}/results"))["results"]
+                if "estimate" in one]
+
+    assert estimates() == []
+    lab(owner, base, "hba1c", "7", "%", day)
+    assert estimates() == [{"average": 154, "low": 123, "high": 185, "unit": "mg/dl"}]
+    ok(owner.patch(base, json={"birth_date": str(day - timedelta(days=3000))}))
+    assert estimates() == []

@@ -80,6 +80,9 @@ export const trendPage = (one: Result) => (one.average && homePage(rowKey(one)))
 
 const decimals = (text: string) => text.match(/^\D*\d+[.,](\d+)/)?.[1]?.length ?? 0
 
+/** The result in its own unit, for everything that corrects it. */
+export const asPrinted = (one: Result): Result => (one.original ? { ...one, range: null, ...one.original, original: undefined, same: undefined } : one)
+
 /** Everything that turns a result into text. */
 export function useValues() {
   const { t, number, list, date } = useWords()
@@ -87,6 +90,8 @@ export function useValues() {
 
   function value(one: Result): string {
     if (one.kind === 'number' && one.value !== null) {
+      // The digits of the report say nothing about a converted number.
+      if (one.original) return `${one.sign ? `${one.sign} ` : ''}${number(one.value)}`
       const places = decimals(one.text)
       // 1.234 in German is more than one thousand, not three decimals.
       const exact = Number(one.value.toFixed(places)) === one.value
@@ -112,12 +117,14 @@ export function useValues() {
     return one.clarified && isOff(one.status) ? t.values.clarified(all) : all
   }
   const withUnit = (one: Result) => [value(one), one.unit, one.ai && `(${t.review.ai.sign})`].filter(Boolean).join(' ')
+  /** What was printed, for a value that is shown in another unit. */
+  const printed = (one: Result) => (one.original ? withUnit({ ...asPrinted(one), ai: false }) : null)
   const name = (one: Result) => knowledge.marker(one.marker_id, one.name)
   /** The day, or the time that an average is about. */
   const when = (one: Result) =>
     one.average ? t.pressure.span(date(one.average.first), date(one.date))
       : [date(one.date), one.time].filter(Boolean).join(', ')
-  return { value, range, status, withUnit, name, when, plain: number }
+  return { value, range, status, withUnit, printed, name, when, plain: number }
 }
 
 export const rowKey = (one: Result) => one.marker_id ?? `:${one.name.trim().toLowerCase()}`

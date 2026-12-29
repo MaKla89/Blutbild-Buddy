@@ -868,7 +868,12 @@ demo('blood pressure: import, unknown headings, averages, removal', async ({ ope
   await page.getByRole('button', { name: 'Cancel' }).click()
   await page.getByText('All single readings (460)').click()
   const last = page.getByRole('button', { name: /^Delete: .*122\/82/ })
-  while (!(await last.count())) await page.getByRole('button', { name: /more/i }).click()
+  // The button is gone after the last page, so wait for either of them.
+  const more = page.getByRole('button', { name: /more/i })
+  await expect(async () => {
+    if (!(await last.count())) await more.click({ timeout: 500 })
+    await expect(last.first()).toBeVisible({ timeout: 500 })
+  }).toPass()
   await last.first().click()
   await expect(page.getByText('All single readings (459)')).toBeVisible()
   await choose('march.csv', 7)

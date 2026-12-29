@@ -359,6 +359,7 @@ function Sheet(props: SheetProps) {
         {used.length > 0 && <p>{d.sources(used.length, date(used[0]!.date!), date(used.at(-1)!.date!), list(labs))}</p>}
         {!sections.old && stale.size > 0 && <p>{d.oldOut}</p>}
         {(everything.results.some((one) => one.ai && one.used) || everything.findings.some((one) => one.ai)) && <p>{d.aiNote}</p>}
+        {everything.results.some((one) => one.original && one.used) && <p>{d.unitNote}</p>}
         <p>{d.note}</p>
       </footer>
     </article>

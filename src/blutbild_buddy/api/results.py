@@ -11,7 +11,7 @@ from pydantic import AfterValidator, BaseModel, Field, StringConstraints
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from blutbild_buddy import extract, pressure, records, review
+from blutbild_buddy import extract, glucose_lab, pressure, records, review, units
 from blutbild_buddy.access import Db, Editor, Viewer
 from blutbild_buddy.api.fields import Day, Note, Short, Time
 from blutbild_buddy.assess import Judged, Seen, area_of, comparable, in_order, in_unit
@@ -67,18 +67,31 @@ def list_results(access: Viewer, request: Request, db: Db):
     everything = records.assessment(db, access.person, knowledge, date.today())
     found = everything.assessment
     # Of two units of one sample, the main unit of the marker is last, as for the status.
+    # If somebody chose a unit, what was printed in it comes before what has to be converted.
+    chosen = access.me.account.units or {}
     results = sorted(everything.results, key=lambda one: (
         one.date, one.time or "",
-        one.marker_id in knowledge.markers and one.unit == knowledge.markers[one.marker_id].unit))
-    series = _in_one_unit(knowledge, results, found.seen)
+        one.marker_id in knowledge.markers
+        and one.unit == (chosen.get(one.marker_id) or knowledge.markers[one.marker_id].unit)))
+    series = _in_one_unit(knowledge, results, found.seen, chosen)
+    profile = records.profile(access.person)
+    glucose_unit = units.glucose_unit(knowledge, chosen, everything.glucose_readings, results)
     marks = records.discussed(db, access.person, [*found.risks, *found.settled], results)
 
     def risk_out(one) -> dict:
-        return asdict(one) | {"discussed": marks.get(one.key)}
+        out = asdict(one) | {"discussed": marks.get(one.key)}
+        if one.detail and "unit" in one.detail:  # a single reading of a meter
+            out["detail"] = units.show(knowledge, chosen, one.markers[0], one.detail)
+        return out
+
+    def shown(one) -> dict:
+        out = result_out(knowledge, one, found.seen[one.id]) | series.get(one.id, {})
+        estimate = glucose_lab.estimate(knowledge, one, profile, glucose_unit)
+        return units.show(knowledge, chosen, one.marker_id, out) | (
+            {"estimate": estimate} if estimate else {})
 
     return {
-        "results": [result_out(knowledge, one, found.seen[one.id]) | series.get(one.id, {})
-                    for one in results],
+        "results": [shown(one) for one in results],
         "readings": len(everything.readings),
         "glucose_readings": len(everything.glucose_readings),
         "findings": [finding_out(one) for one in everything.findings],
@@ -89,8 +102,9 @@ def list_results(access: Viewer, request: Request, db: Db):
     }
 
 
-def _in_one_unit(knowledge, results, judged) -> dict[str, dict]:
-    """For the charts: numbers also in the newest unit into which they can be converted.
+def _in_one_unit(knowledge, results, judged, chosen: dict[str, str]) -> dict[str, dict]:
+    """For the charts: numbers also in the chosen unit, or else in the newest one into which they
+    can be converted.
 
     Results with the same unit then belong into one chart. All others need one of their own.
     """
@@ -102,7 +116,11 @@ def _in_one_unit(knowledge, results, judged) -> dict[str, dict]:
                 Seen(one, judged[one.id], marker))
     for line in lines.values():
         for part in comparable(knowledge, line[0].marker, in_order(line), lambda one: one.result):
-            unit = part[-1].result.unit
+            newest = part[-1].result
+            unit = chosen.get(newest.marker_id)
+            if unit is None or in_unit(
+                    knowledge, part[-1].marker, newest.value, newest.unit, unit) is None:
+                unit = newest.unit
             for seen in part:
                 one = seen.result
                 if one.unit != unit:

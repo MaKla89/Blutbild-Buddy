@@ -477,6 +477,7 @@ export const en = {
     sources: (count: number, first: string, last: string, labs: string) =>
       `From ${count === 1 ? '1 report' : `${count} reports`}${first === last ? ` of ${last}` : `, ${first} to ${last}`}${labs ? ` (${labs})` : ''}.`,
     aiNote: 'Values marked with “AI” were only checked by a language model and have not been confirmed by a person yet. Please compare them with the original report.',
+    unitNote: 'Some values were converted into another unit than the one in the original report.',
     note: 'Put together with Blutbild-Buddy. The values were read from reports and confirmed by a person, unless marked otherwise. Ranges are the ones printed in the reports, otherwise usual ranges. Selection and order follow fixed rules and are not a diagnosis. The original reports are decisive.',
   },
   findings: {
@@ -780,6 +781,8 @@ export const en = {
       table: 'Laboratory values in the chart',
     },
     hba1c: {
+      titleEstimate: 'Average blood glucose for this HbA1c',
+      column: 'Blood glucose (estimate)',
       title: 'Do the readings fit the HbA1c?',
       states: {
         fits: 'The readings fit the HbA1c.',
@@ -787,7 +790,7 @@ export const en = {
         higher: 'The readings are higher than the HbA1c suggests.',
       },
       home: 'Average at home before the HbA1c',
-      expected: (value: string) => `Usual average for an HbA1c of ${value}`,
+      expected: (value: string) => `Estimated average for an HbA1c of ${value}`,
       usual: 'with the range that covers 95 % of people',
       meaning: {
         fits: 'The average is within the range that is usual for this HbA1c.',
@@ -879,6 +882,14 @@ export const en = {
       again: (count: number) => `The average of 30 days was above the limit ${count} times in a row.`,
       once: 'The average of the last 30 days with readings is above the limit.',
     },
+  },
+  units: {
+    label: 'Preferred unit',
+    glucose: 'Preferred unit for all blood glucose values',
+    lipids: 'Preferred unit for all blood lipids',
+    printed: 'As in the reports',
+    was: (value: string) => `from ${value}`,
+    shown: (value: string) => `Shown to you as ${value}. This page shows the value as it was saved.`,
   },
   trends: {
     explanations: 'Explanations, shared by everyone',

@@ -9,7 +9,7 @@ from pydantic import BaseModel, StringConstraints
 from sqlalchemy import delete, exists, func, insert, select, update
 from sqlalchemy.orm import Session
 
-from blutbild_buddy import glucose, glucose_file, glucose_lab, records, sheets
+from blutbild_buddy import glucose, glucose_file, glucose_lab, records, sheets, units
 from blutbild_buddy.access import Db, Editor, Viewer
 from blutbild_buddy.api import imports
 from blutbild_buddy.api.fields import Day, Note, Short, Time, file_name
@@ -144,22 +144,27 @@ def summary(access: Viewer, request: Request, db: Db):
     rows = glucose.readings(db, access.person)
     results, _findings, ranges = records.load(db, access.person)
     profile = records.profile(access.person)
-    courses = glucose.courses(rows, knowledge, profile, ranges, date.today())
+    chosen = access.me.account.units or {}
+    courses = glucose.courses(rows, knowledge, profile, ranges, date.today(), chosen)
     glucose_lab.beside(courses, results, knowledge)
     return {
         "count": len(rows),
-        "averages": [_average_out(one) for one in glucose.averages(rows, knowledge, date.today())],
+        "averages": [units.show(knowledge, chosen, one.marker_id, _average_out(one))
+                     for one in glucose.averages(rows, knowledge, date.today())],
         "courses": courses,
-        "hba1c": glucose_lab.hba1c(rows, results, knowledge, profile),
+        "hba1c": glucose_lab.hba1c(rows, results, knowledge, profile,
+                                   units.glucose_unit(knowledge, chosen, rows, results)),
         "files": imports.files(db, access.person, GlucoseReading, GlucoseFile),
     }
 
 
 @router.get("/list")
-def list_readings(access: Viewer, db: Db, skip: imports.Skip = 0):
+def list_readings(access: Viewer, request: Request, db: Db, skip: imports.Skip = 0):
     """Newest first."""
     rows, more = imports.newest(db, access.person, GlucoseReading, skip)
-    return {"more": more, "readings": [_out(row) for row in rows]}
+    knowledge, chosen = request.app.state.knowledge.knowledge(db), access.me.account.units or {}
+    return {"more": more, "readings": [units.show(
+        knowledge, chosen, glucose.marker_id(row.context), _out(row)) for row in rows]}
 
 
 @router.delete("/files/{file_id}")

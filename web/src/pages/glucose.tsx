@@ -5,6 +5,7 @@ import {
 } from '../api'
 import { usePerson } from '../data'
 import { useWords } from '../i18n'
+import { useSignedIn } from '../session'
 import { Button, Message, Section, SelectField, TextField, onSubmit, useAction } from '../ui'
 import { Dot, useValues } from '../values'
 import {
@@ -83,12 +84,13 @@ function Now(props: { data: GlucoseSummary }) {
 function Manual(props: { onChange: Changed }) {
   const { t } = useWords()
   const { base } = usePerson()
+  const { me } = useSignedIn()
   const { busy, error, run } = useAction()
   const [day, setDay] = useState(today())
   const [time, setTime] = useState('')
   const [context, setContext] = useState<GlucoseContext>('fasting')
   const [value, setValue] = useState('')
-  const [unit, setUnit] = useState('mmol/l')
+  const [unit, setUnit] = useState(me.units.glucose ?? 'mmol/l')
   const [note, setNote] = useState('')
   const [saved, setSaved] = useState<GlucoseContext | null>(null)
   const send = () => run(async () => {
