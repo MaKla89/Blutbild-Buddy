@@ -337,8 +337,8 @@ class DemoModel(FakeModel):
                 return json.dumps(self.pages.pop(0))
             data = re.search(r"base64,([\w+/=]+)", json.dumps(question))[1]
             width, height = Image.open(io.BytesIO(base64.b64decode(data))).size
-            page = copied(BESIDE if width == height else SHEET if width > height else LETTER if height > 3 * width
-                          else samples.BLOOD)
+            page = copied(BESIDE if width == height else SHEET if width > height
+                          else LETTER if height > 3 * width else samples.BLOOD)
             if width > 3 * height:  # reads only the first sample, however often it is asked
                 for row in page["rows"]:
                     row["values"][1]["text"] = row["values"][0]["text"]
