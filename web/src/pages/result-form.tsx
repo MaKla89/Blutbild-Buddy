@@ -6,7 +6,7 @@ import { useWords } from '../i18n'
 import {
   Button, Field, LinkButton, Message, Notice, onSubmit, TextField, useAction,
 } from '../ui'
-import { Dot, trendPage, useValues } from '../values'
+import { asPrinted, Dot, trendPage, useValues } from '../values'
 import { AiNotice } from './ai-notice'
 import { type Change, ChangeList } from './changes'
 import { NameHint } from './names'
@@ -300,7 +300,8 @@ export function CorrectResult(props: { result: Result; onClose: () => void }) {
   const { t, date } = useWords()
   const { base, canEdit, reload, to } = usePerson()
   const values = useValues()
-  const { result } = props
+  // Whoever corrects a value compares it with the report.
+  const result = asPrinted(props.result)
   const path = `${base}/results/${result.id}`
   const { data, reload: again, error: missing } = useLoad<Detail>(path)
   const { data: changes, reload: reloadChanges } = useLoad<Change[]>(`${base}/changes`)
@@ -342,6 +343,7 @@ export function CorrectResult(props: { result: Result; onClose: () => void }) {
         {values.when(result)}, <Dot one={result} /> {values.status(result)}
         {!result.used && `, ${t.results.notUsed}`}
       </p>
+      {props.result.original && <p className="mt-1 max-w-[64ch]">{t.units.shown(values.withUnit(props.result))}</p>}
       {result.clarified && (
         <p className="mt-1 max-w-[64ch] whitespace-pre-line">{t.risks.clarifiedOn(date(result.clarified.date), result.clarified.by)} {result.clarified.note}</p>
       )}

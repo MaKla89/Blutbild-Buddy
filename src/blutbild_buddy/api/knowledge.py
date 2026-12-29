@@ -8,7 +8,7 @@ from pydantic import BaseModel, ValidationError
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
-from blutbild_buddy import activity, records
+from blutbild_buddy import activity, records, units
 from blutbild_buddy.access import Admin, CurrentMe, Db
 from blutbild_buddy.knowledge import checks, store
 from blutbild_buddy.knowledge.model import KINDS, Package, dump, number
@@ -23,11 +23,13 @@ FAULTS_SHOWN = 50
 @router.get("/knowledge")
 def catalog(request: Request, me: CurrentMe, db: Db):
     """What the interface needs to show and enter results."""
-    package = request.app.state.knowledge.knowledge(db).package
+    knowledge = request.app.state.knowledge.knowledge(db)
+    package = knowledge.package
     return {
         "markers": [{"id": one.id, "name": one.name.model_dump(), "spellings": one.spellings,
                      "material": one.material, "area": one.area, "unit": one.unit,
-                     "units": one.units, "results": one.results, "judged": one.judged,
+                     "units": one.units, "choices": units.choices(knowledge, one),
+                     "family": units.family(one.id), "results": one.results, "judged": one.judged,
                      "related": one.related} for one in package.markers],
         "words": [{"id": one.id, "name": one.name.model_dump()} for one in package.words],
         "units": [one.id for one in package.units],

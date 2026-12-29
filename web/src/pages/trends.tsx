@@ -13,6 +13,8 @@ import { GlucoseTrend } from './glucose-trend'
 import { MarkerTexts, useExplanations } from './marker-texts'
 import { Courses } from './overview'
 import { PressureTrend } from './pressure-trend'
+import { useGlucose } from './readings'
+import { Hba1cAndGlucose, UnitChoice } from './unit-choice'
 import { NeededTexts } from './write-texts'
 
 const VIEWS = ['', 'pressure', 'glucose'] as const
@@ -183,7 +185,7 @@ function Batch(props: {
 }
 
 function MarkerDetail(props: { marker: string; line: Result[] }) {
-  const { t } = useWords()
+  const { t, number } = useWords()
   const { knowledge, to } = usePerson()
   const values = useValues()
   const [time, setTime] = useState<'all' | 'two'>('all')
@@ -193,13 +195,18 @@ function MarkerDetail(props: { marker: string; line: Result[] }) {
   since.setFullYear(since.getFullYear() - 2)
   const recent = line.filter((one) => one.date >= since.toISOString().slice(0, 10))
   const shown = time === 'two' && recent.length ? recent : line
+  const estimate = (one: Result) => one.estimate && `≈ ${number(Number(one.estimate.average.toPrecision(3)))} ${one.estimate.unit}`
+  const estimated = shown.some((one) => one.estimate)
   return (
     <>
       <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-2.5">
         <p className="text-quiet">{known && (t.areas[known.area as AreaId] ?? knowledge.area(known.area))}</p>
-        {recent.length < line.length && recent.length > 1 && (
-          <SelectField className="w-[210px]" label={t.trends.time} value={time} onPick={setTime} options={[['all', t.trends.all], ['two', t.trends.two]]} />
-        )}
+        <div className="flex flex-wrap items-end gap-x-4 gap-y-2.5">
+          {known && <UnitChoice marker={marker} />}
+          {recent.length < line.length && recent.length > 1 && (
+            <SelectField className="w-[210px]" label={t.trends.time} value={time} onPick={setTime} options={[['all', t.trends.all], ['two', t.trends.two]]} />
+          )}
+        </div>
       </div>
       <Courses line={shown} height={230} />
       <details className="mt-2" open={!canDraw(shown)}>
@@ -207,8 +214,8 @@ function MarkerDetail(props: { marker: string; line: Result[] }) {
         <table className="w-full text-left">
           <thead className="text-[13px] text-quiet">
             <tr className="border-b border-edge">
-              {[t.values.date, t.values.value, t.values.range, t.trends.status].map((one) => (
-                <th key={one} scope="col" className="py-1.5 pr-3 font-medium">{one}</th>
+              {[t.values.date, t.values.value, ...(estimated ? [t.glucose.hba1c.column] : []), t.values.range, t.trends.status].map((one) => (
+                <th key={one} scope="col" className={`py-1.5 pr-3 font-medium ${one === t.glucose.hba1c.column ? 'max-sm:hidden' : ''}`}>{one}</th>
               ))}
             </tr>
           </thead>
@@ -216,7 +223,9 @@ function MarkerDetail(props: { marker: string; line: Result[] }) {
             {[...shown].reverse().map((one) => (
               <tr key={one.id} className="border-b border-line align-top">
                 <td className="py-2 pr-3">{values.when(one)}</td>
-                <td className="py-2 pr-3 tabular-nums">{values.withUnit(one)}</td>
+                <td className="py-2 pr-3 tabular-nums">{values.withUnit(one)}{one.original && <span className="block text-[13px] text-quiet">{t.units.was(values.printed(one)!)}</span>}{one.estimate && <span className="block text-[13px] text-quiet sm:hidden">{t.glucose.hba1c.column}: {estimate(one)}</span>}</td>
+                {/* On a phone there is no room for a fifth column. */}
+                {estimated && <td className="py-2 pr-3 tabular-nums max-sm:hidden">{estimate(one) ?? '–'}</td>}
                 <td className="py-2 pr-3">{values.range(one.range)}</td>
                 <td className="py-2"><span className="inline-flex items-center gap-1.5"><Dot one={one} />{values.status(one)}</span></td>
               </tr>
@@ -225,7 +234,17 @@ function MarkerDetail(props: { marker: string; line: Result[] }) {
         </table>
       </details>
       <LinkButton to={to(`results?value=${line.at(-1)!.id}`)}>{t.trends.correct}</LinkButton>
+      {marker === 'hba1c' && <GlucoseOfHba1c line={line} />}
       {known && <MarkerTexts markers={[marker]} />}
     </>
   )
+}
+
+function GlucoseOfHba1c(props: { line: Result[] }) {
+  const { data } = useGlucose()
+  if (!data) return null
+  const { line } = props
+  // The comparison is about one certain result. Without readings from home it is the newest one.
+  const result = (data.hba1c && line.find((one) => one.id === data.hba1c!.result_id)) ?? line.at(-1)!
+  return <Hba1cAndGlucose from="hba1c" result={result} found={data.hba1c} />
 }

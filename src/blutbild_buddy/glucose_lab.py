@@ -73,8 +73,25 @@ def _expected(percent: float) -> list[float] | None:
     return None
 
 
+def estimate(knowledge: Knowledge, result, profile: Profile, unit: str) -> dict | None:
+    """The average glucose that usually belongs to this HbA1c. An estimate, not a measurement."""
+    if result.marker_id != "hba1c" or result.kind != "number" or result.sign:
+        return None
+    markers, age = knowledge.markers, profile.age(result.date)
+    percent = in_unit(knowledge, markers.get("hba1c"), result.value, result.unit, "%")
+    if percent is None or (age is not None and age < ADULT):  # the source is about adults
+        return None
+    found = _expected(round(percent, 2))
+    values = [in_unit(knowledge, markers.get("glucose"), one, "mg/dl", unit)
+              for one in found or ()]
+    if not values or None in values:
+        return None
+    return dict(zip(("average", "low", "high"), (round(one, 2) for one in values), strict=True)
+                ) | {"unit": unit}
+
+
 def hba1c(rows: list[Reading], results: list, knowledge: Knowledge,
-          profile: Profile) -> dict | None:
+          profile: Profile, unit: str | None = None) -> dict | None:
     """Does the average from home fit the newest HbA1c? Nothing if there is nothing to compare.
 
     This is a hint about the measurements. It changes no status and is no risk.
@@ -89,7 +106,7 @@ def hba1c(rows: list[Reading], results: list, knowledge: Knowledge,
         return None
     found = {"result_id": newest.id, "from": months_before(newest.date, HBA1C_MONTHS)
              + timedelta(1), "to": newest.date, "state": "few", "readings": 0, "days": 0,
-             "unit": rows[-1].unit, "average": None, "expected": None}
+             "unit": unit or rows[-1].unit, "average": None, "expected": None}
     inside = [one for one in rows if found["from"] <= one.day <= found["to"]]
     found |= {"readings": len(inside), "days": len({one.day for one in inside})}
     if found["days"] < ENOUGH_DAYS:

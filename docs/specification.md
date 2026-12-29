@@ -260,6 +260,9 @@ The app always keeps what the report printed. Everything else, such as a cleaned
 - Two results of the same marker in one report, for example before and after a load test, stay separate.
 - The date of a result is the date of the sample. If only the report date is known, the app says so.
 - Values in different units never share one line in a chart unless a checked conversion exists. A marker with units that cannot be converted, such as lipoprotein (a) in mg/dl and nmol/l or neutrophils in % and as a number of cells, stays one marker. Each of its units has its own chart with its own range, below the newest value in that unit.
+- Every account can choose the unit in which it sees a marker, under the trends. The choice is offered if a checked conversion gives another number. All markers of blood glucose, from the laboratory and from home, share one choice, and so do the blood lipids. Results that cannot be converted into the chosen unit keep their own.
+- A chosen unit only changes what is shown: overview, trends, results, risks and the report for the doctor. A converted result also names its original value in the tables, and the report for the doctor says that values were converted. Status and risks are worked out from the saved values. Corrections, the data check, the texts and answers of the language model and the Excel export keep the original unit.
+- Converted numbers are rounded to three digits, or to whole numbers if they are longer. HbA1c has one decimal in % and none in mmol/mol.
 - If a report prints the same result in two units that can be converted, such as HbA1c in % and mmol/mol, both are saved, and the chart shows one point.
 
 **Corrections**
@@ -547,7 +550,7 @@ Home meter readings are not laboratory results. They have their own tables, impo
 - “Upload report” recognizes these tables and opens this import, see *Blood pressure and pulse*.
 - If day and month cannot be told apart in the whole file, the app asks. One clear date decides for all of them. The preview always shows exactly what would be saved with the chosen options.
 - An imported reading is recognised again only when day, time, context, value and unit agree. Equal values at different times remain different readings. A row that stands twice in one file with the same time is saved once; without a time, both can be real and are saved. A shared import keeps one reading while another file still contains it. A deleted reading is not imported again unless the person asks for it.
-- For each context, the average covers the last six calendar months. The newest reading decides the display unit; a checked knowledge-package conversion makes `mg/dl` and `mmol/l` comparable. With one reading, its value is used directly. Readings outside this period stay saved but do not enter the average.
+- For each context, the average covers the last six calendar months. The unit that the account has chosen counts, or else the one of the newest reading; a checked knowledge-package conversion makes `mg/dl` and `mmol/l` comparable. With one reading, its value is used directly. Readings outside this period stay saved but do not enter the average.
 - Home-meter and laboratory plasma ranges are not interchangeable. The knowledge package therefore has no universal normal range for these context markers. Checked limits can still trigger “Act soon”: below 70 mg/dl (American Diabetes Association) and above 20 mmol/l. The upper one is the limit of laboratories (Campbell and Horvath 2012), used here for meters as well. A personal target from a doctor can be set for each context. Status and urgency always come from fixed rules, never from the language model.
 - An average hides single readings, so these are looked at as well, for all contexts together. The limits are for adults, as in the laboratory:
 
@@ -557,9 +560,10 @@ Home meter readings are not laboratory results. They have their own tables, impo
 | Beyond a limit once, later readings not | Discuss at your next appointment |
 
 - If the average is beyond the same limit, it is one risk, not two.
-- The chart shows one context at a time, in the unit of its newest reading: averages for each day, week or month, with the lowest and highest reading behind them. Single readings beyond a checked limit stand out, so that an average does not hide them. A personal target is shown as a band. The limits are drawn for adults only, and the upper one only if a reading comes near it.
+- The chart shows one context at a time, in the chosen unit or in the one of its newest reading: averages for each day, week or month, with the lowest and highest reading behind them. Single readings beyond a checked limit stand out, so that an average does not hide them. A personal target is shown as a band. The limits are drawn for adults only, and the upper one only if a reading comes near it.
 - Laboratory values of glucose are never merged with home readings, because a meter may be off by 15 % (ISO 15197:2013). They stand in the same chart as diamonds without a line, in the unit of the context, and enter no average, target or risk of the home readings. A fasting value from the laboratory only appears with fasting readings, and one that is not fasting or not stated only with the other contexts. Each chart shows the values of its time span and up to 91 days after the last reading. Values with “<” or “>” are left out.
 - The readings of the three months before the newest HbA1c are compared with it. The table of the American Diabetes Association (Standards of Care 2026, from 507 adults) says which average glucose belongs to an HbA1c, and in which range 95 % of people are. Between two rows the app interpolates. If the average of the readings is outside this range, a hint names possible reasons. It is no risk and changes no status. The app says why there is no comparison if there are readings from fewer than 10 days, if more than 75 % of them were taken only before meals or only after them, or if the HbA1c is outside 5 to 12 %. These two limits for the readings are rules of this app, not of a source. There is no comparison for children.
+- The page of the HbA1c shows this average with its range as an estimate, also without readings from home, in the unit for blood glucose. The table of its values has it for each of them. It is no result, and enters no status, risk or text.
 - Single readings, imported files and their removal are shown separately from laboratory values. The Excel export has a separate home-glucose sheet.
 
 ## Language model
@@ -727,9 +731,9 @@ This table lists what each screen must do.
 | Screen | Must do |
 | --- | --- |
 | Overview | Summary and links to risks and waiting reviews, then a dividing line, area list, body map and area detail |
-| Trends: Lab values | Choose a marker, chart with range, explanation, interpretation, both batch updates for all markers |
+| Trends: Lab values | Choose a marker, preferred unit, chart with range, estimated blood glucose for the HbA1c, explanation, interpretation, both batch updates for all markers |
 | Trends: Blood pressure | Average of 30 days, table from the last 7 days to everything, chart, explanations, interpretations, personal target, link to the single readings |
-| Trends: Blood glucose | Six-month averages per context, chart of the chosen context with laboratory values beside it, comparison with the HbA1c, explanation, interpretation, its personal target, link to the single readings |
+| Trends: Blood glucose | Preferred unit, six-month averages per context, chart of the chosen context with laboratory values beside it, comparison with the HbA1c, explanation, interpretation, its personal target, link to the single readings |
 | Risks | List by urgency, then the clarified ones, detail with rule, meaning, consequences, symptoms, next step and links to the results |
 | Results: Lab values | Table by marker and date, search, filters, correction beside the table (closed with a button, Escape or the same value again), Excel export |
 | Results: Blood pressure | One line with the average of 30 days and a link to the trend, import with preview, files and single readings with removal |

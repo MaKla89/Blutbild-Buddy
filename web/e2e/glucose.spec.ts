@@ -134,3 +134,40 @@ test('home glucose: laboratory values stand beside it, and the average is compar
   await page.getByRole('link', { name: 'Open HbA1c' }).click()
   await expect(page).toHaveURL(/trends\/marker\/hba1c$/)
 })
+
+test('preferred units: HbA1c in mmol/mol, blood glucose in mg/dl, and the average that belongs to it', async ({ server, open }) => {
+  const page = await open()
+  await setUp(page, server.code)
+  await addPerson(page, 'Alex Sample')
+  const base = await pagesOf(page, 'Alex Sample')
+  const day = new Date(Date.now() - 86_400_000).toISOString().slice(0, 10)
+  const add = async (path: string, data: object) => expect((await page.request.post(
+    `/api/people/${base.split('/')[2]}/${path}`, { headers: { 'x-blutbild-buddy': '1' }, data })).ok()).toBe(true)
+  await add('results', { marker_id: 'hba1c', name: '', value: '6.5', unit: '%', range: '4-5.6', date: day, confirmed: true })
+  await add('glucose', { day, context: 'fasting', value: '7.0', unit: 'mmol/l' })
+
+  await page.goto(`${base}/trends/marker/hba1c`)
+  await expect(page.locator('dd')).toContainText('≈ 7.77 mmol/l')
+  await page.getByLabel('Preferred unit for all blood glucose values').selectOption('mg/dl')
+  await expect(page.locator('dd')).toContainText('≈ 140 mg/dl')
+  await page.getByLabel('Preferred unit', { exact: true }).selectOption('mmol/mol')
+  await expect(page.getByRole('img', { name: /^Chart of HbA1c.* Newest value 48 mmol\/mol/ })).toBeVisible()
+  await expect(page.getByText('Estimated average for an HbA1c of 48 mmol/mol')).toBeVisible()
+  await page.getByText('The value as a table').click()
+  await expect(page.getByRole('cell', { name: '48 mmol/mol from 6.5 %' })).toBeVisible()
+  await checkPage(page)
+
+  await page.goto(`${base}/trends/glucose/fasting`)
+  await expect(page.getByLabel('Preferred unit for all blood glucose values')).toHaveValue('mg/dl')
+  await expect(page.getByText('126 mg/dl').first()).toBeVisible()
+  await checkPage(page)
+
+  // A correction is about what was printed.
+  await page.goto(`${base}/results`)
+  await page.getByRole('button', { name: /^HbA1c, .*48 mmol\/mol/ }).click()
+  await expect(page.getByText('Shown to you as 48 mmol/mol.')).toBeVisible()
+  await expect(page.getByLabel('Value', { exact: true })).toHaveValue('6.5')
+  await expect(page.getByLabel('Unit', { exact: true }).first()).toHaveValue('%')
+  await page.goto(`${base}/doctor`)
+  await expect(page.getByText('Some values were converted into another unit')).toBeVisible()
+})

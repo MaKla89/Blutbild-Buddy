@@ -247,7 +247,9 @@ function AllValues(props: { asked: Set<string> }) {
                               {result.ai && <> <AiMark silent /></>}
                               {result.corrected && <span className="text-quiet"> ✎</span>}{' '}
                               <span className={result.used ? '' : 'text-quiet line-through'}>{values.value(result)}</span>
-                              {row.newest && result.unit !== row.newest.unit && (
+                              {result.original ? (
+                                <span className="block text-[12px] text-quiet">{t.units.was(values.printed(result)!)}</span>
+                              ) : row.newest && result.unit !== row.newest.unit && (
                                 <span className="block text-[12px] text-quiet">{result.unit}</span>
                               )}
                             </button>
