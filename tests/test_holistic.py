@@ -30,7 +30,8 @@ def run(client, base, home):  # noqa: F811
 
 
 def test_the_analysis_knows_everything_and_names_its_sources(owner, base, home, model):  # noqa: F811
-    ok(owner.patch(base, json={"height_cm": 170, "weight_kg": 80, "context": "Hashimoto"}))
+    ok(owner.patch(base, json={"height_cm": 170, "context": "Hashimoto"}))
+    ok(owner.post(f"{base}/weight", json={"day": "2026-12-01", "value": "80", "unit": "kg"}))
     ok(owner.post(f"{base}/findings", json={
         "title": "Leichte Fettleber", "quote": "", "date": "2026-10-05", "area": "liver",
         "follow_up": "none", "note": ""}))

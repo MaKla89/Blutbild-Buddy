@@ -15,9 +15,10 @@ import { Courses } from './overview'
 import { PressureTrend } from './pressure-trend'
 import { useGlucose } from './readings'
 import { Hba1cAndGlucose, UnitChoice } from './unit-choice'
+import { WeightTrend } from './weight-trend'
 import { NeededTexts } from './write-texts'
 
-const VIEWS = ['', 'pressure', 'glucose'] as const
+const VIEWS = ['', 'pressure', 'glucose', 'weight'] as const
 
 /** What the results say over time. The single values are under the results. */
 export function Trends() {
@@ -45,6 +46,7 @@ export function Trends() {
       </div>
       {view === 'pressure' ? <PressureTrend />
         : view === 'glucose' ? <GlucoseTrend context={id} />
+        : view === 'weight' ? <WeightTrend />
         : <LabTrends marker={marker} />}
     </>
   )

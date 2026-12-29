@@ -1,12 +1,12 @@
 /** What the pages with home readings share: single readings under the results, averages under the trends. */
 import { type ReactNode, useEffect, useRef } from 'react'
-import type { GlucoseSummary, Pressure, PressureSummary } from '../api'
+import type { GlucoseSummary, Pressure, PressureSummary, WeightSummary } from '../api'
 import { useLoad, usePerson } from '../data'
 import { useWords } from '../i18n'
 import { useSignedIn } from '../session'
 import { LinkButton, Message } from '../ui'
 
-function useReadings<T>(page: 'readings' | 'glucose', count: number, more = '') {
+function useReadings<T>(page: 'readings' | 'glucose' | 'weight', count: number, more = '') {
   const { base, everything, update } = usePerson()
   const { data, error, reload } = useLoad<T>(`${base}/${page}`)
   // Somebody else imported something, or the personal target is another one.
@@ -21,6 +21,10 @@ function useReadings<T>(page: 'readings' | 'glucose', count: number, more = '') 
   return { data, error, reload, changed }
 }
 export const usePressure = () => useReadings<PressureSummary>('readings', usePerson().everything.readings)
+export const useWeight = () => {
+  const { me } = useSignedIn()
+  return useReadings<WeightSummary>('weight', usePerson().everything.weight_readings, me.units.weight)
+}
 /** Laboratory values stand beside the readings, so a corrected one has to appear there as well. */
 export const useGlucose = () => {
   const { everything } = usePerson()

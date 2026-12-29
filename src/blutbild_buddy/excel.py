@@ -17,7 +17,8 @@ HEAD = {
                          "Only checked by the AI")),
            ("Blood pressure", ("Date", "Time", "Upper (mmHg)", "Lower (mmHg)", "Pulse (/min)",
                                "Irregular heartbeat")),
-           ("Home glucose", ("Date", "Time", "Context", "Value", "Unit", "Note"))),
+           ("Home glucose", ("Date", "Time", "Context", "Value", "Unit", "Note")),
+           ("Weight", ("Date", "Time", "Value", "Unit", "Note"))),
     "de": (("Ergebnisse", ("Datum", "Uhrzeit", "Marker", "Name im Bericht", "Bereich", "Ergebnis",
                            "Einheit",
                            "Normbereich", "Quelle des Normbereichs", "Status", "Verwendet",
@@ -27,7 +28,8 @@ HEAD = {
            ("Blutdruck", ("Datum", "Uhrzeit", "Systolisch (mmHg)", "Diastolisch (mmHg)",
                           "Puls (/min)", "Unregelmäßiger Herzschlag")),
            ("Blutzucker zu Hause", ("Datum", "Uhrzeit", "Messsituation", "Wert", "Einheit",
-                                     "Notiz"))),
+                                     "Notiz")),
+           ("Gewicht", ("Datum", "Uhrzeit", "Wert", "Einheit", "Notiz"))),
 }
 WORDS = {
     "en": {"within": "within range", "above": "above range", "below": "below range",
@@ -70,7 +72,7 @@ def range_text(used, knowledge, language: str) -> str:
 
 
 def workbook(knowledge, results, findings, assessment, language: str, readings=(),
-             glucose_readings=()) -> bytes:
+             glucose_readings=(), weight_readings=()) -> bytes:
     words = WORDS[language]
     book = Workbook(write_only=True)
 
@@ -118,6 +120,10 @@ def workbook(knowledge, results, findings, assessment, language: str, readings=(
         for one in glucose_readings:
             page.append([one.day, one.time or "", words[one.context], one.value, one.unit,
                          _text(one.note)])
+    if weight_readings:
+        page = sheet(4, (12, 12, 14, 14, 40))
+        for one in weight_readings:
+            page.append([one.day, one.time or "", one.value, one.unit, _text(one.note)])
     stream = io.BytesIO()
     book.save(stream)
     return stream.getvalue()

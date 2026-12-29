@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Link, useParams } from 'react-router'
-import { type GlucoseReason, isIncomplete, put, remove, type Result, type Risk, type Urgency } from '../api'
+import { type GlucoseReason, isIncomplete, put, remove, type Result, type Risk, type Urgency, type WeightReason } from '../api'
 import type { AreaId } from '../BodyMap'
 import { usePerson } from '../data'
 import { useWords } from '../i18n'
@@ -15,6 +15,7 @@ import { WriteTexts } from './write-texts'
 const URGENCIES: Urgency[] = ['act', 'discuss', 'watch']
 
 export const isGlucoseRisk = (one: Risk) => one.key.startsWith('glucose:')
+export const isWeightRisk = (one: Risk) => one.key.startsWith('weight:')
 
 export function useRiskWords() {
   const { t, list, date, number } = useWords()
@@ -26,6 +27,7 @@ export function useRiskWords() {
     if (one.kind === 'finding')
       return everything.findings.find((finding) => finding.id === one.finding)?.title ?? ''
     if (one.kind === 'missing') return t.risks.missingTitle(areaName(one.area))
+    if (isWeightRisk(one)) return t.weight.titles[one.reason as WeightReason]
     if (isGlucoseRisk(one)) return t.glucose.titles[one.reason as GlucoseReason]
     if (one.kind === 'readings') return t.pressure.titles[one.reason as 'recent']
     const both = one.markers.length > 1 ? t.pressure.name : marker
@@ -40,6 +42,18 @@ export function useRiskWords() {
     const due = everything.findings.find((finding) => finding.id === one.finding)?.due
     if (one.detail && one.kind === 'readings') {
       const { count, day } = one.detail
+      if (isWeightRisk(one) && 'value' in one.detail) {
+        if (one.reason === 'obesity')
+          return t.weight.rules.obesity(count, `${number(one.detail.value)} ${one.detail.unit}`, date(day))
+        if ('percent' in one.detail)
+          return t.weight.rules[one.reason as 'loss'](
+            number(one.detail.percent),
+            `${number(one.detail.before_value)} ${one.detail.before_unit}`,
+            date(one.detail.before_day),
+            `${number(one.detail.value)} ${one.detail.unit}`,
+            date(day),
+          )
+      }
       if ('value' in one.detail)
         return t.glucose.rules[one.reason as GlucoseReason](count, `${number(one.detail.value)} ${one.detail.unit}`, date(day))
       const { systolic, diastolic } = one.detail
@@ -58,6 +72,9 @@ export function useRiskWords() {
       case 'missing': return t.risks.rules.missing(list(one.markers.map((id) => knowledge.marker(id))))
       case 'overdue':
       case 'due': return t.risks.rules[one.reason](due ? date(due) : '')
+      case 'obesity':
+      case 'loss':
+      case 'fast_loss':
       case 'very_high':
       case 'very_high_once':
       case 'recent':
@@ -112,7 +129,7 @@ function Points() {
   const review = reports.filter(isIncomplete).length
   const list = open ? 'max-lg:hidden' : ''
   // Nothing was looked at, so "no risks" would be a false comfort.
-  const empty = !everything.results.length && !everything.findings.length && !everything.readings && !everything.glucose_readings
+  const empty = !everything.results.length && !everything.findings.length && !everything.readings && !everything.glucose_readings && !everything.weight_readings
   return (
     <>
       {/* On narrow screens the opened entry takes the place of the title. */}
@@ -243,9 +260,11 @@ function Detail(props: { risk: Risk }) {
         })}
       </ul>
       {risk.kind === 'readings' && (
-        isGlucoseRisk(risk)
-          ? <LinkButton to={to(homePage(risk.markers[0] ?? '') ?? 'trends/glucose')}>{t.glucose.open}</LinkButton>
-          : <LinkButton to={to('trends/pressure')}>{t.pressure.open}</LinkButton>
+        isWeightRisk(risk)
+          ? <LinkButton to={to('trends/weight')}>{t.weight.open}</LinkButton>
+          : isGlucoseRisk(risk)
+            ? <LinkButton to={to(homePage(risk.markers[0] ?? '') ?? 'trends/glucose')}>{t.glucose.open}</LinkButton>
+            : <LinkButton to={to('trends/pressure')}>{t.pressure.open}</LinkButton>
       )}
       {risk.kind === 'finding' && (
         <LinkButton to={to(`results/findings/${risk.finding}`)}>{t.risks.toFinding}</LinkButton>

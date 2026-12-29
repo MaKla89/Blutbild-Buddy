@@ -446,9 +446,11 @@ class Demo:
         for name, born, sex, notes in (
                 ("Alex Sample", "1974-05-14", "male", "Father had type 2 diabetes"),
                 ("Robin Sample", "2015-08-02", "female", "")):
-            more = {"height_cm": 182, "weight_kg": 94, "context": notes} if notes else {}
+            more = {"height_cm": 182, "context": notes} if notes else {}
             person = self.call("post", "/people", name=name, birth_date=born, sex=sex, **more)
             base = f"/people/{person['id']}"
+            if name == "Alex Sample":
+                self.call("post", f"{base}/weight", day=str(TODAY), value="94", unit="kg")
             if name != "Alex Sample":
                 self.upload(base, FRENCH, language="fr")
                 continue

@@ -9,7 +9,7 @@ import re
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from blutbild_buddy import calculate, llm, numbers, records, suggest, texts
+from blutbild_buddy import calculate, llm, numbers, records, suggest, texts, weight
 from blutbild_buddy.assess import in_unit
 from blutbild_buddy.texts import AREA, BASE, LANGUAGE, Facts
 
@@ -104,7 +104,8 @@ def facts(about: Facts, areas: list[str], most: int = MOST_RESULTS,
         if one.reason != "nothing":
             lines.append(f"- {about.name(about.knowledge.areas[one.id])}: {AREA[one.status]}")
     ids = {one.id for one in chosen}
-    risks = [one for one in about.assessment.risks if one.area in ids]
+    risks = [one for one in about.assessment.risks
+             if one.area in ids or one.area == weight.AREA]  # belongs to the person, not an area
     if risks:
         lines += ["", "Points found by the rules:"]
         lines += [f"- {about.risk_line(one)}" for one in risks[:20]]
@@ -123,6 +124,7 @@ def facts(about: Facts, areas: list[str], most: int = MOST_RESULTS,
             refs[name] = one.id
             lines.append(f"- [{name}] {about.line(one)}")
     lines += _common(about, refs)
+    lines += about.weight()
     lines += about.pressure([*markers, *(name for one in risks for name in one.markers)])
     findings = [one for one in about.findings if one.area in ids]
     if findings:
@@ -181,9 +183,10 @@ def _values(about: Facts, refs: dict[str, str]) -> dict[str, calculate.Value]:
              if one in results and results[one].kind == "number" and not results[one].sign}
     person = about.person
     age = records.profile(person).age(about.today)
+    current = weight.current_kg(about.knowledge, person, about.weight_readings)
     for name, number, unit in (("AGE", None if age is None else int(age), ""),
                                ("HEIGHT", person.height_cm, " cm"),
-                               ("WEIGHT", person.weight_kg, " kg")):
+                               ("WEIGHT", current[0] if current else None, " kg")):
         if number:
             found[name] = calculate.Value(
                 number, numbers.written(number, about.language) + unit)

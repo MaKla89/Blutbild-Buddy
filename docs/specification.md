@@ -229,7 +229,9 @@ The app always keeps what the report printed. Everything else, such as a cleaned
 
 | Record | Belongs to | Holds |
 | --- | --- | --- |
-| Person | Owner | Name, date of birth, sex for reference ranges, height, weight, conditions and medication |
+| Person | Owner | Name, date of birth, sex for reference ranges, height, conditions and medication |
+| Weight file | Person | Imported scale table and its source |
+| Weight reading | Person | Day, optional time, value, kg or lb, note and source file |
 | Report | Person | File, checksum, date, lab or practice, state |
 | Entry | Report | One reading exactly as printed, with page and position |
 | Result | Entry | Marker, interpreted value, unit, range, review state |
@@ -239,6 +241,8 @@ The app always keeps what the report printed. Everything else, such as a cleaned
 | Text | Person, or shared | Explanation, interpretation, summary or risk text, with language, date and basis |
 | Conversation | Account and person | Questions and answers |
 | Task | Account | Kind, progress, state, error |
+
+Weight is no longer edited in the person profile. The old profile value remains only as an explicitly undated fallback until the first home-weight reading exists; the app never invents a date for it. The profile links to Results → Weight.
 
 **Types of results**
 
@@ -464,7 +468,7 @@ Sometimes a doctor explains an unusual result, such as a high CK after weight tr
 - It goes for this one result. A risk always looks at the newest results, so it is open again if a newer one is unusual, with the earlier note beside it. A “discussed” mark from before the explanation belongs to the older result and is not shown for the new one.
 - A pattern of several results is only settled when every one of them that is outside its range is clarified. Until then it stays open and names what is left.
 - Results beyond the limit for “Act soon” can be clarified as well, because a doctor may know the reason. The person has to confirm that a doctor has seen exactly this value.
-- Averages and readings of blood pressure or home glucose, missing checks and written findings cannot be clarified. Home readings change with every measurement, so a personal target fits better. A finding has its own follow-up.
+- Averages and readings of blood pressure, home glucose or home weight, missing checks and written findings cannot be clarified. Home readings change with every measurement, so a personal target fits better. A finding has its own follow-up.
 - If the value, its unit or its marker is corrected, the note no longer counts, because it was about another value. Clarifying is a change like every other: it is in the history and can be undone.
 - The report for the doctor lists clarified results with their values and the note, apart from the main points. The Excel file has a column for them. The language model gets the note with the result, and no background about consequences and symptoms for it.
 
@@ -488,10 +492,10 @@ Reports print the same test under different names. A name that no marker has is 
 
 A page to print or save as PDF, made by the browser from what the app already knows. The language model writes nothing for it. Only ideas from a saved Holistic Analysis can be added, see below.
 
-- Order: person, own questions, points by urgency with reason, values, range and the values before, results that were clarified with a doctor, blood pressure, home glucose, other findings, ideas of the language model on request, values that are too old on request, values within range as one row per area, and a table of all newest values on request.
+- Order: person, own questions, points by urgency with reason, values, range and the values before, results that were clarified with a doctor, blood pressure, home glucose, home weight and BMI, other findings, ideas of the language model on request, values that are too old on request, values within range as one row per area, and a table of all newest values on request.
 - Sections and single points can be left out. A point that is left out appears nowhere in the report.
 - **Values that are too old** are a choice of their own, not ticked at first. They stand in their own part and never among the main points. Without them, no part of the report shows them, and its last lines say that some were left out.
-- **Charts** of the blood pressure and blood glucose at home are ticked at first and can be left out one by one. They show the last twelve months before the newest reading with one average per month, or per week if there are only about three months. Every day counts the same in the blood pressure. Below each chart stand the lowest and the highest single reading, because an average hides them. Blood glucose has one chart per context, with the same scale for the same unit.
+- **Charts** of the blood pressure, blood glucose and weight at home are ticked at first and can be left out one by one. They show the last twelve months before the newest reading with one average per month, or per week if there are only about three months. Every day counts the same in the blood pressure. Below each chart stand the lowest and the highest single reading, because an average hides them. Blood glucose has one chart per context, with the same scale for the same unit. Weight has one chart in the unit that the account prefers, or else in the one of its newest reading.
 - **Ideas from the Holistic Analysis** can be ticked one by one, up to five, and none is at first. The report says that they are ideas of a language model, no diagnoses, and not checked, and it names the values behind each one. An idea that names a value or finding of a point that was left out cannot be chosen. If the analysis is not available in the language of the report, the other one is used, and the page says so.
 - The language of the report is chosen apart from the language of the app.
 - The questions are not saved.
@@ -503,7 +507,7 @@ Series with several readings a day are no lab results. They have their own table
 **Import**
 
 - CSV, Excel (.xlsx) and PDF with text. Omron files and other tables with clear headings are read by fixed rules alone.
-- “Upload report” and the drop area take these tables as well and open the import with them. The headings decide whether a table holds blood pressure or home blood glucose, and the numbers if the headings do not say it. A table with both opens the import of blood pressure, and so does one that nobody can assign. Several files wait for their import one after the other. A PDF chosen there is read as a report, so PDF exports of a device are chosen on the blood pressure page.
+- “Upload report” and the drop area take these tables as well and open the import with them. The headings decide whether a table holds blood pressure, home blood glucose or home weight, and the numbers if the headings do not say it. A table with both pressure and another series opens the import of blood pressure, and so does one that nobody can assign. Several files wait for their import one after the other. A PDF chosen there is read as a report, so PDF exports of a device are chosen on the blood pressure page.
 - If headings are unknown, the language model gets the headings and a few sample rows and says what each column holds. It never reads the numbers for the user. A person sees the result and can change every column.
 - Nothing is saved before a person has seen the preview. Readings that are saved already are left out, also if one of the files has no pulse or no time. A missing pulse or time is added, but not the time of a clock that was set differently. Two different pulses are two readings, and so are one in the morning and one in the evening, and the order of the rows in a file makes no difference.
 - If at least three readings, and at least half of the new ones around the saved days, equal saved ones except for the same number of full hours, the clock was probably set differently. They are left out unless the person decides otherwise.
@@ -548,7 +552,7 @@ The chart shows the averages for each day, week or month. Two bars behind them s
 Home meter readings are not laboratory results. They have their own tables, import and page, and only their averages and the single readings beyond a checked limit take part in status, risks, texts and the assistant.
 
 - A person can enter one reading with a day, an optional time, a note, a value and unit, and one of these contexts: `fasting`, `before_meal`, `after_meal`, `bedtime` or `random`.
-- CSV and Excel (.xlsx) imports use fixed rules for known headings. If one column names glucose, columns that are only called “Value” are not used, and neither are columns for insulin, carbohydrates, alerts or averages. The unit can stand in its own column, behind the value or in the heading, and the time beside the date. For unknown headings, a person chooses the columns and sees the preview before confirming. Nothing is saved during the preview. The language model is not needed to read numbers.
+- CSV and Excel (.xlsx) imports use fixed rules for known headings. If one column names glucose, columns that are only called “Value” are not used, and neither are columns for insulin, carbohydrates, alerts or averages. The unit can stand in its own column, behind the value or in the heading, and the time beside the date. For unknown headings, the language model can identify the columns from the headings and a few rows; a person sees the result and can change every column before confirming. Nothing is saved during the preview, and the model never reads the numbers for the user.
 - “Upload report” recognizes these tables and opens this import, see *Blood pressure and pulse*.
 - If day and month cannot be told apart in the whole file, the app asks. One clear date decides for all of them. The preview always shows exactly what would be saved with the chosen options.
 - An imported reading is recognised again only when day, time, context, value and unit agree. Equal values at different times remain different readings. A row that stands twice in one file with the same time is saved once; without a time, both can be real and are saved. A shared import keeps one reading while another file still contains it. A deleted reading is not imported again unless the person asks for it.
@@ -567,6 +571,19 @@ Home meter readings are not laboratory results. They have their own tables, impo
 - The readings of the three months before the newest HbA1c are compared with it. The table of the American Diabetes Association (Standards of Care 2026, from 507 adults) says which average glucose belongs to an HbA1c, and in which range 95 % of people are. Between two rows the app interpolates. If the average of the readings is outside this range, a hint names possible reasons. It is no risk and changes no status. The app says why there is no comparison if there are readings from fewer than 10 days, if more than 75 % of them were taken only before meals or only after them, or if the HbA1c is outside 5 to 12 %. These two limits for the readings are rules of this app, not of a source. There is no comparison for children.
 - The page of the HbA1c shows this average with its range as an estimate, also without readings from home, in the unit for blood glucose. The table of its values has it for each of them. It is no result, and enters no status, risk or text.
 - Single readings, imported files and their removal are shown separately from laboratory values. The Excel export has a separate home-glucose sheet.
+
+## Home weight
+
+Home scale readings are not laboratory results. They have their own tables, import and page, and do not change the status of one of the 14 body-map areas.
+
+- A person can enter one reading with a day, an optional time, a note, a value and kg or lb. The preferred unit of the account decides the display unit, or else the newest reading. The checked conversion is exactly `1 lb = 0.45359237 kg`; older readings are converted for charts and comparisons without changing the saved value.
+- CSV and Excel (.xlsx) imports use the same fixed-rule recognition as blood pressure and blood glucose. If one column names the weight, columns that are only called “Value” are not used, and neither are columns for targets, changes, averages, or parts of the body such as fat or muscle. For unknown headings, the language model can identify the columns from the headings and a few rows; a person sees the result and can change every column before confirming. Nothing is saved during the preview, and the model never reads the numbers for the user. “Upload report” recognizes these tables and opens this import, also if a heading only names the weight or its unit and the others are unknown.
+- An imported reading is recognised again only when day, time, value and unit agree. A shared import keeps one reading while another file still contains it. A deleted reading is not imported again unless the person asks for it. Single readings, imported files and their removal are shown separately from laboratory values.
+- The app calculates BMI from the newest weight-series reading and the profile height. Until the first series entry exists, the old profile value can be used only as a marked, undated fallback. BMI categories for adults come from checked WHO entries in the knowledge package; below 18 years no adult category is shown.
+- Fixed rules for adults create `discuss` risks, never `act` risks: BMI from 30 kg/m² on (WHO obesity), and weight loss of more than 5 % between a reading 6 to 12 months earlier and the newest reading, or since the highest reading of the last 6 months (MSD Manual, GLIM criteria). For the faster loss, the highest reading needs another one within 5 % of it, and the reading before the newest one has to show the loss as well, because one reading alone can be a mistake; with only two readings, both count. If both rules apply, only the faster loss is shown. The text allows for a loss that was intended. The loss wording is neutral because the reason for the loss is not known. A newest reading older than 12 months creates no risk. These risks use the area id `weight`, deliberately outside the body map, and weight readings are not added as laboratory results.
+- Trends → Weight shows the newest reading, the BMI, the choice of the unit, and a chart with averages for each day, week or month with the lowest and highest reading behind them, for 3 months, 12 months or all readings. Results → Weight has one line with the newest reading and the BMI, and holds the single readings, like the other home readings.
+- The assistant, the Holistic Analysis and the overall text get the average of each month of the last twelve and both risks, whatever area is chosen. A saved text does not become outdated because of a new weight alone, only if the category of the BMI or a point of the rules changes.
+- The doctor report includes weight and BMI from the start, with an optional paper chart. The Excel export has a separate `Weight` sheet.
 
 ## Language model
 
@@ -602,7 +619,7 @@ The language model reads reports and writes explanations. It never decides a sta
 
 **What the assistant may do**
 
-- It knows the whole profile: age, sex, height, weight, BMI, and the free text about conditions, medication and background. It also knows every written finding, with its quote, follow-up and note. If only one area is chosen, results, findings and points come from that area, and the profile stays complete.
+- It knows the whole profile: age, sex, height, the newest weight-series reading (or the marked undated fallback), BMI, and the free text about conditions, medication and background. It also knows every written finding, with its quote, follow-up and note. If only one area is chosen, results, findings and points come from that area, and the profile stays complete.
 - It uses the general medical knowledge of the model and looks at all of this together, also if nobody asked for a connection. It takes a position, says how sure it is, and what speaks against it. When asked about causes or connections, it names up to four possible explanations, also rarer ones. For each it says what fits, what does not fit or is missing, and which test would clarify it.
 - If the facts show no pattern, it is told to say so instead of making one up.
 - These ideas come from the memory of the model and are not checked. Below every conversation it says that they are ideas and not a diagnosis.
@@ -650,7 +667,7 @@ The language model reads reports and writes explanations. It never decides a sta
 
 **Calculations.** The app does the maths, never the model.
 
-- The app works out the BMI from the profile and says what it counts as for adults, by the limits of the WHO. Below 18 years it says that these do not apply. All personal texts know the BMI.
+- The app works out the BMI from the newest home-weight reading and the profile height, or from the marked undated profile fallback if no series entry exists. It says what the BMI counts as for adults, by checked WHO limits in the knowledge package. Below 18 years it says that these do not apply. All personal texts know the BMI.
 - For the assistant it also works out non-HDL cholesterol, HOMA-IR, the AST/ALT ratio and FIB-4 (only for adults), if all values are from the same sample and the report does not have the result itself. They have no range and never become a risk.
 - For everything else, the assistant names a formula. Measured values stand in it as references, so they are always the saved ones. The app checks the formula, works it out, and gives the result back to the model before it writes the answer. The formula with its values stands below the answer, so that a wrong one can be noticed: the fixed numbers in it come from the model.
 - Only basic arithmetic, powers, roots, logarithms, minimum and maximum are possible. Results in words and values such as “<0.5” cannot be used. A formula without any value of the person, or a number from the question, is refused.
@@ -740,6 +757,7 @@ This table lists what each screen must do.
 | Results: Lab values | Table by marker and date, search, filters, correction beside the table (closed with a button, Escape or the same value again), Excel export |
 | Results: Blood pressure | One line with the average of 30 days and a link to the trend, import with preview, files and single readings with removal |
 | Results: Blood glucose | One line with the six-month averages and a link to the trend, manual readings and CSV/XLSX import with preview, files and single readings with removal |
+| Results: Weight | One line with the newest reading and the BMI and a link to the trend, manual readings and CSV/XLSX import with preview, files and single readings with removal |
 | Results: Findings | Quotes, area, follow-up, due date, add by hand |
 | Results: Data check | Suggestions with preview, names the app does not know, recent changes with undo |
 | Reports | Upload, progress, waiting reviews, list of all reports, open the original file |
@@ -752,7 +770,7 @@ This table lists what each screen must do.
 
 **Body map**
 
-- It has 14 areas: blood lipids, blood sugar, thyroid, liver, kidneys and electrolytes, blood count and iron, inflammation and immunity, urine, heart and muscles, breathing and blood gases, vitamins and bones, hormones, blood clotting, and digestion. Everything else goes to “Other”.
+- It has 14 areas: blood lipids, blood sugar, thyroid, liver, kidneys and electrolytes, blood count and iron, inflammation and immunity, urine, heart and muscles, breathing and blood gases, vitamins and bones, hormones, blood clotting, and digestion. Everything else goes to “Other”. Home weight is not a 15th body-map area.
 - Pointing at an area highlights it in the list and on the body, and the other way round. A click opens the detail.
 - The area list does the same without a mouse, so the map is never the only way.
 
@@ -795,7 +813,7 @@ The app sends nothing to the internet by itself. The only outgoing connection is
 
 - Deleting a person removes results, files, texts and all conversations about them. The app asks for the name first and says that older backups still contain the data.
 - Deleting a report removes its file, results and findings, and also what the history of changes says about them.
-- All results, findings, blood pressure readings and home glucose readings can be saved as an Excel file.
+- All results, findings, blood pressure readings, home glucose readings and home weight readings can be saved as an Excel file.
 
 ## Licences and credits
 

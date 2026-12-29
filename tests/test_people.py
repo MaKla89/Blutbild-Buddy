@@ -2,7 +2,7 @@ import pytest
 from conftest import my_id, ok, refused
 
 from blutbild_buddy import tasks
-from blutbild_buddy.models import Report, Task
+from blutbild_buddy.models import Person, Report, Task
 
 
 def test_profile(family):
@@ -20,11 +20,26 @@ def test_profile(family):
 @pytest.mark.parametrize("body, field", [
     ({"name": " "}, "name"), ({"name": None}, "name"), ({"sex": "x"}, "sex"),
     ({"birth_date": "2999-01-01"}, "birth_date"), ({"birth_date": "1700-01-01"}, "birth_date"),
-    ({"height_cm": 5}, "height_cm"), ({"weight_kg": 9999}, "weight_kg"),
+    ({"height_cm": 5}, "height_cm"),
     ({"name": "A\nB"}, "name")])
 def test_impossible_values(family, body, field):
     answer = family["owner"].patch(f"/api/people/{family['person']}", json=body)
     assert refused(answer, 422, "invalid")["fields"] == [field]
+
+
+def test_weight_is_kept_in_its_own_series(home, family):
+    path = f"/api/people/{family['person']}"
+    # The profile no longer accepts a weight. An older value stays as it is.
+    ok(family["owner"].patch(path, json={"weight_kg": 99}))
+    assert ok(family["owner"].get(path))["weight_kg"] is None
+    with home.app.state.database.write() as db:
+        person = db.get(Person, family["person"])
+        person.weight_kg = 82.5  # an older value, without a date
+        db.commit()
+    # It is still shown as a fallback, but cannot be changed here.
+    assert ok(family["owner"].get(path))["weight_kg"] == 82.5
+    ok(family["owner"].patch(path, json={"weight_kg": 99}))
+    assert ok(family["owner"].get(path))["weight_kg"] == 82.5
 
 
 def test_two_people_may_have_the_same_name(family):

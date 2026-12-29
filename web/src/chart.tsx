@@ -1,5 +1,5 @@
 import { type KeyboardEvent, type PointerEvent, useEffect, useRef, useState } from 'react'
-import type { GlucoseCourse, PressureChart as Points, Result } from './api'
+import type { GlucoseCourse, PressureChart as Points, Result, WeightCourseChart } from './api'
 import { useWords } from './i18n'
 import { chartUnit, statusColor, useValues } from './values'
 
@@ -506,6 +506,59 @@ export function GlucoseChart(props: {
             <span className="block text-quiet">{t.glucose.lab.value}, {[date(one.day), one.time].filter(Boolean).join(', ')}</span>
           </span>
         ))}
+      </div>
+    </div>
+  )
+}
+
+/** Weight over time, in the unit of the newest reading. There is no medical status colour. */
+export function WeightChart(props: { chart: WeightCourseChart; unit: string }) {
+  const { t, date, number } = useWords()
+  const { points: all, step } = props.chart
+  const { times, x, width, picked, labels, name, bar, dots, frame, keys, tip } = useDays(all.map((one) => one.day), step, 60)
+  const show = (value: number) => number(Number(value.toPrecision(4)))
+  const [top, height] = [14, 260]
+  const bottom = height - 34
+  const wanted = all.flatMap((one) => [one.most, one.least])
+  const [least, most] = [Math.min(...wanted), Math.max(...wanted)]
+  const extra = (most - least) * 0.13 || Math.abs(most) * 0.1 || 1
+  const y = (value: number) => bottom - ((value - least + extra) / (most - least + 2 * extra)) * (bottom - top)
+  const active = picked === null ? null : all[picked]
+  const last = all.at(-1)!
+  return (
+    <div {...frame}>
+      <svg
+        width="100%"
+        height={height}
+        role="img"
+        tabIndex={0}
+        aria-label={t.weight.chartLabel(all.length, date(all[0]!.day), date(last.day), `${show(last.average)} ${props.unit}`)}
+        className="block rounded-md outline-offset-4 focus-visible:outline-2 focus-visible:outline-accent"
+        {...keys}
+      >
+        {all.map((one, index) => (
+          <line key={one.day} x1={x(times[index]!)} x2={x(times[index]!)} y1={y(one.most)} y2={y(one.least)} stroke="var(--ln)" strokeWidth={bar} strokeLinecap={bar > 3 ? 'round' : undefined} />
+        ))}
+        {active && <line x1={x(times[picked!]!)} x2={x(times[picked!]!)} y1="6" y2={bottom} stroke="var(--edge)" />}
+        <polyline points={all.map((one, index) => `${x(times[index]!)},${y(one.average)}`).join(' ')} fill="none" stroke="var(--fg)" strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" />
+        {all.map((one, index) => (dots || one === active || index === all.length - 1) && (
+          <circle key={one.day} cx={x(times[index]!)} cy={y(one.average)} r={one === active ? 5 : 4} fill="var(--fg)" stroke="var(--bg)" strokeWidth="2" />
+        ))}
+        <text x={x(times.at(-1)!) + 10} y={y(last.average) + 4} fontSize="13" fontWeight="600" fill="var(--fg)" stroke="var(--bg)" strokeWidth="3" paintOrder="stroke">{show(last.average)} {props.unit}</text>
+        {labels.map((index) => (
+          <text key={index} x={Math.min(Math.max(x(times[index]!), 36), width - 36)} y={height - 8} textAnchor="middle" fontSize="13" fill="var(--f2)">
+            {name(index)}
+          </text>
+        ))}
+      </svg>
+      <div role="status" {...tip}>
+        {active && (
+          <>
+            <strong className="block text-[15px] font-semibold">{show(active.average)} {props.unit}</strong>
+            <span className="block text-quiet">{step === 'day' ? '' : `${t.pressure.from[step]} `}{date(active.day)}</span>
+            {active.readings > 1 && <span className="block text-quiet">{t.weight.extremes(active.readings, show(active.least), show(active.most))}</span>}
+          </>
+        )}
       </div>
     </div>
   )

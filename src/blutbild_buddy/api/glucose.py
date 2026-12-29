@@ -9,7 +9,17 @@ from pydantic import BaseModel, StringConstraints
 from sqlalchemy import delete, exists, func, insert, select, update
 from sqlalchemy.orm import Session
 
-from blutbild_buddy import glucose, glucose_file, glucose_lab, records, sheets, units
+from blutbild_buddy import (
+    glucose,
+    glucose_file,
+    glucose_lab,
+    llm_columns,
+    records,
+    settings,
+    sheets,
+    tasks,
+    units,
+)
 from blutbild_buddy.access import Db, Editor, Viewer
 from blutbild_buddy.api import imports
 from blutbild_buddy.api.fields import Day, Note, Short, Time, file_name
@@ -103,6 +113,20 @@ def preview(access: Editor, request: Request, db: Db, columns: imports.Columns =
         "new": len(fresh) + (len(gone) if removed == "keep" else 0), "removed": len(gone),
         "examples": [asdict(one) for one in found.readings[:5]],
     }
+
+
+@router.post("/columns")
+def ask_model(access: Editor, request: Request, db: Db):
+    """The language model works out what an unknown table contains."""
+    if not settings.load_model(db).ready:
+        raise Problem(409, "not_configured")
+    _kind, found = _understand(request, db, access.person, None, None, "random", "")
+    task = tasks.add(db, "columns", access.me.account.id, access.person.id,
+                     payload={"rows": llm_columns.sample(found), "kind": "glucose"},
+                     priority=tasks.SOON)
+    db.commit()
+    request.app.state.worker.wake()
+    return {"task": task.id}
 
 
 @router.post("/import")

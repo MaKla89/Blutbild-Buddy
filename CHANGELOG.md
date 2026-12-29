@@ -5,8 +5,15 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- **Weight at home.** Enter single readings in kg or lb under Results, Weight, or import a CSV or Excel file. Trends, Weight shows the course and the BMI. Weight also stands in the report for the doctor, the Excel file, the assistant and the Holistic Analysis.
+- **A hint if the weight falls by more than 5 %** within 6 months, or within 6 to 12 months. The app cannot know whether that was intended, and the text says so.
+- **The language model can find unknown columns** in files with blood glucose and weight too, as it already does for blood pressure. You check the columns before anything is saved.
+
 ### Changed
 
+- **Weight is no longer part of the profile.** The profile links to the readings instead. A weight that was saved there stays, marked as undated, until the first reading exists. The database gets new tables, so save a backup first.
 - **One question for a column without a date, instead of one for every value.** Many reports have a column such as “Vorwert” beside the new results. If it had no date, or was empty, the app asked you to check the date of every single value. Now the new results simply get the day of the sample, and you are asked once for each column whose day is not clear. You can also leave such a column out. Reports that are already waiting for a review change at the first start.
 - **A column without a date no longer holds back the AI review.** The other values of the report count meanwhile.
 

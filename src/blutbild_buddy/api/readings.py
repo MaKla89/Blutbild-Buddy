@@ -7,7 +7,7 @@ from fastapi import APIRouter, Request
 from sqlalchemy import delete, exists, func, insert, select, update
 from sqlalchemy.orm import Session
 
-from blutbild_buddy import pressure, pressure_file, records, settings, sheets, tasks
+from blutbild_buddy import llm_columns, pressure, pressure_file, records, settings, sheets, tasks
 from blutbild_buddy.access import Db, Editor, Viewer
 from blutbild_buddy.api import imports
 from blutbild_buddy.api.fields import file_name
@@ -72,7 +72,8 @@ def ask_model(access: Editor, request: Request, db: Db):
         raise Problem(409, "not_configured")
     _kind, found = _understand(request, db, access.person, None, None)
     task = tasks.add(db, "columns", access.me.account.id, access.person.id,
-                     payload={"rows": pressure_file.sample(found)}, priority=tasks.SOON)
+                     payload={"rows": llm_columns.sample(found), "kind": "pressure"},
+                     priority=tasks.SOON)
     db.commit()
     request.app.state.worker.wake()
     return {"task": task.id}

@@ -7,7 +7,7 @@ from datetime import date, datetime
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from blutbild_buddy import glucose, pressure, reading
+from blutbild_buddy import glucose, pressure, reading, weight
 from blutbild_buddy.assess import Assessment, Profile, assess, in_unit, judge
 from blutbild_buddy.knowledge.lookup import Knowledge
 from blutbild_buddy.models import (
@@ -270,6 +270,7 @@ class Everything:
     readings: list[pressure.Reading]
     limits: dict  # of blood pressure and pulse for this person
     glucose_readings: list[glucose.Reading] = field(default_factory=list)
+    weight_readings: list[weight.Reading] = field(default_factory=list)
 
     @property
     def printed(self) -> list[Result]:
@@ -281,13 +282,15 @@ def assessment(db: Session, person: Person, knowledge: Knowledge, today: date) -
     results, findings, ranges = load(db, person)
     rows, about = readings(db, person), profile(person)
     glucose_rows = glucose.readings(db, person)
+    weight_rows = weight.readings(db, person)
     results = [*results, *pressure.averages(rows, pressure.units(knowledge)),
                *glucose.averages(glucose_rows, knowledge, today)]
     limits = pressure.limits(knowledge, about, ranges, today)
     extra = [*pressure.risks(knowledge, about, rows, limits, today),
-             *glucose.risks(knowledge, about, glucose_rows, today)]
+             *glucose.risks(knowledge, about, glucose_rows, today),
+             *weight.risks(knowledge, about, person, weight_rows, today)]
     return Everything(assess(knowledge, about, results, findings, ranges, today, extra),
-                      results, findings, ranges, rows, limits, glucose_rows)
+                      results, findings, ranges, rows, limits, glucose_rows, weight_rows)
 
 
 def discussed(db: Session, person: Person, risks: list, results: list) -> dict[str, dict]:

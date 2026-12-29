@@ -1,7 +1,7 @@
-/** What the imports of blood pressure and blood glucose from home have in common. */
+/** What the imports of blood pressure, blood glucose and weight from home have in common. */
 import { type ReactNode, useEffect, useRef, useState } from 'react'
-import { get, type ImportedFile, type ImportPreview, remove } from '../api'
-import { type TableKind, usePerson, useUploads } from '../data'
+import { get, isActive, type ImportedFile, type ImportPreview, post, remove } from '../api'
+import { type TableKind, usePerson, useTasks, useUploads } from '../data'
 import { useWords } from '../i18n'
 import { Button, FormDialog, LinkButton, Message, Row, Section, SelectField, useAction } from '../ui'
 
@@ -9,6 +9,35 @@ export type First = '' | 'day' | 'month'
 export type Again = 'skip' | 'keep'
 /** Does the work and loads everything again. */
 export type Changed = (work: () => Promise<unknown>) => Promise<void>
+
+/** The shared language-model task for unknown table headings. A person can always override it. */
+export function useColumnTask(
+  page: 'readings' | 'glucose' | 'weight',
+  file: File | null,
+  onAnswer: (columns: (string | null)[]) => void,
+) {
+  const { base } = usePerson()
+  const { model, refresh, tasks } = useTasks()
+  const [asked, setAsked] = useState<string | null>(null)
+  const [source, setSource] = useState<'' | 'model' | 'person'>('')
+  const ask = async (picked: File) => {
+    setAsked(null)
+    setSource('')
+    const { task } = await post<{ task: string }>(`${base}/${page}/columns`, picked)
+    setAsked(task)
+    await refresh()
+  }
+  const task = tasks.find((one) => one.id === asked)
+  const working = asked !== null && source === '' && (!task || isActive(task))
+  const answer = task?.state === 'done' ? (task.outcome?.columns as (string | null)[] | undefined) : undefined
+  useEffect(() => {
+    if (!answer || !file || source) return
+    setSource('model')
+    onAnswer(answer)
+  }, [answer])
+  const reset = () => { setAsked(null); setSource('') }
+  return { model, ask, task, working, source, setSource, reset }
+}
 
 /** The frame of an import, with the button for the file. Takes what was chosen with "Upload report". */
 export function ImportBox(props: {
@@ -34,8 +63,9 @@ export function ImportBox(props: {
   const mine = tables.filter((one) => one.personId === person.id)
   // Several files come one after the other.
   const next = mine.find((one) => one.kind === kind)
-  const others = mine.filter((one) => one.kind !== kind).length
-  const other = kind === 'pressure' ? 'glucose' : 'pressure'
+  const otherTables = mine.filter((one) => one.kind !== kind)
+  const otherKinds = [...new Set(otherTables.map((one) => one.kind))]
+  const others = otherTables.length
   useEffect(() => {
     if (!next || file || busy) return
     dropTable(next.id)
@@ -68,7 +98,10 @@ export function ImportBox(props: {
       {next && file && !props.seen && !busy && <Button className="mt-3" onClick={props.onClose}>{t.imports.nextFile}</Button>}
       {others > 0 && (
         <p className="mt-3 flex flex-wrap items-center gap-x-5">
-          {t.imports.waiting(others)} <LinkButton to={to(`results/${other}`)}>{t[other].import}</LinkButton>
+          {t.imports.waiting(others)}
+          {otherKinds.map((other) => (
+            <LinkButton key={other} to={to(`results/${other}`)}>{t[other].import}</LinkButton>
+          ))}
         </p>
       )}
     </section>
@@ -192,7 +225,7 @@ export function SaveImport(props: { count: number; busy: boolean; waiting?: bool
   )
 }
 
-/** `page` is the part of the address: readings or glucose. */
+/** `page` is the part of the address: readings, glucose or weight. */
 export function Files(props: { page: string; files: ImportedFile[]; onChange: Changed }) {
   const { t, day, dateTime } = useWords()
   const { base, canEdit } = usePerson()
