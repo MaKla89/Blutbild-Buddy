@@ -148,7 +148,10 @@ def save_reading(db: Session, person: Person, report: Report, head: dict, found:
             else:
                 entry.ai = None  # the AI has answered about something else
             if entry.decision is None and before.item_id and not _equal(before, new):
-                questions = [{"code": "differs_from_saved", "saved": before.printed}, *questions]
+                # What a person had corrected is what is saved, and not what was read then.
+                saved = before.printed | ({one: before.content[one] for one in (
+                    "value", "unit", "range")} if before.edited else {})
+                questions = [{"code": "differs_from_saved", "saved": saved}, *questions]
         elif report.imported_at is not None and new["kind"] == "value":
             questions = questions or [{"code": "new_in_report"}]
         entry.questions = questions

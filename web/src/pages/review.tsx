@@ -13,7 +13,7 @@ import { WriteTexts } from './write-texts'
 import { Doubts, FORM, Printed, ResultFields, type ResultText, TimeField, useSave } from './result-form'
 import { today } from './risks'
 
-type Printing = { name?: string; value: string; unit: string; range: string; quote?: string; column?: string; sample?: string }
+type Printing = { name?: string; value: string; unit: string; range: string; quote?: string; column?: string; sample?: string; meant?: { value?: string; range?: string } }
 type Blood = 'arterial' | 'venous'
 type Question = {
   code: string
@@ -531,20 +531,30 @@ function AiReview(props: { report: Detail; path: string; open: number; onDone: (
 function useAiRead() {
   const { t } = useWords()
   const { knowledge } = usePerson()
-  return (one: AiAnswer): string => [
-    one.marker !== undefined && `${t.values.marker}: ${one.marker ? knowledge.marker(one.marker) : t.review.ai.noMarker}`,
+  return (one: AiAnswer & { noMarker?: string }): string => [
+    one.marker !== undefined && `${t.values.marker}: ${one.marker ? knowledge.marker(one.marker) : one.noMarker ?? t.review.ai.noMarker}`,
     one.word && knowledge.word(one.word),
-    one.value && withUnit(one.value, one.unit ?? '') + (one.range ? ` (${one.range})` : ''),
+    (one.value || one.unit || one.range) && printedText(one.value, one.unit, one.range),
     one.quote && `“${one.quote}”`,
   ].filter(Boolean).join('; ')
 }
 
+/** What was read before the AI review, with the same parts as its answer. */
+const firstReading = (answer: AiAnswer, { printed, content }: Entry, noMarker: string) => ({
+  state: answer.state,
+  noMarker,
+  ...(answer.marker !== undefined && 'marker_id' in content && { marker: content.marker_id }),
+  ...(answer.word !== undefined && { word: [printed.meant?.value, printed.meant?.range].filter(Boolean).join(', ') }),
+  ...(answer.value !== undefined && { value: printed.value, unit: printed.unit, range: printed.range }),
+  ...(answer.quote !== undefined && { quote: printed.quote }),
+})
+
 /** The AI could not settle it. What it read may still help. */
-function AiHint(props: { answer: AiAnswer; content: Entry['content']; onUse: (part: Partial<ResultText>) => void }) {
+function AiHint(props: { answer: AiAnswer; entry: Entry; content: Entry['content']; onUse: (part: Partial<ResultText>) => void }) {
   const { t } = useWords()
   const { knowledge } = usePerson()
   const read = useAiRead()
-  const { answer, content } = props
+  const { answer, entry, content } = props
   const part: Partial<ResultText> = 'value' in content ? {
     ...(answer.value && { value: answer.value, unit: answer.unit ?? '', range: answer.range ?? '' }),
     ...(answer.marker && { marker_id: answer.marker, name: knowledge.marker(answer.marker) }),
@@ -552,11 +562,29 @@ function AiHint(props: { answer: AiAnswer; content: Entry['content']; onUse: (pa
   // The first reading has its own button.
   const differs = answer.why !== 'rules' && Object.entries(part).some(([name, value]) => name !== 'name' && content[name as 'note' & keyof typeof content] !== value)
   const text = read(answer)
+  const before = firstReading(answer, entry, t.review.ai.notRecognised)
+  const second = answer.value !== undefined && entry.questions.find((one) => one.code === 'readings_differ')?.other
+  // Side by side, so that everybody sees what is different.
+  const readings = ([
+    [t.review.ai.first, read(before)],
+    [t.review.ai.second, second && printedText(...second)],
+    [t.review.ai.now, text],
+  ] as const).filter(([, one]) => one !== undefined && one !== false && one !== null)
+  const both = answer.why !== 'no_answer' && read(before) !== text
   return (
     <div className="mt-3.5 rounded-lg border border-ai bg-ai-bg px-4 py-3">
       <p className="font-semibold text-ai">{t.review.ai.notSure}</p>
       {answer.why && <p>{t.review.ai.why[answer.why]}</p>}
-      {text && <p className="break-words">{t.review.ai.read} <strong className="font-semibold tabular-nums">{text}</strong></p>}
+      {both ? (
+        <dl className="mt-1.5 grid gap-x-4 gap-y-1 sm:grid-cols-[auto_1fr]">
+          {readings.map(([label, one]) => (
+            <div key={label} className="sm:contents">
+              <dt>{label}</dt>
+              <dd className="min-w-0 font-semibold break-words tabular-nums">{one || t.review.ai.nothing}</dd>
+            </div>
+          ))}
+        </dl>
+      ) : text && <p className="break-words">{t.review.ai.read} <strong className="font-semibold tabular-nums">{text}</strong></p>}
       {differs && <Button className="mt-2" onClick={() => props.onUse(part)}>{t.review.ai.use}</Button>}
     </div>
   )
@@ -961,7 +989,7 @@ function useQuestionText() {
     const pair = (text: string | undefined, unit: string | null | undefined) => [text, unit].filter(Boolean).join(' ')
     switch (one.code) {
       case 'decimal_point': return usual ? words.decimal(entry.printed.value, usual) : words.decimalNew
-      case 'readings_differ': return one.other ? words.readings(one.other.filter(Boolean).join(', ')) : words.readingsOnce
+      case 'readings_differ': return one.other ? words.readings(printedText(entry.printed.value, entry.printed.unit, entry.printed.range), printedText(...one.other)) : words.readingsOnce
       case 'unit_unknown': return one.missing ? words.unitMissing(String(one.usual ?? '')) : words.unitUnknown
       case 'unit_unusual': return words.unitUnusual(String(one.usual ?? ''))
       case 'range_odd': return one.same ? words.rangeSame : one.reversed ? words.rangeReversed : words.rangeOdd
@@ -970,7 +998,7 @@ function useQuestionText() {
       case 'columns': return words.columns(one.header ?? '')
       case 'hard_to_read': return one.unreadable ? words.unreadable : words.hard
       case 'duplicate': return one.here ? words.twiceHere(pair(one.text, one.unit)) : one.same ? words.duplicateSame : words.duplicateOther(pair(one.text, one.unit))
-      case 'differs_from_saved': return words.differs(pair(one.saved?.value, one.saved?.unit), one.saved?.range ?? '')
+      case 'differs_from_saved': return words.differs(printedText(one.saved?.value, one.saved?.unit, one.saved?.range), printedText(entry.printed.value, entry.printed.unit, entry.printed.range))
       case 'marker_meant': return words.markerMeant(entry.printed.name ?? '', knowledge.marker(one.marker ?? null))
       case 'marker_likely': return words.markerLikely(entry.printed.name ?? '', knowledge.marker(one.marker ?? null))
       case 'word_meant': return words.wordMeant(
@@ -984,6 +1012,8 @@ function useQuestionText() {
 }
 
 const withUnit = (value: string, unit: string) => [value, unit].filter(Boolean).join(' ')
+
+const printedText = (value = '', unit = '', range = '') => withUnit(value || '–', unit) + (range ? ` (${range})` : '')
 
 function EntryPanel(props: { onConfirmed: () => Promise<void>; entry: Entry; report: Detail; path: string; answered: boolean; onNext?: () => void; onDone: () => Promise<void>; onKept: () => Promise<void> }) {
   const { t } = useWords()
@@ -1063,7 +1093,7 @@ function EntryPanel(props: { onConfirmed: () => Promise<void>; entry: Entry; rep
         </>
       )}
       {entry.ai?.state === 'unsure' && isOpen(entry) && (
-        <AiHint answer={entry.ai} content={content} onUse={(part) => setContent({ ...content, ...part })} />
+        <AiHint answer={entry.ai} entry={entry} content={content} onUse={(part) => setContent({ ...content, ...part })} />
       )}
       {!closed && similar.length > 0 && 'marker_id' in content && !content.marker_id && (
         <div className="mt-3.5 flex flex-wrap items-center gap-2">

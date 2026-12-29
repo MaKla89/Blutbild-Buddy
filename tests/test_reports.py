@@ -383,6 +383,28 @@ def test_two_samples_that_stay_the_same_are_a_question(owner, base, home, model)
             if not one.get("confirmed")] == ["same_values"]
 
 
+@pytest.mark.usefixtures("no_text")
+def test_the_question_names_the_value_that_is_really_saved(owner, base, home, model):
+    model.otherwise = copied(samples.BLOOD)
+    report = upload(owner, base)
+    home.work()
+    path = f"{base}/reports/{report}"
+    [entry] = [one for one in get(owner, base, report)["items"]
+               if one["printed"].get("name") == "Kalium"]
+    ok(owner.put(f"{path}/entries/{entry['id']}", json={
+        "decision": "use", "value": entry["content"] | {"value": "4,6"}, "confirmed": True}))
+    ok(owner.put(path, json={"date": "2024-03-11", "confirmed": True}))
+    ok(owner.post(f"{path}/import"))
+    model.otherwise = copied(changed(samples.BLOOD, Kalium=(["4,8"], "3,5 - 5,1", "mmol/l")))
+    ok(owner.post(f"{path}/read"))
+    home.work()
+    [entry] = [one for one in get(owner, base, report)["items"] if one["questions"]]
+    question = entry["questions"][0]
+    assert question["code"] == "differs_from_saved", entry["questions"]
+    # Not what was read the first time, because a person had corrected it.
+    assert (question["saved"]["value"], entry["printed"]["value"]) == ("4,6", "4,8")
+
+
 def one_sample(header: str, clock: str = "") -> dict:
     page = two_samples(same=False)
     page["columns"][1] |= {"header": header, "time": clock}
