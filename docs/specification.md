@@ -516,6 +516,8 @@ Series with several readings a day are no lab results. They have their own table
 | Resting pulse | 60 to 100 | MSD Manual |
 | Trend | Only if the average has moved by at least 5% of the limit | Own rule against noise, not a medical limit |
 
+The chart shows the averages for each day, week or month. Two bars behind them show the lowest to the highest reading, one for the upper and one for the lower value. Where both overlap, that part is drawn stronger and a sentence below the chart says so.
+
 “Trends: Blood pressure” shows the explanation of each marker and the interpretation of each available pressure or pulse average below the chart. It is offered only for averages with at least 3 days; single readings are never interpreted. The text uses the same fixed-rule assessment and the same write/update control.
 
 **Risks**

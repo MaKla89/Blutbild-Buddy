@@ -498,3 +498,12 @@ def test_pressure_interpretations_start_with_enough_average_days(person, home, m
     assert {one["key"] for one in saved if one["kind"] == "interpretation"} == markers
     assert len(asked) == 3
     assert all("average from" in one for one in asked)
+
+
+def test_the_chart_keeps_the_ranges_of_both_values_apart():
+    found = pressure.charts([
+        Reading(TODAY, "07:00", 141, 80), Reading(TODAY, "12:00", 118, 91),
+        Reading(TODAY, "20:00", 125, 72)])
+    assert found["quarter"]["points"] == [{
+        "day": TODAY, "readings": 3, "systolic": 128, "diastolic": 81, "pulse": None,
+        "systolic_range": [118, 141], "diastolic_range": [72, 91]}]

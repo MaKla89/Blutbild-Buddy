@@ -125,7 +125,10 @@ function Figures(props: { data: PressureSummary }) {
           />
         )}
         <PressureChart key={time} chart={chart} upper={upper} lower={lower} />
-        <p className="mt-2 text-[13px] text-quiet">{t.pressure.steps[chart.step]}</p>
+        <p className="mt-2 text-[13px] text-quiet">
+          {t.pressure.steps[chart.step]}
+          {chart.points.some((one) => one.diastolic_range[1] >= one.systolic_range[0]) && ` ${t.pressure.overlap}`}
+        </p>
         <details className="mt-1">
           <summary className="min-h-11 cursor-pointer content-center font-medium text-accent">{t.trends.table(chart.points.length)}</summary>
           <table className="w-full text-left tabular-nums">

@@ -336,7 +336,13 @@ export type Period = {
   before: Pressure | null
   enough: boolean
 }
-export type ChartPoint = Pressure & { day: string; readings: number; most: number; least: number }
+/** Each range goes from the lowest to the highest reading. */
+export type ChartPoint = Pressure & {
+  day: string
+  readings: number
+  systolic_range: [number, number]
+  diastolic_range: [number, number]
+}
 export type PressureChart = { step: 'day' | 'week' | 'month'; points: ChartPoint[] }
 export type PressureSummary = {
   count: number

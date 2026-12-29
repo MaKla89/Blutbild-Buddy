@@ -786,14 +786,14 @@ export const en = {
     chartLabel: (count: number, from: string, to: string, last: string) =>
       `Chart of the blood pressure: ${count} averages from ${from} to ${to}. Newest ${last}. Use the arrow keys to go through the values.`,
     steps: {
-      day: 'Each point is the average of one day. The bars reach from the lowest lower to the highest upper value.',
-      week: 'Each point is the average of one week. The bars reach from the lowest lower to the highest upper value.',
-      month: 'Each point is the average of one month. The bars reach from the lowest lower to the highest upper value.',
+      day: 'Each point is the average of one day. The bars show the lowest to the highest reading, separately for the upper and the lower value.',
+      week: 'Each point is the average of one week. The bars show the lowest to the highest reading, separately for the upper and the lower value.',
+      month: 'Each point is the average of one month. The bars show the lowest to the highest reading, separately for the upper and the lower value.',
     },
     from: { day: 'Day', week: 'Week from', month: 'Month from' },
     upper: 'Upper',
     lower: 'Lower',
-    extremes: (least: number, most: number) => `Lowest ${least}, highest ${most}`,
+    overlap: 'Where the two bars overlap, they are drawn stronger.',
     known: (count: number) => (count === 1 ? '1 of them is saved already or is in the file twice.' : `${count} of them are saved already or are in the file twice.`),
     asking: 'These headings are new to the app. The language model is working out what they mean…',
     byModel: 'The language model worked out the columns. It read no numbers for you: please check that the columns are right.',
