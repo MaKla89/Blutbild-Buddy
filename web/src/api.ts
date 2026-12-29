@@ -69,6 +69,8 @@ export type Me = {
   is_admin: boolean
   language: 'de' | 'en' | null
   theme: 'dark' | 'light' | null
+  /** Marker to the unit in which this account wants to see it. */
+  units: Record<string, string>
   password_changed_at: string
   reset_notice_at: string | null
   version: string
@@ -96,6 +98,10 @@ export type Marker = {
   area: string
   unit: string | null
   units: string[]
+  /** The units to choose from, because the app can convert them. */
+  choices: string[]
+  /** The markers that share one choice. */
+  family: string[]
   results: string[]
   judged: boolean
   related: string[]
@@ -153,9 +159,12 @@ export type Result = {
   range: Range | null
   /** An average of home readings, not a printed value. */
   average: { first: string; days: number; readings: number; period: string } | null
-  /** The value in the unit of the newest one, if that is another unit. */
   /** The number in the unit of its chart, if that is another one. */
   same?: { value: number; unit: string | null }
+  /** What was printed or measured, if `value`, `unit` and `range` are in the chosen unit instead. */
+  original?: { value: number; unit: string | null; range?: Range }
+  /** Only for an HbA1c: the average blood glucose that usually belongs to it. */
+  estimate?: { average: number; low: number; high: number; unit: string }
 }
 export type FollowUp = 'needed' | 'planned' | 'none'
 export type Finding = {
@@ -432,7 +441,7 @@ type Bounds = { low: number | null; high: number | null }
 /** A laboratory value beside the readings, in their unit. It is in no average. */
 export type GlucoseLab = { id: string; day: string; time: string | null; value: number }
 export type GlucosePoint = { day: string; readings: number; average: number; most: number; least: number }
-/** One context over time, in the unit of its newest reading. */
+/** One context over time, in the chosen unit or in the one of its newest reading. */
 export type GlucoseCourse = {
   context: GlucoseContext
   marker_id: string

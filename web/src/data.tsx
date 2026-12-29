@@ -6,6 +6,7 @@ import {
   type Report, type SavedText, type Task, type TextSet,
 } from './api'
 import { useWords } from './i18n'
+import { useSignedIn } from './session'
 import { Button, Notice } from './ui'
 
 /** Loads an address and again on request. The newest answer wins. */
@@ -247,6 +248,7 @@ export function PersonProvider(props: { person: Person; children: ReactNode }) {
   const { person } = props
   const { t, language, problem } = useWords()
   const { ended } = useTasks()
+  const { me } = useSignedIn()
   const { uploads } = useUploads()
   const base = `/people/${person.id}`
   const catalog = useLoad<Catalog>('/knowledge')
@@ -279,9 +281,9 @@ export function PersonProvider(props: { person: Person; children: ReactNode }) {
     document.addEventListener('visibilitychange', look)
     return () => document.removeEventListener('visibilitychange', look)
   }, [refresh])
-  // Another date of birth or sex can change every status.
+  // Another date of birth or sex can change every status, and another unit every value.
   const sent = uploads.filter((one) => one.state === 'done').length
-  const trigger = `${ended} ${sent} ${person.birth_date} ${person.sex}`
+  const trigger = `${ended} ${sent} ${person.birth_date} ${person.sex} ${JSON.stringify(me.units)}`
   const seen = useRef(trigger)
   useEffect(() => {
     if (seen.current === trigger) return

@@ -3,7 +3,7 @@ import { post, type Result } from '../api'
 import { useLoad, usePerson, useTasks } from '../data'
 import { useWords } from '../i18n'
 import { Button, LinkButton, Message, useAction } from '../ui'
-import { useValues } from '../values'
+import { asPrinted, useValues } from '../values'
 import { type Change, ChangeList } from './changes'
 import { type Names, UnknownNames, useBounds } from './names'
 
@@ -128,6 +128,8 @@ function Item(props: {
   const results = props.suggestion.results
     .map((id) => everything.results.find((one) => one.id === id))
     .filter((one): one is Result => one !== undefined)
+    // The suggestions are about what was printed.
+    .map(asPrinted)
   const [first, second] = results
   if (!first && kind !== 'profile') return null
   const name = marker ? knowledge.marker(marker) : first ? values.name(first) : ''

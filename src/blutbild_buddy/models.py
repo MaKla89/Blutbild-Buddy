@@ -58,6 +58,8 @@ class Account(Base):
     is_admin: Mapped[bool] = mapped_column(default=False)
     language: Mapped[str | None] = mapped_column(String(2))  # None: as in the browser
     theme: Mapped[str | None] = mapped_column(String(5))  # None: as on the device
+    # Marker to unit. What is missing is shown as it was printed.
+    units: Mapped[dict | None]
     created_at: Mapped[datetime] = mapped_column(default=now)
     password_changed_at: Mapped[datetime] = mapped_column(default=now)
     last_sign_in_at: Mapped[datetime | None]

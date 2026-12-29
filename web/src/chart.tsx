@@ -3,7 +3,7 @@ import type { GlucoseCourse, PressureChart as Points, Result } from './api'
 import { useWords } from './i18n'
 import { chartUnit, statusColor, useValues } from './values'
 
-/** One point per result, in the unit of the newest one. */
+/** One point per result, in the chosen unit or in the one of the newest result. */
 function points(line: Result[]) {
   const unit = line.length ? chartUnit(line.at(-1)!) : null
   const all = line.flatMap((one) => {
@@ -45,7 +45,7 @@ export function TrendChart(props: { line: Result[]; name: string; height?: numbe
   const [top, bottom, left, right] = [30, height - 36, 28, width - 108]
   const unit = chartUnit(newest)
   // If the newest value was converted, an older one has the range in the unit of the chart.
-  const printed = newest.same ? props.line.findLast((one) => !one.same)?.range : newest.range
+  const printed = newest.same && !newest.original ? props.line.findLast((one) => !one.same)?.range : newest.range
   const range = printed?.unit === unit ? printed : null
   const [low, high] = [range?.low ?? null, range?.high ?? null]
   const wanted = [...all.map((one) => one.value), low, high].filter((one) => one !== null)

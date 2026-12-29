@@ -7,6 +7,8 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- **Your preferred units.** Choose under Trends in which unit you want to see a value, for example HbA1c in % or mmol/mol. One choice counts for all blood glucose values from the laboratory and from home, and one for all blood lipids. It is only for your account, and what the reports say stays saved. The database gets one new column, so save a backup before the update.
+- **The average blood glucose behind an HbA1c.** The page of the HbA1c now shows which average blood glucose usually belongs to it, as an estimate and in your preferred unit, beside the average of your readings from home if there are enough of them.
 - **Charts in the report for your doctor.** Blood pressure and blood glucose from home now have simple charts with one average per month. You can leave out each of them.
 - **Ideas from the Holistic Analysis in the report for your doctor.** Tick the connections that you want to talk about. None is ticked at first, and the report marks them as ideas of a language model, with the values behind them.
 

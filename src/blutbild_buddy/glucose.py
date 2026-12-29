@@ -50,13 +50,15 @@ def readings(db, person) -> list[Reading]:
     return [Reading(*row) for row in rows]
 
 
-def _in_one_unit(group: list[Reading], knowledge: Knowledge) -> list[float] | None:
-    """The values of one context in the unit of the newest reading.
+def _in_one_unit(group: list[Reading], knowledge: Knowledge,
+                 unit: str | None = None) -> list[float] | None:
+    """The values of one context in this unit, or else in the unit of the newest reading.
 
     Nothing if one of them cannot be converted, so that no value is silently dropped.
     """
     marker = knowledge.markers[group[-1].marker_id]
-    values = [knowledge.convert(marker, one.value, one.unit, group[-1].unit) for one in group]
+    values = [knowledge.convert(marker, one.value, one.unit, unit or group[-1].unit)
+              for one in group]
     return None if None in values else values
 
 
@@ -101,17 +103,24 @@ def _point(group: list[Reading]) -> dict:
 
 
 def courses(rows: list[Reading], knowledge: Knowledge, profile: Profile, personal: dict,
-            today: date) -> list[dict]:
-    """What the charts need, for every context on its own: fasting and after a meal differ."""
+            today: date, chosen: dict[str, str] | None = None) -> list[dict]:
+    """What the charts need, for every context on its own: fasting and after a meal differ.
+
+    `chosen`: the units in which somebody wants to see the markers.
+    """
     age = profile.age(today)
     found = []
     for context in CONTEXTS:
         group = [one for one in rows if one.context == context]
         marker = knowledge.markers.get(marker_id(context))
-        values = _in_one_unit(group, knowledge) if group and marker else None
+        if not group or marker is None:
+            continue
+        unit = (chosen or {}).get(marker.id)
+        values = _in_one_unit(group, knowledge, unit) if unit in knowledge.units else None
+        if values is None:  # nothing was chosen, or there is no way into that unit
+            unit, values = group[-1].unit, _in_one_unit(group, knowledge)
         if values is None:
             continue
-        unit = group[-1].unit
         used, _reason = range_for(
             knowledge, marker, Average("", marker.id, today, 0, unit, today, 0, 0), profile,
             personal.get(marker.id))

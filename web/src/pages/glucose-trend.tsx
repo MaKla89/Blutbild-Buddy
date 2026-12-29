@@ -5,10 +5,11 @@ import { GlucoseChart, LabMark } from '../chart'
 import { usePerson } from '../data'
 import { useWords } from '../i18n'
 import { Choices, LinkButton, Section } from '../ui'
-import { AiMark, Dot, markerPage, StateIcon, useValues } from '../values'
+import { AiMark, Dot, markerPage, useValues } from '../values'
 import { MarkerTexts } from './marker-texts'
 import { useGlucose } from './readings'
 import { PersonalRangeForm } from './result-form'
+import { Hba1cAndGlucose, UnitChoice } from './unit-choice'
 
 /** Averages, course and texts for every context. The single readings are under the results. */
 export function GlucoseTrend(props: { context?: string }) {
@@ -28,15 +29,17 @@ export function GlucoseTrend(props: { context?: string }) {
       </div>
     )
   const marker = course.marker_id
+  const hba1c = everything.results.find((one) => one.id === data.hba1c?.result_id)
   const personal = everything.ranges.find((one) => one.marker_id === marker) ?? null
   return (
     <div className="mt-5">
       <h2 className="text-[17px] font-semibold">{t.glucose.averages}</h2>
       <p className="mt-1 mb-2 max-w-[72ch] text-[13px] text-quiet">{t.glucose.averageText}</p>
+      <div className="mb-3"><UnitChoice marker={marker} /></div>
       <Averages data={data} chosen={course} />
       <Course key={course.context} course={course} />
       <LinkButton to={to('results/glucose')}>{t.trends.readings}</LinkButton>
-      {data.hba1c && <Hba1c found={data.hba1c} />}
+      {hba1c && <Hba1cAndGlucose from="glucose" result={hba1c} found={data.hba1c} />}
       <MarkerTexts key={marker} markers={[marker]} empty={t.glucose.meaningEmpty} />
       <Section title={t.imports.targets}>
         <PersonalRangeForm
@@ -105,6 +108,7 @@ function Course(props: { course: GlucoseCourse }) {
   const marker = course.context === 'fasting' ? 'glucose_fasting' : 'glucose'
   const saved = (id: string) => everything.results.find((one) => one.id === id)
   const has = (id: string) => everything.results.some((one) => one.marker_id === id && one.used)
+  const show = (value: number) => number(Number(value.toPrecision(3)))
   const beyond = chart.points.some((one) => (low !== null && one.least < low) || (high !== null && one.most > high))
   return (
     <Section title={t.glucose.chart(t.glucose.contexts[course.context])}>
@@ -135,9 +139,9 @@ function Course(props: { course: GlucoseCourse }) {
             {[...chart.points].reverse().map((one) => (
               <tr key={one.day} className="border-b border-line">
                 <td className="py-1.5 pr-3">{date(one.day)}</td>
-                <td className="py-1.5 pr-3">{number(one.average)}</td>
-                <td className="py-1.5 pr-3">{number(one.least)}</td>
-                <td className="py-1.5 pr-3">{number(one.most)}</td>
+                <td className="py-1.5 pr-3">{show(one.average)}</td>
+                <td className="py-1.5 pr-3">{show(one.least)}</td>
+                <td className="py-1.5 pr-3">{show(one.most)}</td>
                 <td className="py-1.5">{one.readings}</td>
               </tr>
             ))}
@@ -168,43 +172,6 @@ function Course(props: { course: GlucoseCourse }) {
           </table>
         )}
       </details>
-    </Section>
-  )
-}
-
-/** Do the readings from home fit the HbA1c? A hint about the measurements, not a risk. */
-function Hba1c(props: { found: NonNullable<GlucoseSummary['hba1c']> }) {
-  const { t, date, number } = useWords()
-  const { everything, to } = usePerson()
-  const values = useValues()
-  const { found } = props
-  const words = t.glucose.hba1c
-  const result = everything.results.find((one) => one.id === found.result_id)
-  if (!result) return null
-  const show = (value: number) => number(Number(value.toPrecision(3)))
-  const { expected, state } = found
-  return (
-    <Section title={words.title}>
-      {expected && found.average !== null ? (
-        <>
-          <p className="flex items-center gap-2 font-medium">
-            <StateIcon state={state === 'fits' ? 'fine' : 'watch'} />{words.states[state as 'fits' | 'lower' | 'higher']}
-          </p>
-          <dl className="mt-2 grid max-w-[560px] grid-cols-[1fr_auto] gap-x-5 tabular-nums [&>*]:border-b [&>*]:border-line [&>*]:py-2">
-            <dt>{words.home}<span className="block text-[13px] text-quiet">{date(found.from)} – {date(found.to)} · {t.glucose.readings(found.readings, found.days)}</span></dt>
-            <dd className="text-right"><strong className="font-semibold">{show(found.average)}</strong> {found.unit}</dd>
-            <dt>{words.expected(values.withUnit(result))}<span className="block text-[13px] text-quiet">{words.usual}</span></dt>
-            <dd className="text-right"><strong className="font-semibold">{show(expected.average)}</strong> {found.unit}<span className="block text-[13px] text-quiet">{show(expected.low)} – {show(expected.high)}</span></dd>
-          </dl>
-          <p className="mt-2 max-w-[72ch]">{words.meaning[state as 'fits' | 'lower' | 'higher']} {state !== 'fits' && words.reasons}</p>
-        </>
-      ) : (
-        <p className="max-w-[72ch] text-quiet">
-          {state === 'few' ? words.few(date(result.date), found.days) : state === 'one_sided' ? words.oneSided : words.noTable(values.withUnit(result))}
-        </p>
-      )}
-      <p className="mt-2 max-w-[72ch] text-[13px] text-quiet">{words.source}</p>
-      <LinkButton to={to(markerPage('hba1c'))}>{words.open}</LinkButton>
     </Section>
   )
 }

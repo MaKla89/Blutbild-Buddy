@@ -10,7 +10,7 @@ from sqlalchemy import delete, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from blutbild_buddy import __version__, activity
+from blutbild_buddy import __version__, activity, units
 from blutbild_buddy.access import COOKIE, LONGEST, CurrentMe, Db, Me, Public
 from blutbild_buddy.models import Account, Link, SignIn, now
 from blutbild_buddy.problems import Problem, not_found
@@ -219,6 +219,7 @@ def me(me: CurrentMe):
     return {
         "id": account.id, "name": account.name, "is_admin": account.is_admin,
         "language": account.language, "theme": account.theme,
+        "units": account.units or {},
         "password_changed_at": account.password_changed_at,
         "reset_notice_at": account.reset_notice_at, "version": __version__,
     }
@@ -249,6 +250,27 @@ def change_me(body: MeIn, me: CurrentMe, db: Db):
     for field in ("language", "theme"):
         if field in changes:
             setattr(account, field, changes[field])
+    db.commit()
+    return {"ok": True}
+
+
+class UnitIn(BaseModel):
+    marker_id: Annotated[str, Field(max_length=60)]
+    unit: Annotated[str, Field(max_length=40)] | None  # None: as printed
+
+
+@router.put("/me/units")
+def choose_unit(body: UnitIn, request: Request, me: CurrentMe, db: Db):
+    """The unit in which this account sees a marker, and those that are compared with it."""
+    knowledge = request.app.state.knowledge.knowledge(db)
+    marker = knowledge.markers.get(body.marker_id)
+    if marker is None:
+        raise Problem(422, "invalid", fields=["marker_id"])
+    if body.unit is not None and body.unit not in units.choices(knowledge, marker):
+        raise Problem(422, "invalid", fields=["unit"])
+    group = units.family(marker.id)
+    rest = {key: unit for key, unit in (me.account.units or {}).items() if key not in group}
+    me.account.units = rest | ({} if body.unit is None else dict.fromkeys(group, body.unit))
     db.commit()
     return {"ok": True}
 

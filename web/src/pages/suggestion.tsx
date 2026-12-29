@@ -5,7 +5,7 @@ import { get, put, type Result, type Suggestion } from '../api'
 import { usePerson } from '../data'
 import { useWords } from '../i18n'
 import { Button, LinkButton, Message } from '../ui'
-import { useValues } from '../values'
+import { asPrinted, useValues } from '../values'
 import { Check } from './model'
 import { type Detail, Doubts, useSave } from './result-form'
 import { ClarifyDialog, MarkDialog, useRiskWords } from './risks'
@@ -29,7 +29,7 @@ export function SuggestionCard(props: { one: Suggestion; path: string; onChange:
     return <p className="mt-4 rounded-lg border border-edge px-4 py-3">{words.unclear}</p>
 
   const risk = everything.risks.find((other) => other.key === one.risk)
-  const saved = (ids: string[]) => ids.flatMap((id) => everything.results.find((other) => other.id === id) ?? [])
+  const saved = (ids: string[]) => ids.flatMap((id) => everything.results.find((other) => other.id === id) ?? []).map(asPrinted)
   // It was about these values. If one was changed since, the suggestion is not about it any more.
   const results = saved(one.results ?? []).filter((other) => {
     const was = one.was?.[one.results!.indexOf(other.id)]
