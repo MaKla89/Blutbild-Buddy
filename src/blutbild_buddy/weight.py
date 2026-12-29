@@ -19,7 +19,8 @@ MARKER = "weight"
 BMI = "bmi"
 # No body-map area on purpose: the risks must not change the status of an area.
 AREA = "weight"
-# The window of the checked clear_change source: 6 to 12 months before the newest reading.
+# The windows of the checked clear_change sources, before the newest reading: 6 to 12 months for
+# a slow loss, and everything after that for a faster one.
 LOSS_WINDOW = (6, 12)
 # A broad data-check limit, not a medical reference range, as in the profile before.
 MIN_KG, MAX_KG = 0.3, 600
@@ -161,12 +162,46 @@ def bmi_category(knowledge: Knowledge, value: float, age: float | None) -> str |
     return "overweight" if value < obesity.value else "obesity"
 
 
+def _lost(knowledge: Knowledge, before: Reading, after: Reading) -> float:
+    """How many percent less it is than before. 0 if this cannot be said."""
+    start, last = in_kg(knowledge, before), in_kg(knowledge, after)
+    return (start - last) / start * 100 if start and last is not None else 0
+
+
+def _slow_loss(knowledge: Knowledge, rows: list[Reading], percent: float) -> Reading | None:
+    """The oldest reading 6 to 12 months before the newest one, if so much was lost since."""
+    newest = rows[-1]
+    base = next((one for one in rows[:-1]
+                 if months_before(newest.day, LOSS_WINDOW[1]) <= one.day
+                 <= months_before(newest.day, LOSS_WINDOW[0])), None)
+    return base if base and _lost(knowledge, base, newest) > percent else None
+
+
+def _fast_loss(knowledge: Knowledge, rows: list[Reading], percent: float) -> Reading | None:
+    """The highest reading of the last 6 months, if so much was lost since.
+
+    One reading alone can be a mistake, or somebody else on the scale. So the highest one only
+    counts if another one is close to it, and the newest one only if the one before says the
+    same. With only two readings there is nothing to compare them with, and both count.
+    """
+    newest = rows[-1]
+    before = [one for one in rows[:-1]
+              if one.day >= months_before(newest.day, LOSS_WINDOW[0])]
+    highest = sorted(before, key=lambda one: in_kg(knowledge, one) or 0, reverse=True)
+    base = next((one for one, lower in zip(highest, highest[1:], strict=False)
+                 if _lost(knowledge, one, lower) <= percent),
+                highest[0] if len(highest) == 1 else None)
+    if base is None or _lost(knowledge, base, newest) <= percent:
+        return None
+    return base if before[-1] is base or _lost(knowledge, base, before[-1]) > percent else None
+
+
 def risks(knowledge: Knowledge, profile: Profile, person, rows: list[Reading],
           today: date) -> list[Risk]:
-    """Obesity from the BMI, and a loss beyond the checked limit within 6 to 12 months.
+    """Obesity from the BMI, and a loss beyond the checked limit within 12 months.
 
-    Both are fixed rules for adults. Home readings cannot be clarified with a doctor,
-    so both risks have the kind of the other home series. A weight that is older than the
+    These are fixed rules for adults. Home readings cannot be clarified with a doctor,
+    so the risks have the kind of the other home series. A weight that is older than the
     knowledge package allows says nothing about today, so it is no risk.
     """
     age = profile.age(today)
@@ -193,22 +228,18 @@ def risks(knowledge: Knowledge, profile: Profile, person, rows: list[Reading],
                                            "value": value, "unit": known.unit}))
     change = known_weight.clear_change
     if change and change.review.state == "checked":
-        newest = rows[-1]
-        last = in_kg(knowledge, newest)
-        # The oldest reading of the window gives the longest allowed comparison.
-        before = [one for one in rows[:-1]
-                  if months_before(newest.day, LOSS_WINDOW[1]) <= one.day
-                  <= months_before(newest.day, LOSS_WINDOW[0])]
-        start = in_kg(knowledge, before[0]) if before else None
-        if last is not None and start:
-            lost = (start - last) / start * 100
-            if lost > change.percent:
-                base = before[0]
+        fast = _fast_loss(knowledge, rows, change.percent)
+        # The faster loss says more, so the same loss is not shown twice.
+        slow = None if fast else _slow_loss(knowledge, rows, change.percent)
+        for base, name in ((fast, "fast_loss"), (slow, "loss")):
+            if base:
+                newest = rows[-1]
                 found.append(Risk(
-                    "weight:loss", "readings", "discuss", AREA, "loss", [MARKER],
+                    f"weight:{name}", "readings", "discuss", AREA, name, [MARKER],
                     newest=newest.day, detail={
                         "count": len(rows), "day": newest.day.isoformat(),
                         "value": newest.value, "unit": newest.unit,
                         "before_day": base.day.isoformat(), "before_value": base.value,
-                        "before_unit": base.unit, "percent": round(lost, 1)}))
+                        "before_unit": base.unit,
+                        "percent": round(_lost(knowledge, base, newest), 1)}))
     return found

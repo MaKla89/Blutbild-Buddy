@@ -373,3 +373,40 @@ def test_the_weight_of_a_profile_survives_the_upgrade(folder):
     assert connection.execute("SELECT weight_kg FROM people").fetchall() == [(82.5,)]
     assert connection.execute("SELECT count(*) FROM weight_readings").fetchone() == (0,)
     connection.close()
+
+
+def losses(owner, base):
+    return [(one["key"], one["detail"]["before_value"], one["detail"]["percent"])
+            for one in ok(owner.get(f"{base}/results"))["risks"] if "loss" in one["key"]]
+
+
+def test_a_fast_loss_is_a_risk_of_its_own(home, family):
+    owner, base = family["owner"], f"/api/people/{family['person']}"
+    for ago, value in ((60, "80"), (40, "79"), (20, "75.5"), (0, "75")):
+        add(owner, base, date.today() - timedelta(days=ago), value)
+    assert losses(owner, base) == [("weight:fast_loss", 80, 6.2)]
+    text = facts(home, family["person"])[0].risk("weight:fast_loss")
+    assert "within 6 months" in text and "No reason for a warning" not in text
+    # It is not shown a second time as a slow one.
+    add(owner, base, date.today() - timedelta(days=240), "82")
+    assert [one[0] for one in losses(owner, base)] == ["weight:fast_loss"]
+
+
+def test_two_readings_are_enough_for_a_fast_loss(family):
+    owner, base = family["owner"], f"/api/people/{family['person']}"
+    add(owner, base, date.today() - timedelta(days=30), "80")
+    add(owner, base, date.today() - timedelta(days=1), "76")  # exactly 5%
+    assert losses(owner, base) == []
+    add(owner, base, date.today(), "75")
+    assert losses(owner, base) == []  # the one before does not say the same yet
+    add(owner, base, date.today(), "74.9", time="08:00")
+    assert losses(owner, base) == [("weight:fast_loss", 80, 6.4)]
+
+
+def test_one_wrong_reading_is_no_fast_loss(family):
+    owner, base = family["owner"], f"/api/people/{family['person']}"
+    for ago, value in ((50, "80"), (40, "110"), (30, "80.5"), (10, "80")):
+        add(owner, base, date.today() - timedelta(days=ago), value)
+    assert losses(owner, base) == []  # somebody else was on the scale 40 days ago
+    add(owner, base, date.today(), "30")
+    assert losses(owner, base) == []  # and today

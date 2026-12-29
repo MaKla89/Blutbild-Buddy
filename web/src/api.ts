@@ -201,7 +201,7 @@ export type Area = {
   clarified: string[]
 }
 export type Urgency = 'act' | 'discuss' | 'watch'
-export type WeightReason = 'obesity' | 'loss'
+export type WeightReason = 'obesity' | 'loss' | 'fast_loss'
 export type RiskReason =
   | 'act_limit' | 'notable' | 'again' | 'once' | 'above' | 'below' | 'rise' | 'fall' | 'pattern'
   | 'missing' | 'overdue' | 'due' | 'needed' | 'very_high' | 'very_high_once' | 'recent' | GlucoseReason | WeightReason

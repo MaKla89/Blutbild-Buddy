@@ -127,6 +127,8 @@ REASON = {
     "rise": "The newest result is clearly higher than the one before.",
     "fall": "The newest result is clearly lower than the one before.",
     "obesity": "The body mass index is in the obesity range (from 30 kg/m², WHO).",
+    "fast_loss": "The weight has fallen by more than 5% within 6 months. If this was not "
+                 "intended, a doctor should know (MSD Manual).",
     "loss": "The weight has fallen by more than 5% within 6 to 12 months. If this was not "
             "intended, a doctor should know.",
     "pattern": "Several results together fit a known medical connection.",
@@ -371,7 +373,7 @@ class Facts:
         own = next((one for one in self.assessment.risks
                     if one.area == weight.AREA and marker_id in one.markers), None)
         if own:
-            return "below" if own.reason == "loss" else "above"
+            return "below" if own.reason in ("loss", "fast_loss") else "above"
         if marker_id not in self.by_marker:
             return None
         one = self._newest(marker_id)

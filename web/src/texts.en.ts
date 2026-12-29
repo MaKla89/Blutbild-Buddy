@@ -429,6 +429,7 @@ export const en = {
       due: (date: string) => `check-up is due on ${date}`,
       needed: 'check-up recommended, no date yet',
       obesity: (value: string, date: string) => `BMI ${value} on ${date}, in the checked obesity range`,
+      fast_loss: (value: string, date: string) => `weight loss of more than 5% within 6 months, newest ${value} on ${date}; whether it was intended is not known`,
       loss: (value: string, date: string) => `weight loss of more than 5% within 6 to 12 months, newest ${value} on ${date}; the reason is not known`,
       very_high: (count: number, value: string, date: string) => `${count === 1 ? '1 reading' : `${count} readings`} beyond 180/120 in the last 30 days, the newest ${value} on ${date}`,
       very_high_once: (value: string, date: string) => `${value} on ${date}, later readings lower`,
@@ -849,10 +850,13 @@ export const en = {
     titles: {
       obesity: 'BMI in the obesity range',
       loss: 'Weight loss within 6 to 12 months',
+      fast_loss: 'Weight loss within 6 months',
     },
     rules: {
       obesity: (count: number, value: string, day: string) =>
         `${count === 1 ? '1 reading' : `${count} readings`}, the newest with BMI ${value} on ${day}. This is a fixed-rule hint for adults, not a diagnosis; discuss it at your next appointment.`,
+      fast_loss: (percent: string, before: string, beforeDay: string, value: string, day: string) =>
+        `The weight fell by ${percent}% from ${before} on ${beforeDay} to ${value} on ${day}. The app does not know whether you wanted this. If you did not, have the cause looked into and do not wait long for an appointment: more than 5% within 6 months counts as significant (MSD Manual). If you are losing weight on purpose, a mention at your next appointment is enough.`,
       loss: (percent: string, before: string, beforeDay: string, value: string, day: string) =>
         `The weight fell by ${percent}% from ${before} on ${beforeDay} to ${value} on ${day}. The reason is not known; discuss the change at your next appointment.`,
     },

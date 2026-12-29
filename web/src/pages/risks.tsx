@@ -46,7 +46,7 @@ export function useRiskWords() {
         if (one.reason === 'obesity')
           return t.weight.rules.obesity(count, `${number(one.detail.value)} ${one.detail.unit}`, date(day))
         if ('percent' in one.detail)
-          return t.weight.rules.loss(
+          return t.weight.rules[one.reason as 'loss'](
             number(one.detail.percent),
             `${number(one.detail.before_value)} ${one.detail.before_unit}`,
             date(one.detail.before_day),
@@ -74,6 +74,7 @@ export function useRiskWords() {
       case 'due': return t.risks.rules[one.reason](due ? date(due) : '')
       case 'obesity':
       case 'loss':
+      case 'fast_loss':
       case 'very_high':
       case 'very_high_once':
       case 'recent':

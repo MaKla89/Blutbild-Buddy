@@ -431,6 +431,7 @@ export const de: Texts = {
       due: (date) => `Kontrolle ist am ${date} fällig`,
       needed: 'Kontrolle empfohlen, noch kein Termin',
       obesity: (value, date) => `BMI ${value} am ${date}, im Bereich einer Adipositas`,
+      fast_loss: (value, date) => `Gewichtsverlust von mehr als 5 % innerhalb von 6 Monaten, zuletzt ${value} am ${date}; ob er gewollt war, ist nicht bekannt`,
       loss: (value, date) => `Gewichtsverlust von mehr als 5 % innerhalb von 6 bis 12 Monaten, zuletzt ${value} am ${date}; der Grund ist nicht bekannt`,
       very_high: (count, value, date) => `${count === 1 ? '1 Messung' : `${count} Messungen`} über 180/120 in den letzten 30 Tagen, zuletzt ${value} am ${date}`,
       very_high_once: (value, date) => `${value} am ${date}, spätere Messungen niedriger`,
@@ -851,10 +852,13 @@ export const de: Texts = {
     titles: {
       obesity: 'BMI im Bereich einer Adipositas',
       loss: 'Gewichtsverlust innerhalb von 6 bis 12 Monaten',
+      fast_loss: 'Gewichtsverlust innerhalb von 6 Monaten',
     },
     rules: {
       obesity: (count, value, day) =>
         `${count === 1 ? '1 Messung' : `${count} Messungen`}, zuletzt BMI ${value} am ${day}. Das ist ein Hinweis nach einer festen Regel für Erwachsene und keine Diagnose. Besprich ihn beim nächsten Termin.`,
+      fast_loss: (percent, before, beforeDay, value, day) =>
+        `Das Gewicht ist von ${before} am ${beforeDay} auf ${value} am ${day} um ${percent} % gesunken. Die App weiß nicht, ob du das wolltest. Wenn nicht, lass die Ursache abklären und warte nicht lange auf einen Termin: Mehr als 5 % innerhalb von 6 Monaten gelten als bedeutsam (MSD Manual). Wenn du bewusst abnimmst, reicht es, das beim nächsten Termin zu erwähnen.`,
       loss: (percent, before, beforeDay, value, day) =>
         `Das Gewicht ist von ${before} am ${beforeDay} auf ${value} am ${day} um ${percent} % gesunken. Der Grund ist nicht bekannt. Besprich die Veränderung beim nächsten Termin.`,
     },
