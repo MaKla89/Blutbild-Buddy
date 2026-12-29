@@ -13,6 +13,8 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 - **The app finds out the context length by itself** where the program says it, as vLLM and new versions of llama.cpp do. Run the connection test once after the update. A number that you enter still counts first.
 - **Ask the assistant about the Holistic Analysis.** It now knows the ideas of the analysis in short, as long as the analysis is not outdated and the conversation is about everything. It is told that they are earlier guesses, not facts, and has to judge them anew.
 - **“Upload report” recognizes blood glucose.** A CSV or Excel table with blood glucose readings now opens the import of blood glucose, not the one of blood pressure. If you choose several files, each one waits for the right import. Headings such as “Glycémie” and “Glicemia” are known as well.
+- **Laboratory values beside the blood glucose from home.** The chart under “Trends” shows them as diamonds. They stay separate and are in no average. Fasting values from the laboratory only appear with fasting readings.
+- **Do the readings fit the HbA1c?** The app compares the average of the three months before the newest HbA1c with the average that is usual for it. If they clearly disagree, it names possible reasons. This is a hint and changes no status. No doctor has checked the numbers behind it.
 
 ### Changed
 

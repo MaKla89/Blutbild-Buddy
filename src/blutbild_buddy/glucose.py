@@ -121,6 +121,7 @@ def courses(rows: list[Reading], knowledge: Knowledge, profile: Profile, persona
                if (limit.level, limit.review.state) == ("act_soon", "checked")}
         found.append({
             "context": context, "marker_id": marker.id, "unit": unit, "count": len(group),
+            "last": group[-1].day,
             "target": {"low": used.low, "high": used.high} if used else None,
             "limits": {"low": act.get("below"), "high": act.get("above")},
             "charts": charts([replace(one, value=value, unit=unit) for one, value in

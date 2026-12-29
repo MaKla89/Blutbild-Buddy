@@ -553,6 +553,8 @@ Home meter readings are not laboratory results. They have their own tables, impo
 
 - If the average is beyond the same limit, it is one risk, not two.
 - The chart shows one context at a time, in the unit of its newest reading: averages for each day, week or month, with the lowest and highest reading behind them. Single readings beyond a checked limit stand out, so that an average does not hide them. A personal target is shown as a band. The limits are drawn for adults only, and the upper one only if a reading comes near it.
+- Laboratory values of glucose are never merged with home readings, because a meter may be off by 15 % (ISO 15197:2013). They stand in the same chart as diamonds without a line, in the unit of the context, and enter no average, target or risk of the home readings. A fasting value from the laboratory only appears with fasting readings, and one that is not fasting or not stated only with the other contexts. Each chart shows the values of its time span and up to 91 days after the last reading. Values with “<” or “>” are left out.
+- The readings of the three months before the newest HbA1c are compared with it. The table of the American Diabetes Association (Standards of Care 2026, from 507 adults) says which average glucose belongs to an HbA1c, and in which range 95 % of people are. Between two rows the app interpolates. If the average of the readings is outside this range, a hint names possible reasons. It is no risk and changes no status. The app says why there is no comparison if there are readings from fewer than 10 days, if more than 75 % of them were taken only before meals or only after them, or if the HbA1c is outside 5 to 12 %. These two limits for the readings are rules of this app, not of a source. There is no comparison for children.
 - Single readings, imported files and their removal are shown separately from laboratory values. The Excel export has a separate home-glucose sheet.
 
 ## Language model
@@ -712,7 +714,7 @@ This table lists what each screen must do.
 | Overview | Summary and links to risks and waiting reviews, then a dividing line, area list, body map and area detail |
 | Trends: Lab values | Choose a marker, chart with range, explanation, interpretation, both batch updates for all markers |
 | Trends: Blood pressure | Average of 30 days, table from the last 7 days to everything, chart, explanations, interpretations, personal target, link to the single readings |
-| Trends: Blood glucose | Six-month averages per context, chart of the chosen context, explanation, interpretation, its personal target, link to the single readings |
+| Trends: Blood glucose | Six-month averages per context, chart of the chosen context with laboratory values beside it, comparison with the HbA1c, explanation, interpretation, its personal target, link to the single readings |
 | Risks | List by urgency, then the clarified ones, detail with rule, meaning, consequences, symptoms, next step and links to the results |
 | Results: Lab values | Table by marker and date, search, filters, correction beside the table (closed with a button, Escape or the same value again), Excel export |
 | Results: Blood pressure | One line with the average of 30 days and a link to the trend, import with preview, files and single readings with removal |

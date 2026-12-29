@@ -225,8 +225,9 @@ export function Spark(props: { line: Result[] }) {
   )
 }
 
-/** A course over days, weeks or months: where its points are, and which one is picked. */
-function useDays(days: string[], step: Points['step'], space: number) {
+/** A course over days, weeks or months: where its points are, and which one is picked.
+ *  `bars` are the days of the averages if there are other points as well. */
+function useDays(days: string[], step: Points['step'], space: number, bars = days) {
   const { day, month } = useWords()
   const { box, width } = useWidth()
   const [picked, setPicked] = useState<number | null>(null)
@@ -242,7 +243,8 @@ function useDays(days: string[], step: Points['step'], space: number) {
     const last = labels.at(-1)
     if (last === undefined || (x(times[last]!) - x(times[index]!) > 84 && name(last) !== name(index))) labels.push(index)
   }
-  const [gap] = times.slice(1).map((time, index) => x(time) - x(times[index]!)).sort((a, b) => a - b)
+  const places = bars.map((one) => x(Date.parse(one)))
+  const [gap] = places.slice(1).map((place, index) => place - places[index]!).sort((a, b) => a - b)
   const pick = (clientX: number) => {
     const place = clientX - box.current!.getBoundingClientRect().left
     setPicked(times.reduce((best, time, index) => (Math.abs(x(time) - place) < Math.abs(x(times[best]!) - place) ? index : best), 0))
@@ -370,24 +372,39 @@ export function PressureChart(props: { chart: Points; upper: number | null; lowe
   )
 }
 
-/** Averages of one context, with the lowest and highest reading behind each of them. */
+/** The mark of a laboratory value beside readings from home. Its shape tells them apart, not only the colour. */
+const DIAMOND = 'M0-7L7 0L0 7L-7 0Z'
+export const LabMark = () => (
+  <svg width="16" height="16" viewBox="-8 -8 16 16" aria-hidden="true" className="inline-block shrink-0 align-[-3px]">
+    <path d={DIAMOND} fill="var(--bg)" stroke="var(--ac)" strokeWidth="2" />
+  </svg>
+)
+
+/** Averages of one context, with the lowest and highest reading behind each of them. Laboratory
+ *  values stand beside them and are not connected with the line. */
 export function GlucoseChart(props: {
   course: GlucoseCourse
   chart: NonNullable<GlucoseCourse['charts']['all']>
 }) {
   const { t, date, number } = useWords()
-  const { points: all, step } = props.chart
+  const { points: all, step, lab } = props.chart
   const { context, limits, target, unit } = props.course
-  const { times, x, right, end, width, picked, labels, name, bar, dots, frame, keys, tip } = useDays(all.map((one) => one.day), step, 60)
+  // The arrow keys go through both. On the same day, the average comes first.
+  const stops = [
+    ...all.map((one) => ({ day: one.day, average: one, lab: null })),
+    ...lab.map((one) => ({ day: one.day, average: null, lab: one })),
+  ].sort((a, b) => a.day.localeCompare(b.day))
+  const { times, x, right, width, picked, labels, name, bar, dots, frame, keys, tip } = useDays(stops.map((one) => one.day), step, 60, all.map((one) => one.day))
+  const at = (one: { day: string }) => x(Date.parse(one.day))
   const show = (value: number) => number(Number(value.toPrecision(3)))
   const [top, height] = [14, 260]
   const bottom = height - 34
 
-  const highest = Math.max(...all.map((one) => one.most))
+  const highest = Math.max(...all.map((one) => one.most), ...lab.map((one) => one.value))
   // Far away from every reading, the upper limit would only press the line flat.
   const high = limits.high !== null && highest > limits.high * 0.75 ? limits.high : null
   const { low } = limits
-  const wanted = [...all.flatMap((one) => [one.most, one.least]), low, high, target?.low ?? null, target?.high ?? null]
+  const wanted = [...all.flatMap((one) => [one.most, one.least]), ...lab.map((one) => one.value), low, high, target?.low ?? null, target?.high ?? null]
     .filter((one) => one !== null)
   const [least, most] = [Math.min(...wanted), Math.max(...wanted)]
   const extra = (most - least) * 0.13 || most * 0.2
@@ -400,7 +417,10 @@ export function GlucoseChart(props: {
     typeof target?.high === 'number' && { value: target.high, text: near(target.high, high) ? '' : t.glucose.target(show(target.high)), shift: -5 },
     typeof target?.low === 'number' && { value: target.low, text: near(target.low, target.high) ? '' : t.glucose.targetLow(show(target.low)), shift: -5 },
   ].filter((one) => one !== false)
-  const active = picked === null ? null : all[picked]
+  const stop = picked === null ? null : stops[picked]!
+  const active = stop?.average
+  // Several points can be too close together to pick each of them.
+  const nearLab = stop ? lab.filter((one) => one === stop.lab || Math.abs(at(one) - at(stop)) < 6) : []
   const last = all.at(-1)!
 
   return (
@@ -423,28 +443,31 @@ export function GlucoseChart(props: {
             fill="var(--sf)"
           />
         )}
-        {all.map((one, index) => (
-          <line key={one.day} x1={x(times[index]!)} x2={x(times[index]!)} y1={y(one.most)} y2={y(one.least)} stroke="var(--ln)" strokeWidth={bar} strokeLinecap={bar > 3 ? 'round' : undefined} />
+        {all.map((one) => (
+          <line key={one.day} x1={at(one)} x2={at(one)} y1={y(one.most)} y2={y(one.least)} stroke="var(--ln)" strokeWidth={bar} strokeLinecap={bar > 3 ? 'round' : undefined} />
         ))}
         {bounds.map((one) => (
           <line key={`${one.value} ${one.text}`} x1="0" x2={right + 8} y1={y(one.value)} y2={y(one.value)} stroke="var(--f2)" strokeDasharray="6 4" />
         ))}
-        {active && <line x1={x(times[picked!]!)} x2={x(times[picked!]!)} y1="6" y2={bottom} stroke="var(--edge)" />}
-        <polyline points={all.map((one, index) => `${x(times[index]!)},${y(one.average)}`).join(' ')} fill="none" stroke="var(--fg)" strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" />
-        {all.map((one, index) => (dots || index === picked || index === all.length - 1) && (
-          <circle key={one.day} cx={x(times[index]!)} cy={y(one.average)} r={index === picked ? 5 : 4} fill="var(--fg)" stroke="var(--bg)" strokeWidth="2" />
+        {stop && <line x1={at(stop)} x2={at(stop)} y1="6" y2={bottom} stroke="var(--edge)" />}
+        <polyline points={all.map((one) => `${at(one)},${y(one.average)}`).join(' ')} fill="none" stroke="var(--fg)" strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" />
+        {all.map((one, index) => (dots || one === active || index === all.length - 1) && (
+          <circle key={one.day} cx={at(one)} cy={y(one.average)} r={one === active ? 5 : 4} fill="var(--fg)" stroke="var(--bg)" strokeWidth="2" />
         ))}
         {/* An average must not hide a dangerous reading. */}
-        {all.flatMap((one, index) => [
+        {all.flatMap((one) => [
           limits.low !== null && one.least < limits.low ? one.least : null,
           limits.high !== null && one.most > limits.high ? one.most : null,
         ].map((value, side) => value !== null && (
-          <circle key={`${one.day} ${side}`} cx={x(times[index]!)} cy={y(value)} r="5" fill="var(--bad)" stroke="var(--bg)" strokeWidth="2" />
+          <circle key={`${one.day} ${side}`} cx={at(one)} cy={y(value)} r="5" fill="var(--bad)" stroke="var(--bg)" strokeWidth="2" />
         )))}
         {bounds.map((one) => (
           <text key={`${one.value} ${one.text}`} x="0" y={y(one.value) + one.shift} fontSize="13" fill="var(--f2)" stroke="var(--bg)" strokeWidth="3" paintOrder="stroke">{one.text}</text>
         ))}
-        <text x={x(end) + 10} y={y(last.average) + 4} fontSize="13" fontWeight="600" fill="var(--fg)">{show(last.average)}</text>
+        {lab.map((one) => (
+          <path key={one.id} data-lab="" d={DIAMOND} transform={`translate(${at(one)} ${y(one.value)})`} fill="var(--bg)" stroke="var(--ac)" strokeWidth={nearLab.includes(one) ? 3 : 2} />
+        ))}
+        <text x={at(last) + 10} y={y(last.average) + 4} fontSize="13" fontWeight="600" fill="var(--fg)" stroke="var(--bg)" strokeWidth="3" paintOrder="stroke">{show(last.average)}</text>
         {labels.map((index) => (
           <text key={index} x={Math.min(Math.max(x(times[index]!), 36), width - 36)} y={height - 8} textAnchor="middle" fontSize="13" fill="var(--f2)">
             {name(index)}
@@ -459,6 +482,12 @@ export function GlucoseChart(props: {
             {active.readings > 1 && <span className="block text-quiet">{t.glucose.extremes(active.readings, show(active.least), show(active.most))}</span>}
           </>
         )}
+        {nearLab.map((one) => (
+          <span key={one.id} className={active ? 'mt-1.5 block border-t border-line pt-1.5' : 'block'}>
+            <strong className="block text-[15px] font-semibold"><LabMark /> {show(one.value)} {unit}</strong>
+            <span className="block text-quiet">{t.glucose.lab.value}, {[date(one.day), one.time].filter(Boolean).join(', ')}</span>
+          </span>
+        ))}
       </div>
     </div>
   )

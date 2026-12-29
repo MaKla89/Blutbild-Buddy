@@ -741,6 +741,38 @@ export const en = {
     new: (fresh: number, known: number) => `${fresh === 1 ? '1 new reading' : `${fresh} new readings`}${known ? `, ${known} already saved` : ''}.`,
     defaultUnit: 'Unit if the file does not say', unitFromFile: 'Take it from the file',
     roles: { nothing: 'Not used', date: 'Date', time: 'Time', value: 'Glucose value', unit: 'Unit', context: 'Measurement context', note: 'Note' },
+    lab: {
+      value: 'Laboratory value',
+      legend: {
+        glucose_fasting: 'Fasting glucose from the laboratory. It is not part of the averages.',
+        glucose: 'Glucose from the laboratory, not fasting or not stated. It is not part of the averages.',
+      },
+      notStated: 'Laboratory values that do not say “fasting” are shown with the other contexts.',
+      all: { glucose_fasting: 'All fasting laboratory values', glucose: 'All other laboratory values' },
+      table: 'Laboratory values in the chart',
+    },
+    hba1c: {
+      title: 'Do the readings fit the HbA1c?',
+      states: {
+        fits: 'The readings fit the HbA1c.',
+        lower: 'The readings are lower than the HbA1c suggests.',
+        higher: 'The readings are higher than the HbA1c suggests.',
+      },
+      home: 'Average at home before the HbA1c',
+      expected: (value: string) => `Usual average for an HbA1c of ${value}`,
+      usual: 'with the range that covers 95 % of people',
+      meaning: {
+        fits: 'The average is within the range that is usual for this HbA1c.',
+        lower: 'Perhaps high phases were not measured, for example after meals or at night.',
+        higher: 'Perhaps most readings were taken when the blood sugar was high.',
+      },
+      reasons: 'The meter can also be off, and the HbA1c itself can mislead, for example with some kinds of anemia, after a blood transfusion, with kidney failure or in pregnancy. Bring it up at the next appointment.',
+      few: (day: string, days: number) => `The HbA1c of ${day} reflects roughly the three months before it. There are readings from ${days === 1 ? '1 day' : `${days} days`} in that time, and a comparison needs at least 10.`,
+      oneSided: 'More than three quarters of the readings before the HbA1c were taken only before meals, or only after them. A comparison needs readings from both.',
+      noTable: (value: string) => `No comparison is possible for an HbA1c of ${value}. The source covers 5 to 12 %.`,
+      source: 'Source: American Diabetes Association 2026, from a study of 507 adults. This is a hint, not a diagnosis, and it changes no status.',
+      open: 'Open HbA1c',
+    },
   },
   pressure: {
     name: 'Blood pressure',
