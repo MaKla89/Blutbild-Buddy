@@ -3,13 +3,13 @@ import { useNavigate, useSearchParams } from 'react-router'
 import { post, put, remove, type Report } from '../api'
 import { useLoad, usePerson, useTasks } from '../data'
 import { reason, useWords } from '../i18n'
-import { WriteTexts } from '../texts'
 import {
   Button, FormDialog, LinkButton, Message, Notice, onSubmit, PageTitle, SelectField,
   TextField, useAction,
 } from '../ui'
 import { FindingFields, type FindingText } from './findings'
 import { Progress, reportName, skip } from './reports'
+import { WriteTexts } from './write-texts'
 import { Doubts, FORM, Printed, ResultFields, type ResultText, TimeField, useSave } from './result-form'
 import { today } from './risks'
 
