@@ -1,37 +1,101 @@
-import { type ReactNode, useMemo, useState } from 'react'
-import { type Finding, type GlucoseSummary, isIncomplete, type PressureSummary, type Result, type Risk, type Urgency } from '../api'
+import { Fragment, type ReactNode, useMemo, useState } from 'react'
+import { type Connection, type Finding, type GlucoseSummary, isIncomplete, type PressureSummary, type Result, type Risk, type SavedText, type TextSet, type Urgency } from '../api'
 import type { AreaId } from '../BodyMap'
+import { Cited, GeneralNote } from '../cited'
 import { NamesInLanguage, useLoad, usePerson } from '../data'
 import { InLanguage, type Language, useWords } from '../i18n'
 import { age } from '../Shell'
 import { Button, Field, LinkButton, PageTitle, SelectField } from '../ui'
 import { byUnit, isHomeGlucose, isOff, rowKey, series, StateIcon, statusSign, URGENCY_STATE, useValues } from '../values'
+import { GlucosePaperCharts, PressurePaperChart } from './doctor-charts'
 import { Check } from './model'
 import { pair } from './readings'
 import { isGlucoseRisk, today, useRiskWords } from './risks'
 
 const SECTIONS = ['profile', 'pressure', 'glucose', 'findings', 'fine', 'table'] as const
-type Section = (typeof SECTIONS)[number]
+type Section = (typeof SECTIONS)[number] | 'pressureChart' | 'glucoseChart' | 'old'
 const URGENCIES: Urgency[] = ['act', 'discuss', 'watch']
 const BEFORE = 3
+
+const isOld = (one: Risk) => one.kind === 'missing'
+
+/** The markers behind a point. */
+function useKeys() {
+  const { everything } = usePerson()
+  const lines = useMemo(() => series(everything.results), [everything])
+  const keysOf = (risk: Risk) => {
+    const about = everything.results.filter((one) => risk.results.includes(one.id))
+    return [...new Set([...about.map(rowKey), ...risk.markers])].filter((key) => lines.has(key))
+  }
+  return { lines, keysOf }
+}
+
+/** What an idea of the language model names: [1] is the first of the results and findings `behind` it. */
+const sourcesOf = (one: Connection, behind: string[]) =>
+  [...new Set([...`${one.explanation} ${one.fits} ${one.against} ${one.clarify}`.matchAll(/\[(\d+(?:, ?\d+)*)\]/g)]
+    .flatMap((found) => found[1]!.split(',').map(Number)))]
+    .flatMap((place) => behind[place - 1] ?? [])
+
+/** An average that is no longer the newest one has only its id left, which still names the marker. */
+const markerOf = (id: string) =>
+  id.startsWith('average:') ? id.split(':')[1] : id.startsWith('glucose:') ? `glucose_home_${id.split(':')[1]}` : undefined
+
+type Idea = { key: string; idea: Connection; sources: string[] }
 
 /** What to leave out, and the report as it will be printed. The browser makes the PDF. */
 export function DoctorReport() {
   const { t, language: own } = useWords()
-  const { everything, reports, person, to } = usePerson()
+  const { everything, reports, person, base, text, to } = usePerson()
   const { title } = useRiskWords()
+  const { keysOf } = useKeys()
   const [language, setLanguage] = useState<Language>(own)
   const [sections, setSections] = useState<Record<Section, boolean>>({
     profile: true, pressure: true, glucose: true, findings: true, fine: true, table: false,
+    pressureChart: true, glucoseChart: true, old: false,
   })
   const [without, setWithout] = useState<string[]>([])
+  const [picked, setPicked] = useState<string[]>([])
   const [questions, setQuestions] = useState('')
+  const { data: pressure } = useLoad<PressureSummary>(everything.readings > 0 ? `${base}/readings` : null)
+  const { data: glucose } = useLoad<GlucoseSummary>(everything.glucose_readings > 0 ? `${base}/glucose` : null)
+  // The analysis is written in one language. The one of the report comes first.
+  const { data: others } = useLoad<TextSet>(language === own ? null : `${base}/texts?language=${language}`)
+  const other = others?.texts.find((one) => one.kind === 'holistic')
+  const analysis = (language !== own && other) || text('holistic', '')
   const open = reports.filter(isIncomplete).length
   const d = t.doctor
   const possible = SECTIONS.filter((one) =>
     one === 'profile' ? person.context !== '' : one === 'pressure' ? everything.readings > 0
     : one === 'glucose' ? everything.glucose_readings > 0
     : one === 'findings' ? everything.findings.length > 0 : true)
+  const charts: Partial<Record<Section, Section | false>> = {
+    pressure: !!pressure?.simple && 'pressureChart',
+    glucose: !!glucose?.courses.some((one) => one.simple) && 'glucoseChart',
+  }
+  const all = [...everything.risks, ...everything.settled]
+  const old = all.filter(isOld)
+  const main = all.filter((one) => !isOld(one))
+  const hidden = all.filter((one) => without.includes(one.key))
+  // An idea must not tell what was left out.
+  const secret = new Set([...hidden.flatMap(keysOf), ...hidden.flatMap((one) => (one.kind === 'readings' ? one.markers : []))])
+  const isSecret = (id: string) => {
+    if (id.startsWith('finding:')) return hidden.some((one) => `finding:${one.finding}` === id)
+    const result = everything.results.find((one) => one.id === id)
+    const marker = result ? rowKey(result) : markerOf(id)
+    return marker !== undefined && secret.has(marker)
+  }
+  const ideas: Idea[] = (analysis?.content.connections ?? []).map((idea, index) => ({
+    key: `${analysis!.created_at} ${index}`, idea, sources: sourcesOf(idea, analysis!.content.behind ?? []),
+  }))
+  const blocked = (one: Idea) => one.sources.some(isSecret)
+  const toggle = (one: Risk) => (
+    <Check
+      key={one.key}
+      label={title(one)}
+      checked={!without.includes(one.key)}
+      onChange={(on) => setWithout(on ? without.filter((key) => key !== one.key) : [...without, one.key])}
+    />
+  )
   return (
     <>
       <div className="print:hidden">
@@ -57,34 +121,71 @@ export function DoctorReport() {
           </Field>
           <fieldset>
             <legend className="font-semibold">{d.options}</legend>
-            {possible.map((one) => (
-              <Check
-                key={one}
-                label={d.sections[one]}
-                help={one === 'table' ? d.tableHelp : undefined}
-                checked={sections[one]}
-                onChange={(on) => setSections({ ...sections, [one]: on })}
-              />
-            ))}
+            {possible.map((one) => {
+              const chart = charts[one]
+              return (
+                <Fragment key={one}>
+                  <Check
+                    label={d.sections[one]}
+                    help={one === 'table' ? d.tableHelp : undefined}
+                    checked={sections[one]}
+                    onChange={(on) => setSections({ ...sections, [one]: on })}
+                  />
+                  {chart && sections[one] && (
+                    <div className="pl-8">
+                      <Check
+                        label={d[chart as 'pressureChart' | 'glucoseChart']}
+                        checked={sections[chart]}
+                        onChange={(on) => setSections({ ...sections, [chart]: on })}
+                      />
+                    </div>
+                  )}
+                </Fragment>
+              )
+            })}
+            {old.length > 0 && (
+              <>
+                <Check label={d.old} help={d.oldHelp} checked={sections.old} onChange={(on) => setSections({ ...sections, old: on })} />
+                {sections.old && <div className="pl-8">{old.map(toggle)}</div>}
+              </>
+            )}
           </fieldset>
-          {everything.risks.length + everything.settled.length > 0 && (
+          {main.length > 0 && (
             <fieldset>
               <legend className="font-semibold">{d.points}</legend>
               <p className="text-[13px] text-quiet">{d.pointsHelp}</p>
-              {[...everything.risks, ...everything.settled].map((one) => (
+              {main.map(toggle)}
+            </fieldset>
+          )}
+          {(everything.results.length > 0 || everything.findings.length > 0) && (
+            <fieldset>
+              <legend className="font-semibold">{d.ideas}</legend>
+              {!analysis && <p className="text-[13px] text-quiet">{d.ideasNone}</p>}
+              {analysis && <p className="text-[13px] text-quiet">{ideas.length ? d.ideasHelp : t.holistic.nothing}</p>}
+              {analysis && ideas.length > 0 && analysis.outdated && <p className="mt-1 text-[13px]">{d.ideasOutdated}</p>}
+              {analysis && ideas.length > 0 && language !== own && !other && <p className="mt-1 text-[13px]">{d.ideasLanguage(d.languages[own])}</p>}
+              {ideas.map((one) => blocked(one) ? (
+                <p key={one.key} className="py-2 pl-8 text-quiet">{one.idea.title}<span className="block text-[13px]">{d.ideasBlocked}</span></p>
+              ) : (
                 <Check
                   key={one.key}
-                  label={title(one)}
-                  checked={!without.includes(one.key)}
-                  onChange={(on) => setWithout(on ? without.filter((key) => key !== one.key) : [...without, one.key])}
+                  label={one.idea.title}
+                  help={t.holistic.certainty[one.idea.certainty]}
+                  checked={picked.includes(one.key)}
+                  onChange={(on) => setPicked(on ? [...picked, one.key] : picked.filter((key) => key !== one.key))}
                 />
               ))}
+              {!ideas.length && <LinkButton to={to('risks/holistic')}>{t.holistic.title}</LinkButton>}
             </fieldset>
           )}
         </section>
         <InLanguage language={language}>
           <NamesInLanguage>
-            <Sheet language={language} sections={sections} without={without} questions={questions.trim()} label={d.paper} />
+            <Sheet
+              language={language} sections={sections} without={without} questions={questions.trim()} label={d.paper}
+              pressure={pressure} glucose={glucose} analysis={analysis} written={language !== own && other ? language : own}
+              ideas={ideas.filter((one) => picked.includes(one.key) && !blocked(one))}
+            />
           </NamesInLanguage>
         </InLanguage>
       </div>
@@ -98,21 +199,24 @@ type SheetProps = {
   without: string[]
   questions: string
   label: string
+  pressure: PressureSummary | null
+  glucose: GlucoseSummary | null
+  analysis: SavedText | undefined
+  /** The language of the analysis. */
+  written: Language
+  ideas: Idea[]
 }
 
 function Sheet(props: SheetProps) {
   const { t, date, list } = useWords()
-  const { person, everything, reports, base } = usePerson()
+  const { person, everything, reports } = usePerson()
   const values = useValues()
+  const { areaName } = useRiskWords()
   const { sections, without, questions } = props
   const d = t.doctor
   const hidden = [...everything.risks, ...everything.settled].filter((one) => without.includes(one.key))
-  const shown = everything.risks.filter((one) => !without.includes(one.key))
-  const lines = useMemo(() => series(everything.results), [everything])
-  const keysOf = (risk: Risk) => {
-    const about = everything.results.filter((one) => risk.results.includes(one.id))
-    return [...new Set([...about.map(rowKey), ...risk.markers])].filter((key) => lines.has(key))
-  }
+  const shown = everything.risks.filter((one) => !isOld(one) && !without.includes(one.key))
+  const { lines, keysOf } = useKeys()
   // Left out means left out everywhere, and not only among the main points.
   const secret = new Set(hidden.flatMap(keysOf))
   const covered = new Set(shown.flatMap(keysOf))
@@ -124,8 +228,16 @@ function Sheet(props: SheetProps) {
       one.known = new Set(one.keys.filter((key) => told.has(key)))
       one.keys.forEach((key) => told.add(key))
     }
+  // Old values have their own part, or are in no part at all.
+  const late = everything.risks.filter(isOld)
+  const stale = new Set(late.flatMap(keysOf).filter((key) => !covered.has(key)))
+  const old = sections.old
+    ? late.filter((one) => !without.includes(one.key))
+      .map((risk) => ({ risk, items: keysOf(risk).filter((key) => stale.has(key) && !secret.has(key)).map((key) => ({ key, one: lines.get(key)!.at(-1)! })) }))
+      .filter(({ items }) => items.length > 0)
+    : []
   const current = [...lines]
-    .filter(([key, line]) => !secret.has(key) && !line.at(-1)!.average)
+    .filter(([key, line]) => !secret.has(key) && !stale.has(key) && !line.at(-1)!.average)
     .map(([key, line]) => ({ key, one: line.at(-1)! }))
   // What a doctor has explained is no main point any more, but the next doctor should see it.
   const clarified = current.filter(({ key, one }) => one.clarified && !covered.has(key))
@@ -154,13 +266,13 @@ function Sheet(props: SheetProps) {
     <article
       lang={props.language}
       aria-label={props.label}
-      className="sheet min-w-0 max-w-[820px] flex-[3_1_min(560px,100%)] rounded-lg border border-line bg-bg px-[clamp(16px,4vw,44px)] py-[clamp(20px,4vw,40px)] text-[14px] text-text print:max-w-none print:border-0 print:p-0 print:text-[11.500px]"
+      className="sheet @container min-w-0 max-w-[820px] flex-[3_1_min(560px,100%)] rounded-lg border border-line bg-bg px-[clamp(16px,4vw,44px)] py-[clamp(20px,4vw,40px)] text-[14px] text-text print:max-w-none print:border-0 print:p-0 print:text-[12px]"
     >
-      <header className="flex flex-wrap items-end justify-between gap-x-8 gap-y-1 border-b-2 border-text pb-3">
+      <header className="flex flex-wrap items-end justify-between gap-x-8 gap-y-1 border-b-2 border-text pb-4">
         <div className="min-w-0">
           <p className="text-[0.930em] text-quiet">{d.heading}</p>
-          <h2 className="text-[1.600em] leading-tight font-semibold tracking-tight break-words">{person.name}</h2>
-          <p>{facts}</p>
+          <h2 className="text-[1.800em] leading-tight font-semibold tracking-tight break-words">{person.name}</h2>
+          <p className="mt-0.5">{facts}</p>
         </div>
         <p className="text-quiet">{d.made(date(today()))}</p>
       </header>
@@ -170,36 +282,39 @@ function Sheet(props: SheetProps) {
       )}
       {questions && <Part title={d.asked}><p className="whitespace-pre-line">{questions}</p></Part>}
 
-      <Part title={d.main}>
-        {!points.length && <p>{d.none}</p>}
-        {URGENCIES.map((urgency) => {
-          const mine = points.filter((one) => one.risk.urgency === urgency)
-          if (!mine.length) return null
-          return (
-            <section key={urgency} className="mt-2.5 first:mt-0">
-              <h4 className="flex items-center gap-1.5 font-semibold">
-                <StateIcon state={URGENCY_STATE[urgency]} size={15} />
-                {d.urgency[urgency]}
-              </h4>
-              <ul>{mine.map(({ risk, keys, known }) => <Point key={risk.key} risk={risk} known={known} lines={keys.map((key) => lines.get(key)!)} />)}</ul>
-            </section>
-          )
-        })}
-      </Part>
-
-      {clarified.length > 0 && (
-        <Part title={d.clarified}>
-          <div>{clarified.map(({ key }) => byUnit(lines.get(key)!).map((part, index) => <Values key={`${key} ${index}`} line={part} short={false} />))}</div>
+      {/* If all of them were left out, "nothing found" would be wrong. */}
+      {(points.length > 0 || !everything.risks.some((one) => !isOld(one))) && (
+        <Part title={d.main}>
+          {!points.length && <p>{d.none}</p>}
+          {URGENCIES.map((urgency) => {
+            const mine = points.filter((one) => one.risk.urgency === urgency)
+            if (!mine.length) return null
+            return (
+              <section key={urgency} className="mt-5 first:mt-0">
+                <h4 className="flex items-center gap-2 border-b border-edge pb-1.5 font-semibold break-after-avoid">
+                  <StateIcon state={URGENCY_STATE[urgency]} size={16} />
+                  {d.urgency[urgency]}
+                  <span className="font-normal text-quiet">({mine.length})</span>
+                </h4>
+                <ul>{mine.map(({ risk, keys, known }) => <Point key={risk.key} risk={risk} known={known} lines={keys.map((key) => lines.get(key)!)} />)}</ul>
+              </section>
+            )
+          })}
         </Part>
       )}
 
-      {showPressure && <PressurePart base={base} />}
-      {showGlucose && <GlucosePart base={base} />}
+      {clarified.length > 0 && (
+        <Part title={d.clarified}>
+          <div className="grid gap-2.5">{clarified.map(({ key }) => byUnit(lines.get(key)!).map((part, index) => <Values key={`${key} ${index}`} line={part} short={false} />))}</div>
+        </Part>
+      )}
+
+      {showPressure && props.pressure && <PressurePart data={props.pressure} chart={sections.pressureChart} />}
+      {showGlucose && props.glucose && <GlucosePart data={props.glucose} chart={sections.glucoseChart} />}
 
       {outside.length > 0 && (
-        <Part title={d.outside}>
-          <p className="text-quiet">{d.outsideText}</p>
-          <ul>
+        <Part title={d.outside} text={d.outsideText}>
+          <ul className="grid gap-1">
             {outside.map(({ key, one }) => (
               <li key={key}>
                 {values.name(one)} <strong className="font-semibold">{values.withUnit(one)}</strong> {statusSign(one.status)}{' '}
@@ -212,18 +327,27 @@ function Sheet(props: SheetProps) {
 
       {sections.findings && findings.length > 0 && (
         <Part title={d.findings}>
-          <ul>{findings.map((one) => <FindingLine key={one.id} finding={one} />)}</ul>
+          <ul className="grid gap-1">{findings.map((one) => <FindingLine key={one.id} finding={one} />)}</ul>
+        </Part>
+      )}
+
+      {props.ideas.length > 0 && props.analysis && (
+        <Ideas ideas={props.ideas} analysis={props.analysis} written={props.written} />
+      )}
+
+      {old.length > 0 && (
+        <Part title={d.oldTitle} text={d.oldText}>
+          <Rows>{old.map(({ risk, items }) => <Compact key={risk.key} area={areaName(risk.area)} items={items} newest="" />)}</Rows>
         </Part>
       )}
 
       {sections.fine && fine.length > 0 && (
-        <Part title={d.fine}>
-          <p className="text-quiet">{d.fineText(date(newest))}</p>
+        <Part title={d.fine} text={d.fineText(date(newest))}>
           <ByArea items={fine} newest={newest} />
           {unknown.length > 0 && (
             <>
-              <h4 className="mt-2 font-semibold">{d.unknown}</h4>
-              <Compact items={unknown} newest={newest} />
+              <h4 className="mt-4 mb-1 font-semibold break-after-avoid">{d.unknown}</h4>
+              <ByArea items={unknown} newest={newest} />
             </>
           )}
         </Part>
@@ -231,8 +355,9 @@ function Sheet(props: SheetProps) {
 
       {sections.table && current.length > 0 && <Table items={current} />}
 
-      <footer className="mt-5 border-t border-line pt-2 text-[0.860em] text-quiet">
+      <footer className="mt-8 grid gap-1 border-t border-line pt-3 text-[0.860em] text-quiet">
         {used.length > 0 && <p>{d.sources(used.length, date(used[0]!.date!), date(used.at(-1)!.date!), list(labs))}</p>}
+        {!sections.old && stale.size > 0 && <p>{d.oldOut}</p>}
         {(everything.results.some((one) => one.ai && one.used) || everything.findings.some((one) => one.ai)) && <p>{d.aiNote}</p>}
         <p>{d.note}</p>
       </footer>
@@ -240,11 +365,12 @@ function Sheet(props: SheetProps) {
   )
 }
 
-function Part(props: { title: string; children: ReactNode }) {
+function Part(props: { title: string; text?: string; children: ReactNode }) {
   return (
-    <section className="mt-4">
-      <h3 className="mb-1 border-b border-line pb-0.5 text-[1.080em] font-semibold break-after-avoid">{props.title}</h3>
-      {props.children}
+    <section className="mt-8 print:mt-7">
+      <h3 className="text-[1.250em] leading-tight font-semibold tracking-tight break-after-avoid">{props.title}</h3>
+      {props.text && <p className="mt-0.5 text-quiet break-after-avoid">{props.text}</p>}
+      <div className="mt-2.5">{props.children}</div>
     </section>
   )
 }
@@ -290,51 +416,60 @@ function Point(props: { risk: Risk; lines: Result[][]; known: Set<string> }) {
   const { risk, lines } = props
   const finding = everything.findings.find((one) => one.id === risk.finding)
   return (
-    <li className="grid gap-x-6 border-b border-line py-1.5 break-inside-avoid last:border-0 sm:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]">
-      <div className="min-w-0 break-words">
-        <strong className="font-semibold">{title(risk)}</strong>
-        <p className="text-quiet">
+    <li className="border-b border-line py-3 break-inside-avoid break-words last:border-0">
+      <p>
+        <strong className="mr-1 text-[1.070em] font-semibold">{title(risk)}</strong>{' '}
+        <span className="text-quiet">
           {why(risk, lines.some((line) => line.at(-1)!.average !== null))}
           {risk.discussed && `; ${t.doctor.discussed(date(risk.discussed.date))}`}
-        </p>
-      </div>
-      <div className="min-w-0 break-words">
-        {finding && <p><q>{finding.quote || finding.title}</q> {finding.ai && `(${t.review.ai.sign}) `}<span className="text-quiet">({date(finding.date)})</span></p>}
-        {lines.flatMap((line) => byUnit(line).map((part, index) => (
-          <Values key={`${rowKey(line[0]!)} ${index}`} line={part} short={props.known.has(rowKey(line[0]!))} />
-        )))}
-      </div>
+        </span>
+      </p>
+      {finding && <p className="mt-1"><q>{finding.quote || finding.title}</q> {finding.ai && `(${t.review.ai.sign}) `}<span className="text-quiet">({date(finding.date)})</span></p>}
+      {lines.length > 0 && (
+        <div className="mt-1.5 grid gap-1.5">
+          {lines.flatMap((line) => byUnit(line).map((part, index) => (
+            <Values key={`${rowKey(line[0]!)} ${index}`} line={part} short={props.known.has(rowKey(line[0]!))} />
+          )))}
+        </div>
+      )}
     </li>
   )
 }
 
-/** The newest value with its range, and the ones before it. */
+/** The newest value, its range and day, and the ones before it. All stand below each other in columns. */
 function Values(props: { line: Result[]; short: boolean }) {
-  const { t, date, month } = useWords()
+  const { t, date, day, month } = useWords()
   const values = useValues()
   const { line } = props
   const one = line.at(-1)!
-  const source = one.range && one.range.source !== 'printed' ? `, ${t.doctor.ranges[one.range.source]}` : ''
+  const source = one.range && one.range.source !== 'printed' ? ` (${t.doctor.ranges[one.range.source]})` : ''
   const before = line.slice(0, -1).filter((other) => other.date !== one.date).slice(-BEFORE).reverse()
   return (
-    <div className="[&+&]:mt-1">
-      <p>
-        {values.name(one)} <strong className="font-semibold">{values.withUnit(one)}</strong> {statusSign(one.status)}{' '}
-        <span className="text-quiet">({props.short ? t.doctor.above : `${values.range(one.range)}${source}; ${values.when(one)}`})</span>
-      </p>
-      {one.clarified && !props.short && (
-        <p>{t.doctor.clarifiedOn(date(one.clarified.date))} {one.clarified.note}</p>
-      )}
-      {before.length > 0 && !props.short && (
-        <p className="text-quiet">
-          {t.doctor.before(before.map((other) => {
+    <div className="break-inside-avoid">
+      <div className="grid gap-x-4 @lg:grid-cols-[minmax(0,3.9fr)_minmax(0,2.4fr)_minmax(0,5.4fr)_minmax(0,6.1fr)]">
+        <p className="@lg:contents">
+          <span className="min-w-0">{values.name(one)}</span>{' '}
+          <span className="min-w-0"><strong className="font-semibold">{values.withUnit(one)}</strong> {statusSign(one.status)}</span>
+        </p>
+        <p className="min-w-0 text-quiet">
+          {props.short ? t.doctor.above : <>{values.range(one.range)}{source}<span className="block">{one.average ? t.pressure.span(day(one.average.first), day(one.date)) : values.when(one)}</span></>}
+        </p>
+        <p className="min-w-0 text-quiet">
+          {before.length > 0 && !props.short && <>{t.doctor.before} {before.map((other, index) => {
             const same = other.same?.unit === one.unit ? values.plain(Number(other.same!.value.toPrecision(4))) : null
             const shown = same ?? (other.unit === one.unit ? values.value(other) : values.withUnit(other))
             // `withUnit` has the mark already.
             const mark = other.ai && (same !== null || other.unit === one.unit) ? ` (${t.review.ai.sign})` : ''
-            return `${shown}${mark} (${month(other.date)})`
-          }).join(', '))}
+            return (
+              <Fragment key={other.id}>
+                <span className="inline-block">{shown}{mark} ({month(other.date)}){index < before.length - 1 && ','}</span>{' '}
+              </Fragment>
+            )
+          })}</>}
         </p>
+      </div>
+      {one.clarified && !props.short && (
+        <p className="mt-0.5">{t.doctor.clarifiedOn(date(one.clarified.date))} {one.clarified.note}</p>
       )}
     </div>
   )
@@ -350,16 +485,60 @@ function FindingLine(props: { finding: Finding }) {
   )
 }
 
-function GlucosePart(props: { base: string }) {
+/** What the person picked from the holistic analysis. The references become the values themselves. */
+function Ideas(props: { ideas: Idea[]; analysis: SavedText; written: Language }) {
+  const { t, date, month } = useWords()
+  const { everything } = usePerson()
+  const values = useValues()
+  const plain = (text: string) => text.replace(/ ?\[\d+(?:, ?\d+)*\]/g, '')
+  const name = (id: string) => {
+    const one = everything.results.find((result) => result.id === id)
+    if (one) return `${values.name(one)} ${values.withUnit(one)} (${month(one.date)})`
+    const finding = everything.findings.find((found) => `finding:${found.id}` === id)
+    return finding ? `${finding.title} (${date(finding.date)})` : null
+  }
+  return (
+    <Part title={t.doctor.ideasTitle} text={`${t.doctor.ideasNote(date(props.analysis.created_at))}${props.analysis.outdated ? ` ${t.doctor.ideasOutdated}` : ''}`}>
+      <ul>
+        {props.ideas.map(({ key, idea, sources }) => {
+          const named = sources.map(name).filter((one) => one !== null)
+          return (
+            <li key={key} className="border-b border-line py-3 break-inside-avoid break-words first:pt-0 last:border-0">
+              <p>
+                <strong lang={props.written} className="mr-1 text-[1.070em] font-semibold">{idea.title}</strong>{' '}
+                <span className="text-quiet">{t.holistic.certainty[idea.certainty]}</span>
+              </p>
+              <div lang={props.written}><Cited text={plain(idea.explanation)} className="mt-1" /></div>
+              <dl className="mt-1.5 grid gap-x-4 gap-y-1 @lg:grid-cols-[minmax(0,1fr)_minmax(0,4fr)]">
+                {(['fits', 'against', 'clarify'] as const).map((part) => (
+                  <Fragment key={part}>
+                    <dt className="text-quiet">{t.holistic[part]}</dt>
+                    <dd lang={props.written}><Cited text={plain(idea[part])} /></dd>
+                  </Fragment>
+                ))}
+              </dl>
+              {named.length > 0 && <p className="mt-1.5 text-quiet">{t.doctor.basedOn(named.join(' · '))}</p>}
+            </li>
+          )
+        })}
+      </ul>
+      <div className="[&_p]:text-[0.920em]">
+        <GeneralNote texts={props.ideas.flatMap(({ idea }) => [idea.explanation, idea.fits, idea.against, idea.clarify])} />
+      </div>
+    </Part>
+  )
+}
+
+function GlucosePart(props: { data: GlucoseSummary; chart: boolean }) {
   const { t, date, number } = useWords()
   const { knowledge } = usePerson()
-  const { data } = useLoad<GlucoseSummary>(`${props.base}/glucose`)
-  if (!data?.averages.length) return null
+  const { averages, courses } = props.data
+  const drawn = props.chart && courses.some((one) => one.simple)
+  if (!averages.length && !drawn) return null
   return (
-    <Part title={t.doctor.glucose}>
-      <p>{t.doctor.glucosePeriod}</p>
-      <ul>
-        {data.averages.map((one) => (
+    <Part title={t.doctor.glucose} text={averages.length ? t.doctor.glucosePeriod : undefined}>
+      <ul className="grid gap-1">
+        {averages.map((one) => (
           <li key={one.id}>
             {knowledge.marker(one.marker_id)}:{' '}
             <strong className="font-semibold">{number(one.value)} {one.unit}</strong>{' '}
@@ -369,56 +548,65 @@ function GlucosePart(props: { base: string }) {
           </li>
         ))}
       </ul>
+      {drawn && <GlucosePaperCharts courses={courses} />}
     </Part>
   )
 }
 
-function PressurePart(props: { base: string }) {
+function PressurePart(props: { data: PressureSummary; chart: boolean }) {
   const { t } = useWords()
-  const { data } = useLoad<PressureSummary>(`${props.base}/readings`)
-  if (!data?.periods.length) return null
+  const { data } = props
+  if (!data.periods.length) return null
   const d = t.doctor
   const { systolic, diastolic } = data.limits
   const limit = systolic?.high && diastolic?.high ? `${systolic.high}/${diastolic.high}` : ''
   const month = data.periods.find((one) => one.name === 'month')
   const periods = data.periods.filter((one) => one.name !== 'week')
+  const drawn = props.chart && data.simple !== null
   return (
     <Part title={d.pressure}>
-      <ul>
-        {periods.map((one) => (
-          <li key={one.name}>
-            {d.periods[one.name as keyof typeof d.periods]}: <strong className="font-semibold">{pair(one.average)} mmHg</strong>
-            {one.average.pulse !== null && `, ${d.pulse(one.average.pulse)}`}{' '}
-            <span className="text-quiet">
-              ({d.pressureLine(one.readings, one.days, one.high, limit)}
-              {one === month && one.morning && one.evening && `; ${d.dayTimes(pair(one.morning), pair(one.evening))}`})
-            </span>
-          </li>
-        ))}
-      </ul>
-      {data.irregular > 0 && <p>{d.irregular(data.irregular)}</p>}
+      <div className={`break-inside-avoid ${drawn ? 'grid items-start gap-x-8 gap-y-4 @lg:grid-cols-2' : ''}`}>
+        <div>
+          <ul className="grid gap-2">
+            {periods.map((one) => (
+              <li key={one.name} className="break-inside-avoid">
+                {d.periods[one.name as keyof typeof d.periods]}: <strong className="font-semibold">{pair(one.average)} mmHg</strong>
+                {one.average.pulse !== null && `, ${d.pulse(one.average.pulse)}`}{' '}
+                <span className="block text-quiet">
+                  {d.pressureLine(one.readings, one.days, one.high, limit)}
+                  {one === month && one.morning && one.evening && `; ${d.dayTimes(pair(one.morning), pair(one.evening))}`}
+                </span>
+              </li>
+            ))}
+          </ul>
+          {data.irregular > 0 && <p className="mt-2">{d.irregular(data.irregular)}</p>}
+        </div>
+        {drawn && <PressurePaperChart data={data} />}
+      </div>
     </Part>
   )
 }
 
 type Item = { key: string; one: Result }
 
-function Compact(props: { items: Item[]; newest: string; area?: string }) {
+function Compact(props: { items: Item[]; newest: string; area: string }) {
   const { month } = useWords()
   const values = useValues()
   return (
-    <p className="break-inside-avoid">
-      {props.area && <span className="font-medium">{props.area}: </span>}
-      {props.items.map(({ key, one }, index) => (
+    <div className="grid gap-x-4 py-1.5 break-inside-avoid @lg:grid-cols-[minmax(0,1fr)_minmax(0,3fr)]">
+      <p className="font-medium">{props.area}</p>
+      <p className="min-w-0 break-words">{props.items.map(({ key, one }, index) => (
         <span key={key}>
           {index > 0 && ' · '}
-          {values.name(one)} {values.withUnit(one)}
+          {values.name(one)} {values.withUnit(one)}{isOff(one.status) && ` ${statusSign(one.status)}`}
           {one.date !== props.newest && <span className="text-quiet"> ({month(one.date)})</span>}
         </span>
-      ))}
-    </p>
+      ))}</p>
+    </div>
   )
 }
+
+const Rows = (props: { children: ReactNode }) => <div className="divide-y divide-line">{props.children}</div>
 
 function useAreas(items: Item[]): [name: string, items: Item[]][] {
   const { t } = useWords()
@@ -430,9 +618,9 @@ function useAreas(items: Item[]): [name: string, items: Item[]][] {
 
 function ByArea(props: { items: Item[]; newest: string }) {
   return (
-    <div className="grid gap-0.5">
+    <Rows>
       {useAreas(props.items).map(([name, mine]) => <Compact key={name} area={name} items={mine} newest={props.newest} />)}
-    </div>
+    </Rows>
   )
 }
 
@@ -441,8 +629,8 @@ function Table(props: { items: Item[] }) {
   const values = useValues()
   const areas = useAreas(props.items)
   return (
-    <section className="mt-5 break-before-page">
-      <h3 className="mb-1 text-[1.080em] font-semibold">{t.doctor.table}</h3>
+    <section className="mt-8 break-before-page">
+      <h3 className="mb-2 text-[1.250em] leading-tight font-semibold tracking-tight">{t.doctor.table}</h3>
       <div className="overflow-x-auto" tabIndex={0} role="region" aria-label={t.doctor.table}>
         <table className="w-full text-left tabular-nums">
           <thead className="text-quiet">

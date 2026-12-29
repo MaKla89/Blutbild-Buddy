@@ -124,6 +124,7 @@ def summary(access: Viewer, request: Request, db: Db):
         "periods": [pressure.period_out(one) for one in pressure.periods(rows, limits)],
         "blocks": dict(zip(("high", "all"), pressure.above(blocks, limits), strict=True)),
         "charts": pressure.charts(rows),
+        "simple": pressure.simple(rows),
         "files": imports.files(db, access.person, BloodPressure, ReadingFile),
     }
 

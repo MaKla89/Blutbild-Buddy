@@ -507,3 +507,19 @@ def test_the_chart_keeps_the_ranges_of_both_values_apart():
     assert found["quarter"]["points"] == [{
         "day": TODAY, "readings": 3, "systolic": 128, "diastolic": 81, "pulse": None,
         "systolic_range": [118, 141], "diastolic_range": [72, 91]}]
+
+
+def test_the_report_gets_few_points():
+    assert pressure.simple([]) is None
+    assert pressure.simple([Reading(TODAY, "07:00", 141, 80)]) is None
+    # Two years with a reading every day: twelve whole months, and nothing older.
+    newest = date(2026, 7, 20)
+    days = [Reading(newest - timedelta(one), "07:00", 130, 80) for one in range(730, -1, -1)]
+    found = pressure.simple(days)
+    assert found["step"] == "month"
+    assert [found["points"][0]["day"], found["points"][-1]["day"]] == [
+        date(2025, 8, 1), date(2026, 7, 1)]
+    assert len(found["points"]) == 12 and found["points"][0]["readings"] == 31
+    # A few weeks would be only one or two months.
+    found = pressure.simple(days[-30:])
+    assert found["step"] == "week" and len(found["points"]) == 6
