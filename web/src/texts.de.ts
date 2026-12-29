@@ -818,14 +818,14 @@ export const de: Texts = {
     chartLabel: (count, from, to, last) =>
       `Diagramm des Blutdrucks: ${count} Durchschnitte von ${from} bis ${to}. Neuester ${last}. Mit den Pfeiltasten gehst du durch die Werte.`,
     steps: {
-      day: 'Jeder Punkt ist der Durchschnitt eines Tages. Die Balken reichen vom niedrigsten diastolischen bis zum höchsten systolischen Wert.',
-      week: 'Jeder Punkt ist der Durchschnitt einer Woche. Die Balken reichen vom niedrigsten diastolischen bis zum höchsten systolischen Wert.',
-      month: 'Jeder Punkt ist der Durchschnitt eines Monats. Die Balken reichen vom niedrigsten diastolischen bis zum höchsten systolischen Wert.',
+      day: 'Jeder Punkt ist der Durchschnitt eines Tages. Die Balken zeigen den niedrigsten bis höchsten Messwert, getrennt für systolisch und diastolisch.',
+      week: 'Jeder Punkt ist der Durchschnitt einer Woche. Die Balken zeigen den niedrigsten bis höchsten Messwert, getrennt für systolisch und diastolisch.',
+      month: 'Jeder Punkt ist der Durchschnitt eines Monats. Die Balken zeigen den niedrigsten bis höchsten Messwert, getrennt für systolisch und diastolisch.',
     },
     from: { day: 'Tag', week: 'Woche ab', month: 'Monat ab' },
     upper: 'Systolisch',
     lower: 'Diastolisch',
-    extremes: (least, most) => `Niedrigster ${least}, höchster ${most}`,
+    overlap: 'Wo sich die beiden Balken überschneiden, ist die Farbe kräftiger.',
     known: (count) => (count === 1 ? '1 davon ist schon gespeichert oder steht doppelt in der Datei.' : `${count} davon sind schon gespeichert oder stehen doppelt in der Datei.`),
     asking: 'Diese Überschriften kennt die App noch nicht. Das Sprachmodell findet heraus, was sie bedeuten …',
     byModel: 'Das Sprachmodell hat die Spalten zugeordnet. Die Messwerte selbst stammen nicht vom Sprachmodell. Bitte prüfe, ob die Spalten stimmen.',

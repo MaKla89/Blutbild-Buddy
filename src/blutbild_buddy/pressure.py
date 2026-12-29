@@ -251,8 +251,11 @@ class _Mean:
 
 
 def _point(group: list) -> dict:
-    return {"most": max(one.systolic for one in group),
-            "least": min(one.diastolic for one in group)} | average(group)
+    found = average(group)
+    for name in ("systolic", "diastolic"):
+        values = [getattr(one, name) for one in group]
+        found[f"{name}_range"] = [min(values), max(values)]
+    return found
 
 
 def charts(readings: list, point=_point) -> dict[str, dict]:

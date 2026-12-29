@@ -17,3 +17,17 @@ demo('blood pressure interpretations use the existing text cards', async ({ open
     .toHaveText(['Course', 'What the results mean'])
   await checkPage(page)
 })
+
+demo('the chart shows the ranges of both values apart', async ({ open }) => {
+  const page = await open()
+  const base = await signIn(page)
+  await page.goto(`${base}/trends/pressure`)
+  const chart = page.getByRole('img', { name: /^Chart of the blood pressure/ })
+  await chart.focus()
+  // The newest day has one reading, the day before has two.
+  await page.keyboard.press('ArrowLeft')
+  const tip = page.getByRole('status').filter({ hasText: 'mmHg' })
+  await expect(tip).toContainText(/Upper \d+–\d+/)
+  await expect(tip).toContainText(/Lower \d+–\d+/)
+  await expect(page.getByText('separately for the upper and the lower value')).toBeVisible()
+})

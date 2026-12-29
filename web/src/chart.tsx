@@ -289,7 +289,7 @@ export function PressureChart(props: { chart: Points; upper: number | null; lowe
 
   const height = 280
   const [top, bottom] = [14, height - 34]
-  const wanted = [...all.flatMap((one) => [one.most, one.least]), upper, lower].filter((one) => one !== null)
+  const wanted = [...all.flatMap((one) => [...one.systolic_range, ...one.diastolic_range]), upper, lower].filter((one) => one !== null)
   const [least, most] = [Math.min(...wanted) - 4, Math.max(...wanted) + 4]
   const y = (value: number) => bottom - ((value - least) / (most - least)) * (bottom - top)
 
@@ -318,9 +318,22 @@ export function PressureChart(props: { chart: Points; upper: number | null; lowe
         className="block rounded-md outline-offset-4 focus-visible:outline-2 focus-visible:outline-accent"
         {...keys}
       >
-        {all.map((one, index) => (
-          <line key={one.day} x1={x(times[index]!)} x2={x(times[index]!)} y1={y(one.most)} y2={y(one.least)} stroke="var(--ln)" strokeWidth={bar} strokeLinecap={bar > 3 ? 'round' : undefined} />
-        ))}
+        {all.map((one, index) => {
+          const [upperLeast, upperMost] = one.systolic_range
+          const [lowerLeast, lowerMost] = one.diastolic_range
+          const column = { x1: x(times[index]!), x2: x(times[index]!), strokeWidth: bar }
+          const cap = bar > 3 ? 'round' : undefined
+          return (
+            <g key={one.day}>
+              <line {...column} y1={y(upperMost)} y2={y(upperLeast)} stroke="var(--ln)" strokeLinecap={cap} />
+              <line {...column} y1={y(lowerMost)} y2={y(lowerLeast)} stroke="var(--ln)" strokeLinecap={cap} />
+              {/* Where both bars meet, they must not look like one. */}
+              {lowerMost >= upperLeast && (
+                <line {...column} y1={y(Math.min(lowerMost, upperMost))} y2={y(Math.max(upperLeast, lowerLeast))} stroke="var(--edge)" strokeLinecap={cap} />
+              )}
+            </g>
+          )
+        })}
         {[upper, lower].map((bound, index) => bound !== null && (
           <g key={index}>
             <line x1="0" x2={right + 8} y1={y(bound)} y2={y(bound)} stroke="var(--f2)" strokeDasharray="6 4" />
@@ -364,7 +377,12 @@ export function PressureChart(props: { chart: Points; upper: number | null; lowe
             <strong className="block text-[15px] font-semibold">{active.systolic}/{active.diastolic} mmHg</strong>
             {active.pulse !== null && <span className="block">{t.pressure.pulse} {active.pulse}</span>}
             <span className="block text-quiet">{step === 'day' ? '' : `${t.pressure.from[step]} `}{date(active.day)}</span>
-            <span className="block text-quiet">{t.pressure.extremes(active.least, active.most)}</span>
+            {active.readings > 1 && (
+              <>
+                <span className="block text-quiet">{t.pressure.upper} {active.systolic_range.join('–')}</span>
+                <span className="block text-quiet">{t.pressure.lower} {active.diastolic_range.join('–')}</span>
+              </>
+            )}
           </>
         )}
       </div>
