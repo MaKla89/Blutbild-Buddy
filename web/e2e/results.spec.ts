@@ -83,6 +83,11 @@ demo('a report in another language, and many texts at once', async ({ open }) =>
   await expect(page.getByText('8 entries saved.')).toBeVisible()
 
   await page.goto(`${base}/risks`)
+  await page.getByText('Show which texts').click()
+  const link = page.locator('details').getByRole('link').first()
+  await expect(link).toContainText('not written yet')
+  await link.click()
+  await expect(page).toHaveURL(/\/risks\/.+/)
   await page.getByRole('button', { name: /^Write all risk texts \(\d+\)/ }).click()
   await expect(page.getByRole('button', { name: /^Update: / })).toBeVisible()
   await expect(page.getByRole('button', { name: /^Write all risk texts/ })).toBeHidden()
@@ -90,6 +95,43 @@ demo('a report in another language, and many texts at once', async ({ open }) =>
   await page.getByRole('button', { name: /^Write \d+ missing or outdated texts$/ }).click()
   await expect(page.getByRole('button', { name: 'Update: Summary' })).toBeVisible()
   await expect(page.getByRole('button', { name: /^Write the summary/ })).toBeHidden()
+})
+
+demo('a list says which texts are missing or outdated', async ({ open }) => {
+  const page = await open()
+  const base = await signIn(page)
+  const list = page.locator('details').filter({ hasText: 'Show which texts' })
+  const update = page.getByRole('button', { name: /^Write \d+ missing or outdated texts?$/ })
+  // All texts of this person are written.
+  await expect(page.getByRole('button', { name: 'Update: Summary' })).toBeVisible()
+  await expect(list).toHaveCount(0)
+
+  // A high liver value: only the texts that know it are outdated.
+  expect(await page.evaluate((url) => fetch(`${url}/results`, {
+    method: 'POST', headers: { 'content-type': 'application/json', 'x-blutbild-buddy': '1' },
+    body: JSON.stringify({ marker_id: 'ggt', date: new Date().toLocaleDateString('sv'), value: '200', unit: 'U/l' }),
+  }).then((one) => one.status), base.replace('/p/', '/api/people/'))).toBe(200)
+  await page.reload()
+  await list.getByText('Show which texts').click()
+  const count = Number((await update.textContent())!.match(/\d+/)![0])
+  await expect(list.getByRole('listitem')).toHaveCount(count)
+  await expect(list.getByRole('listitem').filter({ hasText: 'Summary' })).toContainText('outdated')
+  await expect(list.getByRole('listitem').filter({ hasText: 'Liver' })).toHaveText(/Area, outdated$/)
+  await checkPage(page)
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/list.png` })
+  await list.getByRole('link', { name: /^Liver/ }).click()
+  await expect(page).toHaveURL(/area=liver$/)
+
+  // One that is left does not disappear.
+  await page.getByRole('button', { name: 'Update: Summary' }).click()
+  await expect(list.getByRole('listitem').filter({ hasText: 'Summary' })).toHaveCount(0)
+  await expect(list.getByRole('listitem').filter({ hasText: 'Liver' })).toHaveCount(1)
+
+  await page.goto(`${base}/trends`)
+  const own = page.locator('section').filter({ has: page.getByRole('heading', { name: /^Interpretations for/ }) }).locator('details')
+  await own.getByText('Show which texts').click()
+  await expect(own.getByRole('link', { name: /GT/ }).first()).toContainText('outdated')
+  await checkPage(page)
 })
 
 demo('the overview says what is included', async ({ open }) => {

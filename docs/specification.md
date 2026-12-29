@@ -578,6 +578,7 @@ The language model reads reports and writes explanations. It never decides a sta
 **Rules for all texts**
 
 - Texts are created only when a user clicks or starts a batch. After an import, the app offers to update the outdated ones.
+- Where missing or outdated texts can be written together, a list that can be opened names each of them, says whether it is missing or outdated, and leads to it.
 - Every text shows its date and that it comes from the language model.
 - A text is marked as outdated when newer results exist, when a result behind it was corrected, or when the marker entry changed.
 - Texts never contain a diagnosis or an instruction about medication. They may suggest talking to a doctor.

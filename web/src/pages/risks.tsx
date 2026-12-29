@@ -4,12 +4,13 @@ import { type GlucoseReason, isIncomplete, put, remove, type Result, type Risk, 
 import type { AreaId } from '../BodyMap'
 import { usePerson } from '../data'
 import { useWords } from '../i18n'
-import { ModelText, TalkButton, WriteTexts } from '../texts'
+import { ModelText, TalkButton } from '../texts'
 import { Button, FormDialog, LinkButton, Message, Notice, PageTitle, SubTabs, TextField, useAction } from '../ui'
 import { Dot, homePage, isHomeGlucose, StateIcon, trendPage, URGENCY_STATE, useValues } from '../values'
 import { FindingCard } from './finding-card'
 import { Holistic } from './holistic'
 import { Check } from './model'
+import { WriteTexts } from './write-texts'
 
 const URGENCIES: Urgency[] = ['act', 'discuss', 'watch']
 

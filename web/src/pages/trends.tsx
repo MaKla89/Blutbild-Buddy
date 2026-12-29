@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { type ComponentProps, useMemo, useState } from 'react'
 import { Link, Navigate, useParams } from 'react-router'
 import { isActive, type Result } from '../api'
 import type { AreaId } from '../BodyMap'
@@ -13,6 +13,7 @@ import { GlucoseTrend } from './glucose-trend'
 import { MarkerTexts, useExplanations } from './marker-texts'
 import { Courses } from './overview'
 import { PressureTrend } from './pressure-trend'
+import { NeededTexts } from './write-texts'
 
 const VIEWS = ['', 'pressure', 'glucose'] as const
 
@@ -73,7 +74,7 @@ function LabTrends(props: { marker?: string }) {
   const oldExplanation = ids.filter((id) => saved.get(id)?.outdated)
   const needed = me.is_admin ? [...noExplanation, ...oldExplanation] : noExplanation
   const own = texts.texts.filter((one) => one.kind === 'interpretation')
-  const missing = texts.missing.filter((one) => one.kind === 'interpretation').length
+  const missing = texts.missing.filter((one) => one.kind === 'interpretation')
   const batch = tasks.find((one) => isActive(one) && one.kind === 'texts' && [null, person.id].includes(one.person_id) && (one.total ?? 0) > 1)
   const word = query.trim().toLowerCase()
   const groups = [...knowledge.catalog.areas.map((one) => one.id)].map((area) => ({
@@ -97,7 +98,7 @@ function LabTrends(props: { marker?: string }) {
         <Batch
           title={t.trends.explanations}
           state={t.trends.explained(ids.length - noExplanation.length, ids.length, oldExplanation.length)}
-          needed={needed.length}
+          needed={needed.map((key) => ({ kind: 'explanation', key, outdated: saved.has(key) }))}
           all={me.is_admin && noExplanation.length < ids.length}
           locked={!writing.model || Boolean(batch)}
           busy={writing.busy}
@@ -106,7 +107,7 @@ function LabTrends(props: { marker?: string }) {
         <Batch
           title={t.trends.interpretations(person.name)}
           state={t.trends.interpreted(own.length, ids.length, own.filter((one) => one.outdated).length)}
-          needed={canEdit ? missing : 0}
+          needed={canEdit ? missing.map((one) => ({ ...one, outdated: own.some((old) => old.key === one.key) })) : []}
           all={canEdit && own.length > 0}
           locked={!writing.canWrite || Boolean(batch)}
           busy={writing.busy}
@@ -157,7 +158,7 @@ function LabTrends(props: { marker?: string }) {
 function Batch(props: {
   title: string
   state: string
-  needed: number
+  needed: ComponentProps<typeof NeededTexts>['needed']
   all: boolean
   locked: boolean
   busy: boolean
@@ -169,13 +170,14 @@ function Batch(props: {
       <h2 className="font-semibold">{props.title}</h2>
       <p className="text-[13px] text-quiet">{props.state}</p>
       <div className="mt-1.5 flex flex-wrap items-center gap-x-4">
-        {props.needed > 0 && (
-          <Button disabled={props.locked || props.busy} onClick={() => props.onStart(false)}>{t.trends.writeNeeded(props.needed)}</Button>
+        {props.needed.length > 0 && (
+          <Button disabled={props.locked || props.busy} onClick={() => props.onStart(false)}>{t.trends.writeNeeded(props.needed.length)}</Button>
         )}
         {props.all && (
           <Button look="link" disabled={props.locked || props.busy} onClick={() => props.onStart(true)}>{t.trends.writeAll}</Button>
         )}
       </div>
+      {props.needed.length > 0 && <NeededTexts needed={props.needed} />}
     </section>
   )
 }
