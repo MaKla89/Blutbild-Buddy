@@ -11,7 +11,7 @@ from pathlib import Path
 
 from sqlalchemy import select, update
 
-from blutbild_buddy import llm, settings, tasks
+from blutbild_buddy import home_files, llm, settings, tasks
 from blutbild_buddy.config import Folder
 from blutbild_buddy.db import Database
 from blutbild_buddy.knowledge.store import Store
@@ -166,6 +166,8 @@ class TaskWorker:
             if task is not None:
                 tasks.finish(db, task, state, error, outcome)
                 db.commit()
+        if run.kind == home_files.KIND and state != "done":
+            home_files.remove(run.folder, run.task_id)
 
     def _put_back(self, run: Run) -> None:
         with self.database.write() as db:

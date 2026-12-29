@@ -6,6 +6,7 @@ import { usePerson } from '../data'
 import { reason, useWords } from '../i18n'
 import { Message, SelectField, useAction } from '../ui'
 import { Dot, useValues } from '../values'
+import { CopiedRows, CopyPart, type Table, useCopy } from './copied'
 import {
   type Again, type Changed, Columns, DayOrder, Files, type First, ImportBox, LeftOut, RemovedBefore,
   SaveImport, SingleReadings, useColumnTask,
@@ -80,7 +81,7 @@ const NOTHING_ELSE: Also = { shifted: 'skip', removed: 'skip' }
 function Import(props: { first: boolean; onImport: Changed }) {
   const { t, date } = useWords()
   const { base } = usePerson()
-  const { busy, error, run, setError } = useAction()
+  const { busy, code, error, run, setError } = useAction()
   const [file, setFile] = useState<File | null>(null)
   const [seen, setSeen] = useState<ReadingsPreview | null>(null)
   const [first, setFirst] = useState<First>('')
@@ -89,7 +90,7 @@ function Import(props: { first: boolean; onImport: Changed }) {
 
   const query = (columns: (ColumnRole | null)[] | null, order: First, more: Also) =>
     new URLSearchParams({ ...(columns && { columns: columns.join(',') }), ...(order && { first: order }), ...more })
-  const look = async (from: File, columns: (ColumnRole | null)[] | null, order: First, more: Also) => {
+  const look = async (from: File | Table, columns: (ColumnRole | null)[] | null, order: First, more: Also) => {
     const found = await post<ReadingsPreview>(`${base}/readings/preview?${query(columns, order, more)}`, from)
     setSeen(found)
     return found
@@ -97,8 +98,10 @@ function Import(props: { first: boolean; onImport: Changed }) {
   const columns = useColumnTask('readings', file, (answer) => {
     void run(() => look(file!, answer as (ColumnRole | null)[], first, also))
   })
+  const copy = useCopy('pressure', (table) => run(() => look(table, copy.columns as ColumnRole[], first, also)))
   const choose = (picked: File) =>
     run(async () => {
+      copy.hide()
       setFile(picked)
       setSeen(null)
       columns.reset()
@@ -115,21 +118,23 @@ function Import(props: { first: boolean; onImport: Changed }) {
     setSeen(null)
     setError(null)
     columns.reset()
+    if (copy.open) void copy.drop(copy.open.id)
   }
   const save = () =>
     run(async () => {
-      if (!file || !seen) return
+      const source = copy.table ?? file
+      if (!source || !seen) return
       const more = query(seen.columns, first, also)
-      more.set('name', file.name)
+      more.set('name', copy.open?.found.name ?? file!.name)
       await props.onImport(async () => {
-        const saved = await post<{ added: number; known: number }>(`${base}/readings?${more}`, file)
+        const saved = await post<{ added: number; known: number }>(`${base}/readings?${more}`, source)
         close()
         setDone(t.imports.added(saved.added, saved.known))
       })
     })
   // The preview has to show exactly what would be saved, so options only count once it has them.
   const choosing = (order: First, more: Also) => run(async () => {
-    await look(file!, seen!.columns, order, more)
+    await look(copy.table ?? file!, seen!.columns, order, more)
     setFirst(order)
     setAlso(more)
   })
@@ -141,7 +146,8 @@ function Import(props: { first: boolean; onImport: Changed }) {
       {busy && !seen && <p role="status" className="mt-3">{t.pressure.reading}</p>}
       <Message text={error} />
       <Saved text={done} page="trends/pressure" />
-      {seen && (
+      <CopyPart copy={copy} file={file} seen={seen} code={code} busy={busy || columns.working} />
+      {seen && !copy.running && (
         <div className="mt-4 border-t border-line pt-4">
           {seen.readings > 0 && seen.first && seen.last && seen.average ? (
             <>
@@ -164,19 +170,19 @@ function Import(props: { first: boolean; onImport: Changed }) {
               <RemovedBefore count={seen.removed} value={also.removed} busy={busy} onPick={(removed) => void choosing(first, { ...also, removed })} />
             </>
           ) : (
-            <p className="font-semibold">{t.imports.nothing}</p>
+            <p className="font-semibold">{copy.open ? t.copied.nothing : t.imports.nothing}</p>
           )}
           {columns.working && (
             <p role="status" className="mt-2">
               {columns.task?.state === 'no_model' ? t.texts.waits : t.pressure.asking}
             </p>
           )}
-          {columns.task?.state === 'failed' && !columns.source && <p className="mt-2">{reason(t, columns.task.error ?? '')}</p>}
-          {!columns.working && (!seen.certain || columns.source !== '') && (
+          {columns.task?.state === 'failed' && !copy.open && !columns.source && <p className="mt-2">{reason(t, columns.task.error ?? '')}</p>}
+          {!copy.open && !columns.working && (!seen.certain || columns.source !== '') && (
             <p className="mt-2">{columns.source === 'model' ? t.pressure.byModel : seen.kind === 'pdf' ? t.pressure.checkPdf : t.imports.check}</p>
           )}
           <DayOrder seen={seen} value={first} busy={busy} onPick={(order) => void choosing(order, also)} />
-          <Columns
+          {copy.open ? <CopiedRows copy={copy} seen={seen} busy={busy} /> : <><Columns
             seen={seen}
             roles={ROLES.map((one) => [one, t.pressure.roles[one || 'nothing']])}
             open={!seen.certain || columns.source !== ''}
@@ -186,8 +192,8 @@ function Import(props: { first: boolean; onImport: Changed }) {
               void run(() => look(file!, picked, first, also))
             }}
           />
-          <LeftOut seen={seen} />
-          <SaveImport count={seen.new} busy={busy} waiting={columns.working} onSave={() => void save()} onClose={close} />
+          <LeftOut seen={seen} /></>}
+          <SaveImport cancel={copy.open ? t.copied.discard : undefined} count={seen.new} busy={busy} waiting={columns.working} onSave={() => void save()} onClose={close} />
         </div>
       )}
     </ImportBox>

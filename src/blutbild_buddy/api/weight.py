@@ -32,7 +32,7 @@ class ReadingIn(BaseModel):
 def _understand(request: Request, db: Session, person, columns: str | None,
                 first: str | None, unit: str) -> tuple[str, object]:
     content = imports.content(request, db)
-    if content["kind"] not in ("csv", "xlsx"):
+    if content["kind"] not in ("csv", "xlsx", "copied"):
         raise Problem(422, "sheet_unknown")
     knowledge = request.app.state.knowledge.knowledge(db)
     found = weight_file.understand(

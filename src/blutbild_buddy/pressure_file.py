@@ -73,7 +73,7 @@ def role_of(heading: str) -> str | None:
     return next((role for role, words in _HEADINGS if words.search(text)), None)
 
 
-def _part(text: str) -> str:
+def part_of_day(text: str) -> str:
     half = re.search(r"\b([AP])M\b", text)  # "am" in small letters is a German word
     if half:
         return "morning" if half[1] == "A" else "evening"
@@ -114,12 +114,12 @@ def _first_date(rows: list[list[str]]) -> int:
 
 def _parts(rows: list[list[str]], header: int, columns: int) -> list[str]:
     """"Morning" may stand in the heading itself or above several columns."""
-    own = [_part(one) for one in padded(rows[header], columns)]
+    own = [part_of_day(one) for one in padded(rows[header], columns)]
     if any(own) or header == 0:
         return own
     above, last = [], ""
     for one in padded(rows[header - 1], columns):
-        last = _part(one) if one else last
+        last = part_of_day(one) if one else last
         above.append(last)
     return above
 
@@ -276,10 +276,14 @@ def _rows(rows, found: Layout, month_first: bool, today: date, earliest: date | 
                 refuse(number, row, "odd")
             else:
                 index = group.get("both", group.get("systolic"))
+                time_text = cell(group.get("time"))
+                clock = reading.clock(time_text) or (
+                    reading.clock(_DATES.sub(" ", printed)) if len(groups) == 1 else None)
+                # Without a clock, "morning" can also stand in the column with the time.
+                part = (found.parts[index] if found.parts else "") or (
+                    "" if clock else part_of_day(time_text))
                 good.append(Reading(
-                    last, reading.clock(cell(group.get("time"))) or (
-                        reading.clock(_DATES.sub(" ", printed)) if len(groups) == 1 else None),
-                    systolic, diastolic, pulse, found.parts[index] if found.parts else "",
+                    last, clock, systolic, diastolic, pulse, part,
                     any(_is_yes(cell(one)) for one in marked),
                     " ".join(text for one in notes if (text := cell(one)).strip("-– "))[:200]))
     return good, bad

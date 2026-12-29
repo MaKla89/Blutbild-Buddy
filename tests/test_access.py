@@ -143,6 +143,8 @@ def ask(client, method, path, person, account="0" * 16, ids=None):
         return client.post(address, content=TABLE.replace(b"120", b"121"))
     if method == "POST" and "/weight/" in path:
         return client.post(address, content=WEIGHT_TABLE)
+    if (method, path) == ("POST", "/api/people/{person_id}/tables/copy"):
+        return client.post(address + "?table=weight", content=WEIGHT_TABLE)
     if method == "POST" and ("/glucose/" in path or path.endswith("/tables")):
         return client.post(address, content=GLUCOSE_TABLE)
     return client.request(method, address, json=EXAMPLES.get((method, path)))

@@ -7,7 +7,7 @@ from pydantic import AfterValidator, BaseModel, Field, StringConstraints
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from blutbild_buddy import records, settings, tasks, texts, topic
+from blutbild_buddy import home_files, records, settings, tasks, texts, topic
 from blutbild_buddy.access import CurrentMe, Db, Editor, Viewer
 from blutbild_buddy.models import Conversation, Message, Person, Share, Task, now
 from blutbild_buddy.problems import Problem, not_found
@@ -328,10 +328,11 @@ def try_now(me: CurrentMe, request: Request, db: Db):
 
 
 @router.post("/tasks/{task_id}/stop")
-def stop_task(task_id: str, me: CurrentMe, db: Db):
+def stop_task(task_id: str, me: CurrentMe, request: Request, db: Db):
     task = db.get(Task, task_id)
     if task is None or (task.account_id != me.account.id and not me.account.is_admin):
         raise not_found()
     tasks.stop(db, task)
     db.commit()
+    home_files.tidy(db, request.app.state.database.folder)
     return {"ok": True}

@@ -8,7 +8,7 @@ from pydantic import BaseModel, Field, StringConstraints
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session, joinedload, selectinload
 
-from blutbild_buddy import activity, files, tasks
+from blutbild_buddy import activity, files, home_files, tasks
 from blutbild_buddy.access import CurrentMe, Db, Editor, Owner, Viewer, role_for
 from blutbild_buddy.api.session import PRINTABLE
 from blutbild_buddy.models import Account, Person, Report, Share
@@ -104,6 +104,7 @@ def delete_person(body: ConfirmIn, access: Owner, request: Request, db: Db):
     db.commit()
     for report_id in reports:
         files.remove(request.app.state.database.folder, report_id)
+    home_files.tidy(db, request.app.state.database.folder)
     return {"ok": True}
 
 

@@ -5,6 +5,9 @@ Every cell becomes text, and dates become "2026-03-05", so that the rules in
 pressure_file.py and glucose_file.py see the same for every kind of file.
 
     python -m blutbild_buddy.sheets < file > table.json
+
+With "lines" behind it, the answer has the printed lines instead of cells, for files that are no
+table for the fixed rules. The language model copies the readings from them, see llm_readings.py.
 """
 
 import csv
@@ -19,6 +22,7 @@ from datetime import date, datetime, time
 
 MOST_ROWS = 30_000
 MOST_COLUMNS = 60
+MOST_IN_A_LINE = 1000  # columns, for the language model. Some lists have one for each day
 MOST_UNPACKED = 200 * 1024 * 1024
 SECONDS = 90
 
@@ -75,11 +79,11 @@ def _cell(value) -> str:
     return re.sub(r"\s+", " ", str(value)).strip()[:200]
 
 
-def _tidy(rows) -> list[list[str]]:
+def _tidy(rows, columns: int = MOST_COLUMNS) -> list[list[str]]:
     """Without empty rows and without empty columns at the end."""
     found = []
     for row in rows:
-        cells = [_cell(one) for one in row[:MOST_COLUMNS]]
+        cells = [_cell(one) for one in row[:columns]]
         while cells and not cells[-1]:
             cells.pop()
         if cells:
@@ -89,7 +93,7 @@ def _tidy(rows) -> list[list[str]]:
     return found
 
 
-def _excel(content: bytes) -> list[dict]:
+def _excel(content: bytes, columns: int = MOST_COLUMNS) -> list[dict]:
     from openpyxl import load_workbook
 
     try:
@@ -100,7 +104,7 @@ def _excel(content: bytes) -> list[dict]:
                 raise SheetProblem("sheet_unknown")
         book = load_workbook(io.BytesIO(content), read_only=True, data_only=True)
         return [{"name": page.title, "rows": rows} for page in book.worksheets
-                if (rows := _tidy(page.iter_rows(values_only=True)))]
+                if (rows := _tidy(page.iter_rows(values_only=True), columns))]
     except SheetProblem:
         raise
     except Exception as error:
@@ -118,10 +122,14 @@ def _decode(content: bytes) -> str:
         return content.decode("cp1252", "replace")
 
 
-def _csv(content: bytes) -> list[dict]:
+def _text(content: bytes) -> str:
     if b"\0" in content and content[:2] not in (b"\xff\xfe", b"\xfe\xff"):
         raise SheetProblem("sheet_unknown")
-    text = _decode(content)
+    return _decode(content)
+
+
+def _csv(content: bytes) -> list[dict]:
+    text = _text(content)
     best: list[list[str]] = []
     # The right separator splits the most rows into the same number of columns.
     score = 0
@@ -187,16 +195,34 @@ def read(content: bytes) -> dict:
     if content.startswith(b"\xd0\xcf\x11\xe0"):
         raise SheetProblem("sheet_old")  # .xls, or .xlsx with a password
     if content.startswith((b"\xff\xd8", b"\x89PNG", b"RIFF")):
-        raise SheetProblem("sheet_unknown")  # a picture
+        raise SheetProblem("sheet_picture")
     return {"kind": "csv", "sheets": _csv(content)}
 
 
-def read_apart(stream) -> dict:
-    """The same in its own process."""
+def read_lines(content: bytes) -> dict:
+    """The lines as they are printed, also of a text that is no table."""
+    if b"%PDF-" in content[:1024]:
+        lines = ["  ".join(row) for row in _pdf(content)[0]["rows"]]
+    elif content.startswith(b"PK\x03\x04"):
+        sheets = _excel(content, MOST_IN_A_LINE)
+        lines = [line for one in sheets for line in (
+            *([f"[{one['name']}]"] if len(sheets) > 1 else ()),
+            *(" | ".join(row) for row in one["rows"]))]
+    elif content.startswith((b"\xd0\xcf\x11\xe0", b"\xff\xd8", b"\x89PNG", b"RIFF")):
+        return read(content)  # says what is wrong
+    else:
+        lines = [one.rstrip() for one in _text(content).splitlines() if one.strip()]
+    if not lines:
+        raise SheetProblem("sheet_unknown")
+    return {"lines": lines}
+
+
+def read_apart(stream, *how: str) -> dict:
+    """The same in its own process. `how`: "lines" for the printed lines."""
     stream.seek(0)
     try:
         done = subprocess.run(  # noqa: S603
-            [sys.executable, "-m", "blutbild_buddy.sheets"], input=stream.read(),
+            [sys.executable, "-m", "blutbild_buddy.sheets", *how], input=stream.read(),
             stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=SECONDS, check=False)
         answer = json.loads(done.stdout)
     except (subprocess.TimeoutExpired, ValueError) as error:
@@ -208,7 +234,8 @@ def read_apart(stream) -> dict:
 
 def main() -> None:
     try:
-        answer = read(sys.stdin.buffer.read())
+        content = sys.stdin.buffer.read()
+        answer = read_lines(content) if "lines" in sys.argv[1:] else read(content)
     except SheetProblem as error:
         answer = {"error": error.code}
     sys.stdout.write(json.dumps(answer))

@@ -4,14 +4,28 @@ from datetime import date
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Query, Request
-from pydantic import StringConstraints
+from fastapi.responses import Response
+from pydantic import BaseModel, Field, StringConstraints, ValidationError
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from blutbild_buddy import glucose_file, pressure_file, sheets, weight_file
-from blutbild_buddy.access import Db, Editor
-from blutbild_buddy.models import Person
-from blutbild_buddy.problems import Problem
+from blutbild_buddy import (
+    files as stored,
+)
+from blutbild_buddy import (
+    glucose_file,
+    home_files,
+    llm_readings,
+    pressure_file,
+    settings,
+    sheets,
+    tasks,
+    weight_file,
+)
+from blutbild_buddy.access import Access, Db, Editor
+from blutbild_buddy.api.fields import file_name
+from blutbild_buddy.models import Person, Task
+from blutbild_buddy.problems import Problem, not_found
 
 router = APIRouter(prefix="/api/people/{person_id}/tables")
 
@@ -28,9 +42,25 @@ Name = Annotated[str, Query(max_length=400)]
 Skip = Annotated[int, Query(ge=0, le=MOST)]
 
 
+class Copied(BaseModel):
+    """Readings that the language model has copied and a person has checked, as a table with
+    headings. The same rules read it as every other table."""
+
+    rows: Annotated[list[Annotated[list[Annotated[str, StringConstraints(max_length=200)]],
+                                   Field(max_length=10)]],
+                    Field(max_length=llm_readings.MOST_READINGS + 1)]
+
+
 def content(request: Request, db: Session) -> dict:
     """The table in the uploaded file."""
     db.commit()  # nothing was changed. Others can save while this large file is read.
+    if request.headers.get("content-type") == "application/json":
+        request.state.upload.seek(0)
+        try:
+            copied = Copied.model_validate_json(request.state.upload.read())
+        except ValidationError as error:
+            raise Problem(422, "invalid", fields=["rows"]) from error
+        return {"kind": "copied", "sheets": [{"name": "", "rows": copied.rows}]}
     try:
         return sheets.read_apart(request.state.upload)
     except sheets.SheetProblem as error:
@@ -84,7 +114,8 @@ def seen(kind: str, found: sheets.Found) -> dict:
         "readings": len(found.readings),
         "first": found.readings[0].day if found.readings else None,
         "last": found.readings[-1].day if found.readings else None,
-        "problems": found.problems[:PROBLEMS_SHOWN], "problem_count": len(found.problems),
+        "problems": found.problems[:None if kind == "copied" else PROBLEMS_SHOWN],
+        "problem_count": len(found.problems),
         "skipped": found.skipped[:20],
     }
 
@@ -123,3 +154,90 @@ def newest(db: Session, person: Person, table, skip: int, *order) -> tuple[list,
         table.day.desc(), table.time.is_(None), table.time.desc(), *order, table.id.desc())
         .offset(skip).limit(SHOWN + 1)))
     return rows[:SHOWN], len(rows) > SHOWN
+
+
+# Readings that the language model copies, if a person asks for it
+
+
+@router.post("/copy")
+def copy(access: Editor, request: Request, db: Db,
+         table: Annotated[Literal["pressure", "glucose", "weight"], Query()], name: Name = ""):
+    """The language model copies the readings of a file. Nothing is saved as a reading."""
+    if not settings.load_model(db).ready:
+        raise Problem(409, "not_configured")
+    db.commit()  # others can save while this file is read
+    upload, folder = request.state.upload, request.app.state.database.folder
+    upload.seek(0)
+    kind, lines = stored.kind_of(upload.read(1024)), None
+    if kind in (None, "pdf"):
+        try:
+            lines = sheets.read_apart(upload, "lines")["lines"]
+        except sheets.SheetProblem as error:
+            if error.code != "sheet_no_text":
+                raise Problem(422, error.code) from error
+            # A scanned PDF is read like a photo.
+    if lines and (sum(map(len, lines)) > llm_readings.MOST_TEXT
+                  or max(map(len, lines)) > llm_readings.MOST_LINE):
+        raise Problem(422, "text_too_long")
+    task = tasks.add(db, home_files.KIND, access.me.account.id, access.person.id,
+                     payload={"table": table, "name": file_name(name, table)},
+                     priority=tasks.SOON)
+    task.outcome = {"table": table}  # so that the right page shows it while it is running
+    home_files.tidy(db, folder)
+    try:
+        target = home_files.create(folder, task.id)
+        if lines is None:
+            upload.seek(0)
+            stored.write(target / f"original.{kind}", upload.read())
+        else:
+            home_files.save(target / "lines.json", lines)
+        db.commit()
+    except Exception as error:
+        home_files.remove(folder, task.id)
+        if isinstance(error, OSError):
+            raise Problem(507, "disk_full") from error
+        raise
+    request.app.state.worker.wake()
+    return {"task": task.id}
+
+
+def _copied(db: Session, access: Access, task_id: str) -> Task:
+    """Only for the account that asked."""
+    task = db.get(Task, task_id)
+    if (task is None or task.kind != home_files.KIND or task.person_id != access.person.id
+            or task.account_id != access.me.account.id):
+        raise not_found()
+    return task
+
+
+@router.get("/copy/{task_id}")
+def copied(task_id: str, access: Editor, request: Request, db: Db):
+    """What the language model has copied, for the person who checks it."""
+    task = _copied(db, access, task_id)
+    folder = home_files.folder_of(request.app.state.database.folder, task.id)
+    found = home_files.load(folder / "result.json") if task.state == "done" else None
+    if found is None:
+        raise not_found()
+    return found
+
+
+@router.get("/copy/{task_id}/pages/{page}")
+def copied_page(task_id: str, page: int, access: Editor, request: Request, db: Db):
+    task = _copied(db, access, task_id)
+    file = home_files.folder_of(request.app.state.database.folder, task.id) / f"{page}.jpg"
+    if not file.is_file():
+        raise not_found()
+    return Response(file.read_bytes(), media_type="image/jpeg")
+
+
+@router.delete("/copy/{task_id}")
+def forget(task_id: str, access: Editor, request: Request, db: Db):
+    """The readings are saved or not wanted. A running task is stopped."""
+    task = _copied(db, access, task_id)
+    if task.state in tasks.ACTIVE:
+        tasks.stop(db, task)
+    else:
+        db.delete(task)
+    db.commit()
+    home_files.tidy(db, request.app.state.database.folder)
+    return {"ok": True}

@@ -294,7 +294,7 @@ def test_upload_report_finds_the_import_of_a_table(family, text, kind):
 
 def test_a_table_that_cannot_be_read_is_refused(family):
     base = f"/api/people/{family['person']}"
-    refused(family["owner"].post(f"{base}/tables", content=b"\x89PNG123"), 422, "sheet_unknown")
+    refused(family["owner"].post(f"{base}/tables", content=b"\x89PNG123"), 422, "sheet_picture")
 
 
 def lab(owner, base: str, marker: str, value: str, unit: str, day: date) -> str:
