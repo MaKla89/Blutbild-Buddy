@@ -495,7 +495,7 @@ Series with several readings a day are no lab results. They have their own table
 **Import**
 
 - CSV, Excel (.xlsx) and PDF with text. Omron files and other tables with clear headings are read by fixed rules alone.
-- “Upload report” and the drop area take these tables as well and open the import with them. A PDF chosen there is read as a report, so PDF exports of a device are chosen on the blood pressure page.
+- “Upload report” and the drop area take these tables as well and open the import with them. The headings decide whether a table holds blood pressure or home blood glucose, and the numbers if the headings do not say it. A table with both opens the import of blood pressure, and so does one that nobody can assign. Several files wait for their import one after the other. A PDF chosen there is read as a report, so PDF exports of a device are chosen on the blood pressure page.
 - If headings are unknown, the language model gets the headings and a few sample rows and says what each column holds. It never reads the numbers for the user. A person sees the result and can change every column.
 - Nothing is saved before a person has seen the preview. Readings that are saved already are left out, also if one of the files has no pulse or no time. A missing pulse or time is added, but not the time of a clock that was set differently. Two different pulses are two readings, and so are one in the morning and one in the evening, and the order of the rows in a file makes no difference.
 - If at least three readings, and at least half of the new ones around the saved days, equal saved ones except for the same number of full hours, the clock was probably set differently. They are left out unless the person decides otherwise.
@@ -539,8 +539,9 @@ Home meter readings are not laboratory results. They have their own tables, impo
 
 - A person can enter one reading with a day, an optional time, a note, a value and unit, and one of these contexts: `fasting`, `before_meal`, `after_meal`, `bedtime` or `random`.
 - CSV and Excel (.xlsx) imports use fixed rules for known headings. If one column names glucose, columns that are only called “Value” are not used, and neither are columns for insulin, carbohydrates, alerts or averages. The unit can stand in its own column, behind the value or in the heading, and the time beside the date. For unknown headings, a person chooses the columns and sees the preview before confirming. Nothing is saved during the preview. The language model is not needed to read numbers.
+- “Upload report” recognizes these tables and opens this import, see *Blood pressure and pulse*.
 - If day and month cannot be told apart in the whole file, the app asks. One clear date decides for all of them. The preview always shows exactly what would be saved with the chosen options.
-- An imported reading is recognised again only when day, time, context, value and unit agree. Equal values at different times remain different readings. A shared import keeps one reading while another file still contains it. A deleted reading is not imported again unless the person asks for it.
+- An imported reading is recognised again only when day, time, context, value and unit agree. Equal values at different times remain different readings. A row that stands twice in one file with the same time is saved once; without a time, both can be real and are saved. A shared import keeps one reading while another file still contains it. A deleted reading is not imported again unless the person asks for it.
 - For each context, the average covers the last six calendar months. The newest reading decides the display unit; a checked knowledge-package conversion makes `mg/dl` and `mmol/l` comparable. With one reading, its value is used directly. Readings outside this period stay saved but do not enter the average.
 - Home-meter and laboratory plasma ranges are not interchangeable. The knowledge package therefore has no universal normal range for these context markers. Checked limits can still trigger “Act soon”: below 70 mg/dl (American Diabetes Association) and above 20 mmol/l. The upper one is the limit of laboratories (Campbell and Horvath 2012), used here for meters as well. A personal target from a doctor can be set for each context. Status and urgency always come from fixed rules, never from the language model.
 - An average hides single readings, so these are looked at as well, for all contexts together. The limits are for adults, as in the laboratory:
@@ -568,7 +569,7 @@ The language model reads reports and writes explanations. It never decides a sta
 | Overall summary | Status, risks and area summaries | Short text for the overview | No |
 | Risk text | One risk with its results, consequences and symptoms from the knowledge package | Meaning, why it matters, what one might notice, what to do | No |
 | Holistic Analysis | Everything that the assistant knows | The big picture, up to five possible connections, and what is missing | No |
-| Assistant | Question, selected results and written findings, profile, blood pressure, points found by the rules | Answer with the results and findings behind it, calculations, and possible causes as ideas | No |
+| Assistant | Question, selected results and written findings, profile, blood pressure, points found by the rules, ideas of the Holistic Analysis | Answer with the results and findings behind it, calculations, and possible causes as ideas | No |
 
 **Rules for all texts**
 
@@ -611,7 +612,8 @@ The language model reads reports and writes explanations. It never decides a sta
 - It runs only when a person who may edit starts it. It is not part of any batch. Like every text, it is marked as outdated when something behind it changes.
 - The model gets the same facts as the assistant: all results, trends, findings, blood pressure, points of the rules, and the whole profile.
 - It writes the big picture, up to five possible connections, and what is missing for a clearer picture. Each connection says how certain it is (fits well, possible, or rather unlikely but worth ruling out), what fits, what speaks against it, and what would clarify it. “No connections found” is a valid result.
-- Every number and reference is checked like in an answer of the assistant. Each connection has to name at least one result or finding. After a second failure, a connection with a mistake is left out. If the big picture has one, or no connection is left, nothing is shown.
+- Every number and reference is checked like in an answer of the assistant. Each connection has to name at least one result or finding. If the second attempt has mistakes as well, connections with a mistake are left out, and the better one of both attempts counts. If the big picture of both has a mistake, or no connection is left, nothing is shown.
+- The assistant gets the ideas in short, so that a person can ask about them: title, certainty, explanation, and what would clarify each. They are marked as earlier guesses of the model that are no facts, prove nothing, and have to be judged anew. They have no references, and a number that only stands there is refused. The assistant does not get them if the analysis is outdated, is written in another language, or if the conversation is only about one area.
 - It never changes a status, a risk or an urgency. If something is “Clear up soon”, the page says first that this comes before all ideas. The report for the doctor does not contain the analysis.
 - The overview only says how many connections were found, and names none.
 
@@ -667,8 +669,10 @@ The app remembers what the server can do and uses only that.
 - For structured answers the app uses a JSON schema if possible, then plain JSON mode, then normal text. The answer is always checked by the app itself.
 - Images are sent inside the request. The model server never has to fetch anything from the NAS.
 - Thinking parts of an answer are recognized and never shown or saved. For reading pages, thinking is switched off if the model allows it. For texts and the assistant the model may think. If that leaves no room for the text, it is asked once more without thinking.
-- The context size belongs to the program of the model, and the app cannot change it. Admins can enter it in the settings. The app then asks for answers that fit, leaves models with much room more of it to think, and gives the assistant fewer old values if space is tight. The assistant is told how many are missing.
-- Without this number nothing is assumed. If a program refuses to read a page because the longest allowed answer does not fit, it is asked again for a shorter one, down to 2000 tokens.
+- The context size belongs to the program of the model, and the app cannot change it. Some programs say it in their list of models (vLLM as `max_model_len`, llama.cpp as `context_length`), and the connection test remembers it. A number that an admin enters in the settings counts first. The app then asks for answers that fit.
+- The settings recommend 32768 tokens or more, because the assistant and the Holistic Analysis get all results and have to think about them. Reading reports works from 16384. A hint says so as long as the number is smaller or not known.
+- The assistant and the Holistic Analysis get up to half of the room for the facts, at most 600 results and 12 for each marker. If space is tight they get fewer old values, and are told how many are missing. If the number is not known, 32768 is assumed for this. Digits and signs count as one token each, because many models count like this.
+- The other half is for thinking and the answer: at least 16000 tokens if the program allows it, at most 32000. Other texts get 8000, or a quarter of the room if that is more. If a program refuses because the longest allowed answer does not fit, it is asked again for a shorter one, for a page down to 2000 tokens.
 - One model can read pages and another can write texts. By default, one model does both.
 
 **Slow or missing model**

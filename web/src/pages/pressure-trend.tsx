@@ -158,7 +158,7 @@ function Targets(props: { onSaved: () => Promise<unknown> }) {
   const { t } = useWords()
   const { everything, knowledge, reload } = usePerson()
   return (
-    <Section title={t.pressure.targets}>
+    <Section title={t.imports.targets}>
       {['systolic', 'diastolic'].map((id) => {
         const personal = everything.ranges.find((one) => one.marker_id === id) ?? null
         return knowledge.markers.has(id) && (

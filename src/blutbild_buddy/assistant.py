@@ -64,7 +64,9 @@ the formula, and convert them in it if not.
 FACTS
 """
 FINDING = "finding:"  # before its id, to tell it from a result
-MOST_RESULTS = 250
+MOST_RESULTS = 600
+LESS_RESULTS = (250, 120, 60, 0)  # one after the other, until they fit. 0: one for each marker
+ASSUMED_CONTEXT = 32768  # if nobody knows it. As much as the settings recommend
 MESSAGES_BEFORE = 8
 MOST_CALCULATIONS = 8  # in one answer of the model
 TEMPERATURE = 0.4  # more ideas than for the other texts. Every answer is checked all the same
@@ -172,12 +174,12 @@ def fitting(client: llm.Client, about: Facts, areas: list[str],
             said: list[str]) -> tuple[str, dict[str, str]]:
     """As many facts as there is room for, beside everything else that is `said`."""
     known, refs = facts(about, areas)
-    if client.context:
-        # Half of the room is for the answer. Newer results are worth more than older ones.
-        for most in (120, 60, 0):
-            if llm.tokens([{"content": one} for one in (*said, known)]) <= client.context // 2:
-                break
-            known, refs = facts(about, areas, most)
+    # Half of the room is for the answer. Newer results are worth more than older ones.
+    room = (client.context or ASSUMED_CONTEXT) // 2 - llm.tokens([{"content": one} for one in said])
+    for most in LESS_RESULTS:
+        if llm.tokens([{"content": known}]) <= room:
+            break
+        known, refs = facts(about, areas, most)
     return known, refs
 
 
@@ -194,20 +196,20 @@ def named_in(text: str) -> list[str]:
 
 
 def answer(client: llm.Client, about: Facts, areas: list[str], history: list[tuple[str, str]],
-           question: str, may_edit: bool = False,
-           decided: list[dict] = ()) -> tuple[str, list[str], list[dict]]:
+           question: str, may_edit: bool = False, decided: list[dict] = (),
+           ideas: str = "") -> tuple[str, list[str], list[dict]]:
     """(text, results and findings behind it, suggested changes).
 
     In the text, [1] means the first of the results. `decided`: see suggest.read.
+    `ideas`: see holistic.for_chat. They are no facts, so their numbers may not be used.
     """
     extra = suggest.offer(about, areas, {}).text() if may_edit else suggest.ONLY_LOOKING
     known, refs = fitting(client, about, areas, [
-        SYSTEM + extra + question, *(text for _role, text in history[-MESSAGES_BEFORE:])])
+        SYSTEM + extra + ideas + question, *(text for _role, text in history[-MESSAGES_BEFORE:])])
     offer = suggest.offer(about, areas, refs) if may_edit else None
     known += offer.text() if offer else extra
-    system = SYSTEM.replace("{language}", LANGUAGE[about.language]) + known
-    before = [{"role": role, "content": re.sub(r"\s?\[\d+(?:, ?\d+)*\]", "", text)}
-              for role, text in history[-MESSAGES_BEFORE:]]
+    system = SYSTEM.replace("{language}", LANGUAGE[about.language]) + known + ideas
+    before = _turns(history[-MESSAGES_BEFORE:])
     # The person may mention numbers themselves.
     given = "\n".join([known, question, *(text if role == "user" else _about_person(text)
                                           for role, text in history)])
@@ -219,8 +221,11 @@ def answer(client: llm.Client, about: Facts, areas: list[str], history: list[tup
     kept = None  # a good answer with a suggestion that the app could not use
     done: dict[calculate.Request, calculate.Result | None] = {}
     asked, rounds, wrong = question, 0, 0
+    if before and before[-1]["role"] == "user":  # that question got no answer
+        asked = f"{before.pop()['content']}\n\n{question}"
     while True:
-        written = client.write(system, asked, history=before, temperature=TEMPERATURE)
+        written = client.write(system, asked, history=before, temperature=TEMPERATURE,
+                               long=True)
         wanted = [one for one in calculate.requests(written) if one not in done]
         before = [*before, {"role": "user", "content": asked},
                   {"role": "assistant", "content": written}]
@@ -265,11 +270,32 @@ def answer(client: llm.Client, about: Facts, areas: list[str], history: list[tup
                   "in braces: {below 30 µg/l}. A value of the person or a dose never may.")
 
 
+def _turns(history: list[tuple[str, str]]) -> list[dict]:
+    """Questions and answers in turn, beginning with a question. Some models refuse all else."""
+    turns: list[dict] = []
+    for role, text in history:
+        text = without_sources(text)
+        if turns and turns[-1]["role"] == role:
+            turns[-1]["content"] += f"\n\n{text}"
+        elif turns or role == "user":
+            turns.append({"role": role, "content": text})
+    return turns
+
+
 def _misused(text: str) -> list[str]:
     """What stands in braces but is no general knowledge: a dose, or a result of the person."""
     return [match[1] for match in _GENERAL.finditer(text)
             if _REFERENCES.search(match[1])
             or numbers.dose_in(match[1] + text[match.end():match.end() + 30], len(match[1]))]
+
+
+def without_sources(text: str) -> str:
+    """[1] only means something below its own text."""
+    return re.sub(r"\s?\[\d+(?:, ?\d+)*\]", "", text)
+
+
+def without_general(text: str) -> str:
+    return re.sub(r"\s+([.,;:)])", r"\1", " ".join(_GENERAL.sub(" ", text).split()))
 
 
 def without_marks(text: str) -> str:

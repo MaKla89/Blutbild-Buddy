@@ -1,5 +1,6 @@
 from datetime import date, timedelta
 
+import pytest
 from conftest import ok, refused
 
 
@@ -77,6 +78,17 @@ def test_equal_values_at_different_times_are_not_duplicates(family):
     assert ok(owner.post(f"{base}/glucose/import", content=content))["added"] == 2
     refused(owner.post(f"{base}/glucose/import", content=content), 409, "readings_known")
     assert ok(owner.get(f"{base}/glucose"))["count"] == 2
+
+
+def test_a_row_that_stands_twice_in_the_file_is_one_reading(family):
+    csv = ("Date;Time;Glucose mg/dl\n" + "01.12.2026;08:00;98\n" * 2 + "01.12.2026;08:00;99\n"
+           + "02.12.2026;;98\n" * 2).encode()
+    base = f"/api/people/{family['person']}/glucose"
+    seen = ok(family["owner"].post(f"{base}/preview", content=csv))
+    # Without a time, two equal readings can both be real.
+    assert (seen["readings"], seen["new"]) == (4, 4)
+    assert ok(family["owner"].post(f"{base}/import", content=csv))["added"] == 4
+    refused(family["owner"].post(f"{base}/import", content=csv), 409, "readings_known")
 
 
 def test_removed_reading_is_not_resurrected_by_import(family):
@@ -250,3 +262,33 @@ def test_a_deleted_reading_can_be_brought_back(family):
     ok(owner.delete(f"{base}/glucose/files/{first}"))
     rows = ok(owner.get(f"{base}/glucose/list"))["readings"]
     assert [(one["note"], one["file_id"]) for one in rows] == [("back", done["id"])]
+
+
+@pytest.mark.parametrize(("text", "kind"), [
+    ("Date,Time,Glucose (mg/dl)\n2026-03-05,07:00,98\n", "glucose"),
+    ("Datum;Uhrzeit;Blutzucker;Einheit\n05.03.2026;07:00;5,5;mmol/l\n", "glucose"),
+    ("Date;Heure;Glycémie (mg/dl)\n05/03/2026;07:00;98\n", "glucose"),
+    ("Data;Ora;Glicemia\n05/03/2026;07:00;98\n", "glucose"),
+    # LibreView: a line about the file first, and many rows without a reading
+    ("Glucose Data,Created on,01-03-2026\n"
+     "Device,Device Timestamp,Record Type,Historic Glucose mg/dL,Scan Glucose mg/dL,Notes\n"
+     "Libre,05-03-2026 07:00,0,98,,\nLibre,05-03-2026 07:10,6,,,Walk\n", "glucose"),
+    # Nothing says what was measured, but it can be read as glucose. The unit is missing.
+    ("Date,Value\n2026-03-05,110\n", "glucose"),
+    ("Date,Time,Systolic,Diastolic,Pulse\n2026-03-05,07:00,121,81,64\n", "pressure"),
+    ("Datum;Blutdruck;Puls\n05.03.2026;121/81;64\n", "pressure"),
+    # Two values that only fit to blood pressure
+    ("Datum;Wert;Wert\n05.03.2026;121;81\n06.03.2026;124;79\n", "pressure"),
+    ("Date,Value\n2026-03-05,121/81\n", "pressure"),
+    # Both. It opens where such tables opened before.
+    ("Date,Systolic,Diastolic,Glucose (mg/dl)\n2026-03-05,121,81,98\n", "pressure"),
+    ("Date,Weight\n2026-03-05,80\n", "pressure"),
+])
+def test_upload_report_finds_the_import_of_a_table(family, text, kind):
+    base = f"/api/people/{family['person']}"
+    assert ok(family["owner"].post(f"{base}/tables", content=text.encode())) == {"kind": kind}
+
+
+def test_a_table_that_cannot_be_read_is_refused(family):
+    base = f"/api/people/{family['person']}"
+    refused(family["owner"].post(f"{base}/tables", content=b"\x89PNG123"), 422, "sheet_unknown")

@@ -1,5 +1,5 @@
 import { type ReactNode, useMemo, useState } from 'react'
-import { type Finding, type GlucoseSummary, isIncomplete, type Pressure, type PressureSummary, type Result, type Risk, type Urgency } from '../api'
+import { type Finding, type GlucoseSummary, isIncomplete, type PressureSummary, type Result, type Risk, type Urgency } from '../api'
 import type { AreaId } from '../BodyMap'
 import { NamesInLanguage, useLoad, usePerson } from '../data'
 import { InLanguage, type Language, useWords } from '../i18n'
@@ -7,6 +7,7 @@ import { age } from '../Shell'
 import { Button, Field, LinkButton, PageTitle, SelectField } from '../ui'
 import { byUnit, isHomeGlucose, isOff, rowKey, series, StateIcon, statusSign, URGENCY_STATE, useValues } from '../values'
 import { Check } from './model'
+import { pair } from './readings'
 import { isGlucoseRisk, today, useRiskWords } from './risks'
 
 const SECTIONS = ['profile', 'pressure', 'glucose', 'findings', 'fine', 'table'] as const
@@ -98,8 +99,6 @@ type SheetProps = {
   questions: string
   label: string
 }
-
-const pair = (one: Pressure) => `${one.systolic}/${one.diastolic}`
 
 function Sheet(props: SheetProps) {
   const { t, date, list } = useWords()

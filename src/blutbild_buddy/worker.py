@@ -56,12 +56,14 @@ class Run:
         if not self.model.ready:
             raise llm.Unreachable("not_configured")
         name = (self.model.text_model or self.model.model) if writing else self.model.model
-        return self.use(llm.Client(self.model.url, settings.decrypt(self.folder, self.model.key),
-                                   name, self.model.answers, self.model.silence_minutes * 60,
-                                   self.model.context))
+        return self.client_for(self.model, name, self.model.answers)
 
-    def use(self, client: llm.Client) -> llm.Client:
-        self._client = client
+    def client_for(self, model: settings.ModelSettings, name: str,
+                   answers: str = "schema") -> llm.Client:
+        """Stopping the task also stops this client."""
+        self._client = client = llm.Client(
+            model.url, settings.decrypt(self.folder, model.key), name, answers,
+            model.silence_minutes * 60, model.room)
         if self.worker.ending.is_set():
             client.stop()
         return client

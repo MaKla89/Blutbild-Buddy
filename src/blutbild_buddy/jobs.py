@@ -230,15 +230,21 @@ def answer_question(run: Run) -> dict:
             .order_by(Message.id)))
         about = texts.facts_of(db, person, run.store.knowledge(db), run.payload["language"])
         areas = conversation.areas
+        # Its ideas come from all areas and from what was saved at that time.
+        analysis = None if areas else texts.saved(db, person.id, about.language).get(
+            ("holistic", ""))
         may_edit = person.owner_id == run.account_id or db.scalar(select(Share.role).where(
             Share.person_id == person.id, Share.account_id == run.account_id)) == "edit"
     question = earlier.pop()
     client = run.client(writing=True)
     decided = [one for message in earlier for one in message.suggestions or ()
                if one["state"] != "open"]
+    everything = about.holistic() if analysis else None
+    ideas = holistic.for_chat(analysis.content) if everything and (
+        analysis.basis == texts.basis(everything)) else ""
     text, sources, suggestions = assistant.answer(
         client, about, areas, [(one.role, one.text) for one in earlier], question.text,
-        may_edit, decided)
+        may_edit, decided, ideas)
     with run.database.write() as db:
         message = db.get(Message, run.payload["message"])
         if message is not None:
@@ -254,8 +260,7 @@ def test_model(run: Run) -> dict:
         areas = list(run.store.knowledge(db).areas)
     if not model.ready:
         raise Failed("not_configured")
-    client = run.use(llm.Client(model.url, settings.decrypt(run.folder, model.key), model.model,
-                                silence=model.silence_minutes * 60, context=model.context))
+    client = run.client_for(model, model.model)
 
     def report(steps: list[dict]) -> None:
         with run.database.write() as db:
@@ -266,8 +271,12 @@ def test_model(run: Run) -> dict:
     with run.database.write() as db:
         now = settings.load_model(db)
         if (now.url, now.model) == (model.url, model.model):
-            settings.save_model(db, run.folder, replace(now, tested=outcome["ok"],
-                                                        answers=outcome["answers"]))
+            # Both models get the same settings, so the smaller one counts.
+            rooms = [client.rooms.get(one, 0) for one in (now.model, now.text_model) if one]
+            settings.save_model(db, run.folder, replace(
+                now, tested=outcome["ok"], answers=outcome["answers"],
+                # A computer that is off says nothing about it.
+                context_found=min(rooms) if client.rooms else now.context_found))
             db.commit()
     return outcome
 
@@ -282,8 +291,7 @@ def compare_models(run: Run) -> dict:
     total = len(left) + len(found)
     while left:
         run.check()
-        client = run.use(llm.Client(model.url, settings.decrypt(run.folder, model.key), left[0],
-                                    silence=model.silence_minutes * 60, context=model.context))
+        client = run.client_for(model, left[0])
         found.append({"model": left[0]} | modeltest.compare(client, areas, run.check))
         left.pop(0)
         run.progress(len(found), total, models=left, found=found)

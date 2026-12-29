@@ -345,10 +345,7 @@ export type PressureSummary = {
   periods: Period[]
   blocks: { high: number; all: number }
   charts: Partial<Record<'quarter' | 'year' | 'all', PressureChart>>
-  files: {
-    id: string; name: string; at: string; by: string; readings: number
-    first: string | null; last: string | null
-  }[]
+  files: ImportedFile[]
 }
 export type Reading = Pressure & {
   id: number
@@ -360,9 +357,10 @@ export type Reading = Pressure & {
 }
 export type ColumnRole =
   | '' | 'date' | 'time' | 'systolic' | 'diastolic' | 'both' | 'pulse' | 'irregular' | 'note'
-export type ReadingsPreview = {
-  kind: 'csv' | 'xlsx' | 'pdf'
-  columns: ColumnRole[]
+/** How an imported file was understood. Shared by blood pressure and blood glucose. */
+export type ImportPreview<Role extends string> = {
+  /** null: the heading is unknown. */
+  columns: (Role | null)[]
   /** The headings were known and the rows fit. */
   certain: boolean
   usable: boolean
@@ -374,15 +372,28 @@ export type ReadingsPreview = {
   new: number
   /** Deleted here before. */
   removed: number
-  /** Probably saved already, with a clock that differs by so many hours. */
-  shifted: { count: number; hours: number } | null
   first: string | null
   last: string | null
+  problems: {
+    row: number
+    code: 'numbers' | 'date' | 'future' | 'early' | 'odd' | 'context' | 'unit'
+    text: string
+    sheet: string
+  }[]
+  problem_count: number
+  /** Other sheets, which are not used. */
+  skipped: string[]
+}
+export type ImportedFile = {
+  id: string; name: string; at: string; by: string; readings: number
+  first: string | null; last: string | null
+}
+export type ReadingsPreview = ImportPreview<ColumnRole> & {
+  kind: 'csv' | 'xlsx' | 'pdf'
+  /** Probably saved already, with a clock that differs by so many hours. */
+  shifted: { count: number; hours: number } | null
   examples: Omit<Reading, 'id'>[]
   average: Pressure | null
-  problems: { row: number; code: 'numbers' | 'date' | 'future' | 'early' | 'odd'; text: string; sheet: string }[]
-  problem_count: number
-  skipped: string[]
 }
 
 // Home blood glucose from a meter
@@ -427,27 +438,10 @@ export type GlucoseSummary = {
   count: number
   courses: GlucoseCourse[]
   averages: GlucoseAverage[]
-  files: {
-    id: string; name: string; at: string; by: string; readings: number
-    first: string | null; last: string | null
-  }[]
+  files: ImportedFile[]
 }
 export type GlucoseColumnRole = '' | 'date' | 'time' | 'value' | 'unit' | 'context' | 'note'
-export type GlucosePreview = {
+export type GlucosePreview = ImportPreview<GlucoseColumnRole> & {
   kind: 'csv' | 'xlsx'
-  columns: (GlucoseColumnRole | null)[]
-  certain: boolean
-  usable: boolean
-  order: 'day' | 'month' | 'either' | null
-  headings: string[]
-  rows: string[][]
-  readings: number
-  new: number
-  removed: number
-  first: string | null
-  last: string | null
   examples: Omit<GlucoseReading, 'id' | 'file_id'>[]
-  problems: { row: number; code: string; text: string; sheet: string }[]
-  problem_count: number
-  skipped: string[]
 }

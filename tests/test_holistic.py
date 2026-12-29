@@ -64,6 +64,16 @@ def test_only_ideas_without_mistakes_are_shown(owner, base, home, model):  # noq
     assert "9,8" in again and "R2" not in again
 
 
+def test_a_worse_second_attempt_keeps_the_first(owner, base, home, model):  # noqa: F811
+    first = analysis(idea(), idea("Erfunden", "Kalium ist 9,8 mmol/l [R2]."))
+    for second in ("no JSON", (400, "context too long"), analysis(idea(), summary="Es ist 999.")):
+        model.answers = [first] + [second] * 9
+        content = run(owner, base, home)["content"]
+        assert [one["title"] for one in content["connections"]] == ["Metabolisches Syndrom"]
+        model.answers = []
+        ok(owner.patch(base, json={"context": f"Notiz {len(model.requests)}"}))  # write it again
+
+
 @pytest.mark.parametrize("answer", [
     analysis(idea(), summary="Dein LDL ist 999."), analysis(idea(), missing="Nimm {20 mg}."),
     analysis(idea(fits="Siehe [R9].")), analysis(idea(clarify="Nimm 2 Tabletten.")),
@@ -112,3 +122,40 @@ def test_it_changes_no_status(owner, base, home, model):  # noqa: F811
     assert ok(owner.get(f"{base}/results")) == before
     add(owner, base, "ldl_cholesterol", "150", "mg/dl", "<116", day="2026-11-20")
     assert saved(owner, base)["outdated"]
+
+
+def test_the_assistant_knows_the_ideas_but_not_as_facts(owner, base, home, model):  # noqa: F811
+    def asked(**more) -> str:
+        model.otherwise = "Das ist nur eine Idee."
+        ok(owner.post(f"{base}/conversations", json={
+            "language": "de", "text": "Was ist mit deiner Idee?", **more}))
+        home.work()
+        return model.requests[-1]["messages"][0]["content"]
+
+    title = "Metabolisches Syndrom"
+    assert "HOLISTIC" not in asked()
+    model.otherwise = analysis(idea(
+        explanation="Beides passt [R2], ab {5,7 %} gilt es als Vorstufe.", certainty="rule_out"))
+    assert run(owner, base, home)
+    ideas = asked().split("IDEAS FROM THE HOLISTIC ANALYSIS")[1]
+    assert f"{title} (unlikely, but worth ruling out): Beides passt, ab gilt es" in ideas
+    assert "Nüchternglukose" in ideas and "guesses and no facts" in ideas
+    assert not any(one in ideas for one in ("5,7", "[1]", "[R"))
+    # Not in a conversation about one area, and not in another language.
+    assert title not in asked(areas=["lipids"]) and title not in asked(language="en")
+    # A number that only stands there is no fact.
+    model.otherwise = "Es sind 5,7 %."
+    ok(owner.post(f"{base}/conversations", json={"language": "de", "text": "Wie viel?"}))
+    home.work()
+    assert ok(owner.get("/api/tasks"))["tasks"][0]["error"] == "numbers_wrong"
+    add(owner, base, "ldl_cholesterol", "150", "mg/dl", "<116", day="2026-11-20")
+    assert title not in asked()  # outdated
+
+
+def test_without_an_idea_the_assistant_gets_nothing(owner, base, home, model):  # noqa: F811
+    model.otherwise = analysis()
+    assert run(owner, base, home)["content"]["connections"] == []
+    model.otherwise = "Ja."
+    ok(owner.post(f"{base}/conversations", json={"language": "de", "text": "LDL?"}))
+    home.work()
+    assert "HOLISTIC" not in model.requests[-1]["messages"][0]["content"]

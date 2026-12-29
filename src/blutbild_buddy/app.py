@@ -21,6 +21,7 @@ from blutbild_buddy.api import (
     accounts,
     backups,
     glucose,
+    imports,
     knowledge,
     model,
     names,
@@ -54,6 +55,7 @@ UPLOADS = (
     (re.compile(r"/api/admin/knowledge/file(/preview)?"), 4 * 1024 * 1024),
     (re.compile(r"/api/people/\w+/reports"), 40 * 1024 * 1024),
     (re.compile(r"/api/people/\w+/readings(/preview|/columns)?"), 10 * 1024 * 1024),
+    (re.compile(r"/api/people/\w+/tables"), 10 * 1024 * 1024),
     (re.compile(r"/api/people/\w+/glucose/(?:preview|import)"), 10 * 1024 * 1024),
 )
 
@@ -255,7 +257,7 @@ def create_app(folder: Folder, announce=print, work: bool = True) -> FastAPI:
 
     for router in (session.router, people.router, accounts.router, about.router,
                    knowledge.router, results.router, reports.router, readings.router,
-                   glucose.router, risks.router, names.router, texts.router,
+                   glucose.router, imports.router, risks.router, names.router, texts.router,
                    model.router, backups.router):
         app.include_router(router)
 

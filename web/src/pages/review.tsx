@@ -85,7 +85,8 @@ type Detail = Report & {
 }
 
 const isOpen = (one: Entry) => one.questions.length > 0 && one.decision === null
-const answeredByAi = (one: Entry) => one.by_ai && one.ai?.state === 'answered'
+/** Not if it was left out since, because the value is saved from another report. */
+const answeredByAi = (one: Entry) => one.by_ai && one.decision === 'use' && one.ai?.state === 'answered'
 /** A person was asked. What is saved already is left out without asking. */
 const wasAsked = (one: Entry) =>
   one.questions.length > 0 && !(one.decision === 'skip' && one.questions.every((q) => q.code === 'duplicate' && q.same))

@@ -1,43 +1,24 @@
 """Home blood glucose: manual readings, table import and averages."""
 
-import re
 from dataclasses import asdict
 from datetime import date
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Query, Request
-from pydantic import AfterValidator, BaseModel, StringConstraints
+from pydantic import BaseModel, StringConstraints
 from sqlalchemy import delete, exists, func, insert, select, update
 from sqlalchemy.orm import Session
 
 from blutbild_buddy import glucose, glucose_file, records, sheets
 from blutbild_buddy.access import Db, Editor, Viewer
+from blutbild_buddy.api import imports
+from blutbild_buddy.api.fields import Day, Note, Short, Time, file_name
 from blutbild_buddy.models import GlucoseFile, GlucoseReading, GlucoseSource
 from blutbild_buddy.problems import Problem, not_found
 
 router = APIRouter(prefix="/api/people/{person_id}/glucose")
-SHOWN = 100
-PROBLEMS_SHOWN = 30
-MOST = 200_000
-
-
-def past(value: date) -> date:
-    if not date(1900, 1, 1) <= value <= date.today():
-        raise ValueError("not a possible day")
-    return value
-
-
-Day = Annotated[date, AfterValidator(past)]
-Time = Annotated[str, StringConstraints(pattern=r"^([01]\d|2[0-3]):[0-5]\d$")]
-Short = Annotated[str, StringConstraints(strip_whitespace=True, max_length=200),
-                  AfterValidator(records.clean)]
-Note = Annotated[str, StringConstraints(strip_whitespace=True, max_length=200),
-                 AfterValidator(records.clean)]
-Columns = Annotated[str | None, Query(max_length=800), StringConstraints(pattern=r"^[a-z_,]*$")]
-First = Annotated[Literal["day", "month"] | None, Query()]
+Unit = Annotated[str, Query(max_length=40)]
 Context = Annotated[Literal["fasting", "before_meal", "after_meal", "bedtime", "random"], Query()]
-# Readings that somebody deleted here before
-Removed = Annotated[Literal["skip", "keep"], Query()]
 
 
 class ReadingIn(BaseModel):
@@ -46,34 +27,22 @@ class ReadingIn(BaseModel):
     context: Literal["fasting", "before_meal", "after_meal", "bedtime", "random"]
     value: Annotated[Short, StringConstraints(min_length=1)]
     unit: Annotated[Short, StringConstraints(max_length=40)] = ""
-    note: Note = ""
-
-
-def _roles(columns: str | None) -> list[str] | None:
-    if columns is None:
-        return None
-    roles = columns.split(",")
-    if set(roles) - set(glucose_file.ROLES):
-        raise Problem(422, "invalid", fields=["columns"])
-    return roles
+    note: Annotated[Note, StringConstraints(max_length=200)] = ""
 
 
 def _understand(request: Request, db: Session, person, columns: str | None,
-                first: str | None, context: str, unit: str):
-    db.commit()  # nothing was changed while a large file is read
-    try:
-        content = sheets.read_apart(request.state.upload)
-    except sheets.SheetProblem as error:
-        raise Problem(422, error.code) from error
+                first: str | None, context: str, unit: str) -> tuple[str, sheets.Found]:
+    content = imports.content(request, db)
     if content["kind"] not in ("csv", "xlsx"):
         raise Problem(422, "sheet_unknown")
     knowledge = request.app.state.knowledge.knowledge(db)
     found = glucose_file.understand(
-        content, date.today(), _roles(columns), None if first is None else first == "month",
+        content, date.today(), imports.roles(columns, glucose_file.ROLES),
+        None if first is None else first == "month",
         person.birth_date, knowledge, context, unit or None)
     if found is None:
         raise Problem(422, "sheet_unknown")
-    return content, found
+    return content["kind"], found
 
 
 def _saved(db: Session, person) -> list[GlucoseReading]:
@@ -124,47 +93,29 @@ def add_reading(body: ReadingIn, access: Editor, request: Request, db: Db):
 
 
 @router.post("/preview")
-def preview(access: Editor, request: Request, db: Db, columns: Columns = None,
-            first: First = None, context: Context = "random",
-            unit: Annotated[str, Query(max_length=40)] = "", removed: Removed = "skip"):
+def preview(access: Editor, request: Request, db: Db, columns: imports.Columns = None,
+            first: imports.First = None, context: Context = "random", unit: Unit = "",
+            removed: imports.Again = "skip"):
     """Show what an import would contain. Saves nothing."""
-    content, found = _understand(request, db, access.person, columns, first, context, unit)
+    kind, found = _understand(request, db, access.person, columns, first, context, unit)
     fresh, _known, gone = glucose_file.compare(found.readings, _saved(db, access.person))
-    head = found.layout.header
-    return {
-        "kind": content["kind"], "columns": found.layout.roles,
-        "certain": found.layout.certain, "usable": found.layout.usable, "order": found.order,
-        "headings": found.rows[head] if head >= 0 else [],
-        "rows": found.rows[head + 1:head + 5],
-        "readings": len(found.readings), 
+    return imports.seen(kind, found) | {
         "new": len(fresh) + (len(gone) if removed == "keep" else 0), "removed": len(gone),
-        "first": found.readings[0].day if found.readings else None,
-        "last": found.readings[-1].day if found.readings else None,
         "examples": [asdict(one) for one in found.readings[:5]],
-        "problems": found.problems[:PROBLEMS_SHOWN], "problem_count": len(found.problems),
-        "skipped": found.skipped[:20],
     }
 
 
 @router.post("/import")
-def import_file(access: Editor, request: Request, db: Db, columns: Columns = None,
-                first: First = None, context: Context = "random",
-                unit: Annotated[str, Query(max_length=40)] = "",
-                name: Annotated[str, Query(max_length=400)] = "", removed: Removed = "skip"):
-    _content, found = _understand(request, db, access.person, columns, first, context, unit)
+def import_file(access: Editor, request: Request, db: Db, columns: imports.Columns = None,
+                first: imports.First = None, context: Context = "random", unit: Unit = "",
+                name: imports.Name = "", removed: imports.Again = "skip"):
+    _kind, found = _understand(request, db, access.person, columns, first, context, unit)
     saved = _saved(db, access.person)
     fresh, known, _gone = glucose_file.compare(found.readings, saved)
     back = [(one, row) for one, row in known if row.removed] if removed == "keep" else []
-    if not found.readings:
-        raise Problem(422, "sheet_nothing")
-    if not fresh and not back:
-        raise Problem(409, "readings_known")
-    count = db.scalar(select(func.count()).select_from(GlucoseReading).where(
-        GlucoseReading.person_id == access.person.id))
-    if count + len(fresh) > MOST:
-        raise Problem(409, "sheet_too_long")
-    clean = records.clean(re.split(r"[/\\]", name)[-1])[:200] or "glucose"
-    file = GlucoseFile(person_id=access.person.id, name=clean, created_by=access.me.account.name)
+    imports.check(db, access.person, GlucoseReading, found, len(fresh), len(back))
+    file = GlucoseFile(person_id=access.person.id, name=file_name(name, "glucose"),
+                       created_by=access.me.account.name)
     db.add(file)
     db.flush()
     # A deleted reading only comes back if a person asks for it in the preview.
@@ -191,33 +142,20 @@ def import_file(access: Editor, request: Request, db: Db, columns: Columns = Non
 def summary(access: Viewer, request: Request, db: Db):
     knowledge = request.app.state.knowledge.knowledge(db)
     rows = glucose.readings(db, access.person)
-    one = GlucoseReading
-    counts = {file: found for file, *found in db.execute(
-        select(one.file_id, func.count(), func.min(one.day), func.max(one.day))
-        .where(one.person_id == access.person.id, one.removed.is_(False),
-               one.file_id.is_not(None)).group_by(one.file_id))}
-    files = db.scalars(select(GlucoseFile).where(GlucoseFile.person_id == access.person.id)
-                       .order_by(GlucoseFile.created_at.desc(), GlucoseFile.id))
     return {
         "count": len(rows),
         "averages": [_average_out(one) for one in glucose.averages(rows, knowledge, date.today())],
         "courses": glucose.courses(rows, knowledge, records.profile(access.person),
                                    records.load(db, access.person)[2], date.today()),
-        "files": [{"id": file.id, "name": file.name, "at": file.created_at, "by": file.created_by,
-                   "readings": counts.get(file.id, [0])[0],
-                   "first": counts.get(file.id, [0, None, None])[1],
-                   "last": counts.get(file.id, [0, None, None])[2]} for file in files],
+        "files": imports.files(db, access.person, GlucoseReading, GlucoseFile),
     }
 
 
 @router.get("/list")
-def list_readings(access: Viewer, db: Db, skip: Annotated[int, Query(ge=0, le=MOST)] = 0):
-    one = GlucoseReading
-    rows = list(db.scalars(select(one).where(
-        one.person_id == access.person.id, one.removed.is_(False)).order_by(
-        one.day.desc(), one.time.is_(None), one.time.desc(), one.id.desc())
-        .offset(skip).limit(SHOWN + 1)))
-    return {"more": len(rows) > SHOWN, "readings": [_out(row) for row in rows[:SHOWN]]}
+def list_readings(access: Viewer, db: Db, skip: imports.Skip = 0):
+    """Newest first."""
+    rows, more = imports.newest(db, access.person, GlucoseReading, skip)
+    return {"more": more, "readings": [_out(row) for row in rows]}
 
 
 @router.delete("/files/{file_id}")

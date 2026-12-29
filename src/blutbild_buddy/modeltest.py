@@ -72,7 +72,8 @@ def test(client: llm.Client, areas: list[str], report: Callable[[list[dict]], No
         if offered and client.model not in offered:
             # Some programs know more names than they list.
             return {"note": "not_listed"}
-        return None
+        room = client.rooms.get(client.model)
+        return {"context": room} if room else None
 
     def short():
         client.chat("Answer with one word.", "Which organ pumps blood?", max_tokens=2000,

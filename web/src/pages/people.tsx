@@ -70,7 +70,7 @@ export function ProfileForm(props: {
         <TextField label={t.people.name} required maxLength={80} autoComplete="off" value={name}
           onChange={(event) => setName(event.target.value)} />
         <TextField label={t.people.birthDate} type="date" min="1880-01-01"
-          max={new Date().toISOString().slice(0, 10)} value={birthDate}
+          max={new Date().toLocaleDateString('sv')} value={birthDate}
           onChange={(event) => setBirthDate(event.target.value)} />
         <SelectField<Sex | ''>
           className="sm:col-span-2"

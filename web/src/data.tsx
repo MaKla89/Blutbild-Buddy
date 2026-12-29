@@ -92,6 +92,9 @@ export function useTasks(): Tasks {
 
 // Uploads. They go on while the user looks at another page.
 
+/** The import that a table belongs to. */
+export type TableKind = 'pressure' | 'glucose'
+
 export type Upload = {
   id: number
   personId: string
@@ -103,12 +106,13 @@ type Uploads = {
   uploads: Upload[]
   send: (personId: string, files: Iterable<File>) => void
   forget: (id: number) => void
-  // Tables with blood pressure readings. They wait for the import, where a person checks them.
+  // Tables with readings from home. They wait for their import, where a person checks them.
   tables: Table[]
-  addTables: (personId: string, files: File[]) => void
+  /** Finds out what the tables hold. Answers with the import of the first one. */
+  addTables: (personId: string, files: File[]) => Promise<TableKind | null>
   dropTable: (id: number) => void
 }
-type Table = { id: number; personId: string; file: File }
+type Table = { id: number; personId: string; file: File; kind: TableKind }
 const UploadsContext = createContext<Uploads | null>(null)
 let nextUpload = 1
 
@@ -151,8 +155,23 @@ export function UploadsProvider(props: { children: ReactNode }) {
   )
   const [tables, setTables] = useState<Table[]>([])
   const addTables = useCallback(
-    (personId: string, files: File[]) =>
-      setTables((all) => [...all, ...files.map((file) => ({ id: nextUpload++, personId, file }))]),
+    async (personId: string, files: File[]) => {
+      const { signal } = ending.current
+      const waiting = files.map((file) => ({ id: nextUpload++, personId, file }))
+      const ids = new Set(waiting.map((one) => one.id))
+      setUploads((all) => [...all, ...waiting.map(({ id, file }) => ({ id, personId, name: file.name, state: 'sending' as const }))])
+      const found: Table[] = []
+      for (const one of waiting) {
+        // If this fails, the import of blood pressure tries again and says why.
+        const { kind } = await post<{ kind: TableKind }>(`/people/${personId}/tables`, one.file, signal)
+          .catch(() => ({ kind: 'pressure' as const }))
+        if (signal.aborted) return null
+        found.push({ ...one, kind })
+      }
+      setUploads((all) => all.filter((one) => !ids.has(one.id)))
+      setTables((all) => [...all, ...found])
+      return found[0]?.kind ?? null
+    },
     [],
   )
   const dropTable = useCallback(

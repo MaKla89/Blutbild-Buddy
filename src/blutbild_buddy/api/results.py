@@ -13,27 +13,14 @@ from sqlalchemy.orm import Session
 
 from blutbild_buddy import extract, pressure, records, review
 from blutbild_buddy.access import Db, Editor, Viewer
+from blutbild_buddy.api.fields import Day, Note, Short, Time
 from blutbild_buddy.assess import Judged, Seen, area_of, comparable, in_order, in_unit
 from blutbild_buddy.models import Change, Person, PersonalRange, Report, Result, RiskMark
 from blutbild_buddy.problems import Problem, not_found
 
 router = APIRouter(prefix="/api/people/{person_id}")
 
-Short = Annotated[str, StringConstraints(strip_whitespace=True, max_length=200),
-                  AfterValidator(records.clean)]
-Note = Annotated[str, StringConstraints(strip_whitespace=True, max_length=500),
-                 AfterValidator(records.clean)]
 CHANGES_SHOWN = 100
-
-
-def past(value: date) -> date:
-    if not date(1900, 1, 1) <= value <= date.today():
-        raise ValueError("not a possible day for a result")
-    return value
-
-
-Day = Annotated[date, AfterValidator(past)]
-Time = Annotated[str, StringConstraints(pattern=r"^([01]\d|2[0-3]):[0-5]\d$")]
 
 
 def judged_out(one: Judged) -> dict:
