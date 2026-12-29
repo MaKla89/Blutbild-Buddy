@@ -144,7 +144,7 @@ export type Result = {
   text: string
   used: boolean
   corrected: boolean
-  /** Only checked by an AI review, not confirmed by a person. */
+  /** Only checked by an AI review, or accepted unchecked, and not confirmed by a person. */
   ai: boolean
   /** A doctor explained why this one value is unusual. The status stays the same. */
   clarified: { date: string; note: string; by: string } | null

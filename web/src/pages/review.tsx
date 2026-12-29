@@ -36,6 +36,8 @@ type Question = {
   confirmed?: boolean
   /** Settled by the AI review. */
   by_ai?: boolean
+  /** With "accept all suggestions". */
+  accepted?: boolean
   page?: number
   count?: number
   saved?: Printing
@@ -63,6 +65,8 @@ type AiAnswer = {
   word?: string
   quote?: string
   confirmed?: boolean
+  /** With "accept all suggestions", and nobody has checked it. */
+  accepted?: boolean
 }
 type Entry = {
   id: string
@@ -84,12 +88,15 @@ type Entry = {
 type Detail = Report & {
   head: { person: string; birth_date: string | null; questions: Question[]; columns?: Record<string, { header: string; role: 'result' | 'range' }[]> } | null
   empty_pages: number[]
+  /** How many questions "accept all suggestions" would answer. */
+  suggestions: number
   items: Entry[]
 }
 
 const isOpen = (one: Entry) => one.questions.length > 0 && one.decision === null
 /** Not if it was left out since, because the value is saved from another report. */
 const answeredByAi = (one: Entry) => one.by_ai && one.decision === 'use' && one.ai?.state === 'answered'
+const accepted = (one: Entry) => one.by_ai && one.decision !== 'skip' && Boolean(one.ai?.accepted)
 /** A person was asked. What is saved already is left out without asking. */
 const wasAsked = (one: Entry) =>
   one.questions.length > 0 && !(one.decision === 'skip' && one.questions.every((q) => q.code === 'duplicate' && q.same))
@@ -287,8 +294,9 @@ function Entries(props: { report: Detail; selected: string | null; onPick?: (id:
         {report.items.map((one) => {
           const open = isOpen(one)
           const answered = Boolean(onPick) && one.decision !== null
-          const ai = answeredByAi(one)
-          const state = open ? t.review.state.open : ai ? t.review.state.ai : one.decision === 'skip' ? t.review.state.skip : one.decision === 'use' || report.state === 'done' ? t.review.state.use : t.review.state.fine
+          const unseen = accepted(one)
+          const ai = answeredByAi(one) || unseen
+          const state = open ? t.review.state.open : unseen ? t.review.acceptAll.mark : ai ? t.review.state.ai : one.decision === 'skip' ? t.review.state.skip : one.decision === 'use' || report.state === 'done' ? t.review.state.use : t.review.state.fine
           const content = (
             <>
               <span aria-hidden="true" className={`w-4 text-center font-semibold ${open ? 'text-accent' : ai ? 'text-ai' : answered && one.decision === 'use' ? 'text-ok' : 'text-quiet'}`}>
@@ -403,6 +411,7 @@ function Review(props: { report: Detail; reload: () => Promise<void> }) {
   const place = asked.indexOf(spot)
   const answeredNow = place >= 0 && (entry ? !isOpen(entry) : !queue.includes(selected))
   const aiNow = answeredNow && (entry ? answeredByAi(entry) : selected === HEAD && Boolean(report.head?.questions.some((one) => one.by_ai)))
+  const acceptedNow = entry ? accepted(entry) : Boolean(report.head?.questions.some((one) => one.by_ai && one.accepted))
   const rest = queue.filter((one) => one !== selected)
   const goOn = rest.length > 0
     ? () => select(order.slice(order.indexOf(spot) + 1).find((one) => rest.includes(one)) ?? rest[0]!)
@@ -426,7 +435,8 @@ function Review(props: { report: Detail; reload: () => Promise<void> }) {
           <p className="mt-2 break-words text-quiet">
             {t.reports.titleOf(reportName(report, date), Boolean(report.date))}, {t.review.for(person.name)}. {t.review.counts(report.items.length)}
           </p>
-          <p className="mt-1 text-[13px] text-quiet">{report.by_ai > 0 ? t.review.keptLive : t.review.kept}</p>
+          <p className="mt-1 text-[13px] text-quiet">{report.live && report.by_ai > 0 ? t.review.keptLive : t.review.kept}</p>
+          <AcceptAll report={report} path={path} open={queue.length} onDone={answered} />
         </div>
         <div className="flex flex-wrap items-center gap-2.5">
           <LinkButton look="normal" to={to('reports')} onClick={() => skip([report.id])}>{t.reports.later}</LinkButton>
@@ -445,7 +455,7 @@ function Review(props: { report: Detail; reload: () => Promise<void> }) {
               scrollTo(0, 0)
             })}
           >
-            {report.live ? t.review.finishLive : t.review.finish(used)}
+            {report.live ? (report.items.some(accepted) ? t.review.finishSome : t.review.finishLive) : t.review.finish(used)}
           </Button>
         </div>
       </div>
@@ -458,7 +468,7 @@ function Review(props: { report: Detail; reload: () => Promise<void> }) {
           <div className="flex items-center justify-between gap-3">
             <span className="text-quiet" role="status">
               {place >= 0 ? t.review.question(place + 1, asked.length) : selected.startsWith('new') ? t.review.adding : t.review.noQuestion}
-              {answeredNow && <span className={`font-semibold ${aiNow ? 'text-ai' : 'text-ok'}`}>, {aiNow ? t.review.ai.answered : t.review.answered}</span>}
+              {answeredNow && <span className={`font-semibold ${aiNow ? 'text-ai' : 'text-ok'}`}>, {aiNow ? (acceptedNow ? t.review.acceptAll.mark : t.review.ai.answered) : t.review.answered}</span>}
             </span>
             {asked.length > 1 && (
               <span className="flex gap-x-5">
@@ -467,7 +477,7 @@ function Review(props: { report: Detail; reload: () => Promise<void> }) {
               </span>
             )}
           </div>
-          {selected === HEAD ? <Head key={`${HEAD}${answeredNow}${report.date}`} byAi={aiNow} report={report} path={path} answered={answeredNow} onNext={goOn} onDone={answered} />
+          {selected === HEAD ? <Head key={`${HEAD}${answeredNow}${report.date}`} byAi={aiNow} accepted={acceptedNow} report={report} path={path} answered={answeredNow} onNext={goOn} onDone={answered} />
             : selected === FINDINGS && findings.length ? <Findings key={`${FINDINGS}${answeredNow}`} entries={findings} path={path} onPick={select} onPage={setPage} onNext={goOn} onDone={answered} />
             : entry ? <EntryPanel key={`${entry.id}${entry.decision}`} onConfirmed={confirmed} entry={entry} report={report} path={path} answered={answeredNow} onNext={goOn} onDone={answered} onKept={again} />
             : <NewEntry key={selected} kind={selected === NEW.finding ? 'finding' : 'value'} page={page} path={path} onDone={again} />}
@@ -480,6 +490,40 @@ function Review(props: { report: Detail; reload: () => Promise<void> }) {
           <Manage report={report} />
         </div>
       </div>
+    </>
+  )
+}
+
+/** The shortcut for all questions with a suggested answer. It says first what it does. */
+function AcceptAll(props: { report: Detail; path: string; open: number; onDone: () => Promise<void> }) {
+  const { t } = useWords()
+  const { busy, error, setError, run } = useAction()
+  const [asking, setAsking] = useState(false)
+  const count = props.report.suggestions
+  const rest = Math.max(props.open - count, 0)
+  if (!count) return null
+  return (
+    <>
+      <Button look="link" onClick={() => { setError(null); setAsking(true) }}>{t.review.acceptAll.open}</Button>
+      {asking && (
+        <FormDialog
+          open
+          onClose={() => setAsking(false)}
+          title={t.review.acceptAll.title(count)}
+          text={t.review.acceptAll.text}
+          button={t.review.acceptAll.button(count)}
+          busy={busy}
+          error={error}
+          onSubmit={async () => {
+            if (!(await run(() => post(`${props.path}/suggestions`)))) return
+            setAsking(false)
+            await props.onDone()
+          }}
+        >
+          <p>{rest > 0 && `${t.review.acceptAll.rest(rest)} `}{t.review.acceptAll.never}</p>
+          <p>{props.report.live ? t.review.acceptAll.afterLive : t.review.acceptAll.after}</p>
+        </FormDialog>
+      )}
     </>
   )
 }
@@ -497,11 +541,11 @@ function AiReview(props: { report: Detail; path: string; open: number; onDone: (
     await Promise.all([refresh(), reload()])
   })
   if (!report.live && (!model || !open)) return null
-  const count = report.items.filter(answeredByAi).length
+  const count = report.items.filter((one) => answeredByAi(one) && !accepted(one)).length
   return (
     <section className={`mt-5 rounded-lg border border-ai px-5 py-4 ${report.live ? 'bg-ai-bg' : ''}`}>
       <h2 className="font-semibold">{report.live ? t.review.ai.done(count) : t.review.ai.title}</h2>
-      <p className="mt-1 max-w-[80ch] text-quiet">{!report.live ? t.review.ai.text : openHead(report) && !report.by_ai ? t.review.ai.waits : t.review.ai.doneText(report.by_ai)}</p>
+      <p className="mt-1 max-w-[80ch] text-quiet">{!report.live ? t.review.ai.text : openHead(report) && !report.by_ai ? t.review.ai.waits : t.review.ai.doneText(report.by_ai, report.items.filter(accepted).length)}</p>
       <Message text={undoing ? null : error} />
       {report.live ? (
         <div className="flex flex-wrap gap-x-6">
@@ -668,7 +712,7 @@ function Findings(props: { entries: Entry[]; path: string; onPick: (id: string) 
             ) : (
               <span className="min-w-0 flex-1 py-1.5">
                 {text(one)}
-                <span className={`block text-[13px] ${answeredByAi(one) ? 'text-ai' : 'text-quiet'}`}>{answeredByAi(one) ? t.review.state.ai : one.decision === 'use' ? t.review.state.use : t.review.state.skip}</span>
+                <span className={`block text-[13px] ${answeredByAi(one) ? 'text-ai' : 'text-quiet'}`}>{accepted(one) ? t.review.acceptAll.mark : answeredByAi(one) ? t.review.state.ai : one.decision === 'use' ? t.review.state.use : t.review.state.skip}</span>
               </span>
             )}
             <Button look="link" className="shrink-0" onClick={() => props.onPick(one.id)} aria-label={`${t.review.meanings.change}: ${(one.content as FindingText).title}`}>
@@ -696,7 +740,7 @@ function Findings(props: { entries: Entry[]; path: string; onPick: (id: string) 
 }
 
 /** In place of the form, so that nobody takes an answered question for an open one. */
-function Answered(props: { title: string; good?: boolean; ai?: boolean; text?: string; busy?: boolean; onChange: () => void; onNext?: () => void; onConfirm?: () => void }) {
+function Answered(props: { title: string; good?: boolean; ai?: boolean; accepted?: boolean; text?: string; busy?: boolean; onChange: () => void; onNext?: () => void; onConfirm?: () => void }) {
   const { t } = useWords()
   return (
     <div className={`mt-4 rounded-lg border-2 px-4 py-3 ${props.ai ? 'border-ai bg-ai-bg' : props.good ? 'border-ok' : 'border-edge'}`}>
@@ -704,7 +748,7 @@ function Answered(props: { title: string; good?: boolean; ai?: boolean; text?: s
         <span aria-hidden="true" className={props.ai ? 'text-ai' : props.good ? 'text-ok' : 'text-quiet'}>{props.good ? '✓' : '–'}</span>
         <span className={props.ai ? 'text-ai' : ''}>{props.title}</span>
       </p>
-      {props.text && <p className="mt-0.5 pl-5.5 break-words tabular-nums">{props.ai && `${t.review.ai.picked} `}{props.ai ? <strong className="font-semibold">{props.text}</strong> : props.text}</p>}
+      {props.text && <p className="mt-0.5 pl-5.5 break-words tabular-nums">{props.ai && !props.accepted && `${t.review.ai.picked} `}{props.ai ? <strong className="font-semibold">{props.text}</strong> : props.text}</p>}
       <div className="mt-2.5 flex flex-wrap gap-2.5">
         {props.onConfirm && <Button look="primary" disabled={props.busy} onClick={props.onConfirm}>{t.review.ai.confirm}</Button>}
         {props.onNext && <Button look={props.onConfirm ? undefined : 'primary'} onClick={props.onNext}>{t.review.nextOpen}</Button>}
@@ -721,7 +765,7 @@ const ABOUT_THE_NAME = ['marker_unknown', 'marker_unclear', 'marker_meant', 'mar
 
 const TITLE = 'mt-1 text-2xl leading-tight font-semibold tracking-tight break-words'
 
-function Head(props: { byAi: boolean; report: Detail; path: string; answered: boolean; onNext?: () => void; onDone: () => Promise<void> }) {
+function Head(props: { byAi: boolean; accepted: boolean; report: Detail; path: string; answered: boolean; onNext?: () => void; onDone: () => Promise<void> }) {
   const { t, date } = useWords()
   const { person, reports } = usePerson()
   const { report } = props
@@ -788,7 +832,7 @@ function Head(props: { byAi: boolean; report: Detail; path: string; answered: bo
     return (
       <>
         <h2 className={TITLE}>{t.review.dateAndLab}</h2>
-        <Answered good ai={props.byAi} title={props.byAi ? t.review.ai.answeredTitle : t.review.answeredHead} text={[report.date && date(report.date), report.lab].filter(Boolean).join(', ')} onChange={() => setChanging(true)} onNext={props.onNext} />
+        <Answered good ai={props.byAi} accepted={props.accepted} title={props.byAi ? (props.accepted ? t.review.acceptAll.markTitle : t.review.ai.answeredTitle) : t.review.answeredHead} text={[report.date && date(report.date), report.lab].filter(Boolean).join(', ')} onChange={() => setChanging(true)} onNext={props.onNext} />
       </>
     )
   return (
@@ -1077,7 +1121,8 @@ function EntryPanel(props: { onConfirmed: () => Promise<void>; entry: Entry; rep
           <Answered
             good={entry.decision === 'use'}
             ai={ai}
-            title={ai ? t.review.ai.answeredTitle : !wasAsked(entry) && !props.answered ? t.review.leftOut : entry.decision === 'use' ? t.review.answeredSaved : t.review.answeredOut}
+            accepted={accepted(entry)}
+            title={accepted(entry) ? t.review.acceptAll.markTitle : ai ? t.review.ai.answeredTitle : !wasAsked(entry) && !props.answered ? t.review.leftOut : entry.decision === 'use' ? t.review.answeredSaved : t.review.answeredOut}
             text={[
               ai && entry.ai?.marker !== undefined && nameOf(entry),
               entry.decision === 'use' && 'value' in saved && withUnit(saved.value, saved.unit) + (saved.range ? ` (${saved.range})` : ''),
