@@ -5,6 +5,16 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+
+- **One question for a column without a date, instead of one for every value.** Many reports have a column such as “Vorwert” beside the new results. If it had no date, or was empty, the app asked you to check the date of every single value. Now the new results simply get the day of the sample, and you are asked once for each column whose day is not clear. You can also leave such a column out. Reports that are already waiting for a review change at the first start.
+- **A column without a date no longer holds back the AI review.** The other values of the report count meanwhile.
+
+### Fixed
+
+- Values from a column such as “Vorwert” were called duplicates of the new results if the column had no date.
+- An empty column with an old date could give its date to the whole report.
+
 ## [v2.6.0] — 2026-12-29
 
 *See values in the unit that you prefer, let the assistant remember the whole conversation, as far as it fits, and take a report to your doctor that is easier to read and leaves more choices to you.*

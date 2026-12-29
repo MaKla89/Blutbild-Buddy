@@ -524,6 +524,17 @@ def unlikely(knowledge: Knowledge, marker, fields: dict, day: date, known: Known
                 or low and low > 0 and value * FAR_OUTSIDE < low)
 
 
+# The heading of a column with values from before, which are often printed without their day.
+_EARLIER = re.compile(
+    r"\bvor(wert|befund|ergebnis|untersuch|her)|\b(letzte[rs]?|alte[rs]?|frühere[rs]?)\b|\bprev"
+    r"|\bprior\b|\blast\b|\bprécéd|\banterior|\bpreceden|\bvorige?\b|\bpoprzedni|предыдущ",
+    re.IGNORECASE)
+
+
+def is_earlier(header: str) -> bool:
+    return bool(_EARLIER.search(header))
+
+
 SAMPLE_DAYS = 60
 
 
@@ -714,6 +725,7 @@ def entries(knowledge: Knowledge, pages: list[tuple[int, Page, Page | None, str]
     head["columns"] = {}
     doubtful: dict[str, dict] = {}  # columns that may hold no results
     unclear: dict[str, dict] = {}  # samples of one day that nobody can tell apart
+    undated: dict[str, dict] = {}  # columns whose day nobody can tell
     for number, page, second, text in pages:
         if day := reading.day(page.sample_date, bool(american)):
             clock = reading.sample_time(page.sample_date)
@@ -738,6 +750,13 @@ def entries(knowledge: Knowledge, pages: list[tuple[int, Page, Page | None, str]
                               if index not in page.doubtful}):
             unclear.setdefault(one.id, {
                 "id": one.id, "header": one.header, "date": one.day and one.day.isoformat()})
+        no_day = _without_day(columns, samples, page_day, american)
+        for index, day in no_day.items():
+            undated.setdefault(samples[index].id, {
+                "id": samples[index].id, "header": samples[index].header,
+                "date": day and day.isoformat(),
+                "examples": [f"{row.name}: {cell.text}" for row in page.rows
+                             for cell in row.values if cell.column == index][:3]})
         twins = [samples[index] for index in same_values(page)
                  if index in samples and index not in page.doubtful]
         if len(twins) > 1:
@@ -752,12 +771,8 @@ def entries(knowledge: Knowledge, pages: list[tuple[int, Page, Page | None, str]
                 sample = samples.get(cell.column) or _Sample("", "", None, page_time)
                 day = reading.day(printed_day, bool(american))
                 questions = []
-                # Only a time in the heading: then it is the day at the top of the page.
-                no_day = day is None and not (sample.time and page_day)
-                if len(columns) > 1 and (no_day or american is None and
-                                         reading.day_order(printed_day) == "either"):
-                    questions.append(_question("columns", header=column.header if column else ""))
-                day = day or page_day
+                # The review asks for the day of the whole column. Until then it has none.
+                day = None if cell.column in no_day else day or page_day
                 marker, doubt = _marker(knowledge, row, cell.text, chosen)
                 note, name = bloodgas.is_note(row.name, cell.text), row.name
                 if note:
@@ -804,7 +819,9 @@ def entries(knowledge: Knowledge, pages: list[tuple[int, Page, Page | None, str]
                     questions.append(_question("hard_to_read"))
                 if cell.text in missing:
                     questions.append(_question("not_in_text"))
-                questions += check_value(knowledge, content, day or report_day, known)
+                questions += check_value(
+                    knowledge, content,
+                    None if cell.column in no_day else day or report_day, known)
                 found.append({
                     "page": number, "kind": "value", "content": content,
                     "printed": {"name": row.name, "value": cell.text, "unit": row.unit,
@@ -844,6 +861,8 @@ def entries(knowledge: Knowledge, pages: list[tuple[int, Page, Page | None, str]
         head["questions"].append(_question("column_role", samples=list(doubtful.values())))
     if unclear:
         head["questions"].append(_question("same_day", samples=list(unclear.values())))
+    if undated:
+        head["questions"].append(_question("column_day", samples=list(undated.values())))
     odd = _odd_days(found, known.birth_date)
     if len(odd) == 1 and report_day is None and {
             one["content"]["date"] for one in found} <= {odd[0]["date"], None}:
@@ -853,7 +872,7 @@ def entries(knowledge: Knowledge, pages: list[tuple[int, Page, Page | None, str]
                 one["content"]["date"] = None
     elif odd:
         head["questions"].append(_question("day_odd", samples=odd))
-    _repeated(found, set(unclear))
+    _repeated(found, set(unclear), set(undated))
     return head, found
 
 
@@ -891,10 +910,35 @@ def _samples(page: Page, columns: dict[int, Column], page_day: date | None,
         time = reading.sample_time(one.time) or reading.sample_time(one.date) or (
             reading.sample_time(one.header) if ":" in one.header else None)
         found[index] = _Sample(
-            f"{headers[one.header]} {one.header}" if len(used) > 1 else "", one.header,
+            f"{headers[one.header]} {one.header}" if len(used) > 1 or is_earlier(one.header)
+            else "", one.header,
             reading.day(one.date or one.header, month_first) or (page_day if time else None),
             time or (page_time if len(used) == 1 else None))
     return found
+
+
+def _without_day(columns: dict[int, Column], samples: dict[int, _Sample], page_day: date | None,
+                 american: bool | None) -> dict[int, date | None]:
+    """Columns whose day nobody can tell, with the day that was read if that can be two
+    different ones. They are asked about once, not for every value."""
+    dated, either, without = {}, {}, []
+    for index, sample in samples.items():
+        printed = columns[index].date or columns[index].header
+        day = reading.day(printed, bool(american))
+        if day and american is None and reading.day_order(printed) == "either":
+            either[index] = day
+        elif day:
+            dated[index] = day
+        elif not (sample.time and page_day):  # else it is the day at the top of the page
+            without.append(index)
+    new = [one for one in without if not is_earlier(columns[one].header)]
+    if len(samples) == 1:
+        # The only sample has the day of the report. The review asks if that one is not clear.
+        return dict.fromkeys(set(without) - set(new))
+    if len(new) == 1 and page_day and not either and all(one < page_day for one in dated.values()):
+        # "Ergebnis" beside "Vorwert": the day at the top of the page is the one of the new sample.
+        without.remove(new[0])
+    return either | dict.fromkeys(without)
 
 
 def _same_day(samples: dict[int, _Sample]) -> list[_Sample]:
@@ -916,17 +960,17 @@ def _once(questions: list[dict]) -> list[dict]:
     return kept
 
 
-def _repeated(found: list[dict], unclear: set[str]) -> None:
+def _repeated(found: list[dict], unclear: set[str], undated: set[str]) -> None:
     """The same marker twice for one sample in one report, for example on two pages.
 
     `unclear` are samples of one day without times. They are asked about once, and not
-    for every value.
+    for every value. `undated` are columns whose day is still asked for.
     """
     def apart(left, right):
         if left["content"].get("time") and right["content"].get("time"):
             return left["content"]["time"] != right["content"]["time"]
         ids = left["printed"].get("sample", ""), right["printed"].get("sample", "")
-        return ids[0] != ids[1] and unclear.issuperset(ids)
+        return ids[0] != ids[1] and (unclear.issuperset(ids) or not undated.isdisjoint(ids))
 
     seen = defaultdict(list)
     for one in found:
@@ -968,9 +1012,10 @@ def _head(pages, known: Known, american: bool | None = False) -> dict:
         head["birth_date"] = head["birth_date"] or (birth and birth.isoformat())
         samples += [day for day in [day_in(page.sample_date)] if day]
         reports += [day for day in [day_in(page.report_date)] if day]
-    # Several dated columns: the newest one is the day of this report.
+    # Several dated columns: the newest one with values is the day of this report.
     dated = [day for _number, page, *_rest in pages for column in page.columns
-             if column.role == "result" and (day := day_in(column.date or column.header))]
+             if column.role == "result" and (day := day_in(column.date or column.header))
+             and any(cell.column == column.index for row in page.rows for cell in row.values)]
     day = samples[0] if samples else max(dated) if dated else reports[0] if reports else None
     if day and not samples and not dated:
         head["date_source"] = "report"

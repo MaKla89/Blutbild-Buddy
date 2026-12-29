@@ -74,7 +74,7 @@ def read_report(run: Run) -> dict:
         knowledge = run.store.knowledge(db)
         head, found = extract.entries(knowledge, pages, review.known(db, person, report),
                                       meant)
-        review.save_reading(db, report, head, found)
+        review.save_reading(db, person, report, head, found, knowledge)
         db.flush()
         review.ask_same_sample(db, person, report, knowledge)
         db.commit()
