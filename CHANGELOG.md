@@ -5,20 +5,35 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [v2.6.0] — 2026-12-29
+
+*An assistant that remembers the whole conversation, as far as it fits, and a report for your doctor that is easier to read and leaves more choices to you.*
+
+### Please read before updating
+
+- **Save a backup first,** under Settings, Backup, and keep a copy on another device. The database gets one new column, for what the assistant had to leave out of a conversation. As always, the app also saves a copy of the database before the upgrade. An older version cannot open the database afterwards.
+- **Make sure that the app knows the context length of your language model.** Otherwise the assistant remembers much less of a conversation. Run the connection test under Settings, Language model. If it does not find the number, enter the one that is set in the program that runs the model. 32768 or more is best. The README now explains [what the context length changes](https://github.com/MaKla89/blutbild-buddy#what-the-context-length-changes).
+- **On a NAS, change only the version number** in the YAML text. Everything else, such as your port, stays as it is.
+- **The longer memory of the assistant was only tested with a pretend language model.** With a real one, long conversations can take longer to answer, because the model has more to read.
+
 ### Added
 
-- **Charts in the report for your doctor.** Blood pressure and blood glucose from home now have simple charts with one average per month. You can leave out each of them.
+- **Charts in the report for your doctor.** Blood pressure and blood glucose from home now have simple charts with one average per month, or per week if there are only about three months. The lowest and highest single reading stand below. You can leave out each of them.
 - **Ideas from the Holistic Analysis in the report for your doctor.** Tick the connections that you want to talk about. None is ticked at first, and the report marks them as ideas of a language model, with the values behind them.
 
 ### Changed
 
-- **The assistant remembers much more of a conversation.** Until now it only knew the last eight messages. Now it gets as much as fits into the context of your model, and what you wrote yourself stays longest. If something has to be left out, a small note below the newest answer says so. For this, the app has to know the context length: run the connection test, or enter it under Settings, Language model. The database gets one new column, so save a backup before the update.
+- **The assistant remembers much more of a conversation.** Until now it only knew the last eight messages. Now it gets as much as fits into the context of your model, and what you wrote yourself stays longest. If something has to be left out, a small note below the newest answer says so.
 - **Values that are too old are a choice of their own in the report for your doctor.** They are left out at first, and the report says so. If you add them, they stand in their own part.
 - **A calmer report for your doctor.** Values, ranges and earlier results stand below each other in columns, with more space between the points and larger text on paper.
 
 ### Fixed
 
 - If you left out every main point, the report for your doctor said that nothing needed attention.
+
+### Tests
+
+- 954 server tests and 60 tests in a real browser, 0 failures.
 
 ## [v2.5.0] — 2026-12-29
 
@@ -457,6 +472,7 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 
 The changes up to v1.0.0 are in the [changelog of version 1](https://github.com/MaKla89/Blutbild-Buddy/blob/v1.0.0/CHANGELOG.md).
 
+[v2.6.0]: https://github.com/MaKla89/Blutbild-Buddy/compare/v2.5.0...v2.6.0
 [v2.5.0]: https://github.com/MaKla89/Blutbild-Buddy/compare/v2.4.0...v2.5.0
 [v2.4.0]: https://github.com/MaKla89/Blutbild-Buddy/compare/v2.3.1...v2.4.0
 [v2.3.1]: https://github.com/MaKla89/Blutbild-Buddy/compare/v2.3.0...v2.3.1
