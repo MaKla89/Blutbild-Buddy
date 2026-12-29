@@ -393,3 +393,23 @@ def test_all_names_of_a_marker_if_there_is_room(monkeypatch):
         aireview._ask_with(client, [b"page"], question)
     assert "Name 5" not in seen[0] and "alt: ALT | GPT (ALT)" in seen[0]
     assert "Name 5" in seen[1]
+
+
+def test_a_column_without_a_day_holds_back_only_itself(owner, base, home, model):
+    page = samples.Sample("beside", "Alex Sample", "15.03.1980", "02.05.2024", "", "Labor", [
+        ("Kalium", ["4,3", "4,0"], "3,5 - 5,1", "mmol/l"),
+        ("Natrium", ["141", "139"], "136 - 145", "mmol/l")], ["Ergebnis", "Vorwert"])
+    first = copied(page)
+    for column in first["columns"]:
+        column["date"] = ""
+    report, before = read(owner, base, home, model, page, first)
+    assert before["open"] == 1
+    # The day is for a person. The new results count meanwhile, and nothing gets a wrong day.
+    assert {name: one["value"] for name, one in results(owner, base).items()} == {
+        "potassium": 4.3, "sodium": 141}
+    ok(owner.put(f"{base}/reports/{report}", json={
+        "date": "2024-05-02", "confirmed": True,
+        "days": [{"id": "1 Vorwert", "date": "2023-09-04"}]}))
+    saved = ok(owner.get(f"{base}/results"))["results"]
+    assert sorted((one["date"], one["value"]) for one in saved) == [
+        ("2023-09-04", 4.0), ("2023-09-04", 139), ("2024-05-02", 4.3), ("2024-05-02", 141)]

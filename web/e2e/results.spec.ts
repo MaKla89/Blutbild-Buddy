@@ -1067,6 +1067,38 @@ demo('two samples of one day in one report', async ({ open }) => {
   await expect(page.getByRole('link', { name: /Lactate|Oxygen/ })).toHaveCount(0)
 })
 
+demo('a column with earlier results and no date', async ({ open }) => {
+  const page = await open()
+  const base = await signIn(page)
+  // A square picture: the pretend model copies new results beside a column "Vorwert".
+  const picture = await page.screenshot({ clip: { x: 0, y: 0, width: 600, height: 600 } })
+  await page.getByTestId('upload').setInputFiles({ name: 'beside.png', mimeType: 'image/png', buffer: picture })
+  await page.goto(`${base}/reports`)
+  await page.getByRole('link', { name: /^Review.*11 May 2026/ }).click()
+  // One question for the column, and none about each value.
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('1 question is left')
+  await expect(page.getByRole('heading', { name: 'What day is this column from?' })).toBeVisible()
+  await expect(page.getByText('Kalium: 4,0; Natrium: 139; Harnsäure: 6,4')).toBeVisible()
+  await checkPage(page)
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/column-computer.png` })
+  const phone = await open({ viewport: { width: 390, height: 844 }, locale: 'de-DE', deviceScaleFactor: 2 })
+  await signIn(phone)
+  await phone.goto(new URL(page.url()).pathname)
+  await expect(phone.getByRole('heading', { name: 'Von wann ist diese Spalte?' })).toBeVisible()
+  await checkPage(phone)
+  if (SHOTS) await phone.screenshot({ path: `${SHOTS}/column-phone.png`, fullPage: true })
+  // Without the day, nothing is saved.
+  await page.getByRole('button', { name: 'Save', exact: true }).click()
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('1 question is left')
+  await page.getByLabel('Date of the column “Vorwert”').fill('2025-11-03')
+  await page.getByRole('button', { name: 'Save', exact: true }).click()
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Ready to import')
+  await page.getByRole('button', { name: 'Import 6 entries' }).click()
+  await expect(page.getByText('6 entries saved.')).toBeVisible()
+  await page.goto(`${base}/results`)
+  await expect(page.getByRole('columnheader', { name: '03/11/2025' })).toBeVisible()
+})
+
 demo('two samples that were read with the same values', async ({ open }) => {
   const page = await open()
   const base = await signIn(page)
