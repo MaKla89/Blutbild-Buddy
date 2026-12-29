@@ -298,7 +298,7 @@ Nothing from a report counts until a person has reviewed it, or until the *AI re
 | Reason | Example |
 | --- | --- |
 | Decimal point | 94 instead of 0.94, about 100 times the earlier values |
-| Hard to read, or two readings differ | 4.3 or 4.8 |
+| Hard to read, or two readings differ | 4.3 or 4.8. The question names both, also if a value is read differently from the saved one |
 | Another value in the row of the PDF | The PDF contains text, and it has 23 in this row instead of 17, or has the value in another column. The review suggests what stands there. If many rows differ after a second reading, there is one question for the whole page |
 | Number not in the text of the PDF | The PDF contains text, but not this number. Not asked for scans, whose text is only guessed by the scanner. If many numbers differ, there is one question for the whole page |
 | Very far outside of the range | Potassium 9.8. Beyond the checked limit for “Act soon”, or without one, more than ten times beyond the range. Not asked if a similar value was saved before |
@@ -335,7 +335,7 @@ A missing range is a note beside the value and not a question, because a person 
 - Some programs accept only one picture, or have little room. Then the review goes on with the page alone, and if that is still too much, with a smaller one.
 - For an unknown name, the list of markers has all names that the medical knowledge has, in German, English and other spellings. If the context of the model is too small for all of them, or not known, each marker gets fewer, with English and German first.
 - The day of a column stays with a person. Only reports that an older version of the app has read can still have this question at single values.
-- Fixed rules compare its answer with the first reading. It counts only if the model says that it saw the place clearly, both readings agree (or it agrees with the second reading, the text of the PDF or the suggested decimal point), and no rule has a doubt left. Otherwise the question stays open and shows what the model read and why that was not enough.
+- Fixed rules compare its answer with the first reading. It counts only if the model says that it saw the place clearly, both readings agree (or it agrees with the second reading, the text of the PDF or the suggested decimal point), and no rule has a doubt left. Otherwise the question stays open and says why that was not enough. If the readings differ, it shows all of them below each other, with unit and range.
 - These always stay with a person: whose report it is, a missing or unclear date and the times of samples, arterial or venous blood, the same sample in two reports, a value that differs from a saved one, and every value that would be “Act soon”.
 - What is answered, and what was read without doubt, counts right away, while the review stays open. As long as a question about the whole report is open, nothing from it counts. An open question about the day of a column only holds back this column.
 - Answers of the AI are light blue in the review and say “answered by the AI”. Everything that no person has confirmed carries the mark “AI” in the overview, the results, the trends, the risks, the assistant, the report for the doctor and the Excel file.

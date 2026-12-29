@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process'
-import { devices, expect } from '@playwright/test'
+import { devices, expect, type Route } from '@playwright/test'
 import { addPerson, checkPage, demo, pagesOf, PASSWORD, setUp, signIn, test } from './server'
 
 const SHOTS = process.env.SHOTS
@@ -1297,6 +1297,59 @@ demo('a marker that was added by hand can be chosen again', async ({ open }) => 
   await page.getByLabel('Value', { exact: true }).fill('14')
   await page.getByRole('button', { name: 'Add', exact: true }).click()
   await expect(page.getByRole('button', { name: /^Invented factor/ })).toBeVisible()
+})
+
+demo('if two readings differ, the review shows both', async ({ open }) => {
+  const page = await open()
+  const base = await signIn(page)
+  const report = await page.evaluate(async (path) => {
+    const list = await fetch(`/api${path}/reports`).then((one) => one.json())
+    return (list.reports ?? list).find((one: { state: string }) => one.state === 'review').id
+  }, base.replace('/p/', '/people/'))
+  // The question about potassium, as each kind of second reading leaves it.
+  let entry: object = {}
+  const answer = async (route: Route) => {
+    const response = await route.fetch()
+    const body = await response.json()
+    const item = body.items.find((one: { printed: { name?: string } }) => one.printed.name === 'Kalium')
+    item.printed = { ...item.printed, value: '4,9' }
+    item.content = { ...item.content, value: '4,9' }
+    Object.assign(item, { decision: null }, entry)
+    await route.fulfill({ response, json: body })
+  }
+  const show = async (now: object, on = page) => {
+    entry = now
+    await on.goto(`${base}/reports/${report}`)
+    await on.getByRole('button', { name: /^Kalium|^Potassium/ }).first().click()
+  }
+  const ai = { state: 'unsure', why: 'differs', value: '4,1', unit: 'mmol/l', range: '3,5 - 5,1' }
+  const twice = { code: 'readings_differ', other: ['4,8', 'mmol/l', '3,5 - 5,1'] }
+  await page.route(`**/reports/${report}?*`, answer)
+
+  await show({ questions: [{ code: 'hard_to_read' }], ai })
+  await expect(page.getByText('It read something else than the first time.')).toBeVisible()
+  await expect(page.locator('dl', { hasText: 'AI review' }).locator('dt')).toHaveText(['First reading', 'AI review'])
+  await expect(page.locator('dl', { hasText: 'AI review' }).locator('dd')).toHaveText(['4,9 mmol/l (3,5 - 5,1)', '4,1 mmol/l (3,5 - 5,1)'])
+  await checkPage(page)
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/both-readings.png`, fullPage: true })
+
+  await show({ questions: [twice], ai })
+  await expect(page.getByText('First time: 4,9 mmol/l (3,5 - 5,1). Second time: 4,8 mmol/l (3,5 - 5,1).')).toBeVisible()
+  await expect(page.locator('dl', { hasText: 'AI review' }).locator('dt')).toHaveText(['First reading', 'Second reading', 'AI review'])
+
+  await show({ questions: [{ code: 'hard_to_read' }], ai: { ...ai, value: '', unit: '', range: '' } })
+  await expect(page.locator('dl', { hasText: 'AI review' }).locator('dd')).toHaveText(['4,9 mmol/l (3,5 - 5,1)', 'nothing'])
+
+  await show({ questions: [{ code: 'differs_from_saved', saved: { value: '4,6', unit: 'mmol/l', range: '3,5 - 5,1' } }] })
+  await expect(page.getByText('Saved so far: 4,6 mmol/l (3,5 - 5,1). Read now: 4,9 mmol/l (3,5 - 5,1).')).toBeVisible()
+
+  const phone = await open({ ...devices['iPhone SE'], locale: 'de-DE', colorScheme: 'light' })
+  await signIn(phone)
+  await phone.route(`**/reports/${report}?*`, answer)
+  await show({ questions: [twice], ai }, phone)
+  await expect(phone.getByText('Erstes Einlesen')).toBeVisible()
+  await checkPage(phone)
+  if (SHOTS) await phone.screenshot({ path: `${SHOTS}/both-readings-phone.png`, fullPage: true })
 })
 
 demo('on a phone, the review goes on where the next question starts', async ({ open }) => {
