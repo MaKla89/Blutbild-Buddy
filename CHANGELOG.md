@@ -12,6 +12,7 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- **The assistant remembers much more of a conversation.** Until now it only knew the last eight messages. Now it gets as much as fits into the context of your model, and what you wrote yourself stays longest. If something has to be left out, a small note below the newest answer says so. For this, the app has to know the context length: run the connection test, or enter it under Settings, Language model. The database gets one new column, so save a backup before the update.
 - **Values that are too old are a choice of their own in the report for your doctor.** They are left out at first, and the report says so. If you add them, they stand in their own part.
 - **A calmer report for your doctor.** Values, ranges and earlier results stand below each other in columns, with more space between the points and larger text on paper.
 

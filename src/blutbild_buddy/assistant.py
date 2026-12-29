@@ -6,6 +6,7 @@ only names a formula.
 """
 
 import re
+from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from blutbild_buddy import calculate, llm, numbers, records, suggest, texts
@@ -72,7 +73,16 @@ MOST_RESULTS = 600
 LESS_RESULTS = (250, 120, 60, 0)  # one after the other, until they fit. 0: one for each marker
 KEPT = 6  # results of each marker that a conversation is about, however little room there is
 ASSUMED_CONTEXT = 32768  # if nobody knows it. As much as the settings recommend
-MESSAGES_BEFORE = 8
+# Without a known context, a conversation must not grow until the program refuses it.
+CAREFUL_CONTEXT = 16384
+EARLIER = """
+
+EARLIER IN THIS CONVERSATION
+The conversation is too long to show you its beginning. Your answers from then are left out, and \
+perhaps the oldest messages of the person too. This is what the person wrote then, oldest first. \
+It is answered already: use it as background, and do not answer it again. If the person means \
+something that you cannot see here, say so and ask for it.
+"""
 MOST_CALCULATIONS = 8  # in one answer of the model
 TEMPERATURE = 0.4  # more ideas than for the other texts. Every answer is checked all the same
 ROUNDS = 2  # of calculations. The second one is for a mistake in the first
@@ -193,6 +203,86 @@ def fitting(client: llm.Client, about: Facts, areas: list[str],
     return known, refs
 
 
+@dataclass(frozen=True)
+class Memory:
+    """What the model sees of the conversation so far."""
+
+    own: list[str]  # what the person wrote earlier, without the answers
+    recent: list[tuple[str, str]]  # everything from there on
+    forgotten: dict[str, int] | None  # how many questions and answers are left out
+
+    def text(self) -> str:
+        """For the model, below the facts."""
+        if not self.forgotten:
+            return ""
+        return EARLIER + ("\n".join(_own_line(one) for one in self.own) or "- (left out)")
+
+    def said(self) -> list[str]:
+        """What the person wrote, the newest message first."""
+        return [*(text for role, text in reversed(self.recent) if role == "user"),
+                *reversed(self.own)]
+
+
+def _own_line(text: str) -> str:
+    return f"- {' '.join(text.split())}"
+
+
+def remembered(history: list[tuple[str, str]], room: int) -> Memory:
+    """As much of the conversation as fits. The words of the person stay longest.
+
+    The last question and its answer always stay, or "why?" would mean nothing.
+    """
+    def size(text: str) -> int:
+        return llm.tokens([{"content": text}])
+
+    def begins(end: int) -> int:
+        """Where the exchange before `end` begins: with a question."""
+        start = max(0, end - 1)
+        while start and history[start][0] != "user":
+            start -= 1
+        return start
+
+    start = begins(len(history))
+    room -= sum(size(without_sources(text)) for _role, text in history[start:])
+    before = sum(size(_own_line(text) if role == "user" else without_sources(text))
+                 for role, text in history[:start])
+    if start == 0 or before <= room:
+        return Memory([], history, None)
+    room -= size(EARLIER)
+    first = start  # of the messages of which at least the words of the person are known
+    for index in range(start - 1, -1, -1):
+        role, text = history[index]
+        if role == "user":
+            if size(_own_line(text)) > room:
+                break
+            room -= size(_own_line(text))
+        first = index
+    # Then the answers, as long as there is room. Every question before them is known already.
+    while start > first:
+        earlier = begins(start)
+        answers = sum(size(without_sources(text)) for role, text in history[earlier:start]
+                      if role != "user")
+        if earlier < first or answers > room:
+            break
+        room -= answers
+        start = earlier
+    own = [text for role, text in history[first:start] if role == "user"]
+    left = [role for role, _text in history[:start]]
+    return Memory(own, history[start:], {"questions": left.count("user") - len(own),
+                                         "answers": left.count("assistant")})
+
+
+def _for_conversation(client: llm.Client, known: str, said: list[str]) -> int:
+    """How much room the conversation may take, beside the facts and what else is `said`.
+
+    All that the facts leave, and at least half: then the oldest results make room for it.
+    """
+    room = (client.context or CAREFUL_CONTEXT) // 2 - llm.tokens([{"content": one} for one in said])
+    if not client.context:
+        return room // 2
+    return max(room - llm.tokens([{"content": known}]), room // 2)
+
+
 def wrong_in(text: str, given: str, refs: dict[str, str], names: list[str]) -> list[str]:
     """Numbers and references that the model may not use."""
     strange = numbers.strange(_REFERENCES.sub(" ", _GENERAL.sub(" ", text)), given,
@@ -207,8 +297,11 @@ def named_in(text: str) -> list[str]:
 
 def answer(client: llm.Client, about: Facts, areas: list[str], history: list[tuple[str, str]],
            question: str, may_edit: bool = False, decided: list[dict] = (),
-           ideas: str = "", topic: "Topic | None" = None) -> tuple[str, list[str], list[dict]]:
-    """(text, results and findings behind it, suggested changes).
+           ideas: str = "", topic: "Topic | None" = None,
+           ) -> tuple[str, list[str], list[dict], dict | None]:
+    """(text, results and findings behind it, suggested changes, what was forgotten).
+
+    The last one says how much of the `history` had no room, see Memory.
 
     In the text, [1] means the first of the results. `decided`: see suggest.read.
     `ideas`: see holistic.for_chat. They are no facts, so their numbers may not be used.
@@ -216,25 +309,25 @@ def answer(client: llm.Client, about: Facts, areas: list[str], history: list[tup
     """
     extra = suggest.offer(about, areas, {}).text() if may_edit else suggest.ONLY_LOOKING
     keep = topic.markers if topic else []
-    all_refs = facts(about, areas)[1] if topic else {}
+    everything, all_refs = facts(about, areas)
     more = topic.facts(all_refs) + topic.read(all_refs) if topic else ""
+    fixed = SYSTEM + extra + more + ideas + question
+    memory = remembered(history, _for_conversation(client, everything, [fixed]))
     known, refs = fitting(client, about, areas, [
-        SYSTEM + extra + more + ideas + question,
-        *(text for _role, text in history[-MESSAGES_BEFORE:])], keep)
+        fixed, memory.text(), *(text for _role, text in memory.recent)], keep)
     if topic:
         known += topic.facts(refs)
         ideas = topic.read(refs) + ideas
     offer = suggest.offer(about, areas, refs) if may_edit else None
     known += offer.text() if offer else extra
-    system = SYSTEM.replace("{language}", LANGUAGE[about.language]) + known + ideas
-    before = _turns(history[-MESSAGES_BEFORE:])
+    system = SYSTEM.replace("{language}", LANGUAGE[about.language]) + known + ideas + memory.text()
+    before = _turns(memory.recent)
     # The person may mention numbers themselves.
     given = "\n".join([known, question, *(text if role == "user" else _about_person(text)
                                           for role, text in history)])
     own = numbers.in_text("\n".join([question, *(text for role, text in history
                                                  if role == "user")]))
-    said = [question, *(text for role, text in reversed(history[-MESSAGES_BEFORE:])
-                        if role == "user")]
+    said = [question, *memory.said()]
     values, names = _values(about, refs), about.names()
     kept = None  # a good answer with a suggestion that the app could not use
     done: dict[calculate.Request, calculate.Result | None] = {}
@@ -265,8 +358,8 @@ def answer(client: llm.Client, about: Facts, areas: list[str], history: list[tup
             shown = numbered("\n".join([text, *(f"{CALCULATED[about.language]}: {one}"
                                                 for one in used)]), refs, sources)
             if not faults:
-                return shown, sources, changes
-            kept = shown, sources, [*changes, suggest.UNCLEAR]
+                return shown, sources, changes, memory.forgotten
+            kept = shown, sources, [*changes, suggest.UNCLEAR], memory.forgotten
         wrong += 1
         if wrong == 2:
             if kept:

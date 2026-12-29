@@ -1193,6 +1193,12 @@ export const de: Texts = {
     failed: 'Es gibt keine Antwort.',
     intro: 'Frag in deinen eigenen Worten. Die Antwort nennt die Werte, auf denen sie beruht.',
     examples: ['Was sollte ich beim nächsten Termin fragen?', 'Könnten einige meiner Ergebnisse zusammenhängen?', 'Was hat sich seit dem letzten Bericht geändert?', 'Welche Werte fehlen für ein vollständiges Bild?'],
+    forgotten: (questions, answers) => {
+      const own = answers === 1 ? 'seine erste Antwort' : `seine ersten ${answers} Antworten`
+      return questions
+        ? `Diese Unterhaltung ist lang geworden. Der Assistent kennt ${questions === 1 ? 'deine erste Nachricht' : `deine ersten ${questions} Nachrichten`}${answers ? ` und ${own}` : ''} nicht mehr. Wenn etwas daraus noch wichtig ist, schreib es noch einmal.`
+        : `Diese Unterhaltung ist lang geworden. Der Assistent kennt noch alles, was du geschrieben hast, aber ${own} nicht mehr.`
+    },
     question: 'Deine Frage',
     ask: 'Fragen',
     warning: 'Antworten stammen von einem Sprachmodell und können falsch sein. Mögliche Ursachen sind seine Ideen für das Gespräch in der Praxis, keine Diagnose. Bei starken Beschwerden nicht auf eine Antwort warten: 112 anrufen.',

@@ -576,7 +576,7 @@ The language model reads reports and writes explanations. It never decides a sta
 | Overall summary | Status, risks and area summaries | Short text for the overview | No |
 | Risk text | One risk with its results, consequences and symptoms from the knowledge package | Meaning, why it matters, what one might notice, what to do | No |
 | Holistic Analysis | Everything that the assistant knows | The big picture, up to five possible connections, and what is missing | No |
-| Assistant | Question, selected results and written findings, profile, blood pressure, points found by the rules, ideas of the Holistic Analysis, the risk or analysis where the conversation began | Answer with the results and findings behind it, calculations, and possible causes as ideas | No |
+| Assistant | Question, the conversation so far, selected results and written findings, profile, blood pressure, points found by the rules, ideas of the Holistic Analysis, the risk or analysis where the conversation began | Answer with the results and findings behind it, calculations, and possible causes as ideas | No |
 
 **Rules for all texts**
 
@@ -601,6 +601,15 @@ The language model reads reports and writes explanations. It never decides a sta
 - If the facts show no pattern, it is told to say so instead of making one up.
 - These ideas come from the memory of the model and are not checked. Below every conversation it says that they are ideas and not a diagnosis.
 - Every statement names the results and findings behind it. A reference that does not exist is refused like a wrong number.
+
+**What the assistant remembers of a conversation**
+
+- With every question, the model gets as much of the same conversation as fits, and never anything from another one.
+- Half of the context is for the answer. In the other half, the conversation may take all the room that the facts leave, and at least half of what the instructions and the topic leave. Then the oldest results are left out for it, as described above for little room, but the newest result of each marker stays.
+- If it does not fit, the oldest answers of the assistant are left out first. What the person wrote then goes to the model as a list, marked as answered already. Only when that does not fit either are the oldest messages of the person left out. The last question and its answer always stay.
+- What was left out is saved with each answer. Below the newest answer, a small note says how many answers, and how many messages of the person, the assistant no longer knows. The conversation itself stays complete on the page.
+- If the context length is not known, the app reckons with 16384 for this and never uses more than the half above, so that a conversation does not grow until the program refuses it.
+- A suggested change may quote every message of the person that the model still gets.
 
 **Conversations about a risk or the Holistic Analysis**
 

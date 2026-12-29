@@ -15,6 +15,8 @@ type Turn = {
   text: string
   sources: string[]
   suggestions: Suggestion[]
+  /** How much of the conversation had no room when this answer was written. */
+  forgotten: { questions: number; answers: number } | null
   state: TaskState
   error: string | null
   task_id: string | null
@@ -101,6 +103,7 @@ function Talk(props: { opened: Opened | null; begins: About | null; locked: bool
   const end = useRef<HTMLDivElement>(null)
   const messages = opened?.messages ?? []
   const last = messages.at(-1)
+  const forgotten = messages.findLast((one) => one.role === 'assistant' && one.text)?.forgotten
   const writing = last?.role === 'assistant' && !last.text && ['waiting', 'running', 'no_model'].includes(last.state)
   useEffect(() => {
     if (messages.length > 2) end.current?.scrollIntoView({ block: 'nearest' })
@@ -184,6 +187,7 @@ function Talk(props: { opened: Opened | null; begins: About | null; locked: bool
           ),
         )}
       </div>
+      {forgotten && <p className="mt-4 max-w-[72ch] text-[13px] text-quiet">{t.assistant.forgotten(forgotten.questions, forgotten.answers)}</p>}
       <div ref={end} />
       {!opened && (
         <>

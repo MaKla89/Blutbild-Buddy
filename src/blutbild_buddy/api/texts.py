@@ -217,6 +217,7 @@ def get_conversation(conversation_id: str, access: Viewer, db: Db):
         task = active.get(one.task_id)
         return {"id": one.id, "role": one.role, "text": one.text, "sources": one.sources or [],
                 "suggestions": (one.suggestions or []) if access.role != "view" else [],
+                "forgotten": one.forgotten,
                 "created_at": one.created_at,
                 "state": "done" if one.text else task.state if task else "failed",
                 "error": task.error if task else None, "task_id": one.task_id}

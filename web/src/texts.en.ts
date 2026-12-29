@@ -1191,6 +1191,12 @@ export const en = {
     failed: 'There is no answer.',
     intro: 'Ask in your own words. The answer names the values it is based on.',
     examples: ['What should I ask at my next appointment?', 'Could some of my results belong together?', 'What has changed since the last report?', 'Which values are missing for a full picture?'],
+    forgotten: (questions: number, answers: number) => {
+      const own = answers === 1 ? 'its first answer' : `its first ${answers} answers`
+      return questions
+        ? `This conversation has become long. The assistant no longer knows your first ${questions === 1 ? 'message' : `${questions} messages`}${answers ? ` and ${own}` : ''}. If something in them still matters, write it again.`
+        : `This conversation has become long. The assistant still knows everything you wrote, but no longer ${own}.`
+    },
     question: 'Your question',
     ask: 'Ask',
     warning: 'Answers come from a language model and can be wrong. Possible causes are its ideas to discuss with your doctor, not a diagnosis. With severe symptoms, don’t wait for an answer: call 112.',

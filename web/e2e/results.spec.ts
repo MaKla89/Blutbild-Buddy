@@ -1462,3 +1462,21 @@ demo('a change by somebody else is not overwritten', async ({ open }) => {
     await expect(page.getByLabel('Note').last()).toHaveValue(note)
   }
 })
+
+demo('a long conversation says what the assistant no longer knows', async ({ open }) => {
+  const page = await open({ viewport: { width: 360, height: 740 } })
+  const base = await signIn(page)
+  const path = `/api/people/${base.split('/')[2]}/conversations`
+  const headers = { 'x-blutbild-buddy': '1' }
+  let chat = path
+  for (let number = 1; number <= 7; number++) {
+    const text = `Question ${number}. ${'I often have a headache after work. '.repeat(50)}`
+    const answer = await page.request.post(chat, { headers, data: { text, language: 'en' } })
+    expect(answer.ok()).toBe(true)
+    if (chat === path) chat = `${path}/${(await answer.json()).id}`
+    await expect.poll(async () => (await (await page.request.get(chat)).json()).messages.at(-1).state).toBe('done')
+  }
+  await page.goto(`${base}/assistant/${chat.split('/').at(-1)}`)
+  await expect(page.getByText(/^This conversation has become long\. The assistant no longer knows your first \d messages and its first \d answers\./)).toBeVisible()
+  await checkPage(page)
+})
