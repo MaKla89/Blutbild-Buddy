@@ -193,6 +193,8 @@ def test_the_course_keeps_contexts_units_and_extremes_apart(family):
     assert fasting["limits"]["low"] == 70 and 360 <= fasting["limits"]["high"] <= 361
     assert meal["limits"]["high"] == 20 and 3.8 < meal["limits"]["low"] < 3.9
     assert fasting["target"] is None
+    # One point is no course. The older reading is out of the twelve months.
+    assert (fasting["simple"], meal["simple"]) == (None, None)
 
     ok(owner.put(f"{base}/ranges/glucose_home_fasting", json={"range": "70-130", "unit": "mg/dl"}))
     fasting, meal = ok(owner.get(f"{base}/glucose"))["courses"]

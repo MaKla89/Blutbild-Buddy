@@ -13,7 +13,7 @@ from sqlalchemy import select
 
 from blutbild_buddy.assess import ADULT, Profile, Risk, months_before, range_for
 from blutbild_buddy.knowledge.lookup import Knowledge
-from blutbild_buddy.pressure import Average, charts
+from blutbild_buddy.pressure import Average, charts, simple
 
 CONTEXTS = ("fasting", "before_meal", "after_meal", "bedtime", "random")
 MONTHS = 6
@@ -119,13 +119,14 @@ def courses(rows: list[Reading], knowledge: Knowledge, profile: Profile, persona
         act = {limit.side: knowledge.convert(marker, limit.value, limit.unit, unit)
                for limit in marker.limits if age is None or age >= ADULT
                if (limit.level, limit.review.state) == ("act_soon", "checked")}
+        course = [replace(one, value=value, unit=unit)
+                  for one, value in zip(group, values, strict=True)]
         found.append({
             "context": context, "marker_id": marker.id, "unit": unit, "count": len(group),
             "last": group[-1].day,
             "target": {"low": used.low, "high": used.high} if used else None,
             "limits": {"low": act.get("below"), "high": act.get("above")},
-            "charts": charts([replace(one, value=value, unit=unit) for one, value in
-                              zip(group, values, strict=True)], _point)})
+            "charts": charts(course, _point), "simple": simple(course, _point)})
     return found
 
 

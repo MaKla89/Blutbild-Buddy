@@ -351,6 +351,8 @@ export type PressureSummary = {
   periods: Period[]
   blocks: { high: number; all: number }
   charts: Partial<Record<'quarter' | 'year' | 'all', PressureChart>>
+  /** The last twelve months in few points, for the report. */
+  simple: PressureChart | null
   files: ImportedFile[]
 }
 export type Reading = Pressure & {
@@ -441,6 +443,8 @@ export type GlucoseCourse = {
   /** Beyond these a single reading is a risk. */
   limits: Bounds
   charts: Partial<Record<'quarter' | 'year' | 'all', { step: PressureChart['step']; points: GlucosePoint[]; lab: GlucoseLab[] }>>
+  /** As for the blood pressure. */
+  simple: { step: PressureChart['step']; points: GlucosePoint[] } | null
 }
 export type GlucoseSummary = {
   count: number

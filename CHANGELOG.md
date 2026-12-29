@@ -5,6 +5,20 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- **Charts in the report for your doctor.** Blood pressure and blood glucose from home now have simple charts with one average per month. You can leave out each of them.
+- **Ideas from the Holistic Analysis in the report for your doctor.** Tick the connections that you want to talk about. None is ticked at first, and the report marks them as ideas of a language model, with the values behind them.
+
+### Changed
+
+- **Values that are too old are a choice of their own in the report for your doctor.** They are left out at first, and the report says so. If you add them, they stand in their own part.
+- **A calmer report for your doctor.** Values, ranges and earlier results stand below each other in columns, with more space between the points and larger text on paper.
+
+### Fixed
+
+- If you left out every main point, the report for your doctor said that nothing needed attention.
+
 ## [v2.5.0] — 2026-12-29
 
 *Correct values and talk about single risks right in the chat, see blood glucose from home beside the laboratory values, and give the assistant more room to think.*
