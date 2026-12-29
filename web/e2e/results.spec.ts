@@ -986,16 +986,16 @@ demo('the AI answers the review, and a person has the last word', async ({ open 
 
   // The values are marked everywhere until a person confirms them.
   await page.goto(`${base}/results`)
-  await page.getByRole('button', { name: /^Only checked by the AI/ }).click()
-  await expect(page.getByText('AI: counts because of an AI review')).toBeVisible()
-  await page.getByRole('button', { name: /^Mustermarker, 11 March 2024.*only checked by the AI/ }).click()
+  await page.getByRole('button', { name: /^Only read by the AI/ }).click()
+  await expect(page.getByText('AI: only read by the AI')).toBeVisible()
+  await page.getByRole('button', { name: /^Mustermarker, 11 March 2024.*only read by the AI/ }).click()
   await expect(page.getByText('You have not confirmed it yet.')).toBeVisible()
   await checkPage(page)
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/ai-results.png`, fullPage: true })
   await page.getByRole('button', { name: 'It is right' }).click()
   await expect(page.getByText('You have not confirmed it yet.')).toBeHidden()
   await page.goto(`${base}/doctor`)
-  await expect(page.getByText('Values marked with “AI” were only checked by a language model')).toBeVisible()
+  await expect(page.getByText('Values marked with “AI” were only read by a language model')).toBeVisible()
   await checkPage(page)
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/ai-doctor.png`, fullPage: true })
 
@@ -1297,6 +1297,34 @@ demo('a marker that was added by hand can be chosen again', async ({ open }) => 
   await page.getByLabel('Value', { exact: true }).fill('14')
   await page.getByRole('button', { name: 'Add', exact: true }).click()
   await expect(page.getByRole('button', { name: /^Invented factor/ })).toBeVisible()
+})
+
+demo('accept all suggestions of a report at once', async ({ open }) => {
+  const { defaultBrowserType: _, ...phone } = devices['iPhone 13']
+  const page = await open(phone)
+  const base = await signIn(page)
+  await page.goto(`${base}/reports`)
+  await page.getByRole('link', { name: 'Review now' }).click()
+  await page.getByRole('button', { name: 'Accept all suggestions' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Accept 2 suggestions without checking them?' })
+  await expect(dialog.getByText('This is a shortcut and not recommended')).toBeVisible()
+  await expect(dialog.getByText('Nothing is imported yet')).toBeVisible()
+  await checkPage(page)
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/accept-all-phone.png` })
+  await dialog.getByRole('button', { name: 'Cancel' }).click()
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('2 questions are left')
+  await page.getByRole('button', { name: 'Accept all suggestions' }).click()
+  await dialog.getByRole('button', { name: 'Accept 2 suggestions' }).click()
+  await expect(page.getByRole('heading', { level: 1, name: 'Ready to import' })).toBeInViewport()
+  await expect(page.getByRole('button', { name: 'Accept all suggestions' })).toBeHidden()
+  await expect(page.getByText('suggestion accepted, not checked').first()).toBeVisible()
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/accept-all-done.png`, fullPage: true })
+  await page.getByRole('button', { name: /^Import 7/ }).click()
+  // Nobody has checked these, so the mark stays.
+  await expect(page.getByRole('link', { name: 'Go to the overview' })).toBeVisible()
+  await page.goto(`${base}/results`)
+  await expect(page.getByRole('button', { name: /^Only read by the AI/ })).toBeVisible()
+  await checkPage(page)
 })
 
 demo('on a phone, the review goes on where the next question starts', async ({ open }) => {

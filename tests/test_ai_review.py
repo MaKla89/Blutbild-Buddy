@@ -421,3 +421,36 @@ def test_a_column_without_a_day_holds_back_only_itself(owner, base, home, model)
     saved = ok(owner.get(f"{base}/results"))["results"]
     assert sorted((one["date"], one["value"]) for one in saved) == [
         ("2023-09-04", 4.0), ("2023-09-04", 139), ("2024-05-02", 4.3), ("2024-05-02", 141)]
+
+
+@pytest.mark.usefixtures("no_text")
+def test_accepting_all_suggestions_counts_at_once_after_an_ai_review(owner, base, home, model):
+    page, first = unsure_page()
+    model.otherwise = first
+    report = upload(owner, base, page)
+    home.work()
+    model.truth = first  # it reads the same, but the rules still doubt one value
+    ok(owner.post(f"{base}/reports/{report}/ai_review"))
+    home.work()
+    assert get(owner, base, report)["suggestions"] == 1 and "creatinine" not in results(owner, base)
+    assert ok(owner.post(f"{base}/reports/{report}/suggestions")) == {"count": 1}
+    found = results(owner, base)
+    assert (found["creatinine"]["value"], found["creatinine"]["ai"]) == (0.94, True)
+    # Finishing confirms what the AI has reviewed, but not what was accepted unseen.
+    ok(owner.post(f"{base}/reports/{report}/import"))
+    assert [name for name, one in results(owner, base).items() if one["ai"]] == ["creatinine"]
+
+
+@pytest.mark.usefixtures("no_text")
+def test_the_undo_also_takes_back_accepted_suggestions(owner, base, home, model):
+    page, first = unsure_page()
+    model.otherwise = first
+    report = upload(owner, base, page)
+    home.work()
+    model.truth = first
+    ok(owner.post(f"{base}/reports/{report}/ai_review"))
+    home.work()
+    ok(owner.post(f"{base}/reports/{report}/suggestions"))
+    ok(owner.post(f"{base}/reports/{report}/ai_review/undo"))
+    assert results(owner, base) == {}
+    assert items(get(owner, base, report))["Kreatinin"]["content"]["value"] == "94"

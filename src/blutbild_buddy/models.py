@@ -242,7 +242,7 @@ class Entry(Base):
     edited: Mapped[bool] = mapped_column(default=False)
     # The result or finding that was made of it.
     item_id: Mapped[str | None] = mapped_column(String(16))
-    # What the AI review did with it, see aireview.py. None: it was not part of one.
+    # What the AI review did with it, see aireview.py, or that it was accepted unchecked.
     ai: Mapped[dict | None]
 
 
@@ -285,7 +285,7 @@ class Result(Base):
     note: Mapped[str] = mapped_column(String(500), default="")
     used: Mapped[bool] = mapped_column(default=True)
     corrected: Mapped[bool] = mapped_column(default=False)
-    # Counts because of an AI review, and no person has confirmed it yet.
+    # Counts because of an AI review or "accept all suggestions". No person has confirmed it yet.
     ai: Mapped[bool | None]
     # A doctor explained why this one value is unusual: date, note, by. The status stays the same.
     clarified: Mapped[dict | None]

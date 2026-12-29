@@ -348,8 +348,15 @@ def settle_name(db: Session, person: Person, entry: Entry, before: str | None,
 
 
 def by_ai(entry: Entry) -> bool:
-    """Answered by the AI review, or let through by it, and not confirmed by a person."""
+    """Answered by the AI review or with "accept all suggestions", or let through by them, and
+    not confirmed by a person."""
     return bool(entry.ai) and entry.ai["state"] != "unsure" and not entry.ai.get("confirmed")
+
+
+def accepted(entry: Entry) -> bool:
+    """Taken over with "accept all suggestions". No person has looked at it, so it keeps its
+    mark, also when the review is finished."""
+    return by_ai(entry) and bool(entry.ai.get("accepted"))
 
 
 def needs_ai(report: Report, entries: list[Entry]) -> bool:
@@ -557,6 +564,100 @@ def _ask_for_columns(db: Session, report: Report, entries: list[Entry]) -> None:
         report.printed = head
     db.flush()
     _twice_here(db, report, [*settled, *(one for mine in waiting.values() for one in mine)])
+
+
+# Questions that "accept all suggestions" answers: with the value that the app suggests, or as
+# read. All others have no suggested answer, or a mistake would be serious.
+GOOD_ENOUGH = {"decimal_point", "unlikely", "readings_differ", "not_in_text", "not_in_row",
+               "hard_to_read", "unit_unknown", "unit_unusual", "range_odd", "words", "titer",
+               "marker_unknown", "marker_meant", "marker_likely", "word_meant", "finding",
+               "new_in_report", "not_read_again", "duplicate"}
+
+
+def _suggested(entry: Entry, knowledge: Knowledge, person: Person, report: Report,
+               around: extract.Known) -> tuple[str, dict] | None:
+    """(decision, content) that the review suggests for an open entry. None: a person decides."""
+    codes = {one["code"]: one for one in entry.questions}
+    if not codes.keys() <= GOOD_ENOUGH or day_of(report, entry.content) is None or (
+            entry.item_id and codes.keys() != {"not_read_again"}):
+        return None
+    if entry.kind == "finding":
+        return "use", entry.content
+    if "marker_unknown" in codes and (codes["marker_unknown"].get("similar") or names.is_generic(
+            entry.printed.get("name", ""))):
+        return None  # there is something to choose from, or the name means nothing alone
+    # The same one that the interface fills in.
+    suggestion = None if entry.edited else next(
+        (one["suggest"] for one in entry.questions if one.get("suggest")), None)
+    if "not_in_row" in codes and not suggestion:
+        return None  # it stands in another column, and nobody knows what belongs here
+    if "duplicate" in codes:
+        # The same value once is enough. Between two different ones, a person decides.
+        return ("skip", entry.content) if codes["duplicate"]["same"] and not suggestion else None
+    content = entry.content | (suggestion or {})
+    if suggestion and any(
+            one["code"] in ("decimal_point", "unlikely") or one["code"] == "duplicate"
+            and not one["same"] for one in extract.check_value(
+                knowledge, content, sure_day(report, entry), around)):
+        return None
+    try:
+        fields = records.result_fields(knowledge, content | {
+            "date": day_of(report, content), "date_source": report.date_source},
+            entry.printed.get("name") or None, strict=False)
+    except Problem:
+        return None  # not readable
+    return None if _act_soon(knowledge, person, fields) else ("use", content)
+
+
+def suggestions(db: Session, person: Person, report: Report, entries: list[Entry],
+                knowledge: Knowledge) -> tuple[bool, list[tuple[Entry, str, dict]]]:
+    """What "accept all suggestions" would do: (whether it takes the numbers that differ from
+    the text of the PDF as read, the answers for the entries)."""
+    head = [one for one in (report.printed or {}).get("questions", ())
+            if one["code"] != "date_missing" and not one.get("confirmed")]
+    # Not if whole rows seem to have slipped. And the form about the report has one answer.
+    compared = bool(head) and report.date is not None and all(
+        one["code"] == "text_differs" and not one.get("rows") for one in head)
+    waiting = [one for one in entries if one.questions and one.decision is None]
+    around = known(db, person, report) if waiting else None
+    return compared, [(one, *answer) for one in waiting if (
+        answer := _suggested(one, knowledge, person, report, around))]
+
+
+def count_suggestions(compared: bool, answers: list[tuple[Entry, str, dict]]) -> int:
+    """As many questions as the review counts for them."""
+    sentences = sum(1 for one, *_answer in answers if only_finding(one))
+    return compared + len(answers) - sentences + bool(sentences)
+
+
+def accept_suggestions(db: Session, person: Person, report: Report, entries: list[Entry],
+                       knowledge: Knowledge, by: str) -> int:
+    """The shortcut for somebody who does not want to check every answer. Only for this report:
+    other reports with the same names keep their questions."""
+    compared, answers = suggestions(db, person, report, entries, knowledge)
+    count = count_suggestions(compared, answers)
+    if compared:
+        head = dict(report.printed)
+        head["questions"] = [one | {"confirmed": True, "by_ai": True, "accepted": True}
+                             if one["code"] == "text_differs" else one
+                             for one in head["questions"]]
+        report.printed = head
+        pages = {one["page"] for one in head["questions"] if one["code"] == "text_differs"}
+        for entry in entries:  # nobody has compared the other values of these pages either
+            if entry.kind == "value" and entry.page in pages and not entry.questions and (
+                    entry.decision is None and entry.item_id is None):
+                entry.ai = {"state": "fine", "accepted": True}
+    for entry, decision, content in answers:
+        # What was saved before was confirmed then, and what is left out needs no mark.
+        if entry.item_id is None and decision == "use":
+            entry.ai = {"state": "answered", "accepted": True, "before": entry.content}
+        if content != entry.content:
+            entry.content = content
+            entry.edited = any(content[one] != text for one, text in as_read(entry).items())
+        entry.decision = decision
+    db.flush()
+    go_live(db, person, report, knowledge, by)
+    return count
 
 
 def _by_day(rows, day_of_row) -> dict:
@@ -808,10 +909,12 @@ def import_report(db: Session, person: Person, report: Report, knowledge: Knowle
     moved = head.pop("moved_from", None)
     report.printed = head
     for entry in entries:
-        count += _save(db, person, report, entry, knowledge, by, moved)
-        if entry.ai:
+        unseen = accepted(entry)
+        count += _save(db, person, report, entry, knowledge, by, moved, unseen)
+        if entry.ai and not unseen:
             entry.ai = entry.ai | {"confirmed": True}
-    head.pop("ai", None)  # the person has finished the review, so everything is confirmed
+    # The person has finished the review, so everything is confirmed that was not just accepted.
+    head.pop("ai", None)
     report.printed = head
     report.state, report.imported_at, report.imported_by = "done", now(), by
     db.flush()

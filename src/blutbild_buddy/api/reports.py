@@ -44,7 +44,9 @@ def _task(db: Session, report: Report) -> Task | None:
                      .order_by(Task.created_at.desc(), Task.id).limit(1))
 
 
-def report_out(report: Report, entries: list[Entry], task: Task | None, results: int) -> dict:
+def report_out(report: Report, entries: list[Entry], task: Task | None, results: int,
+               marked: int) -> dict:
+    """`marked`: how many of the results no person has confirmed."""
     return {
         "id": report.id, "file_name": report.file_name, "kind": report.kind, "size": report.size,
         "pages": report.pages, "state": report.state, "error": report.error, "date": report.date,
@@ -53,9 +55,11 @@ def report_out(report: Report, entries: list[Entry], task: Task | None, results:
         "imported_by": report.imported_by, "entries": len(entries),
         "open": review.open_questions(report, entries) if report.state == "review" else 0,
         "results": results,
-        # After an AI review: what counts already, although no person has confirmed it.
+        # After an AI review, or accepted without checking: what counts, although no person has
+        # confirmed it.
         "live": review.is_live(report),
-        "by_ai": sum(1 for one in entries if review.by_ai(one) and one.decision != "skip"),
+        "by_ai": sum(1 for one in entries if review.by_ai(one) and one.decision != "skip")
+        if review.is_live(report) else marked,
         "task": tasks.out(task) if task and task.state in tasks.ACTIVE else None,
     }
 
@@ -64,19 +68,21 @@ def report_out(report: Report, entries: list[Entry], task: Task | None, results:
 def list_reports(access: Viewer, db: Db):
     reports = list(db.scalars(select(Report).where(Report.person_id == access.person.id)))
     ids = [one.id for one in reports]
-    entries, active, counts = {}, {}, {}
+    entries, active, counts, marked = {}, {}, {}, {}
     for one in db.scalars(select(Entry).where(Entry.report_id.in_(ids))):
         entries.setdefault(one.report_id, []).append(one)
     for one in db.scalars(select(Task).where(Task.report_id.in_(ids),
                                              Task.state.in_(tasks.ACTIVE))):
         active[one.report_id] = one
     for table in (Result, Finding):
-        for report_id, count in db.execute(select(table.report_id, func.count()).where(
-                table.report_id.in_(ids)).group_by(table.report_id)):
+        for report_id, count, by_ai in db.execute(
+                select(table.report_id, func.count(), func.count().filter(table.ai.is_(True)))
+                .where(table.report_id.in_(ids)).group_by(table.report_id)):
             counts[report_id] = counts.get(report_id, 0) + count
+            marked[report_id] = marked.get(report_id, 0) + by_ai
     reports.sort(key=lambda one: (one.date or one.created_at.date(), one.created_at), reverse=True)
-    return [report_out(one, entries.get(one.id, []), active.get(one.id), counts.get(one.id, 0))
-            for one in reports]
+    return [report_out(one, entries.get(one.id, []), active.get(one.id), counts.get(one.id, 0),
+                       marked.get(one.id, 0)) for one in reports]
 
 
 @router.post("")
@@ -124,12 +130,15 @@ def _read(db: Session, access, report: Report) -> None:
 def get_report(report_id: str, access: Viewer, request: Request, db: Db):
     report = find(db, access.person, report_id)
     entries = _entries(db, report)
-    results = sum(db.scalar(select(func.count()).select_from(table).where(
-        table.report_id == report.id)) for table in (Result, Finding))
+    saved = [one for table in (Result, Finding) for one in db.scalars(
+        select(table.ai).where(table.report_id == report.id))]
     empty = _empty_pages(report, entries)
     knowledge = request.app.state.knowledge.knowledge(db)
-    return report_out(report, entries, _task(db, report), results) | {
+    return report_out(report, entries, _task(db, report), len(saved),
+                      sum(map(bool, saved))) | {
         "head": report.printed, "empty_pages": empty,
+        "suggestions": review.count_suggestions(*review.suggestions(
+            db, access.person, report, entries, knowledge)) if report.state == "review" else 0,
         "items": [_entry(one) | {"no_range": one.kind == "value" and extract.no_range(
             knowledge, one.content, review.day_of(report, one.content),
             review.profile(access.person))} for one in entries]}
@@ -441,6 +450,20 @@ def confirm_findings(report_id: str, body: FindingsIn, access: Editor, request: 
     db.flush()
     review.go_live(db, access.person, report, request.app.state.knowledge.knowledge(db),
                    access.me.account.name)
+    db.commit()
+    return {"count": count}
+
+
+@router.post("/{report_id}/suggestions")
+def accept_suggestions(report_id: str, access: Editor, request: Request, db: Db):
+    """Answers every question that has a suggested answer, without a look at each of them."""
+    report = find(db, access.person, report_id)
+    in_review(report)
+    if _active(db, report) is not None:
+        raise Problem(409, "already_running")
+    count = review.accept_suggestions(
+        db, access.person, report, _entries(db, report),
+        request.app.state.knowledge.knowledge(db), access.me.account.name)
     db.commit()
     return {"count": count}
 

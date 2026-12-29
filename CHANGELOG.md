@@ -10,6 +10,7 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 - **Weight at home.** Enter single readings in kg or lb under Results, Weight, or import a CSV or Excel file. Trends, Weight shows the course and the BMI. Weight also stands in the report for the doctor, the Excel file, the assistant and the Holistic Analysis.
 - **A hint if the weight falls by more than 5 %** within 6 months, or within 6 to 12 months. The app cannot know whether that was intended, and the text says so.
 - **The language model can find unknown columns** in files with blood glucose and weight too, as it already does for blood pressure. You check the columns before anything is saved.
+- **Accept all suggestions.** A shortcut in the review of a report: the app takes its own suggestions, and assumes that the rest was read correctly. This is not recommended, because reading errors can slip through. What was accepted this way carries the mark “AI” everywhere, also after the import, until you confirm the single value. Values that would be “Act soon”, values that contradict each other, names with several meanings, and questions about dates or the person stay open for you.
 
 ### Changed
 
