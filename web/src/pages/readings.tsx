@@ -1,12 +1,12 @@
 /** What the pages with home readings share: single readings under the results, averages under the trends. */
 import { type ReactNode, useEffect, useRef } from 'react'
-import type { GlucoseSummary, Pressure, PressureSummary } from '../api'
+import type { GlucoseSummary, Pressure, PressureSummary, WeightSummary } from '../api'
 import { useLoad, usePerson } from '../data'
 import { useWords } from '../i18n'
 import { useSignedIn } from '../session'
 import { LinkButton, Message } from '../ui'
 
-function useReadings<T>(page: 'readings' | 'glucose', count: number, more = '') {
+function useReadings<T>(page: 'readings' | 'glucose' | 'weight', count: number, more = '') {
   const { base, everything, update } = usePerson()
   const { data, error, reload } = useLoad<T>(`${base}/${page}`)
   // Somebody else imported something, or the personal target is another one.
@@ -21,6 +21,7 @@ function useReadings<T>(page: 'readings' | 'glucose', count: number, more = '') 
   return { data, error, reload, changed }
 }
 export const usePressure = () => useReadings<PressureSummary>('readings', usePerson().everything.readings)
+export const useWeight = () => useReadings<WeightSummary>('weight', usePerson().everything.weight_readings)
 /** Laboratory values stand beside the readings, so a corrected one has to appear there as well. */
 export const useGlucose = () => {
   const { everything } = usePerson()
@@ -57,13 +58,13 @@ export function TrendLine(props: { page: string; children: ReactNode }) {
 }
 
 /** Says that something was saved, with the way to its trend. */
-export function Saved(props: { text: string | null; page: string }) {
+export function Saved(props: { text: string | null; page: string; label?: string }) {
   const { t } = useWords()
   const { to } = usePerson()
   return (
     <div className="flex flex-wrap items-center gap-x-4">
       <Message good text={props.text} />
-      {props.text && <LinkButton to={to(props.page)}>{t.trends.open}</LinkButton>}
+      {props.text && <LinkButton to={to(props.page)}>{props.label ?? t.trends.open}</LinkButton>}
     </div>
   )
 }

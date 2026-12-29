@@ -11,8 +11,9 @@ import { Findings } from './findings'
 import { GlucosePage } from './glucose'
 import { PressurePage } from './pressure'
 import { AddResult, CorrectResult } from './result-form'
+import { WeightPage } from './weight'
 
-const VIEWS = ['', 'pressure', 'glucose', 'findings', 'check'] as const
+const VIEWS = ['', 'pressure', 'glucose', 'weight', 'findings', 'check'] as const
 
 export function Results() {
   const { t } = useWords()
@@ -49,6 +50,7 @@ export function Results() {
       </div>
       {view === 'pressure' ? <PressurePage />
         : view === 'glucose' ? <GlucosePage />
+        : view === 'weight' ? <WeightPage />
         : view === 'findings' ? <Findings id={id} />
         : view === 'check' ? <DataCheck check={check} />
         : <AllValues asked={new Set(check.open.flatMap((one) => one.results.slice(0, 1)))} />}

@@ -192,7 +192,7 @@ export const UPLOAD_FILES = [
   'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
 ].join(',')
 
-/** Reports are read right away. Tables open the import of blood pressure or blood glucose. */
+/** Reports are read right away. Tables open the import of a home-reading series. */
 export function useSendFiles(personId: string) {
   const { send, addTables } = useUploads()
   const navigate = useNavigate()

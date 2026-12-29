@@ -11,7 +11,7 @@ from datetime import date
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from blutbild_buddy import calculate, llm, numbers, pressure, records
+from blutbild_buddy import calculate, llm, numbers, pressure, records, weight
 from blutbild_buddy.assess import Assessment, Seen, comparable, in_unit, matters
 from blutbild_buddy.knowledge.lookup import Knowledge
 from blutbild_buddy.knowledge.model import Effect
@@ -123,6 +123,9 @@ REASON = {
     "below": "The last results moved closer to the lower limit, but are still within the range.",
     "rise": "The newest result is clearly higher than the one before.",
     "fall": "The newest result is clearly lower than the one before.",
+    "obesity": "The body mass index is in the obesity range (from 30 kg/m², WHO).",
+    "loss": "The weight has fallen by more than 5% within 6 to 12 months. If this was not "
+            "intended, a doctor should know.",
     "pattern": "Several results together fit a known medical connection.",
     "missing": "These markers were measured before, but not for a long time.",
     "needed": "A written finding needs a follow-up.",
@@ -162,6 +165,7 @@ class Facts:
     readings: list = field(default_factory=list)  # of blood pressure
     limits: dict = field(default_factory=dict)
     glucose_readings: list = field(default_factory=list)
+    weight_readings: list = field(default_factory=list)
     by_marker: dict = field(default_factory=dict)
 
     def __post_init__(self):
@@ -321,10 +325,13 @@ class Facts:
             lines.append(f"Sex: {person.sex}")
         if person.height_cm:
             lines.append(f"Height: {numbers.written(person.height_cm, self.language)} cm")
-        if person.weight_kg:
-            lines.append(f"Weight: {numbers.written(person.weight_kg, self.language)} kg")
-        if person.height_cm and person.weight_kg:
-            lines.append(calculate.bmi(person.height_cm, person.weight_kg, age, self.language))
+        current = weight.current_kg(self.knowledge, person, self.weight_readings)
+        if current:
+            kg, from_series = current
+            lines.append(f"Weight: {numbers.written(kg, self.language)} kg" + (
+                "" if from_series else " (from the profile, without a date)"))
+            if person.height_cm:
+                lines.append(calculate.bmi(person.height_cm, kg, age, self.language))
         if person.context:
             lines.append(f"Notes about this person: {person.context}")
         return ["About the person:", *(lines or ["nothing known"]), ""]
@@ -477,6 +484,11 @@ class Facts:
                 numbers.written(one["value"], self.language), one["unit"])) if "value" in one else (
                 f"{one['systolic']}/{one['diastolic']} mmHg")
             about = f" {self.day(date.fromisoformat(one['day']))}: {what}."
+            if "percent" in one:
+                before = self.day(date.fromisoformat(one["before_day"]))
+                about += (f" {numbers.written(one['percent'], self.language)}% less than on "
+                          f"{before} ({numbers.written(one['before_value'], self.language)} "
+                          f"{one['before_unit']}).")
         return f"{names}. {REASON[risk.reason]}{about} Urgency: {URGENCY[risk.urgency]}." + (
             "" if risk.urgency_known else
             " There is no checked limit, so the urgency cannot be judged for certain.")
@@ -559,7 +571,8 @@ def facts_of(db: Session, person: Person, knowledge: Knowledge, language: str,
     today = today or date.today()
     found = records.assessment(db, person, knowledge, today)
     return Facts(knowledge, person, found.assessment, found.results, found.findings, found.ranges,
-                 language, today, found.readings, found.limits, found.glucose_readings)
+                 language, today, found.readings, found.limits, found.glucose_readings,
+                 weight_readings=found.weight_readings)
 
 
 def marker_facts(knowledge: Knowledge, marker_id: str, language: str) -> str:

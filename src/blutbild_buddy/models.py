@@ -421,6 +421,54 @@ class GlucoseSource(Base):
         ForeignKey("glucose_files.id", ondelete="CASCADE"), primary_key=True)
 
 
+class WeightFile(Base):
+    """An imported table with home weight readings."""
+
+    __tablename__ = "weight_files"
+    __table_args__ = (Index("ix_weight_files_person_id", "person_id"),)
+
+    id: Mapped[str] = mapped_column(String(16), primary_key=True, default=new_id)
+    person_id: Mapped[str] = _person_id()
+    name: Mapped[str] = mapped_column(String(200))
+    created_at: Mapped[datetime] = mapped_column(default=now)
+    created_by: Mapped[str] = mapped_column(String(60))
+
+
+class WeightReading(Base):
+    """One home scale reading, in the original unit."""
+
+    __tablename__ = "weight_readings"
+    __table_args__ = (
+        Index("ix_weight_readings_person_id", "person_id", "day"),
+        Index("ix_weight_readings_file_id", "file_id"),
+        CheckConstraint("value > 0", name="ck_weight_readings_value"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    person_id: Mapped[str] = _person_id()
+    # Manual entries have no file. Imported readings can occur in several files.
+    file_id: Mapped[str | None] = mapped_column(
+        ForeignKey("weight_files.id", ondelete="CASCADE"))
+    day: Mapped[date]
+    time: Mapped[str | None] = mapped_column(String(5))
+    value: Mapped[float]
+    unit: Mapped[str] = mapped_column(String(40))
+    note: Mapped[str] = mapped_column(String(200), default="")
+    removed: Mapped[bool] = mapped_column(default=False, server_default=false())
+
+
+class WeightSource(Base):
+    """Another imported file that holds the same weight reading."""
+
+    __tablename__ = "weight_sources"
+    __table_args__ = (Index("ix_weight_sources_file_id", "file_id"),)
+
+    reading_id: Mapped[int] = mapped_column(
+        ForeignKey("weight_readings.id", ondelete="CASCADE"), primary_key=True)
+    file_id: Mapped[str] = mapped_column(
+        ForeignKey("weight_files.id", ondelete="CASCADE"), primary_key=True)
+
+
 class Change(Base):
     """What was changed by hand, so that it can be undone."""
 

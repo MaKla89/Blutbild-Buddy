@@ -1,0 +1,195 @@
+"""Home weight readings, their charts, the BMI and fixed-rule risks.
+
+A scale reading is not a laboratory result. It keeps its original unit; charts
+and comparisons convert with the checked kg/lb conversion of the knowledge
+package. Weight belongs to no body-map area: its risks appear on the risk list
+and in the report for the doctor, not as the status of an area.
+"""
+
+from dataclasses import dataclass, replace
+from datetime import date
+
+from sqlalchemy import select
+
+from blutbild_buddy.assess import ADULT, Profile, Risk, months_before
+from blutbild_buddy.knowledge.lookup import Knowledge
+from blutbild_buddy.pressure import charts, simple
+
+MARKER = "weight"
+BMI = "bmi"
+# No body-map area on purpose: the risks must not change the status of an area.
+AREA = "weight"
+# The window of the checked clear_change source: 6 to 12 months before the newest reading.
+LOSS_WINDOW = (6, 12)
+# A broad data-check limit, not a medical reference range, as in the profile before.
+MIN_KG, MAX_KG = 0.3, 600
+
+
+@dataclass(frozen=True)
+class Reading:
+    day: date
+    time: str | None
+    value: float
+    unit: str
+    note: str = ""
+
+
+def readings(db, person) -> list[Reading]:
+    """All readings which have not been removed, oldest first."""
+    from blutbild_buddy.models import WeightReading
+
+    one = WeightReading
+    rows = db.execute(
+        select(one.day, one.time, one.value, one.unit, one.note)
+        .where(one.person_id == person.id, one.removed.is_(False))
+        .order_by(one.day, one.time, one.id))
+    return [Reading(*row) for row in rows]
+
+
+def marker(knowledge: Knowledge):
+    """The weight marker of the package, if this package has one."""
+    return knowledge.markers.get(MARKER)
+
+
+def in_unit(knowledge: Knowledge, one: Reading, unit: str) -> float | None:
+    known = marker(knowledge)
+    if known is None:
+        return None
+    return knowledge.convert(known, one.value, one.unit, unit)
+
+
+def in_kg(knowledge: Knowledge, one: Reading) -> float | None:
+    return in_unit(knowledge, one, "kg")
+
+
+def display_unit(rows: list[Reading]) -> str:
+    """The newest reading decides the display unit."""
+    return rows[-1].unit if rows else "kg"
+
+
+def course(rows: list[Reading], knowledge: Knowledge, unit: str | None = None) -> list[Reading]:
+    """All readings in one unit, oldest first. Empty if one cannot be converted."""
+    if not rows:
+        return []
+    unit = unit or display_unit(rows)
+    found = []
+    for one in rows:
+        value = in_unit(knowledge, one, unit)
+        if value is None:
+            return []
+        found.append(replace(one, value=value, unit=unit))
+    return found
+
+
+def _point(group: list[Reading]) -> dict:
+    values = [one.value for one in group]
+    return {"average": round(sum(values) / len(values), 2),
+            "most": round(max(values), 2), "least": round(min(values), 2)}
+
+
+def charts_of(rows: list[Reading]) -> dict:
+    return charts(rows, _point)
+
+
+def simple_of(rows: list[Reading]) -> dict | None:
+    """The last twelve months in few points, for the report on paper."""
+    return simple(rows, _point)
+
+
+def current_kg(knowledge: Knowledge, person, rows: list[Reading]) -> tuple[float, bool] | None:
+    """The newest series weight in kg, or else the undated one from the profile.
+
+    Returns (kg, from_series). Without a series the profile value is only a fallback
+    until the first entry exists; its date is not known and stays unknown.
+    """
+    if rows:
+        kg = in_kg(knowledge, rows[-1])
+        return (kg, True) if kg is not None else None
+    if person.weight_kg:
+        return person.weight_kg, False
+    return None
+
+
+def bmi_of(knowledge: Knowledge, height_cm: float | None, rows: list[Reading]):
+    """(BMI, newest reading) from the newest weight and the height of the profile."""
+    if not height_cm or not rows:
+        return None
+    kg = in_kg(knowledge, rows[-1])
+    if kg is None:
+        return None
+    return round(kg / (height_cm / 100) ** 2, 1), rows[-1]
+
+
+def bmi_category(knowledge: Knowledge, value: float, age: float | None) -> str | None:
+    """The WHO category of an adult BMI, from the checked range and limit.
+
+    Without checked entries, or below 18 years, there is no category.
+    """
+    if age is not None and age < ADULT:
+        return None
+    known = knowledge.markers.get(BMI)
+    if known is None:
+        return None
+    normal = next((one for one in known.ranges
+                   if one.kind == "number" and one.low is not None and one.high is not None
+                   and one.review.state == "checked"), None)
+    obesity = next((one for one in known.limits
+                    if (one.level, one.side, one.review.state) == ("notable", "above", "checked")),
+                   None)
+    if normal is None or obesity is None:
+        return None
+    if value < normal.low:
+        return "underweight"
+    if value <= normal.high:
+        return "normal"
+    # The limit says "from here on", so 30 kg/m² counts as obesity already.
+    return "overweight" if value < obesity.value else "obesity"
+
+
+def risks(knowledge: Knowledge, profile: Profile, person, rows: list[Reading],
+          today: date) -> list[Risk]:
+    """Obesity from the BMI, and a loss beyond the checked limit within 6 to 12 months.
+
+    Both are fixed rules for adults. Home readings cannot be clarified with a doctor,
+    so both risks have the kind of the other home series.
+    """
+    age = profile.age(today)
+    if age is not None and age < ADULT:  # the limits come from sources about adults
+        return []
+    found = []
+    marked = bmi_of(knowledge, person.height_cm, rows)
+    if marked:
+        value, newest = marked
+        known = knowledge.markers.get(BMI)
+        checked = ("notable", "above", "checked")
+        limit = None
+        if known:
+            limit = next((one for one in known.limits
+                          if (one.level, one.side, one.review.state) == checked), None)
+        if limit and value >= limit.value:
+            found.append(Risk(
+                "weight:obesity", "readings", "discuss", AREA, "obesity", [BMI],
+                newest=newest.day, detail={"count": len(rows), "day": newest.day.isoformat(),
+                                           "value": value, "unit": known.unit}))
+    known_weight = marker(knowledge)
+    change = known_weight.clear_change if known_weight else None
+    if rows and change and change.review.state == "checked":
+        newest = rows[-1]
+        last = in_kg(knowledge, newest)
+        # The oldest reading of the window gives the longest allowed comparison.
+        before = [one for one in rows[:-1]
+                  if months_before(newest.day, LOSS_WINDOW[1]) <= one.day
+                  <= months_before(newest.day, LOSS_WINDOW[0])]
+        start = in_kg(knowledge, before[0]) if before else None
+        if last is not None and start:
+            lost = (start - last) / start * 100
+            if lost > change.percent:
+                base = before[0]
+                found.append(Risk(
+                    "weight:loss", "readings", "discuss", AREA, "loss", [MARKER],
+                    newest=newest.day, detail={
+                        "count": len(rows), "day": newest.day.isoformat(),
+                        "value": newest.value, "unit": newest.unit,
+                        "before_day": base.day.isoformat(), "before_value": base.value,
+                        "before_unit": base.unit, "percent": round(lost, 1)}))
+    return found

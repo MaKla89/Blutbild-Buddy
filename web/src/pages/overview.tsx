@@ -25,8 +25,8 @@ export function Overview() {
   const { t } = useWords()
   const { person, everything, reports, canEdit, refresh, to } = usePerson()
   useEffect(refresh, [refresh])
-  const { results, findings, readings, glucose_readings: glucose } = everything
-  if (results.length || findings.length || readings || glucose) return <Filled />
+  const { results, findings, readings, glucose_readings: glucose, weight_readings: weight } = everything
+  if (results.length || findings.length || readings || glucose || weight) return <Filled />
   const waiting = reports.length > 0
   return (
     <div className="flex flex-wrap items-start gap-x-14 gap-y-8">
@@ -100,7 +100,7 @@ function Filled() {
           </p>
           <p role="status" className="mt-1 text-[13px] text-quiet">
             {updating ? t.overview.updating
-              : `${[printed.length ? t.overview.included(printed.filter((one) => one.used).length, printed.length) : '', everything.readings ? t.pressure.included(everything.readings) : '', everything.glucose_readings ? t.glucose.included(everything.glucose_readings) : ''].filter(Boolean).join(' ')} ${last?.imported_at ? t.overview.lastImport(dateTime(last.imported_at), last.results) : ''}`}
+              : `${[printed.length ? t.overview.included(printed.filter((one) => one.used).length, printed.length) : '', everything.readings ? t.pressure.included(everything.readings) : '', everything.glucose_readings ? t.glucose.included(everything.glucose_readings) : '', everything.weight_readings ? t.weight.included(everything.weight_readings) : ''].filter(Boolean).join(' ')} ${last?.imported_at ? t.overview.lastImport(dateTime(last.imported_at), last.results) : ''}`}
           </p>
           <div className="flex flex-wrap gap-x-6">
             {finished.length > 0 && (

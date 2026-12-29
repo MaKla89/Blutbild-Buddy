@@ -1,10 +1,10 @@
 {
  "format": 1,
- "version": "2026.12.14",
- "date": "2026-12-28",
+ "version": "2026.12.29",
+ "date": "2026-12-29",
  "notes": {
-  "de": "Normbereiche, Grenzen und Umrechnungen mit veröffentlichten Quellen abgeglichen, aber nicht ärztlich geprüft. Blutzucker zu Hause mit Messsituation.",
-  "en": "Ranges, limits and conversions compared with published sources, but not reviewed by a doctor. Home blood glucose with measurement context."
+  "de": "Normbereiche, Grenzen und Umrechnungen mit veröffentlichten Quellen abgeglichen, aber nicht ärztlich geprüft. Blutzucker zu Hause mit Messsituation. Gewicht und Body-Mass-Index zu Hause.",
+  "en": "Ranges, limits and conversions compared with published sources, but not reviewed by a doctor. Home blood glucose with measurement context. Home weight and body mass index."
  },
  "units": [
   {"id": "g/l", "dimension": "g/l"},
@@ -72,7 +72,10 @@
   {"id": "µg/g", "dimension": "g/g stool", "scale": 1e-06, "spellings": ["mg/kg", "µg/g Stuhl", "mg/kg Stuhl"]},
   {"id": "mg/g", "dimension": "g/g creatinine", "scale": 0.001, "spellings": ["mg/g Krea", "mg/g Kreatinin", "mg/g Crea", "µg/mg"]},
   {"id": "mg/mmol", "dimension": "mg/mmol creatinine", "spellings": ["mg/mmol Krea", "mg/mmol Kreatinin"]},
-  {"id": "/min", "dimension": "/min", "spellings": ["bpm", "1/min", "Schläge/min", "beats/min"]}
+  {"id": "/min", "dimension": "/min", "spellings": ["bpm", "1/min", "Schläge/min", "beats/min"]},
+  {"id": "kg", "dimension": "kg"},
+  {"id": "lb", "dimension": "lb", "spellings": ["lbs", "pound", "pounds"]},
+  {"id": "kg/m²", "dimension": "kg/m²"}
  ],
  "words": [
   {
@@ -7355,6 +7358,80 @@
    "direction": "high",
    "area": "heart",
    "related": ["systolic", "diastolic"]
+  },
+  {
+   "id": "weight",
+   "name": {"de": "Gewicht", "en": "Weight"},
+   "spellings": ["Körpergewicht", "body weight", "bodyweight"],
+   "material": "body",
+   "unit": "kg",
+   "units": ["kg", "lb"],
+   "conversions": [
+    {
+     "from": "lb",
+     "to": "kg",
+     "factor": 0.45359237,
+     "review": {
+      "state": "checked",
+      "source": "International pound: exact definition 1 lb = 0.45359237 kg",
+      "reviewer": "source-check",
+      "date": "2026-12-29"
+     }
+    }
+   ],
+   "clear_change": {
+    "percent": 5.0,
+    "review": {
+     "state": "checked",
+     "source": "BMJ Best Practice, Evaluation of unintentional weight loss; Mayo Clinic, definition of unexplained weight loss: more than 5% of the usual body weight within 6 to 12 months is clinically significant",
+     "reviewer": "source-check",
+     "date": "2026-12-29"
+    }
+   },
+   "direction": "both",
+   "current_months": 12,
+   "area": "other",
+   "related": ["bmi"]
+  },
+  {
+   "id": "bmi",
+   "name": {"de": "Body-Mass-Index", "en": "Body mass index (BMI)"},
+   "spellings": ["BMI", "Body-Mass-Index", "body mass index"],
+   "material": "body",
+   "unit": "kg/m²",
+   "units": ["kg/m²"],
+   "ranges": [
+    {
+     "low": 18.5,
+     "high": 24.9,
+     "unit": "kg/m²",
+     "age_from": 18.0,
+     "review": {
+      "state": "checked",
+      "source": "WHO, BMI classification for adults: underweight below 18.5, normal weight 18.5 to 24.9, overweight from 25",
+      "reviewer": "source-check",
+      "date": "2026-12-29"
+     }
+    }
+   ],
+   "limits": [
+    {
+     "level": "notable",
+     "side": "above",
+     "value": 30.0,
+     "unit": "kg/m²",
+     "review": {
+      "state": "checked",
+      "source": "WHO, BMI classification for adults: obesity from 30 kg/m²",
+      "reviewer": "source-check",
+      "date": "2026-12-29"
+     }
+    }
+   ],
+   "direction": "high",
+   "current_months": 12,
+   "area": "other",
+   "related": ["weight"]
   }
  ],
  "patterns": [

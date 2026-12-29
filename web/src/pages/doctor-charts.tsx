@@ -1,5 +1,5 @@
 /** The charts of the report. They stand on paper, so nothing appears only when it is touched. */
-import type { GlucoseCourse, PressureSummary } from '../api'
+import type { GlucoseCourse, PressureSummary, WeightSummary } from '../api'
 import { useWords } from '../i18n'
 
 type Bound = { value: number; text: string; below?: boolean }
@@ -151,5 +151,30 @@ export function GlucosePaperCharts(props: { courses: GlucoseCourse[] }) {
         )
       })}
     </div>
+  )
+}
+
+export function WeightPaperChart(props: { data: WeightSummary }) {
+  const { t, date, number } = useWords()
+  const simple = props.data.simple
+  if (!simple) return null
+  const { points, step } = simple
+  const last = points.at(-1)!
+  const show = (value: number) => number(Number(value.toPrecision(4)))
+  return (
+    <figure className="break-inside-avoid">
+      <PaperChart
+        label={t.weight.chartLabel(points.length, date(points[0]!.day), date(last.day), `${show(last.average)} ${props.data.unit}`)}
+        step={step}
+        days={points.map((point) => point.day)}
+        lines={[{ values: points.map((point) => point.average) }]}
+        scale={points.flatMap((point) => [point.least, point.most])}
+        bounds={[]}
+      />
+      <figcaption className="text-[0.92em] text-quiet">
+        {t.doctor.chart[step]}{' '}
+        {t.doctor.weightExtremes(show(Math.min(...points.map((point) => point.least))), show(Math.max(...points.map((point) => point.most))))} {props.data.unit}
+      </figcaption>
+    </figure>
   )
 }

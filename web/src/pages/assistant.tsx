@@ -41,7 +41,7 @@ export function Assistant() {
   useEffect(() => {
     void again()
   }, [ended, again])
-  const empty = !everything.results.length && !everything.findings.length && !everything.readings && !everything.glucose_readings
+  const empty = !everything.results.length && !everything.findings.length && !everything.readings && !everything.glucose_readings && !everything.weight_readings
   return (
     <div className="flex flex-wrap items-start gap-x-12 gap-y-7">
       <nav aria-label={t.assistant.earlier} className={`min-w-0 flex-[1_1_240px] lg:max-w-[300px] ${id ? 'max-lg:hidden' : 'max-lg:order-last'}`}>

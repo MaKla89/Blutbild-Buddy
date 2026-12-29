@@ -11,7 +11,7 @@ import { SettingsTitle } from './settings-title'
 
 export type Profile = Pick<
   Person,
-  'name' | 'birth_date' | 'sex' | 'height_cm' | 'weight_kg' | 'context'
+  'name' | 'birth_date' | 'sex' | 'height_cm' | 'context'
 >
 
 /** Accepts a comma and a point. `undefined` means that it is not a number. */
@@ -39,20 +39,18 @@ export function ProfileForm(props: {
   const [birthDate, setBirthDate] = useState(person?.birth_date ?? '')
   const [sex, setSex] = useState<Sex | ''>(person?.sex ?? '')
   const [height, setHeight] = useState(showNumber(person?.height_cm ?? null, language))
-  const [weight, setWeight] = useState(showNumber(person?.weight_kg ?? null, language))
   const [context, setContext] = useState(person?.context ?? '')
   const [saved, setSaved] = useState(false)
   const { busy, error, run } = useAction()
 
   const heightNumber = readSize(height)
-  const weightNumber = readSize(weight)
   const wrong = (value: unknown) => (value === undefined ? t.people.numberWrong : undefined)
 
   async function send() {
-    if (heightNumber === undefined || weightNumber === undefined) return
+    if (heightNumber === undefined) return
     const profile: Profile = {
       name: name.trim(), birth_date: birthDate || null, sex: sex || null,
-      height_cm: heightNumber, weight_kg: weightNumber, context: context.trim(),
+      height_cm: heightNumber, context: context.trim(),
     }
     // Send only what changed, so that two people can edit different fields.
     const changes = Object.fromEntries(
@@ -84,8 +82,6 @@ export function ProfileForm(props: {
         />
         <TextField label={t.people.height} inputMode="decimal" autoComplete="off" value={height}
           error={wrong(heightNumber)} onChange={(event) => setHeight(event.target.value)} />
-        <TextField label={t.people.weight} inputMode="decimal" autoComplete="off" value={weight}
-          error={wrong(weightNumber)} onChange={(event) => setWeight(event.target.value)} />
         <Field label={t.people.context} help={t.people.contextHelp} className="sm:col-span-2">
           {(link) => (
             <textarea {...link} rows={3} maxLength={4000} value={context} className="field py-2.5"
@@ -93,6 +89,7 @@ export function ProfileForm(props: {
           )}
         </Field>
       </div>
+      <WeightProfileLink person={person} />
       <div className="mt-4 flex flex-wrap items-center gap-4">
         <Button type="submit" look="primary" disabled={busy}>
           {props.button}
@@ -101,6 +98,21 @@ export function ProfileForm(props: {
         <Message good text={saved && person ? t.common.saved : null} />
       </div>
     </form>
+  )
+}
+
+function WeightProfileLink(props: { person?: Person }) {
+  const { t, language } = useWords()
+  const { person } = props
+  return (
+    <div className="mt-3 text-[13px] text-quiet">
+      {person ? (
+        <Link to={`/p/${person.id}/results/weight`} className="font-medium text-accent">{t.people.weightSeries}</Link>
+      ) : <span>{t.people.weightSeries}</span>}
+      {person?.weight_kg != null && (
+        <span className="mt-1 block">{t.people.weightFallback(showNumber(person.weight_kg, language))}</span>
+      )}
+    </div>
   )
 }
 
@@ -190,18 +202,20 @@ function ReadOnlyProfile(props: { person: Person }) {
     [t.people.birthDate, person.birth_date ? date(`${person.birth_date}T12:00:00`) : none],
     [t.people.sex, person.sex ? t.people.sexes[person.sex] : none],
     [t.people.height, showNumber(person.height_cm, language) || none],
-    [t.people.weight, showNumber(person.weight_kg, language) || none],
     [t.people.context, person.context || none],
   ]
   return (
-    <dl className="grid gap-x-4 gap-y-3.5 sm:grid-cols-2">
-      {lines.map(([label, value]) => (
-        <div key={label} className="min-w-0 last:sm:col-span-2">
-          <dt className="text-[13px] text-quiet">{label}</dt>
-          <dd className="break-words whitespace-pre-line">{value}</dd>
-        </div>
-      ))}
-    </dl>
+    <>
+      <dl className="grid gap-x-4 gap-y-3.5 sm:grid-cols-2">
+        {lines.map(([label, value]) => (
+          <div key={label} className="min-w-0 last:sm:col-span-2">
+            <dt className="text-[13px] text-quiet">{label}</dt>
+            <dd className="break-words whitespace-pre-line">{value}</dd>
+          </div>
+        ))}
+      </dl>
+      <WeightProfileLink person={person} />
+    </>
   )
 }
 

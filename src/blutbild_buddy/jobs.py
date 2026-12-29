@@ -10,6 +10,7 @@ from blutbild_buddy import (
     columns,
     extract,
     files,
+    glucose_file,
     holistic,
     llm,
     meaning,
@@ -20,6 +21,7 @@ from blutbild_buddy import (
     texts,
     topic,
     unknown,
+    weight_file,
 )
 from blutbild_buddy.models import (
     Account,
@@ -305,7 +307,11 @@ def compare_models(run: Run) -> dict:
 
 def find_columns(run: Run) -> dict:
     """What the columns of an unknown table hold. A person confirms the answer."""
-    roles = pressure_file.ask(run.client(), run.payload["rows"])
+    ask = {"pressure": pressure_file.ask, "glucose": glucose_file.ask,
+           "weight": weight_file.ask}.get(run.payload.get("kind", "pressure"))
+    if ask is None:
+        raise Failed("columns_unknown")
+    roles = ask(run.client(), run.payload["rows"])
     if roles is None:
         raise Failed("columns_unknown")
     return {"columns": roles}

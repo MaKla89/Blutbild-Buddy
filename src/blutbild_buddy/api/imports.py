@@ -8,7 +8,7 @@ from pydantic import StringConstraints
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from blutbild_buddy import glucose_file, pressure_file, sheets
+from blutbild_buddy import glucose_file, pressure_file, sheets, weight_file
 from blutbild_buddy.access import Db, Editor
 from blutbild_buddy.models import Person
 from blutbild_buddy.problems import Problem
@@ -46,14 +46,20 @@ def kind_of(access: Editor, request: Request, db: Db):
         return {"kind": "pressure"}
     if glucose_file.named(table):
         return {"kind": "glucose"}
+    if weight_file.named(table):
+        return {"kind": "weight"}
     if numbers:
         return {"kind": "pressure"}
+    knowledge = request.app.state.knowledge.knowledge(db)
     # Only "Date" and "Value". The unit may be missing, the preview asks for it.
     found = glucose_file.understand(
-        table, date.today(), knowledge=request.app.state.knowledge.knowledge(db),
-        default_unit="mg/dl")
+        table, date.today(), knowledge=knowledge, default_unit="mg/dl")
+    if found and found.layout.certain and found.readings:
+        return {"kind": "glucose"}
+    found = weight_file.understand(
+        table, date.today(), knowledge=knowledge, default_unit="kg")
     sure = found and found.layout.certain and found.readings
-    return {"kind": "glucose" if sure else "pressure"}
+    return {"kind": "weight" if sure else "pressure"}
 
 
 def roles(columns: str | None, known: tuple[str, ...]) -> list[str] | None:

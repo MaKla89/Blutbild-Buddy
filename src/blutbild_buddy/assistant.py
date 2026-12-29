@@ -9,7 +9,7 @@ import re
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from blutbild_buddy import calculate, llm, numbers, records, suggest, texts
+from blutbild_buddy import calculate, llm, numbers, records, suggest, texts, weight
 from blutbild_buddy.assess import in_unit
 from blutbild_buddy.texts import AREA, BASE, LANGUAGE, Facts
 
@@ -181,9 +181,10 @@ def _values(about: Facts, refs: dict[str, str]) -> dict[str, calculate.Value]:
              if one in results and results[one].kind == "number" and not results[one].sign}
     person = about.person
     age = records.profile(person).age(about.today)
+    current = weight.current_kg(about.knowledge, person, about.weight_readings)
     for name, number, unit in (("AGE", None if age is None else int(age), ""),
                                ("HEIGHT", person.height_cm, " cm"),
-                               ("WEIGHT", person.weight_kg, " kg")):
+                               ("WEIGHT", current[0] if current else None, " kg")):
         if number:
             found[name] = calculate.Value(
                 number, numbers.written(number, about.language) + unit)

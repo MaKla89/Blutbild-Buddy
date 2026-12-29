@@ -57,14 +57,15 @@ test('a household: invite, share, look at it, end access', async ({ server, open
   await robin.goto('/settings/people')
   await robin.getByRole('link', { name: /Alex Sample/ }).click()
   await robin.getByLabel('Größe in cm').fill('170,5')
-  await admin.getByLabel('Weight in kg').fill('70.5')
+  await expect(admin.getByLabel('Weight in kg')).toHaveCount(0)
   await admin.getByRole('button', { name: 'Save' }).click()
   await expect(admin.getByText('Saved')).toBeVisible()
   await robin.getByRole('button', { name: 'Speichern' }).click()
   await expect(robin.getByText('Gespeichert')).toBeVisible()
   await admin.reload()
   await expect(admin.getByLabel('Height in cm')).toHaveValue('170.5')
-  await expect(admin.getByLabel('Weight in kg')).toHaveValue('70.5')
+  await expect(admin.getByLabel('Weight in kg')).toHaveCount(0)
+  await expect(admin.getByRole('link', { name: 'Weight is entered under Results → Weight.' })).toBeVisible()
 
   // Ended access takes effect in the open page.
   await robin.goto('/')

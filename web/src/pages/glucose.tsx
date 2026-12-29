@@ -4,13 +4,13 @@ import {
   type GlucoseSummary, post,
 } from '../api'
 import { usePerson } from '../data'
-import { useWords } from '../i18n'
+import { reason, useWords } from '../i18n'
 import { useSignedIn } from '../session'
 import { Button, Message, Section, SelectField, TextField, onSubmit, useAction } from '../ui'
 import { Dot, useValues } from '../values'
 import {
   type Again, type Changed, Columns, DayOrder, Files, type First, ImportBox, LeftOut, RemovedBefore,
-  SaveImport, SingleReadings,
+  SaveImport, SingleReadings, useColumnTask,
 } from './imports'
 import { Saved, TrendLine, useGlucose } from './readings'
 import { FORM } from './result-form'
@@ -139,13 +139,19 @@ function Import(props: { first: boolean; onChange: Changed }) {
   const look = async (picked: File, columns: (GlucoseColumnRole | null)[] | null, chosen: Options) => {
     const found = await post<GlucosePreview>(`${base}/glucose/preview?${query(columns, chosen)}`, picked)
     setSeen(found)
+    return found
   }
+  const columnTask = useColumnTask('glucose', file, (answer) => {
+    void run(() => look(file!, answer as (GlucoseColumnRole | null)[], options))
+  })
   const choose = (picked: File) => run(async () => {
     setFile(picked)
     setSeen(null)
     setOptions(DEFAULTS)
     setDone(null)
-    await look(picked, null, DEFAULTS)
+    columnTask.reset()
+    const found = await look(picked, null, DEFAULTS)
+    if (!found.certain && columnTask.model) await columnTask.ask(picked)
   })
   // The preview has to show exactly what would be saved, so options only count once it has them.
   const choosing = (part: Partial<Options>) => {
@@ -155,7 +161,7 @@ function Import(props: { first: boolean; onChange: Changed }) {
       setOptions(chosen)
     })
   }
-  const close = () => { setFile(null); setSeen(null); setDone(null); setError(null) }
+  const close = () => { setFile(null); setSeen(null); setDone(null); setError(null); columnTask.reset() }
   const save = () => run(async () => {
     if (!file || !seen) return
     const more = query(seen.columns, options)
@@ -171,6 +177,8 @@ function Import(props: { first: boolean; onChange: Changed }) {
     <ImportBox kind="glucose" onClose={close} title={props.first ? t.glucose.importFirst : t.glucose.import} label={t.glucose.import} text={t.glucose.importText} file={file} seen={seen !== null} busy={busy} testId="glucose" onChoose={(picked) => void choose(picked)}>
       <Message text={error} />
       <Saved text={done} page="trends/glucose" />
+      {columnTask.working && <p role="status" className="mt-2">{columnTask.task?.state === 'no_model' ? t.texts.waits : t.glucose.asking}</p>}
+      {columnTask.task?.state === 'failed' && !columnTask.source && <p className="mt-2">{reason(t, columnTask.task.error ?? '')}</p>}
       {seen && (
         <div className="mt-4 border-t border-line pt-4">
           <p className="font-semibold">
@@ -180,7 +188,9 @@ function Import(props: { first: boolean; onChange: Changed }) {
           </p>
           {seen.new > 0 && <p className="mt-0.5">{t.glucose.new(seen.new, seen.readings - seen.new - left)}</p>}
           <RemovedBefore count={seen.removed} value={options.removed} busy={busy} onPick={(removed) => choosing({ removed })} />
-          {!seen.certain && <p className="mt-2">{t.imports.check}</p>}
+          {!columnTask.working && (!seen.certain || columnTask.source !== '') && (
+            <p className="mt-2">{columnTask.source === 'model' ? t.glucose.byModel : t.imports.check}</p>
+          )}
           <div className="mt-3 grid max-w-[560px] grid-cols-2 gap-3">
             <SelectField label={t.glucose.context} value={options.context} disabled={busy} onPick={(context) => choosing({ context })} options={CONTEXTS.map((one) => [one, t.glucose.contexts[one]])} />
             <SelectField label={t.glucose.defaultUnit} value={options.unit} disabled={busy} onPick={(unit) => choosing({ unit })} options={[['', t.glucose.unitFromFile], ['mmol/l', 'mmol/l'], ['mg/dl', 'mg/dl']]} />
@@ -189,12 +199,15 @@ function Import(props: { first: boolean; onChange: Changed }) {
           <Columns
             seen={seen}
             roles={ROLES.map((one) => [one, t.glucose.roles[one || 'nothing']])}
-            open={!seen.certain}
+            open={!seen.certain || columnTask.source !== ''}
             busy={busy}
-            onPick={(columns) => void run(() => look(file!, columns, options))}
+            onPick={(columns) => {
+              columnTask.setSource('person')
+              void run(() => look(file!, columns, options))
+            }}
           />
           <LeftOut seen={seen} />
-          <SaveImport count={seen.new} busy={busy} onSave={() => void save()} onClose={close} />
+          <SaveImport count={seen.new} busy={busy} waiting={columnTask.working} onSave={() => void save()} onClose={close} />
         </div>
       )}
     </ImportBox>

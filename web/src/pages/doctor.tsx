@@ -1,5 +1,5 @@
 import { Fragment, type ReactNode, useMemo, useState } from 'react'
-import { type Connection, type Finding, type GlucoseSummary, isIncomplete, type PressureSummary, type Result, type Risk, type SavedText, type TextSet, type Urgency } from '../api'
+import { type Connection, type Finding, type GlucoseSummary, isIncomplete, type PressureSummary, type Result, type Risk, type SavedText, type TextSet, type Urgency, type WeightSummary } from '../api'
 import type { AreaId } from '../BodyMap'
 import { Cited, GeneralNote } from '../cited'
 import { NamesInLanguage, useLoad, usePerson } from '../data'
@@ -7,13 +7,13 @@ import { InLanguage, type Language, useWords } from '../i18n'
 import { age } from '../Shell'
 import { Button, Field, LinkButton, PageTitle, SelectField } from '../ui'
 import { byUnit, isHomeGlucose, isOff, rowKey, series, StateIcon, statusSign, URGENCY_STATE, useValues } from '../values'
-import { GlucosePaperCharts, PressurePaperChart } from './doctor-charts'
+import { GlucosePaperCharts, PressurePaperChart, WeightPaperChart } from './doctor-charts'
 import { Check } from './model'
 import { pair } from './readings'
-import { isGlucoseRisk, today, useRiskWords } from './risks'
+import { isGlucoseRisk, isWeightRisk, today, useRiskWords } from './risks'
 
-const SECTIONS = ['profile', 'pressure', 'glucose', 'findings', 'fine', 'table'] as const
-type Section = (typeof SECTIONS)[number] | 'pressureChart' | 'glucoseChart' | 'old'
+const SECTIONS = ['profile', 'pressure', 'glucose', 'weight', 'findings', 'fine', 'table'] as const
+type Section = (typeof SECTIONS)[number] | 'pressureChart' | 'glucoseChart' | 'weightChart' | 'old'
 const URGENCIES: Urgency[] = ['act', 'discuss', 'watch']
 const BEFORE = 3
 
@@ -50,14 +50,15 @@ export function DoctorReport() {
   const { keysOf } = useKeys()
   const [language, setLanguage] = useState<Language>(own)
   const [sections, setSections] = useState<Record<Section, boolean>>({
-    profile: true, pressure: true, glucose: true, findings: true, fine: true, table: false,
-    pressureChart: true, glucoseChart: true, old: false,
+    profile: true, pressure: true, glucose: true, weight: true, findings: true, fine: true, table: false,
+    pressureChart: true, glucoseChart: true, weightChart: true, old: false,
   })
   const [without, setWithout] = useState<string[]>([])
   const [picked, setPicked] = useState<string[]>([])
   const [questions, setQuestions] = useState('')
   const { data: pressure } = useLoad<PressureSummary>(everything.readings > 0 ? `${base}/readings` : null)
   const { data: glucose } = useLoad<GlucoseSummary>(everything.glucose_readings > 0 ? `${base}/glucose` : null)
+  const { data: weight } = useLoad<WeightSummary>(everything.weight_readings > 0 || person.weight_kg !== null ? `${base}/weight` : null)
   // The analysis is written in one language. The one of the report comes first.
   const { data: others } = useLoad<TextSet>(language === own ? null : `${base}/texts?language=${language}`)
   const other = others?.texts.find((one) => one.kind === 'holistic')
@@ -67,10 +68,12 @@ export function DoctorReport() {
   const possible = SECTIONS.filter((one) =>
     one === 'profile' ? person.context !== '' : one === 'pressure' ? everything.readings > 0
     : one === 'glucose' ? everything.glucose_readings > 0
+    : one === 'weight' ? everything.weight_readings > 0 || person.weight_kg !== null
     : one === 'findings' ? everything.findings.length > 0 : true)
   const charts: Partial<Record<Section, Section | false>> = {
     pressure: !!pressure?.simple && 'pressureChart',
     glucose: !!glucose?.courses.some((one) => one.simple) && 'glucoseChart',
+    weight: !!weight?.simple && 'weightChart',
   }
   const all = [...everything.risks, ...everything.settled]
   const old = all.filter(isOld)
@@ -134,7 +137,7 @@ export function DoctorReport() {
                   {chart && sections[one] && (
                     <div className="pl-8">
                       <Check
-                        label={d[chart as 'pressureChart' | 'glucoseChart']}
+                        label={d[chart as 'pressureChart' | 'glucoseChart' | 'weightChart']}
                         checked={sections[chart]}
                         onChange={(on) => setSections({ ...sections, [chart]: on })}
                       />
@@ -183,7 +186,7 @@ export function DoctorReport() {
           <NamesInLanguage>
             <Sheet
               language={language} sections={sections} without={without} questions={questions.trim()} label={d.paper}
-              pressure={pressure} glucose={glucose} analysis={analysis} written={language !== own && other ? language : own}
+              pressure={pressure} glucose={glucose} weight={weight} analysis={analysis} written={language !== own && other ? language : own}
               ideas={ideas.filter((one) => picked.includes(one.key) && !blocked(one))}
             />
           </NamesInLanguage>
@@ -201,6 +204,7 @@ type SheetProps = {
   label: string
   pressure: PressureSummary | null
   glucose: GlucoseSummary | null
+  weight: WeightSummary | null
   analysis: SavedText | undefined
   /** The language of the analysis. */
   written: Language
@@ -251,16 +255,23 @@ function Sheet(props: SheetProps) {
   const newest = current.reduce((day, { one }) => (one.date > day ? one.date : day), '')
   const used = reports.filter((one) => one.imported_at && one.date).sort((a, b) => a.date!.localeCompare(b.date!))
   const labs = [...new Set(used.map((one) => one.lab).filter(Boolean))]
+  const weightFact = props.weight?.newest
+    ? `${values.plain(props.weight.newest.value)} ${props.weight.newest.unit}`
+    : props.weight?.fallback_kg != null
+      ? `${values.plain(props.weight.fallback_kg)} kg, ${t.weight.undated}`
+      : null
   const showPressure = sections.pressure && everything.readings > 0 &&
-    !hidden.some((one) => (one.kind === 'readings' && !isGlucoseRisk(one)) ||
+    !hidden.some((one) => (one.kind === 'readings' && !isGlucoseRisk(one) && !isWeightRisk(one)) ||
       keysOf(one).some((key) => lines.get(key)!.at(-1)!.average && !isHomeGlucose(key)))
   const showGlucose = sections.glucose && everything.glucose_readings > 0 &&
     !hidden.some((one) => isGlucoseRisk(one) || keysOf(one).some(isHomeGlucose))
+  const showWeight = sections.weight && (everything.weight_readings > 0 || person.weight_kg !== null) &&
+    !hidden.some(isWeightRisk)
   const facts = [
     person.birth_date && d.born(date(person.birth_date), age(person.birth_date)),
     person.sex && t.people.sexes[person.sex].toLowerCase(),
     person.height_cm !== null && `${values.plain(person.height_cm)} cm`,
-    person.weight_kg !== null && `${values.plain(person.weight_kg)} kg`,
+    weightFact,
   ].filter(Boolean).join(', ')
   return (
     <article
@@ -311,6 +322,7 @@ function Sheet(props: SheetProps) {
 
       {showPressure && props.pressure && <PressurePart data={props.pressure} chart={sections.pressureChart} />}
       {showGlucose && props.glucose && <GlucosePart data={props.glucose} chart={sections.glucoseChart} />}
+      {showWeight && props.weight && <WeightPart data={props.weight} chart={sections.weightChart} />}
 
       {outside.length > 0 && (
         <Part title={d.outside} text={d.outsideText}>
@@ -389,6 +401,8 @@ function useWhy() {
       : `${pair({ ...one.detail, pulse: null })} mmHg`
     const day = one.detail ? date(one.detail.day) : ''
     switch (one.reason) {
+      case 'obesity': return why.obesity(reading, day)
+      case 'loss': return why.loss(reading, day)
       case 'very_high': return why.very_high(one.detail?.count ?? 0, reading, day)
       case 'very_high_once': return why.very_high_once(reading, day)
       case 'recent': return why.recent(one.detail?.count ?? 0, reading)
@@ -550,6 +564,33 @@ function GlucosePart(props: { data: GlucoseSummary; chart: boolean }) {
         ))}
       </ul>
       {drawn && <GlucosePaperCharts courses={courses} />}
+    </Part>
+  )
+}
+
+function WeightPart(props: { data: WeightSummary; chart: boolean }) {
+  const { t, date, number } = useWords()
+  const { data } = props
+  const drawn = props.chart && data.simple !== null
+  if (!data.newest && data.fallback_kg === null) return null
+  return (
+    <Part title={t.doctor.weight} text={data.count > 0 ? t.doctor.weightPeriod : undefined}>
+      <ul className="grid gap-1">
+        {data.newest ? (
+          <li>
+            {t.weight.name}: <strong className="font-semibold">{number(data.newest.value)} {data.newest.unit}</strong>{' '}
+            <span className="text-quiet">({date(data.newest.day)}{data.newest.time ? `, ${data.newest.time}` : ''})</span>
+          </li>
+        ) : <li>{t.weight.profileFallback(number(data.fallback_kg!))}</li>}
+        {data.bmi && (
+          <li>
+            {t.weight.bmi}: <strong className="font-semibold">{number(data.bmi.value)}</strong>
+            {data.bmi.category && <> ({t.weight.categories[data.bmi.category]})</>}
+            {data.bmi.fallback && <span className="text-quiet"> · {t.weight.undated}</span>}
+          </li>
+        )}
+      </ul>
+      {drawn && <WeightPaperChart data={data} />}
     </Part>
   )
 }

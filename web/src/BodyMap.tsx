@@ -3,7 +3,8 @@ import { useWords } from './i18n'
 import type { Texts } from './texts.en'
 import { areaColor } from './values'
 
-export type AreaId = keyof Texts['areas']
+// Weight is a home series, not a body-map area.
+export type AreaId = Exclude<keyof Texts['areas'], 'weight'>
 
 /** Where the line to the name starts. */
 const PLACES: Record<AreaId, [x: number, y: number]> = {
