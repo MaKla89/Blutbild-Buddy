@@ -70,8 +70,8 @@ export function KnowledgePage() {
 const STATE = { checked: 'fine', unchecked: 'no_data', rejected: 'notable', nothing: 'no_data' } as const
 
 function List() {
-  const { t, date, dateTime, language, number } = useWords()
-  const { data, reload } = useLoad<Overview>('/admin/knowledge')
+  const { t, date, dateTime, language, number, problem } = useWords()
+  const { data, reload, error } = useLoad<Overview>('/admin/knowledge')
   const effects = (data?.effects ?? []).map((one) => ({ ...one, name: effectName(data!.markers, one.results, t) }))
   const [query, setQuery] = useState('')
   const [only, setOnly] = useState<'all' | 'changed' | 'unchecked'>('all')
@@ -87,7 +87,7 @@ function List() {
   return (
     <>
       <SettingsTitle title={t.settings.knowledge} intro={k.intro} />
-      {!data ? <p className="text-quiet">{t.common.loading}</p> : (
+      {!data ? <p className="text-quiet">{error ? problem(error) : t.common.loading}</p> : (
         <>
           <Notice>
             <p>{k.reviewNote}</p>
@@ -443,6 +443,11 @@ function filled(short: Partial<MarkerEntry>): MarkerEntry {
   }
 }
 
+/** With a key, so that a field stays with its range if the one before is removed. */
+let lastKey = 0
+const numbered = <T,>(one: T): T & { key: number } => ({ ...one, key: ++lastKey })
+const plain = <T,>({ key: _key, ...one }: T & { key: number }) => one
+
 function MarkerForm(props: { content: MarkerEntry; busy: boolean; onSave: (content: object) => void }) {
   const { t, language } = useWords()
   const k = t.knowledge
@@ -450,23 +455,30 @@ function MarkerForm(props: { content: MarkerEntry; busy: boolean; onSave: (conte
   const [spellings, setSpellings] = useState(content.spellings.join('\n'))
   const [months, setMonths] = useState(String(content.current_months))
   const [judged, setJudged] = useState(content.judged)
-  const [ranges, setRanges] = useState(content.ranges)
-  const [limits, setLimits] = useState(content.limits)
+  const [ranges, setRanges] = useState(() => content.ranges.map(numbered))
+  const [limits, setLimits] = useState(() => content.limits.map(numbered))
+  // Fields whose text is no number. Without them, the number before would be saved.
+  const [wrong, setWrong] = useState<string[]>([])
+  const mark = (field: string) => (isWrong: boolean) =>
+    setWrong((all) => [...all.filter((one) => one !== field), ...(isWrong ? [field] : [])])
+  const forget = (key: number) => setWrong((all) => all.filter((one) => !one.startsWith(`${key} `)))
   const set = <T,>(list: T[], index: number, part: Partial<T>) => list.map((one, at) => (at === index ? { ...one, ...part } : one))
   const units = useMemo(() => [...new Set([content.unit, ...content.units].filter((one): one is string => Boolean(one)))], [content])
   return (
     <form
       className="grid gap-4"
-      onSubmit={onSubmit(() =>
+      onSubmit={onSubmit(() => {
+        if (wrong.length) return
         props.onSave({
-          ...content, ranges, limits, judged, current_months: Number(months) || content.current_months,
+          ...content, ranges: ranges.map(plain), limits: limits.map(plain), judged, current_months: Number(months) || content.current_months,
           spellings: spellings.split('\n').map((one) => one.trim()).filter(Boolean),
-        }))}
+        })
+      })}
     >
       <h2 className="text-[17px] font-semibold">{k.ranges}</h2>
       <p className="-mt-3 text-quiet">{k.rangesText}</p>
       {ranges.map((one, index) => (
-        <fieldset key={index} className="rounded-lg border border-line p-4">
+        <fieldset key={one.key} className="rounded-lg border border-line p-4">
           <legend className="px-1.5 text-[13px] text-quiet">
             {k.rangeName(index + 1)}{one.condition && `: ${one.condition[language]}`}
           </legend>
@@ -474,30 +486,30 @@ function MarkerForm(props: { content: MarkerEntry; busy: boolean; onSave: (conte
             <p>{one.expected.length ? t.values.expect(one.expected.join(', ')) : t.values.upTo(`1:${one.highest_titer}`)}</p>
           ) : (
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-              <NumberInput label={k.low} value={one.low} onChange={(low) => setRanges(set(ranges, index, { low }))} />
-              <NumberInput label={k.high} value={one.high} onChange={(high) => setRanges(set(ranges, index, { high }))} />
+              <NumberInput label={k.low} onWrong={mark(`${one.key} low`)} value={one.low} onChange={(low) => setRanges(set(ranges, index, { low }))} />
+              <NumberInput label={k.high} onWrong={mark(`${one.key} high`)} value={one.high} onChange={(high) => setRanges(set(ranges, index, { high }))} />
               <SelectField label={t.values.unit} value={one.unit ?? ''} onPick={(unit) => setRanges(set(ranges, index, { unit: unit || null }))} options={[['', k.noUnit], ...units.map((unit) => [unit, unit] as const)]} />
-              <SelectField label={k.sex} value={one.sex ?? ''} onPick={(sex) => setRanges(set(ranges, index, { sex: sex || null }))} options={[['', k.everybody], ['female', t.people.sexes.female], ['male', t.people.sexes.male]]} />
-              <NumberInput positive label={k.ageFrom} value={one.age_from} onChange={(age_from) => setRanges(set(ranges, index, { age_from }))} />
-              <NumberInput positive label={k.ageTo} value={one.age_to} onChange={(age_to) => setRanges(set(ranges, index, { age_to }))} />
+              <SelectField label={k.sex} value={one.sex ?? ''} onPick={(sex) => setRanges(set(ranges, index, { sex: sex || null }))} options={[['', k.everybody], ['female', t.people.sexes.female], ['male', t.people.sexes.male], ['diverse', t.people.sexes.diverse]]} />
+              <NumberInput positive label={k.ageFrom} onWrong={mark(`${one.key} from`)} value={one.age_from} onChange={(age_from) => setRanges(set(ranges, index, { age_from }))} />
+              <NumberInput positive label={k.ageTo} onWrong={mark(`${one.key} to`)} value={one.age_to} onChange={(age_to) => setRanges(set(ranges, index, { age_to }))} />
             </div>
           )}
           <ReviewFields review={one.review} onChange={(review) => setRanges(set(ranges, index, { review }))} />
-          <Button look="link" onClick={() => setRanges(ranges.filter((_one, at) => at !== index))}>{k.removeRange}</Button>
+          <Button look="link" onClick={() => { forget(one.key); setRanges(ranges.filter((_one, at) => at !== index)) }}>{k.removeRange}</Button>
         </fieldset>
       ))}
-      <div><Button onClick={() => setRanges([...ranges, { ...EMPTY, unit: content.unit }])}>{k.addRange}</Button></div>
+      <div><Button onClick={() => setRanges([...ranges, numbered({ ...EMPTY, unit: content.unit })])}>{k.addRange}</Button></div>
 
       {limits.length > 0 && (
         <>
           <h2 className="mt-2 text-[17px] font-semibold">{k.limits}</h2>
           <p className="-mt-3 text-quiet">{k.limitsText}</p>
           {limits.map((one, index) => (
-            <fieldset key={index} className="rounded-lg border border-line p-4">
+            <fieldset key={one.key} className="rounded-lg border border-line p-4">
               <legend className="px-1.5 text-[13px] text-quiet">{k.limitName[one.level][one.side]}</legend>
-              <NumberInput label={`${t.values.value}${one.unit ? ` (${one.unit})` : ''}`} value={one.value} onChange={(value) => { if (value !== null) setLimits(set(limits, index, { value })) }} />
+              <NumberInput required onWrong={mark(`${one.key} value`)} label={`${t.values.value}${one.unit ? ` (${one.unit})` : ''}`} value={one.value} onChange={(value) => { if (value !== null) setLimits(set(limits, index, { value })) }} />
               <ReviewFields review={one.review} onChange={(review) => setLimits(set(limits, index, { review }))} />
-              <Button look="link" onClick={() => setLimits(limits.filter((_one, at) => at !== index))}>{k.removeLimit}</Button>
+              <Button look="link" onClick={() => { forget(one.key); setLimits(limits.filter((_one, at) => at !== index)) }}>{k.removeLimit}</Button>
             </fieldset>
           ))}
         </>
@@ -526,11 +538,12 @@ function MarkerForm(props: { content: MarkerEntry; busy: boolean; onSave: (conte
   )
 }
 
-function NumberInput(props: { label: string; value: number | null; positive?: boolean; onChange: (value: number | null) => void }) {
+function NumberInput(props: { label: string; value: number | null; positive?: boolean; required?: boolean; onWrong: (wrong: boolean) => void; onChange: (value: number | null) => void }) {
   const { t, number } = useWords()
   const [text, setText] = useState(props.value === null ? '' : number(props.value))
   const read = (text: string) => {
     const value = readNumber(text)
+    if (value === null && props.required) return undefined
     return props.positive && typeof value === 'number' && value < 0 ? undefined : value
   }
   const wrong = read(text) === undefined
@@ -543,6 +556,7 @@ function NumberInput(props: { label: string; value: number | null; positive?: bo
       onChange={(event) => {
         setText(event.target.value)
         const value = read(event.target.value)
+        props.onWrong(value === undefined)
         if (value !== undefined) props.onChange(value)
       }}
     />

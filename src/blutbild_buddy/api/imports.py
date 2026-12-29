@@ -3,14 +3,17 @@
 from datetime import date
 from typing import Annotated, Literal
 
-from fastapi import Query, Request
+from fastapi import APIRouter, Query, Request
 from pydantic import StringConstraints
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from blutbild_buddy import sheets
+from blutbild_buddy import glucose_file, pressure_file, sheets
+from blutbild_buddy.access import Db, Editor
 from blutbild_buddy.models import Person
 from blutbild_buddy.problems import Problem
+
+router = APIRouter(prefix="/api/people/{person_id}/tables")
 
 SHOWN = 100
 PROBLEMS_SHOWN = 30
@@ -32,6 +35,25 @@ def content(request: Request, db: Session) -> dict:
         return sheets.read_apart(request.state.upload)
     except sheets.SheetProblem as error:
         raise Problem(422, error.code) from error
+
+
+@router.post("")
+def kind_of(access: Editor, request: Request, db: Db):
+    """Which import a table belongs to that was chosen with "Upload report". Saves nothing."""
+    table = content(request, db)
+    headings, numbers = pressure_file.recognized(table)
+    if headings or table["kind"] == "pdf":
+        return {"kind": "pressure"}
+    if glucose_file.named(table):
+        return {"kind": "glucose"}
+    if numbers:
+        return {"kind": "pressure"}
+    # Only "Date" and "Value". The unit may be missing, the preview asks for it.
+    found = glucose_file.understand(
+        table, date.today(), knowledge=request.app.state.knowledge.knowledge(db),
+        default_unit="mg/dl")
+    sure = found and found.layout.certain and found.readings
+    return {"kind": "glucose" if sure else "pressure"}
 
 
 def roles(columns: str | None, known: tuple[str, ...]) -> list[str] | None:

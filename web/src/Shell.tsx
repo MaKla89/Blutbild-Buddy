@@ -184,7 +184,7 @@ export function useFlipTheme() {
 }
 
 const TABLE = /\.(csv|tsv|txt|xls|xlsx|xlsm)$/i
-/** Reports, and tables with blood pressure. Systems have several names for the type of a CSV file. */
+/** Reports, and tables with readings from home. Systems have several names for the type of a CSV file. */
 export const UPLOAD_FILES = [
   'application/pdf', 'image/jpeg', 'image/png', 'image/webp', '.pdf',
   '.csv', '.tsv', '.txt', '.xls', '.xlsx', '.xlsm',
@@ -192,7 +192,7 @@ export const UPLOAD_FILES = [
   'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
 ].join(',')
 
-/** Reports are read right away. Tables open the import of blood pressure. */
+/** Reports are read right away. Tables open the import of blood pressure or blood glucose. */
 export function useSendFiles(personId: string) {
   const { send, addTables } = useUploads()
   const navigate = useNavigate()
@@ -200,8 +200,9 @@ export function useSendFiles(personId: string) {
     const isTable = (one: File) => TABLE.test(one.name) || /csv|excel|spreadsheet|comma-separated/.test(one.type)
     const tables = files.filter(isTable)
     send(personId, files.filter((one) => !isTable(one)))
-    if (tables.length) addTables(personId, tables)
-    if (files.length) navigate(`/p/${personId}/${tables.length ? 'results/pressure' : 'reports'}`)
+    if (files.length) navigate(`/p/${personId}/reports`)
+    if (tables.length)
+      void addTables(personId, tables).then((kind) => { if (kind) navigate(`/p/${personId}/results/${kind}`) })
   }
 }
 

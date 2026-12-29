@@ -123,7 +123,7 @@ function Manual(props: { onChange: Changed }) {
 function Import(props: { first: boolean; onChange: Changed }) {
   const { t, date } = useWords()
   const { base } = usePerson()
-  const { busy, error, run } = useAction()
+  const { busy, error, run, setError } = useAction()
   const [file, setFile] = useState<File | null>(null)
   const [seen, setSeen] = useState<GlucosePreview | null>(null)
   const [options, setOptions] = useState(DEFAULTS)
@@ -153,7 +153,7 @@ function Import(props: { first: boolean; onChange: Changed }) {
       setOptions(chosen)
     })
   }
-  const close = () => { setFile(null); setSeen(null); setDone(null) }
+  const close = () => { setFile(null); setSeen(null); setDone(null); setError(null) }
   const save = () => run(async () => {
     if (!file || !seen) return
     const more = query(seen.columns, options)
@@ -166,7 +166,7 @@ function Import(props: { first: boolean; onChange: Changed }) {
   })
   const left = seen && options.removed === 'skip' ? seen.removed : 0
   return (
-    <ImportBox title={props.first ? t.glucose.importFirst : t.glucose.import} label={t.glucose.import} text={t.glucose.importText} file={file} seen={seen !== null} busy={busy} testId="glucose" onChoose={(picked) => void choose(picked)}>
+    <ImportBox kind="glucose" onClose={close} title={props.first ? t.glucose.importFirst : t.glucose.import} label={t.glucose.import} text={t.glucose.importText} file={file} seen={seen !== null} busy={busy} testId="glucose" onChoose={(picked) => void choose(picked)}>
       <Message text={error} />
       <Saved text={done} page="trends/glucose" />
       {seen && (

@@ -350,6 +350,12 @@ def tables(content: dict) -> list[tuple[str, list[list[str]]]]:
             for one in content["sheets"]]
 
 
+def recognized(content: dict) -> tuple[bool, bool]:
+    """(the headings say that it is blood pressure, the numbers alone look like it)."""
+    sheets = [(rows, layout(rows)) for _name, rows in tables(content) if rows]
+    return any(one.certain for _rows, one in sheets), any(fits(rows, one) for rows, one in sheets)
+
+
 def understand(content: dict, today: date, roles: list[str] | None = None,
                month_first: bool | None = None, earliest: date | None = None) -> Found | None:
     """All readings of a file. `roles`: what a person or the language model said.

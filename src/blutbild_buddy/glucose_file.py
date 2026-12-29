@@ -24,7 +24,8 @@ _HEADINGS = [(role, re.compile(text, re.IGNORECASE)) for role, text in (
     ("context", r"messsituation|\bkontext\b|\bcontext\b|\bsituation\b|mahlzeit|\bmeal\b"),
     ("note", r"\bnot[aei]|\bnotiz\b|bemerk|kommentar|comment|remark"),
 )]
-_GLUCOSE = re.compile(r"blutzucker|glu[ck]ose|\bzucker\b|blood ?sugar|\bbz\b", re.IGNORECASE)
+_GLUCOSE = re.compile(r"blutzucker|glu[ck]ose|\bzucker\b|blood ?sugar|\bbz\b|bloedsuiker"
+                      r"|\bgl[uyi][ck][eéèä]mi", re.IGNORECASE)
 # "Insulin Value", "Low Glucose Alert" and "Glucose Rate of Change" are no measured glucose.
 _NOT_GLUCOSE = re.compile(
     r"insulin|\bcarb|kohlenhydrat|ketone?|alert|alarm|\brate\b|\btype\b|\btyp\b|\bid\b|target|\bziel"
@@ -220,6 +221,15 @@ def _once(readings: list[Reading]) -> list[Reading]:
             rows.append(one)
         seen.add(key)
     return rows
+
+
+def named(content: dict) -> bool:
+    """Whether the headings of a table say that it holds blood glucose, and when."""
+    return any(found.certain and any(
+        role == "value" and _GLUCOSE.search(one)
+        for role, one in zip(found.roles, rows[found.header], strict=False))
+        for rows in (one["rows"] for one in content["sheets"]) if rows
+        for found in [layout(rows)])
 
 
 def compare(rows: list[Reading], saved) -> tuple[

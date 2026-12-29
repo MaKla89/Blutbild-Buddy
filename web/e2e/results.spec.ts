@@ -620,6 +620,24 @@ demo('admins change the medical knowledge', async ({ open }) => {
   await expect(page.getByText(/^Unknown area/)).toBeVisible()
   await page.getByRole('button', { name: 'Use the version of the app' }).click()
   await expect(page.getByText('As in the medical knowledge of the app.')).toBeVisible()
+
+  // Each range keeps its own numbers, and what is no number stops the saving.
+  await page.goto('/settings/knowledge/markers/hemoglobin')
+  const third = page.getByLabel('From', { exact: true }).nth(2)
+  await expect(third).toHaveValue('12')
+  await page.getByRole('button', { name: 'Remove range' }).nth(2).click()
+  await expect(third).toHaveValue('11.8')
+  await third.fill('a lot')
+  await page.getByRole('button', { name: 'Save', exact: true }).first().click()
+  await expect(page.getByText('Please enter a number.')).toBeVisible()
+  await expect(page.getByText('As in the medical knowledge of the app.')).toBeVisible()
+  await third.fill('11.9')
+  await page.getByRole('button', { name: 'Save', exact: true }).first().click()
+  await expect(page.getByText(/^Changed by Admin/)).toBeVisible()
+  await expect(third).toHaveValue('11.9')
+  await page.getByRole('button', { name: 'Use the version of the app' }).click()
+  await expect(page.getByText('As in the medical knowledge of the app.')).toBeVisible()
+
   await page.goto(`${base}/overview`)
   await expect(page.getByRole('heading', { level: 1 })).toContainText('2 areas are notable')
 })
@@ -677,6 +695,24 @@ demo('blood pressure: import, unknown headings, averages, removal', async ({ ope
   await expect(page.getByText(/Average: 122\/82/)).toBeVisible()
   await page.getByRole('button', { name: 'Cancel' }).click()
   await expect(page.getByText('All single readings (457)')).toBeVisible()
+
+  // Blood glucose has its own import, and a broken file does not hold up the others.
+  await page.goto(`${base}/overview`)
+  await page.getByTestId('upload').setInputFiles([
+    file('meter.csv', 'Date,Time,Glucose (mg/dl)\n02 Feb 2023,07:10,98\n'),
+    file('broken.csv', 'nothing'),
+    file('three.csv', 'Date,Time,Systolic,Diastolic,Pulse\n04 Feb 2023,07:10,123,83,64\n')])
+  await expect(page).toHaveURL(/results\/glucose$/)
+  await expect(page.getByRole('button', { name: 'Save 1 reading' })).toBeVisible()
+  await expect(page.getByText('2 more files belong to another import.')).toBeVisible()
+  await checkPage(page)
+  await page.getByRole('button', { name: 'Save 1 reading' }).click()
+  await expect(page.getByText('1 reading saved.')).toBeVisible()
+  await page.getByRole('link', { name: 'Import blood pressure readings' }).click()
+  await expect(page.getByText('This is no table that can be read.')).toBeVisible()
+  await page.getByRole('button', { name: 'Go on with the next file' }).click()
+  await expect(page.getByText(/Average: 123\/83/)).toBeVisible()
+  await page.getByRole('button', { name: 'Cancel' }).click()
 
   // What was deleted here stays out, and a clock that was set differently is recognized.
   await page.goto(`${base}/results/pressure`)

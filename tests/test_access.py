@@ -135,7 +135,7 @@ def ask(client, method, path, person, account="0" * 16, ids=None):
         return client.post(address, content=samples.pdf(samples.URINE))
     if method == "POST" and "/readings" in path:
         return client.post(address, content=TABLE.replace(b"120", b"121"))
-    if method == "POST" and "/glucose/" in path:
+    if method == "POST" and ("/glucose/" in path or path.endswith("/tables")):
         return client.post(address, content=GLUCOSE_TABLE)
     return client.request(method, address, json=EXAMPLES.get((method, path)))
 

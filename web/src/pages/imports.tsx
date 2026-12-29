@@ -1,17 +1,18 @@
 /** What the imports of blood pressure and blood glucose from home have in common. */
-import { type ReactNode, type Ref, useRef, useState } from 'react'
+import { type ReactNode, useEffect, useRef, useState } from 'react'
 import { get, type ImportedFile, type ImportPreview, remove } from '../api'
-import { usePerson } from '../data'
+import { type TableKind, usePerson, useUploads } from '../data'
 import { useWords } from '../i18n'
-import { Button, FormDialog, Message, Row, Section, SelectField, useAction } from '../ui'
+import { Button, FormDialog, LinkButton, Message, Row, Section, SelectField, useAction } from '../ui'
 
 export type First = '' | 'day' | 'month'
 export type Again = 'skip' | 'keep'
 /** Does the work and loads everything again. */
 export type Changed = (work: () => Promise<unknown>) => Promise<void>
 
-/** The frame of an import, with the button for the file. */
+/** The frame of an import, with the button for the file. Takes what was chosen with "Upload report". */
 export function ImportBox(props: {
+  kind: TableKind
   title: string
   label: string
   text: string
@@ -20,13 +21,29 @@ export function ImportBox(props: {
   busy: boolean
   testId: string
   onChoose: (file: File) => void
+  /** Without a preview, the next file only comes after this. */
+  onClose: () => void
   children: ReactNode
-  box?: Ref<HTMLElement>
 }) {
   const { t } = useWords()
+  const { person, to } = usePerson()
+  const { tables, dropTable } = useUploads()
   const input = useRef<HTMLInputElement>(null)
+  const box = useRef<HTMLElement>(null)
+  const { kind, file, busy, onChoose } = props
+  const mine = tables.filter((one) => one.personId === person.id)
+  // Several files come one after the other.
+  const next = mine.find((one) => one.kind === kind)
+  const others = mine.filter((one) => one.kind !== kind).length
+  const other = kind === 'pressure' ? 'glucose' : 'pressure'
+  useEffect(() => {
+    if (!next || file || busy) return
+    dropTable(next.id)
+    box.current?.scrollIntoView({ block: 'start' })
+    onChoose(next.file)
+  }, [next, file, busy])
   return (
-    <section ref={props.box} aria-label={props.label} className="mt-7 rounded-lg border border-edge px-5 py-4.5">
+    <section ref={box} aria-label={props.label} className="mt-7 rounded-lg border border-edge px-5 py-4.5">
       <h2 className="text-[17px] font-semibold">{props.title}</h2>
       <p className="mt-0.5 max-w-[72ch] text-quiet">{props.text}</p>
       <div className="mt-3 flex flex-wrap items-center gap-x-5 gap-y-2">
@@ -48,6 +65,12 @@ export function ImportBox(props: {
         />
       </div>
       {props.children}
+      {next && file && !props.seen && !busy && <Button className="mt-3" onClick={props.onClose}>{t.imports.nextFile}</Button>}
+      {others > 0 && (
+        <p className="mt-3 flex flex-wrap items-center gap-x-5">
+          {t.imports.waiting(others)} <LinkButton to={to(`results/${other}`)}>{t[other].import}</LinkButton>
+        </p>
+      )}
     </section>
   )
 }

@@ -11,6 +11,7 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 - **Edit a value right from an answer.** Every result below an answer of the assistant or the Holistic Analysis has a link to edit it.
 - **The app finds out the context length by itself** where the program says it, as vLLM and new versions of llama.cpp do. Run the connection test once after the update. A number that you enter still counts first.
 - **Ask the assistant about the Holistic Analysis.** It now knows the ideas of the analysis in short, as long as the analysis is not outdated and the conversation is about everything. It is told that they are earlier guesses, not facts, and has to judge them anew.
+- **“Upload report” recognizes blood glucose.** A CSV or Excel table with blood glucose readings now opens the import of blood glucose, not the one of blood pressure. If you choose several files, each one waits for the right import. Headings such as “Glycémie” and “Glicemia” are known as well.
 
 ### Changed
 
@@ -25,6 +26,9 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 - A blood glucose reading that stood twice in one file, with the same time, was saved twice. Readings that were saved twice before stay and can be deleted on the page of the readings.
 - When the preview of a blood pressure import failed after an option was changed, the import used the new option although the preview still showed the old one.
 - A person with only blood glucose readings from home saw an empty overview if the readings were older than six months. The overview now also counts these readings and links to them.
+- When you removed a range or a limit in the medical knowledge, the fields below showed the numbers of the removed one. If you typed something that is no number, the old number was saved without a word. Now nothing is saved until the number is right.
+- A value that the AI review had answered, but that was then left out because another report already contains it, still looked as if it counted. Confirming it would have saved it twice.
+- If the first of several tables could not be read, the others were never opened.
 
 ## [v2.4.0] — 2026-12-28
 

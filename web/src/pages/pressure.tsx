@@ -1,8 +1,8 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import {
   type ColumnRole, isActive, post, type PressureSummary, type Reading, type ReadingsPreview,
 } from '../api'
-import { usePerson, useTasks, useUploads } from '../data'
+import { usePerson, useTasks } from '../data'
 import { reason, useWords } from '../i18n'
 import { Message, SelectField, useAction } from '../ui'
 import { Dot, useValues } from '../values'
@@ -79,8 +79,7 @@ const NOTHING_ELSE: Also = { shifted: 'skip', removed: 'skip' }
 
 function Import(props: { first: boolean; onImport: Changed }) {
   const { t, date } = useWords()
-  const { base, person } = usePerson()
-  const { tables, dropTable } = useUploads()
+  const { base } = usePerson()
   const { model, refresh, tasks } = useTasks()
   const { busy, error, run, setError } = useAction()
   const [file, setFile] = useState<File | null>(null)
@@ -113,15 +112,6 @@ function Import(props: { first: boolean; onImport: Changed }) {
       setAsked((await post<{ task: string }>(`${base}/readings/columns`, picked)).task)
       await refresh()
     })
-  // Chosen with "Upload report". Several files come one after the other.
-  const next = tables.find((one) => one.personId === person.id)
-  const box = useRef<HTMLElement>(null)
-  useEffect(() => {
-    if (!next || file || busy) return
-    dropTable(next.id)
-    box.current?.scrollIntoView({ block: 'start' })
-    void choose(next.file)
-  }, [next, file, busy])
   const task = tasks.find((one) => one.id === asked)
   const working = asked !== null && (!task || isActive(task))
   const answer = task?.state === 'done' ? (task.outcome?.columns as ColumnRole[] | undefined) : undefined
@@ -157,7 +147,7 @@ function Import(props: { first: boolean; onImport: Changed }) {
     ? seen.readings - seen.new - (also.shifted === 'skip' ? (seen.shifted?.count ?? 0) : 0) - (also.removed === 'skip' ? seen.removed : 0)
     : 0
   return (
-    <ImportBox box={box} title={props.first ? t.pressure.importFirst : t.pressure.import} label={t.pressure.import} text={t.pressure.importText} file={file} seen={seen !== null} busy={busy} testId="readings" onChoose={(picked) => void choose(picked)}>
+    <ImportBox kind="pressure" onClose={close} title={props.first ? t.pressure.importFirst : t.pressure.import} label={t.pressure.import} text={t.pressure.importText} file={file} seen={seen !== null} busy={busy} testId="readings" onChoose={(picked) => void choose(picked)}>
       {busy && !seen && <p role="status" className="mt-3">{t.pressure.reading}</p>}
       <Message text={error} />
       <Saved text={done} page="trends/pressure" />
