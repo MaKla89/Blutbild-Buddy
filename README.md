@@ -7,7 +7,7 @@ A private, self-hosted web app that turns lab and doctor’s reports into an und
 
 ![The overview: a body map, the status of every health area, and the newest results of one area](docs/images/overview.webp)
 
-> **New in version 2.4.** The assistant connects the dots between your results, findings and profile, and can calculate. The new Holistic Analysis does this for everything at once. You can also track your blood glucose from home, and “Trends” is now a main tab. The [changelog](CHANGELOG.md) lists everything and says what to do before updating.
+> **New in version 2.5.** Tell the assistant that a value was wrong or that your doctor has explained it, and change it with one button. Every risk and the Holistic Analysis can be discussed with the assistant directly. Laboratory values now stand beside your blood glucose from home, and the blood pressure chart shows the upper and lower value as two bars. The [changelog](CHANGELOG.md) lists everything and says what to do before updating.
 
 > **Coming from version 1?** Version 2 was written from scratch. Data of [version 1](https://github.com/MaKla89/Blutbild-Buddy/releases/tag/v1.0.0) cannot be taken over. Version 2 is in use on a Synology DS720+, with real reports and Mistral 5 Nano as a local language model. Reports from other laboratories, other devices and other models can still cause surprises, so keep your original reports.
 
@@ -18,14 +18,14 @@ A private, self-hosted web app that turns lab and doctor’s reports into an und
 - **Reads reports.** Upload a PDF or a photo. It can be in any language. A language model reads it, fixed rules look for reading errors, impossible dates and values that are very far outside of their range, and nothing counts before you, or the AI review you started, has checked it.
 - **AI review, if you want it.** For one report or for all, the language model can answer the review questions by looking at the page again, one question at a time. Only clear answers count. They stay marked with “AI” until you confirm them, and you can undo everything.
 - **Takes in blood pressure and pulse.** Import the CSV or PDF export of an Omron device, an Excel file or another table. Averages from the last days up to several years count for the heart area, the risks and the assistant.
-- **Takes in blood glucose from home.** Enter single readings or import the CSV or Excel file of a meter, with the situation of each measurement, such as fasting or after a meal. Averages have their own chart, and dangerously low or high readings stand out.
+- **Takes in blood glucose from home.** Enter single readings or import the CSV or Excel file of a meter, with the situation of each measurement, such as fasting or after a meal. Averages have their own chart with your laboratory values beside them, and dangerously low or high readings stand out. The app also says if the readings do not fit your HbA1c.
 - **Sorts out names.** The same test has many names. The language model suggests which unknown names belong together, and ranges that look wrong are pointed out. You decide.
 - **Counts every sample once.** The app points out values that were saved twice, also if two reports give different dates for the same sample. Overlapping blood pressure exports are recognised as well. Deleting a report keeps the values that another report contains too.
 - **Prepares the appointment.** A short report for your doctor with the main points first, in German or English, to print or save as PDF.
 - **Shows where you stand.** A body map and a status for each of 14 health areas, with the reason for it. Missing data is never shown as “fine”.
 - **Finds what needs clearing up.** Values outside their range, trends, combinations of values, and findings that need a follow-up, sorted by urgency. If your doctor has explained a value, mark it as clarified, and the alert goes away until a new result is unusual too.
 - **Explains.** What a marker is and what your results mean, in plain words. For many results outside their range, also what they can lead to and what you might notice, with the source. An assistant answers questions and names the values and findings behind each answer. If you tell it that a value was wrong or that your doctor has explained it, it offers the change, and you decide with a button.
-- **Connects the dots.** The assistant looks at your results, findings, blood pressure and profile together and names possible causes, with what fits, what does not, and what would clarify it. The Holistic Analysis does the same for everything at once and shows what it found on one page. These are ideas for the talk with your doctor, not diagnoses, and they can be wrong. The app does the maths, from your BMI to other formulas.
+- **Connects the dots.** The assistant looks at your results, findings, blood pressure and profile together and names possible causes, with what fits, what does not, and what would clarify it. The Holistic Analysis does the same for everything at once and shows what it found on one page. A button at every risk and at the analysis opens a conversation about exactly that. These are ideas for the talk with your doctor, not diagnoses, and they can be wrong. The app does the maths, from your BMI to other formulas.
 - **Keeps people apart.** Every household member has an account and decides who may see or edit their results.
 
 Statuses and urgencies are always set by fixed rules, never by the language model. All results can be entered and corrected by hand, and exported to Excel.
@@ -74,7 +74,7 @@ docker compose pull
 docker compose up -d
 ```
 
-`latest` in `compose.yaml` is always the newest release. To stay on one version, write its number instead, for example `2.4.0`. All versions are on the [page of the image](https://github.com/MaKla89/blutbild-buddy/pkgs/container/blutbild-buddy).
+`latest` in `compose.yaml` is always the newest release. To stay on one version, write its number instead, for example `2.5.0`. All versions are on the [page of the image](https://github.com/MaKla89/blutbild-buddy/pkgs/container/blutbild-buddy).
 
 If you built the image yourself before, run `git pull` once in the same folder and then the two commands above. Your data and your `.env` file stay.
 

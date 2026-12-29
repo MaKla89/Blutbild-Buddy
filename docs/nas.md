@@ -11,12 +11,12 @@ There is a ready-made image for a NAS with an Intel or AMD processor, such as th
 
 ## 2. Create the project
 
-In Container Manager, choose *Project*, *Create*, the folder `docker/blutbild-buddy`, and paste this text. Replace the two numbers in `user` by yours, and `2.4.0` by the number of the [newest release](https://github.com/MaKla89/blutbild-buddy/releases/latest), without the `v`.
+In Container Manager, choose *Project*, *Create*, the folder `docker/blutbild-buddy`, and paste this text. Replace the two numbers in `user` by yours, and `2.5.0` by the number of the [newest release](https://github.com/MaKla89/blutbild-buddy/releases/latest), without the `v`.
 
 ```yaml
 services:
   blutbild-buddy:
-    image: ghcr.io/makla89/blutbild-buddy:2.4.0
+    image: ghcr.io/makla89/blutbild-buddy:2.5.0
     container_name: blutbild-buddy
     restart: unless-stopped
     user: "1026:100"
@@ -61,7 +61,7 @@ To try the app without HTTPS first, write `"8421:8421"` under `ports`. Everyone 
 
 - Save a backup: in the app, *Settings*, *Backup*. Download the file, or copy it from `data/backups` to another device, for example with Hyper Backup.
 - Restore a backup: on the same page. If the proxy refuses a very large file, copy it into `data/backups` with File Station. It then appears in the list.
-- Update: open the project, change the version number after `blutbild-buddy:` in its YAML text, save, and let Container Manager build the project again. It downloads the new image. The database is upgraded at the start, after a backup was saved. Do not go back to an older number afterwards without restoring a backup from that version.
+- Update: open the project, change the version number after `blutbild-buddy:` in its YAML text, save, and let Container Manager build the project again. It downloads the new image. Change nothing else in the text, so that your own settings, such as the port, stay as they are. The database is upgraded at the start, after a backup was saved. Do not go back to an older number afterwards without restoring a backup from that version.
 - Use a number and not `latest`: Container Manager would keep the old `latest` image and shows no hint about updates for images from GitHub.
 - Old images can be deleted under *Image*.
 
