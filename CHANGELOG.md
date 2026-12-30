@@ -3,12 +3,17 @@
 All notable changes to Blutbild-Buddy are documented here.
 This project adheres to [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [v2.9.0] — 2026-12-30
+
+*Check all saved values against their reports again, find your next steps on the overview, and enter a single blood pressure reading by hand.*
 
 ### Please read before updating
 
+- **Save a backup first,** under Settings, Backup, and keep a copy on another device. The database changes, so that a blood pressure reading can exist without a file, and the app can remember which reports were checked again. As always, the app also saves a copy of the database before the upgrade. An older version cannot open the database afterwards.
 - **Glucose from the laboratory that was saved without “fasting” needs an answer.** Open Results, Data check, and choose *Fasting* or *Not fasting* for each value. Until then, the app does not judge these values, unless they are dangerously high or low.
-- **The database changes a little,** so that a blood pressure reading can exist without a file, and the app can remember which reports were checked again. The app saves a copy before the upgrade. An older version cannot open the database afterwards.
+- **The check against the reports was only tested with invented reports and a pretend language model,** not with a real one and real scans. Compare each difference with the page before you accept it. The same model can also misread a scan the same way twice, so a value without a difference is not proven right.
+- **If you imported blood pressure from a file with dates such as 03-04-2026,** compare a few readings with the file. Until now, the app took the day first without asking. The same goes for blood glucose and weight if the year has only two digits, as in 03-04-26. If the days are wrong, remove the import and repeat it.
+- **On a NAS, change only the version number** in the YAML text. Everything else, such as your port, stays as it is.
 
 ### Added
 
@@ -37,12 +42,16 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
-- **A blood pressure file with dates such as 03-04-2026 no longer mixes up day and month without a word.** With hyphens, the app now asks for the order if the file does not show it, as it already did with slashes and for blood glucose and weight. If you imported such a file from an American app before, compare a few readings, and remove and repeat the import if the days are wrong.
+- **A blood pressure file with dates such as 03-04-2026 no longer mixes up day and month without a word.** With hyphens, the app now asks for the order if the file does not show it, as it already did with slashes. For blood glucose and weight, it did not ask yet if the year had only two digits.
 - **Work for the language model does not try forever any more.** If the program answers but fails each time, reading a report, an AI review or copying readings now ends with an error after about ten tries. If the computer with the language model is off, the app looks for it every minute at first and then every 15 minutes, and no longer every minute all the time.
 - The weight beside the name in the report for your doctor disappears as well if you leave out the point about your weight.
 - A report whose review was finished no longer counts as an open AI review.
 - A photo or file whose readings the language model should copy is deleted at once if the task fails, or if the account that asked loses its access.
 - A column such as “Glucose unit” in a table is recognized as the unit.
+
+### Tests
+
+- 1,130 server tests and 80 tests in a real browser, 0 failures.
 
 ## [v2.8.0] — 2026-12-30
 
@@ -579,6 +588,7 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 
 The changes up to v1.0.0 are in the [changelog of version 1](https://github.com/MaKla89/Blutbild-Buddy/blob/v1.0.0/CHANGELOG.md).
 
+[v2.9.0]: https://github.com/MaKla89/Blutbild-Buddy/compare/v2.8.0...v2.9.0
 [v2.8.0]: https://github.com/MaKla89/Blutbild-Buddy/compare/v2.7.0...v2.8.0
 [v2.7.0]: https://github.com/MaKla89/Blutbild-Buddy/compare/v2.6.0...v2.7.0
 [v2.6.0]: https://github.com/MaKla89/Blutbild-Buddy/compare/v2.5.0...v2.6.0
