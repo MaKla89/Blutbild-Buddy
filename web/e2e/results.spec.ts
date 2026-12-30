@@ -1196,6 +1196,68 @@ demo('a column with earlier results and no date', async ({ open }) => {
   await expect(page.getByRole('columnheader', { name: '03/11/2025' })).toBeVisible()
 })
 
+demo('a wide screen: two halves on the overview, and more room on the other pages', async ({ open }) => {
+  const page = await open({ viewport: { width: 2560, height: 1300 } })
+  const base = await signIn(page)
+  const added = await page.evaluate(async (path) => {
+    const answers = await Promise.all([...Array(12).keys()].map((index) => fetch(`${path}/findings`, {
+      method: 'POST', headers: { 'content-type': 'application/json', 'x-blutbild-buddy': '1' },
+      body: JSON.stringify({ date: `2025-01-${10 + index}`, title: `Invented finding ${index + 1}`, quote: 'Nothing unusual, as invented for this test.', area: 'lipids' }),
+    })))
+    return answers.every((one) => one.ok)
+  }, base.replace('/p/', '/api/people/'))
+  expect(added).toBe(true)
+  await page.goto(`${base}/overview?area=lipids`)
+  const details = page.getByRole('region', { name: 'Selected area' })
+  const frame = page.locator('div:has(> [data-list])')
+  const place = async (one: typeof frame) => (await one.boundingBox())!
+  const finding = details.getByText(/^Invented finding \d+$/)
+  await expect(finding).toHaveCount(5)
+  await expect(finding.first()).toHaveText('Invented finding 12')
+
+  const [left, right] = [await place(frame), await place(details)]
+  expect(Math.abs(left.width - right.width)).toBeLessThan(2)
+  expect(Math.abs(left.y - right.y)).toBeLessThan(2)
+  expect(left.width + right.width).toBeGreaterThan(2000)
+  // The findings stand beside the values.
+  expect((await place(details.getByRole('heading', { name: 'Findings' }))).x).toBeGreaterThan(right.x + right.width / 2)
+  // The body is in the middle of its part, and its label does not leave the frame.
+  const [body, label] = [await place(frame.locator('svg use[stroke]').first()), await place(frame.locator('svg text').first())]
+  const side = await place(frame.locator('[data-list] + div'))
+  expect(Math.abs(body.x + body.width / 2 - side.x - side.width / 2)).toBeLessThan(3)
+  expect(label.x + label.width).toBeLessThan(left.x + left.width)
+  await checkPage(page)
+
+  // The frame stays in view beside long details, unless it is higher than the window.
+  await details.getByRole('button', { name: 'Show all 12 findings' }).click()
+  await expect(finding).toHaveCount(12)
+  await page.setViewportSize({ width: 2560, height: 1000 })
+  await page.evaluate(() => scrollTo(0, 500))
+  await expect.poll(async () => Math.round((await place(frame)).y)).toBe(16)
+  await page.setViewportSize({ width: 2560, height: 700 })
+  await page.evaluate(() => scrollTo(0, 500))
+  await expect.poll(async () => (await place(frame)).y).toBeLessThan(0)
+
+  // With one pixel less there is no room for two halves, and the details take the place of the list.
+  await page.setViewportSize({ width: 1152, height: 900 })
+  await expect(frame).toBeVisible()
+  await expect(details).toBeVisible()
+  await checkPage(page)
+  await page.setViewportSize({ width: 1151, height: 900 })
+  await expect(frame).toBeHidden()
+  await expect(details).toBeVisible()
+
+  await page.setViewportSize({ width: 2560, height: 1300 })
+  for (const path of ['trends', 'trends/pressure', 'risks', 'results', 'results/pressure', 'reports']) {
+    await page.goto(`${base}/${path}`)
+    await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
+    expect((await place(page.getByRole('main'))).width).toBe(2240)
+    await checkPage(page)
+  }
+  await page.goto(`${base}/assistant`)
+  expect((await place(page.getByRole('main'))).width).toBe(1296)
+})
+
 demo('two samples that were read with the same values', async ({ open }) => {
   const page = await open()
   const base = await signIn(page)

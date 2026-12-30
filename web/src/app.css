@@ -85,6 +85,11 @@
   font-size: 16px;
 }
 
+/* The page of a report beside something else: large, but no higher than the window. */
+@utility whole-page {
+  max-width: max(640px, calc((100dvh - 80px) * 0.72));
+}
+
 /* A piece of the report. It stays light in the dark theme, like the page itself. */
 @utility paper {
   padding: 12px 14px;

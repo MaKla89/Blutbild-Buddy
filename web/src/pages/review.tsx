@@ -181,7 +181,7 @@ function Saved(props: { report: Detail }) {
         </div>
       )}
       <div className="mt-5 flex flex-wrap items-start gap-x-10 gap-y-7">
-        <Pages report={report} />
+        <Pages report={report} className="lg:whole-page" />
         <div className="min-w-0 flex-[1_1_min(400px,100%)]">
           {report.items.length > 0 && report.state !== 'home' && <Entries report={report} selected={null} />}
           <Manage report={report} />
@@ -472,7 +472,7 @@ function Review(props: { report: Detail; reload: () => Promise<void> }) {
       <AiReview report={report} path={path} open={queue.length} onDone={again} />
       <Meanings report={report} path={path} onPick={select} onDone={again} />
       <div className="mt-5 flex flex-wrap items-start gap-x-10 gap-y-7">
-        <Pages report={report} page={page} onPage={setPage} className="max-lg:order-1 lg:sticky lg:top-4" />
+        <Pages report={report} page={page} onPage={setPage} className="max-lg:order-1 lg:sticky lg:top-4 lg:whole-page" />
         {/* On a phone the page comes right after the question about it, and the list after both. */}
         <div className="min-w-0 flex-[1_1_min(400px,100%)] max-lg:contents">
           <div ref={panel} className="scroll-mt-4 max-lg:w-full">

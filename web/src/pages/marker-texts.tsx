@@ -38,19 +38,22 @@ export function MarkerTexts(props: { markers: string[]; empty?: string }) {
     </div>
   )
   return (
-    <>
-      <section className={`mt-3 ${box}`}>
+    <div className="@container">
+      {/* One marker needs little width, so both texts fit beside each other on a wide screen. */}
+      <div className={`mt-3 grid items-start gap-5 *:min-w-0 ${props.markers.length === 1 ? '@min-[70rem]:grid-cols-2' : ''}`}>
+      <section className={box}>
         <h2 className="text-[17px] font-semibold">{props.markers.length > 1 ? t.trends.whatAre : t.trends.whatIs}</h2>
         <p className="mb-2 text-[13px] text-quiet">{t.trends.whatIsNote}</p>
         {columns(props.markers, 'explanation')}
       </section>
-      <section className={`mt-5 ${box}`}>
+      <section className={box}>
         <h2 className="text-[17px] font-semibold">{t.trends.meaning}</h2>
         <p className="mb-2 text-[13px] text-quiet">{t.trends.meaningNote(person.name)}</p>
         {judged.length > 0 ? columns(judged, 'interpretation')
           : <p className="max-w-[72ch] text-[13px] text-quiet">{props.empty}</p>}
       </section>
+      </div>
       <p className="mt-3 text-[13px] text-quiet">{t.trends.mayBeWrong}</p>
-    </>
+    </div>
   )
 }

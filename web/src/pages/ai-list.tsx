@@ -144,7 +144,7 @@ function PageGroup(props: {
       </div>
       <div className="flex flex-wrap items-start gap-x-8 gap-y-4">
         {whole && <WholePage source={source} page={page!} report={report!} />}
-        <ul className="grid min-w-0 max-w-[800px] grid-cols-[minmax(0,1fr)] flex-[1_1_min(400px,100%)] gap-4">
+        <ul className={`grid min-w-0 flex-[1_1_min(400px,100%)] grid-cols-[minmax(0,1fr)] items-start gap-4 ${whole ? 'max-w-[800px]' : TWO}`}>
           {items.map((one) => (
             <Card
               key={one.item.id}
@@ -164,12 +164,15 @@ function PageGroup(props: {
   )
 }
 
+/** Cards beside each other on a wide screen, if no page stands there. */
+export const TWO = 'max-w-[800px] min-[100rem]:max-w-[1616px] min-[100rem]:grid-cols-2'
+
 /** For photos and scans, where nobody but a person can find the row. */
 export function WholePage(props: { source: string; page: number; report: Report; text?: string }) {
   const { t, date } = useWords()
   const { page, report } = props
   return (
-    <div className="min-w-0 flex-[1_1_min(440px,100%)] lg:sticky lg:top-14">
+    <div className="min-w-0 flex-[1_1_min(440px,100%)] lg:sticky lg:top-14 lg:whole-page">
       <p className="mb-1.5 text-[13px] text-quiet">{props.text ?? t.aiList.noPlace}</p>
       <PagePicture source={props.source} label={t.review.pageOf(page, report.pages ?? page)} alt={t.review.pageAlt(page, reportName(report, date), Boolean(report.date))} />
     </div>

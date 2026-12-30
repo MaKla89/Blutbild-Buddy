@@ -3,6 +3,14 @@
 All notable changes to Blutbild-Buddy are documented here.
 This project adheres to [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Changed
+
+- **Large screens are used much better.** The overview, trends, risks, results and reports now get up to about 2,200 pixels instead of 1,300. Lines of text keep a comfortable length. Where there is room, things that belong together stand beside each other: the chart and its explanation, a risk and the results behind it, the averages and the course of your blood pressure. Phones and small windows keep their layout.
+- **The overview is balanced.** The list of areas and the body share one frame, with the body in the middle of its side and larger than before. The details of the chosen area fill the other half, with the findings beside the values on a wide screen. If the frame fits into your window, it stays in view while you scroll.
+- The overview can show all findings of an area, not only the newest five.
+
 ## [v2.9.0] — 2026-12-30
 
 *Check all saved values against their reports again, find your next steps on the overview, and enter a single blood pressure reading by hand.*

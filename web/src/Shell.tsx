@@ -14,6 +14,10 @@ const BOTTOM = SCREENS.filter((one) => one !== 'assistant')
 export type Screen = (typeof SCREENS)[number]
 export const isScreen = (name?: string): name is Screen => SCREENS.includes(name as Screen)
 
+/** Tables, charts and lists beside their details get the width of a large screen.
+ *  Pages that are mostly text or a form stay narrow. */
+const WIDE = /^\/p\/[^/]+\/(overview|trends|risks|results|reports)(\/|$)/
+
 const ICONS: Record<Screen, string> = {
   overview: 'M3 9.500 10 3.500l7 6M5 8.500V16.500h10V8.500',
   trends: 'M2.500 14 7.500 8.500l3.500 3L17.500 5M13 5h4.500v4.500',
@@ -55,6 +59,7 @@ export function Shell(props: { children: ReactNode }) {
   const { me, reload } = useSignedIn()
   const flipTheme = useFlipTheme()
   const person = useCurrentPerson()
+  const wide = WIDE.test(useLocation().pathname)
   const to = (screen: Screen) => (person ? `/p/${person.id}/${screen}` : '/welcome')
 
   return (
@@ -65,7 +70,8 @@ export function Shell(props: { children: ReactNode }) {
       >
         {t.nav.skip}
       </a>
-      <header className="print:hidden flex flex-wrap items-center gap-x-6 gap-y-1 border-b border-line px-[clamp(16px,2.4vw,32px)] py-2">
+      <header className="print:hidden border-b border-line">
+      <div className="mx-auto flex max-w-[2240px] flex-wrap items-center gap-x-6 gap-y-1 px-[clamp(16px,2.4vw,32px)] py-2">
         <Link to="/" className="text-lg font-semibold tracking-tight max-xl:hidden">
           Blutbild-Buddy
         </Link>
@@ -115,13 +121,14 @@ export function Shell(props: { children: ReactNode }) {
           {person && <PersonPicker person={person} />}
           {person && person.role !== 'view' && <UploadButton person={person} />}
         </div>
+      </div>
       </header>
 
       <main
         id="content"
         tabIndex={-1}
         // isolate: the fixed headings of a table stay below the navigation, menus and dialogs.
-        className="isolate mx-auto max-w-[1296px] px-[clamp(16px,2.4vw,32px)] pt-7 pb-8 outline-none max-md:pb-28 print:max-w-none print:p-0"
+        className={`isolate mx-auto ${wide ? 'max-w-[2240px]' : 'max-w-[1296px]'} px-[clamp(16px,2.4vw,32px)] pt-7 pb-8 outline-none max-md:pb-28 print:max-w-none print:p-0`}
       >
         {me.reset_notice_at && (
           <Notice className="mb-6 flex flex-wrap items-center gap-x-6 print:hidden">

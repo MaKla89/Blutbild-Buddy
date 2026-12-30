@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router'
 import type { Area, AreaState, Report, Result } from '../api'
 import { type AreaId, BodyMap } from '../BodyMap'
@@ -22,6 +22,25 @@ const GROUPS: [name: 'attention' | 'fine' | 'unclear' | 'nothing', states: AreaS
 const STATES: AreaState[] = [
   'notable', 'finding', 'watch', 'fine', 'clarified', 'partial', 'nothing_open', 'outdated', 'not_judged', 'no_data',
 ]
+
+/** Whether an element is lower than the window. Only then it may stay in view while the page scrolls. */
+function useFits() {
+  const box = useRef<HTMLDivElement>(null)
+  const [fits, setFits] = useState(false)
+  useEffect(() => {
+    // Kept here, because the observer can still report once after the page was left.
+    const frame = box.current!
+    const check = () => setFits(frame.offsetHeight + 32 <= innerHeight)
+    const watch = new ResizeObserver(check)
+    watch.observe(frame)
+    addEventListener('resize', check)
+    return () => {
+      watch.disconnect()
+      removeEventListener('resize', check)
+    }
+  }, [])
+  return { box, fits }
+}
 
 export function Overview() {
   const { t } = useWords()
@@ -60,6 +79,7 @@ function Filled() {
   const [search, setSearch] = useSearchParams()
   const [pointed, setPointed] = useState<string | null>(null)
   const [legend, setLegend] = useState(false)
+  const { box, fits } = useFits()
   const areas = useMemo(() => new Map(everything.areas.map((one) => [one.id, one])), [everything])
   // "Other" is only worth a line if something is in it.
   const listed = everything.areas.filter((one) => one.id !== 'other' || one.newest || everything.results.some((result) => result.used && result.area === 'other'))
@@ -89,8 +109,10 @@ function Filled() {
     <>
       {/* On narrow screens the opened entry takes the place of the title. */}
       {open && <h1 className="sr-only min-[72rem]:hidden">{t.nav.overview}</h1>}
-      <div className={`flex flex-wrap items-start gap-x-10 gap-y-4 ${phone}`}>
-        <div className="min-w-0 flex-[1_1_min(420px,100%)]">
+      <div className={`flex flex-wrap items-start gap-x-10 gap-y-4 min-[72rem]:grid min-[72rem]:grid-cols-2 ${phone}`}>
+        <div className="@container min-w-0 flex-[1_1_min(420px,100%)]">
+        <div className="grid items-start gap-x-10 @min-[52rem]:grid-cols-2">
+        <div className="min-w-0">
           <PageTitle>
             {t.overview.headline(count('notable'), count('watch', 'finding'), count('fine', 'clarified', 'partial'))}
           </PageTitle>
@@ -98,6 +120,8 @@ function Filled() {
             {newest && t.overview.latest(date(newest))} {t.overview.notHealth}
           </p>
           <p role="status" className="mt-1 text-[13px] text-quiet">{updating && t.overview.updating}</p>
+        </div>
+        <div className="min-w-0 @min-[52rem]:-mt-3">
           <NextSteps />
           <div className="mt-2 flex flex-wrap gap-x-6">
             <LinkButton to={to('risks/holistic')}>{t.holistic.teaser(text('holistic', '')?.content.connections?.length)}</LinkButton>
@@ -116,6 +140,8 @@ function Filled() {
             </p>
           </details>
         </div>
+        </div>
+        </div>
         <section aria-label={t.overview.summary} className="min-w-0 flex-[1_1_min(560px,100%)]">
           {overall ? (
             <Folded>
@@ -132,9 +158,12 @@ function Filled() {
       </div>
 
       <hr className={`mt-6 border-edge ${phone}`} />
-      <div className="mt-7 flex flex-wrap items-start gap-x-10 gap-y-8 max-[72rem]:mt-5">
-        <div className={`flex min-w-0 flex-[1_1_min(620px,100%)] flex-wrap items-start gap-6 ${phone}`}>
-          <div data-list className="min-w-0 flex-[1_1_250px] md:max-w-[400px]">
+      <div className="mt-7 grid items-start gap-x-10 gap-y-8 max-[72rem]:mt-5 min-[72rem]:grid-cols-2">
+        <div
+          ref={box}
+          className={`grid min-w-0 items-start gap-6 md:grid-cols-[minmax(250px,2fr)_minmax(0,3fr)] md:rounded-lg md:border md:border-line md:p-5 ${fits ? 'min-[72rem]:sticky min-[72rem]:top-4' : ''} ${phone}`}
+        >
+          <div data-list className="min-w-0">
             {sorted.map(
               (group) =>
                 group.items.length > 0 && (
@@ -178,11 +207,11 @@ function Filled() {
               {t.overview.legend}
             </button>
           </div>
-          <div className="min-w-0 flex-[1_1_360px] max-md:order-first">
+          <div className="min-w-0 max-md:order-first">
             <BodyMap areas={areas} active={active} onPick={pick} onPoint={setPointed} />
           </div>
           {legend && (
-            <ul className="grid flex-[1_1_100%] grid-cols-[repeat(auto-fit,minmax(200px,1fr))] gap-x-6 gap-y-3 border-t border-line pt-4 text-[13px]">
+            <ul className="col-span-full grid grid-cols-[repeat(auto-fit,minmax(200px,1fr))] gap-x-6 gap-y-3 border-t border-line pt-4 text-[13px]">
               {STATES.map((state) => (
                 <li key={state} className="flex gap-2.5">
                   <StateIcon state={state} size={18} />
@@ -198,7 +227,7 @@ function Filled() {
         <section
           aria-label={t.overview.selected}
           data-entry
-          className={`min-w-0 flex-[1_1_min(420px,100%)] ${open ? '' : 'max-[72rem]:hidden'}`}
+          className={`@container min-w-0 ${open ? '' : 'max-[72rem]:hidden'}`}
         >
           <Button
             look="link"
@@ -240,6 +269,7 @@ function AreaDetail(props: { area: Area }) {
   }, [everything, area, knowledge])
   const [picked, setPicked] = useState<string | null>(null)
   const [all, setAll] = useState(false)
+  const [allFindings, setAllFindings] = useState(false)
   const [marker, line] = lines.find(([id]) => id === picked) ?? lines[0] ?? ['', []]
   const now = line.at(-1)
   const findings = everything.findings.filter((one) => one.area === area.id)
@@ -249,6 +279,26 @@ function AreaDetail(props: { area: Area }) {
   const judged = newest.filter((one) => one.status !== 'unknown').length
   // The app has no rules for names that it does not know. But nobody should overlook them.
   const strange = newest.filter((one) => !one.marker_id && isOff(one.status))
+  const found = findings.length > 0 && (
+    <section className="min-w-0">
+      <h3 className="border-b border-line pb-1.5 font-semibold">{t.findings.title}</h3>
+      {findings.slice(0, allFindings ? undefined : 5).map((one) => (
+        <FindingCard key={one.id} finding={one} />
+      ))}
+      <div className="flex flex-wrap gap-x-6">
+        {findings.length > 5 && !allFindings && (
+          <Button look="link" onClick={() => setAllFindings(true)}>{t.overview.allFindings(findings.length)}</Button>
+        )}
+        <LinkButton to={to('results/findings')}>{t.overview.openFindings}</LinkButton>
+      </div>
+    </section>
+  )
+  const summary = (
+    <section className="min-w-0 rounded-lg bg-surface px-4.5 py-4">
+      <h3 className="mb-1.5 font-semibold">{t.texts.summary}</h3>
+      <ModelText kind="area" textKey={area.id} name={name} saved={text('area', area.id)} />
+    </section>
+  )
   return (
     <>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
@@ -285,65 +335,55 @@ function AreaDetail(props: { area: Area }) {
         <LinkButton to={to('trends/glucose')}>{t.glucose.open}</LinkButton>
       )}
 
-      {now && (
-        <div className="mt-4 border-t border-line pt-4">
-          <Courses key={marker} line={line} height={190} />
-          <div className="mt-3.5 border-t border-line">
-            {shown.map(([id, one]) => {
-              const last = one.at(-1)!
-              return (
-                <button
-                  key={id}
-                  type="button"
-                  aria-pressed={id === marker}
-                  onClick={() => setPicked(id)}
-                  className={`grid min-h-12 w-full grid-cols-[minmax(0,1fr)_fit-content(45%)_72px] items-center gap-3 border-b border-line px-2.5 py-1.5 text-left hover:bg-surface ${id === marker ? 'bg-surface' : ''}`}
-                >
-                  <span className="min-w-0">
-                    <span className={`block break-words ${id === marker ? 'font-semibold' : ''}`}>
-                      {values.name(last)}
-                    </span>
-                    <span className="flex items-center gap-1.5 text-[13px] text-quiet">
-                      <Dot one={last} />
-                      {values.status(last)}
-                    </span>
-                  </span>
-                  <span className="text-right tabular-nums">
-                    {last.ai && <AiMark />} {values.value(last)} <span className="text-[13px] text-quiet">{last.unit}</span>
-                  </span>
-                  <Spark line={one} />
-                </button>
-              )
-            })}
-          </div>
-          <div className="flex flex-wrap gap-x-6">
-            {lines.length > shown.length && (
-              <Button look="link" onClick={() => setAll(true)}>
-                {t.overview.allMarkers(lines.length)}
-              </Button>
-            )}
-            <LinkButton to={to(trendPage(line.at(-1)!))}>
-              {t.overview.openTrend}
-            </LinkButton>
-          </div>
-        </div>
-      )}
-
-      {findings.length > 0 && (
-        <section className="mt-5">
-          <h3 className="border-b border-line pb-1.5 font-semibold">{t.findings.title}</h3>
-          {findings.slice(0, 5).map((one) => (
-            <FindingCard key={one.id} finding={one} />
-          ))}
-          <LinkButton to={to('results/findings')}>{t.overview.openFindings}</LinkButton>
-        </section>
-      )}
-
       {(lines.length > 0 || findings.length > 0) && (
-        <section className="mt-4.5 rounded-lg bg-surface px-4.5 py-4">
-          <h3 className="mb-1.5 font-semibold">{t.texts.summary}</h3>
-          <ModelText kind="area" textKey={area.id} name={name} saved={text('area', area.id)} />
-        </section>
+        <div className="mt-4 grid items-start gap-x-10 gap-y-5 border-t border-line pt-4 @min-[52rem]:grid-cols-2">
+          {now ? (
+            <>
+              <div className="min-w-0">
+              <Courses key={marker} line={line} height={190} />
+              <div className="mt-3.5 border-t border-line">
+                {shown.map(([id, one]) => {
+                  const last = one.at(-1)!
+                  return (
+                    <button
+                      key={id}
+                      type="button"
+                      aria-pressed={id === marker}
+                      onClick={() => setPicked(id)}
+                      className={`grid min-h-12 w-full grid-cols-[minmax(0,1fr)_fit-content(45%)_72px] items-center gap-3 border-b border-line px-2.5 py-1.5 text-left hover:bg-surface ${id === marker ? 'bg-surface' : ''}`}
+                    >
+                      <span className="min-w-0">
+                        <span className={`block break-words ${id === marker ? 'font-semibold' : ''}`}>
+                          {values.name(last)}
+                        </span>
+                        <span className="flex items-center gap-1.5 text-[13px] text-quiet">
+                          <Dot one={last} />
+                          {values.status(last)}
+                        </span>
+                      </span>
+                      <span className="text-right tabular-nums">
+                        {last.ai && <AiMark />} {values.value(last)} <span className="text-[13px] text-quiet">{last.unit}</span>
+                      </span>
+                      <Spark line={one} />
+                    </button>
+                  )
+                })}
+              </div>
+              <div className="flex flex-wrap gap-x-6">
+                {lines.length > shown.length && (
+                  <Button look="link" onClick={() => setAll(true)}>
+                    {t.overview.allMarkers(lines.length)}
+                  </Button>
+                )}
+                <LinkButton to={to(trendPage(line.at(-1)!))}>
+                  {t.overview.openTrend}
+                </LinkButton>
+              </div>
+              </div>
+              <div className="grid min-w-0 gap-5">{found}{summary}</div>
+            </>
+          ) : <>{found}{summary}</>}
+        </div>
       )}
     </>
   )
