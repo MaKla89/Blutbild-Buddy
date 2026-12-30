@@ -3,11 +3,14 @@
 All notable changes to Blutbild-Buddy are documented here.
 This project adheres to [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [v2.10.0] — 2026-12-30
+
+*Silence the alert about your BMI once a doctor has explained it, and see much more at once on a large screen.*
 
 ### Please read before updating
 
-- **The database changes a little,** so that the app can remember a clarified BMI. The app saves a copy before the upgrade. An older version cannot open the database afterwards.
+- **Save a backup first,** under Settings, Backup, and keep a copy on another device. The database changes a little, so that the app can remember a clarified BMI. As always, the app also saves a copy of the database before the upgrade. An older version cannot open the database afterwards.
+- **On a NAS, change only the version number** in the YAML text. Everything else, such as your port, stays as it is.
 
 ### Added
 
@@ -18,6 +21,10 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 - **Large screens are used much better.** The overview, trends, risks, results and reports now get up to about 2,200 pixels instead of 1,300. Lines of text keep a comfortable length. Where there is room, things that belong together stand beside each other: the chart and its explanation, a risk and the results behind it, the averages and the course of your blood pressure. Phones and small windows keep their layout.
 - **The overview is balanced.** The list of areas and the body share one frame, with the body in the middle of its side and larger than before. The details of the chosen area fill the other half, with the findings beside the values on a wide screen. If the frame fits into your window, it stays in view while you scroll.
 - The overview can show all findings of an area, not only the newest five.
+
+### Tests
+
+- 1,135 server tests and 82 tests in a real browser, 0 failures.
 
 ## [v2.9.0] — 2026-12-30
 
@@ -604,6 +611,7 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 
 The changes up to v1.0.0 are in the [changelog of version 1](https://github.com/MaKla89/Blutbild-Buddy/blob/v1.0.0/CHANGELOG.md).
 
+[v2.10.0]: https://github.com/MaKla89/Blutbild-Buddy/compare/v2.9.0...v2.10.0
 [v2.9.0]: https://github.com/MaKla89/Blutbild-Buddy/compare/v2.8.0...v2.9.0
 [v2.8.0]: https://github.com/MaKla89/Blutbild-Buddy/compare/v2.7.0...v2.8.0
 [v2.7.0]: https://github.com/MaKla89/Blutbild-Buddy/compare/v2.6.0...v2.7.0
