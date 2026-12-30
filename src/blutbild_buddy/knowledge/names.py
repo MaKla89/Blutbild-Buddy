@@ -177,3 +177,32 @@ def asks_for_class_only(name: str) -> bool:
     return bool(left & CLASSES or "immunglobulin" in left or "immunoglobulin" in left) and not (
         left - CLASSES - {"gesamt", "immunglobulin", "immunglobuline", "immunoglobulin",
                           "g", "a", "m", "e"})
+
+
+# Blood glucose means something else after a meal, so these two are never mixed up.
+FASTING, NOT_FASTING = GLUCOSE = ("glucose_fasting", "glucose")
+_FASTING = (r"(?:nu?e?chtern\w*|fast(?:ing|ed)|a jeun|ayun\w*|digiuno|jejum|nuchter|czczo|lacno"
+            r"|натощак)")
+_AFTER_FOOD = re.compile(
+    r"\b(?:nicht|non?|not|nao|niet|nie|ne|не)\W*(?:(?:im|in|en|em|a|na)\W+)?" + _FASTING
+    + r"|\bunfasted\b|\bpost\W?prandial|\bgelegenheits|\brandom\b|\bcasual\b"
+    r"|\bnach\s+(?:dem\s+essen|einer\s+mahlzeit)\b|\bafter\s+(?:a\s+)?meals?\b")
+_NOBODY_KNOWS = re.compile(r"\bohne angabe\b|\bnot stated\b")
+
+
+def says_fasting(name: str) -> bool | None:
+    """Whether a name of blood glucose says that the person had not eaten, or that they had.
+    `None`: it says neither."""
+    text = _plain(name)
+    if _NOBODY_KNOWS.search(text):  # the name of the marker up to version 2.8
+        return None
+    left = _AFTER_FOOD.sub(" ", text)
+    after, before = left != text, bool(re.search(_FASTING, left))
+    return None if after == before else before
+
+
+def fasting_open(result) -> bool:
+    """Saved before the app asked, or with a name that was explained later: nobody has said
+    whether the person was fasting. An answer is kept in the name of the result."""
+    return result.marker_id == NOT_FASTING and all(
+        says_fasting(one or "") is None for one in (result.name, result.printed.get("name")))

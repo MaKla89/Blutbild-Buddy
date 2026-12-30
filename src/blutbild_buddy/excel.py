@@ -7,6 +7,7 @@ from openpyxl.cell import WriteOnlyCell
 from openpyxl.styles import Font
 
 from blutbild_buddy.assess import area_of
+from blutbild_buddy.knowledge import names
 from blutbild_buddy.records import result_value
 
 HEAD = {
@@ -38,7 +39,8 @@ WORDS = {
            "default": "knowledge package", "needed": "needed", "planned": "planned", "none": "none",
            True: "yes", False: "no", "morning": "morning", "evening": "evening", "": "",
            "fasting": "fasting", "before_meal": "before a meal", "after_meal": "after a meal",
-           "bedtime": "at bedtime", "random": "at a random time"},
+           "bedtime": "at bedtime", "random": "at a random time",
+           "fasting_open": " – fasting?"},
     "de": {"within": "im Normbereich", "above": "über dem Normbereich",
            "below": "unter dem Normbereich",
            "expected": "wie erwartet", "unexpected": "nicht wie erwartet",
@@ -48,7 +50,7 @@ WORDS = {
            "morning": "morgens", "evening": "abends", "": "",
            "fasting": "nüchtern", "before_meal": "vor einer Mahlzeit",
            "after_meal": "nach einer Mahlzeit", "bedtime": "zur Schlafenszeit",
-           "random": "zu beliebiger Zeit"},
+           "random": "zu beliebiger Zeit", "fasting_open": " – nüchtern?"},
 }
 
 
@@ -98,7 +100,8 @@ def workbook(knowledge, results, findings, assessment, language: str, readings=(
     for one in results:
         judged, marker = assessment.seen[one.id], knowledge.markers.get(one.marker_id)
         page.append([_text(cell) if not isinstance(cell, (int, float)) else cell for cell in (
-            one.date, one.time or "", getattr(marker.name, language) if marker else one.name,
+            one.date, one.time or "", (getattr(marker.name, language)
+             + (words["fasting_open"] if names.fasting_open(one) else "")) if marker else one.name,
             one.printed.get("name", ""), area(area_of(knowledge, one)),
             result_value(one, knowledge, language), one.unit or "",
             range_text(judged.used, knowledge, language),

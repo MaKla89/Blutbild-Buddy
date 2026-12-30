@@ -152,6 +152,9 @@ class Marker(Part):
     current_months: Annotated[int, Field(gt=0, le=240)] = 12
     area: Id
     judged: bool = True
+    # False: the range in the report is meant for something else and never counts, such as the
+    # one for fasting beside blood glucose after a meal.
+    printed_range: bool = True
     related: Annotated[list[Id], Field(max_length=30)] = []
 
 

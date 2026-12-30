@@ -96,6 +96,10 @@ type Detail = Report & {
 const isOpen = (one: Entry) => one.questions.length > 0 && one.decision === null
 /** Not if it was left out since, because the value is saved from another report. */
 const answeredByAi = (one: Entry) => one.by_ai && one.decision === 'use' && one.ai?.state === 'answered'
+/** Nobody has said yet whether the person was fasting. Another marker answers it as well. */
+const asksFasting = (one: Entry, now: ResultText) =>
+  one.decision === null && one.questions.some((each) => each.code === 'fasting') &&
+  ['glucose', 'glucose_fasting'].includes(now.marker_id ?? '') && now.name === (one.content as ResultText).name
 const accepted = (one: Entry) => one.by_ai && one.decision !== 'skip' && Boolean(one.ai?.accepted)
 /** A person was asked. What is saved already is left out without asking. */
 const wasAsked = (one: Entry) =>
@@ -280,7 +284,7 @@ function useEntryName() {
   const { knowledge } = usePerson()
   return (one: Entry) =>
     'marker_id' in one.content
-      ? knowledge.marker(one.content.marker_id, one.content.name)
+      ? asksFasting(one, one.content) ? one.content.name : knowledge.marker(one.content.marker_id, one.content.name)
       : (one.content as FindingText).title
 }
 
@@ -1151,7 +1155,7 @@ function EntryPanel(props: { onConfirmed: () => Promise<void>; entry: Entry; rep
       )}
       {!closed && <form className={FORM} onSubmit={onSubmit(() => decide('use'))} onChange={forget}>
         {'value' in content
-          ? <ResultFields text={content} onChange={(one) => setContent({ ...content, ...one })} />
+          ? <ResultFields text={content} openMarker={asksFasting(entry, content) ? `${content.name} (${t.values.fastingOpen})` : undefined} onChange={(one) => setContent({ ...content, ...one })} />
           : <FindingFields text={content as FindingText} onChange={(one) => setContent({ ...content, ...one })} withQuote />}
         {(showDate || !isValue) && (
           <TextField className={isValue ? '' : 'col-span-full'} label={t.review.ownDay} help={t.review.ownDayHelp} type="date" max={today()} value={content.date ?? ''} onChange={(event) => setContent({ ...content, date: event.target.value || null })} />
@@ -1163,7 +1167,11 @@ function EntryPanel(props: { onConfirmed: () => Promise<void>; entry: Entry; rep
           <Message text={error} />
           <Doubts doubts={doubts} value={'value' in sent ? sent.value : ''} busy={busy} onSave={() => void decide('use', sent, true)} />
           <div className="flex flex-wrap items-center gap-2.5">
-            {suggestion && !changed && 'value' in saved ? (
+            {'marker_id' in content && asksFasting(entry, content) ? (
+              ([['glucose_fasting', t.review.fasting.yes], ['glucose', t.review.fasting.no]] as const).map(([id, label]) => (
+                <Button key={id} disabled={busy} onClick={() => void decide('use', { ...content, marker_id: id, name: t.review.fasting.names[id] })}>{label}</Button>
+              ))
+            ) : suggestion && !changed && 'value' in saved ? (
               <>
                 <Button type="submit" look="primary" disabled={busy}>{t.review.useSuggestion(withUnit(suggestion.value, saved.unit))}</Button>
                 <Button disabled={busy} onClick={() => decide('use', saved)}>{t.review.asReadValue(withUnit(saved.value, saved.unit))}</Button>

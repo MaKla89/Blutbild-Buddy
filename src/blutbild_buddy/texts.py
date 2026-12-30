@@ -16,6 +16,7 @@ from blutbild_buddy import calculate, llm, numbers, pressure, records, weight
 from blutbild_buddy.assess import Assessment, Seen, comparable, in_unit, matters
 from blutbild_buddy.knowledge.lookup import Knowledge
 from blutbild_buddy.knowledge.model import Effect
+from blutbild_buddy.knowledge.names import fasting_open
 from blutbild_buddy.models import Person, WrittenText
 
 WEIGHT_HEAD = "Weight at home, one average for each month, oldest first:"
@@ -221,6 +222,8 @@ class Facts:
             status += ", clearly"
         elif judged.harmless:
             status += ", which is not a problem on this side for this marker"
+        if fasting_open(one):
+            status += ", nobody has said whether the person was fasting"
         day = self.day(one.date) + (f", {one.time}" if one.time else "")
         if isinstance(one, pressure.Average):
             day = f"average from {self.day(one.first)} to {day}"

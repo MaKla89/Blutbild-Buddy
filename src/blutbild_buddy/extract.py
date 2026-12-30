@@ -348,6 +348,15 @@ def fits_class(knowledge: Knowledge, marker_id: str | None, name: str, content: 
             knowledge.units[one].dimension for one in marker.units})
 
 
+def asks_fasting(knowledge: Knowledge, marker_id: str | None, name: str) -> bool:
+    """The report has blood glucose, but does not say whether the person was fasting. An answer
+    for one blood sample says nothing about the next one, so it is never remembered."""
+    if marker_id not in names.GLUCOSE or names.says_fasting(name) is not None:
+        return False
+    found, certain = knowledge.recognize(name)
+    return not (certain and found.id == names.FASTING)  # NBZ
+
+
 def similar(knowledge: Knowledge, name: str) -> list[str]:
     """Up to three markers with a name like this one."""
     known = {}
@@ -464,9 +473,10 @@ def check_value(knowledge: Knowledge, content: dict, day: date | None, known: Kn
     if content["range"] and none:
         questions.append(_question("range_odd", reversed=reading.looks_reversed(content["range"])))
 
+    fasting = asks_fasting(knowledge, content["marker_id"], content["name"])
     # Without a marker, the same name of the same day is the same value.
     saved = [one for one in known.results if one.used and one.id != item_id and (
-        one.marker_id == marker.id if marker
+        one.marker_id in (names.GLUCOSE if fasting else (marker.id,)) if marker
         else one.marker_id is None and name_key(one.name) == name_key(content["name"]))]
     if number:
         doubt = None if proven else decimal_point(
@@ -481,8 +491,11 @@ def check_value(knowledge: Knowledge, content: dict, day: date | None, known: Kn
                 and not _other_count(knowledge, marker, one, fields)]
     if same_day:
         same, one = next((pair for pair in same_day if pair[0]), same_day[0])
+        fasting = fasting and not same  # it was answered for the saved one
         questions.append(_question("duplicate", same=same, text=one.printed["value"],
                                    unit=one.unit))
+    if fasting:
+        questions.insert(0, _question("fasting"))
     return questions
 
 
@@ -498,7 +511,7 @@ def no_range(knowledge: Knowledge, content: dict, day: date | None, person: Prof
     """Neither the report nor the medical knowledge has a range, so the value is not judged.
     A person can seldom change that, so it is a note and not a question."""
     marker = knowledge.markers.get(content["marker_id"] or "")
-    if marker is None or not marker.judged or content["range"]:
+    if marker is None or not marker.judged or not marker.printed_range or content["range"]:
         return False
     fields = records.read_result(knowledge, marker.id, content["value"], content["unit"], "")
     return fields["kind"] == "number" and fields["unit"] in knowledge.units and (
@@ -660,7 +673,10 @@ def _marker(knowledge: Knowledge, row: Row, text: str,
     if marker == "blood_ph" and (value := reading.number(text)) and not 6.8 <= value <= 7.8:
         # Nobody survives this in the blood. The heading of the urine test was overlooked.
         marker, doubt = "urine_ph", "marker_unclear"
-    before = knowledge.markers.get(chosen.get(name_key(row.name)) or "")
+    before = chosen.get(name_key(row.name))
+    if asks_fasting(knowledge, before, row.name):
+        before = names.NOT_FASTING  # only the name was explained. The review asks for the rest
+    before = knowledge.markers.get(before or "")
     found = knowledge.markers.get(marker or "")
     if found and found.material == "blood" and "words" not in found.results and (
             reading.value(text, knowledge).kind == "words"):

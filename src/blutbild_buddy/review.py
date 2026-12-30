@@ -321,6 +321,8 @@ def settle_name(db: Session, person: Person, entry: Entry, before: str | None,
             names.is_generic(printed)):
         return 0
     marker, name = entry.content["marker_id"], entry.content["name"]
+    if extract.asks_fasting(knowledge, marker, printed):
+        marker, name = names.NOT_FASTING, printed  # each blood sample has its own question
     material = entry.printed.get("material")
     same = defaultdict(list)
     for other, report in db.execute(select(Entry, Report).join(
@@ -525,7 +527,7 @@ def _twice_here(db: Session, report: Report, entries: list[Entry]) -> None:
                 "here": True, "text": first.content["value"], "unit": first.content["unit"]}]
 
 
-RULES, RULES_NOW = "review_rules", 2
+RULES, RULES_NOW = "review_rules", 3
 
 
 def use_new_rules(db: Session, knowledge: Knowledge) -> bool:
@@ -861,6 +863,11 @@ def hand_over(db: Session, person: Person, knowledge: Knowledge, gone: list, by:
                     continue
                 saved = Result(person_id=person.id, report_id=report.id, **fields,
                                corrected=entry.edited, used=True)
+                if names.fasting_open(saved):
+                    twin = next((one for one in results if one.marker_id in names.GLUCOSE
+                                 and one.date == saved.date and equal(saved, one)), None)
+                    if twin:  # somebody has said for that one whether it was fasting
+                        saved.marker_id, saved.name = twin.marker_id, twin.name
                 source = [one for one in results if alike(saved, one)]
                 if not source or covered(saved):
                     continue

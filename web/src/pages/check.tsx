@@ -11,7 +11,7 @@ export type Suggestion = {
   key: string
   kind:
     | 'duplicate' | 'copied' | 'same_sample' | 'day_odd' | 'jump' | 'units' | 'unit_unknown' | 'marker_known' | 'same_name' | 'range_far'
-    | 'range_missing' | 'profile'
+    | 'range_missing' | 'profile' | 'fasting'
   results: string[]
   marker: string | null
   change: { value?: string; used?: boolean; marker_id?: string; name?: string }
@@ -97,7 +97,7 @@ export function DataCheck(props: { check: ReturnType<typeof useCheck> }) {
           </div>
         )}
         {shown.map((one) => (
-          <Item key={one.key} suggestion={one} busy={busy} onDo={(action) => change(() => post(`${base}/check/${action}`, { key: one.key }))} />
+          <Item key={one.key} suggestion={one} busy={busy} onDo={(action, other) => change(() => post(`${base}/check/${action}`, { key: one.key, other }))} />
         ))}
         {check.hidden.length > 0 && (
           <Button look="link" aria-expanded={showHidden} onClick={() => setShowHidden(!showHidden)}>
@@ -118,7 +118,7 @@ export function DataCheck(props: { check: ReturnType<typeof useCheck> }) {
 function Item(props: {
   suggestion: Suggestion
   busy: boolean
-  onDo: (action: 'accept' | 'dismiss' | 'show_again') => void
+  onDo: (action: 'accept' | 'dismiss' | 'show_again', other?: boolean) => void
 }) {
   const { t, date, number, list } = useWords()
   const bounds = useBounds()
@@ -181,13 +181,16 @@ function Item(props: {
       )}
       <div className="mt-2 flex flex-wrap items-center gap-x-5 gap-y-2">
         {canEdit && acts && !dismissed && (
-          <Button look="primary" disabled={props.busy} onClick={() => props.onDo('accept')}>
-            {kind === 'same_sample' ? t.check.leaveOutAll(results.length) : change.used === false ? t.check.leaveOut : change.marker_id ? t.check.assign : change.name ? t.check.combine : t.check.accept}
+          <Button look={kind === 'fasting' ? undefined : 'primary'} disabled={props.busy} onClick={() => props.onDo('accept')}>
+            {kind === 'same_sample' ? t.check.leaveOutAll(results.length) : change.used === false ? t.check.leaveOut : kind === 'fasting' ? t.review.fasting.yes : change.marker_id ? t.check.assign : change.name ? t.check.combine : t.check.accept}
           </Button>
+        )}
+        {canEdit && kind === 'fasting' && !dismissed && (
+          <Button disabled={props.busy} onClick={() => props.onDo('accept', true)}>{t.review.fasting.no}</Button>
         )}
         {canEdit && (
           <Button disabled={props.busy} onClick={() => props.onDo(dismissed ? 'show_again' : 'dismiss')}>
-            {dismissed ? t.check.again : kind === 'same_sample' ? t.check.twoSamples : kind === 'marker_known' || kind === 'same_name' ? t.check.different : t.check.fine}
+            {dismissed ? t.check.again : kind === 'same_sample' ? t.check.twoSamples : kind === 'fasting' ? t.check.dontKnow : kind === 'marker_known' || kind === 'same_name' ? t.check.different : t.check.fine}
           </Button>
         )}
         {kind === 'profile'

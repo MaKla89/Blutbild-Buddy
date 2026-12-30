@@ -126,6 +126,7 @@ export type Catalog = {
 export type Status = 'within' | 'above' | 'below' | 'expected' | 'unexpected' | 'unknown'
 export type Unknown =
   | 'not_readable' | 'not_judged' | 'undetermined' | 'no_range' | 'profile' | 'unit' | 'sign' | 'kind' | 'gray_zone'
+  | 'not_fasting' | 'fasting_open'
 export type Range = {
   source: 'personal' | 'printed' | 'local' | 'default'
   low: number | null
@@ -156,6 +157,8 @@ export type Result = {
   ai: boolean
   /** A doctor explained why this one value is unusual. The status stays the same. */
   clarified: { date: string; note: string; by: string } | null
+  /** Blood glucose from before the app asked whether the person was fasting. */
+  fasting_open: boolean
   report_id: string | null
   status: Status
   reason: Unknown | ''

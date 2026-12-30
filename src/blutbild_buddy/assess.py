@@ -132,7 +132,8 @@ def range_for(knowledge: Knowledge, marker: Marker | None, result, profile: Prof
         return Used("printed", words=tuple(result.expected)), ""
     if result.highest_titer is not None and kind in ("titer", "words"):
         return Used("printed", titer=result.highest_titer), ""
-    if kind == "number" and (result.low is not None or result.high is not None):
+    if kind == "number" and (result.low is not None or result.high is not None) and (
+            marker is None or marker.printed_range):
         return Used("printed", result.low, result.high, unit), ""
     if marker is None:
         return None, "no_range"
@@ -140,6 +141,8 @@ def range_for(knowledge: Knowledge, marker: Marker | None, result, profile: Prof
     found = None
     if unit is None or unit in knowledge.units:
         found = knowledge.default_range(marker, kind, unit, profile.sex, age)
+    if found is None and marker.id == names.NOT_FASTING:
+        return None, "fasting_open" if names.fasting_open(result) else "not_fasting"
     if found is None:
         return None, _why_no_range(marker, kind, profile, age)
     source = "local" if marker.id in knowledge.own_ranges else "default"

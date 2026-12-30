@@ -130,7 +130,7 @@ test('home glucose: laboratory values stand beside it, and the average is compar
   await checkPage(page)
 
   await page.getByRole('link', { name: /^After a meal/ }).click()
-  await expect(page.getByText(/not fasting or not stated\. It is not part/)).toBeVisible()
+  await expect(page.getByText(/laboratory, not fasting\. It is not part/)).toBeVisible()
   await page.getByRole('link', { name: 'Open HbA1c' }).click()
   await expect(page).toHaveURL(/trends\/marker\/hba1c$/)
 })

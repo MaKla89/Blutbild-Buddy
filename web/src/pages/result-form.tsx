@@ -47,6 +47,8 @@ export function MarkerField(props: {
   onPick: (id: string | null) => void
   help?: string
   none?: string
+  /** Shown instead of a marker, as long as a question about it has no answer. */
+  open?: string
   own?: { all: Own[]; now?: Own; onPick: (one: Own) => void }
 }) {
   const { own } = props
@@ -69,13 +71,14 @@ export function MarkerField(props: {
         <select
           {...link}
           className="field"
-          value={props.value ?? (own?.now ? `:${own.now.key}` : '')}
+          value={props.open ? ':open' : props.value ?? (own?.now ? `:${own.now.key}` : '')}
           onChange={(event) => {
             const mine = own?.all.find((one) => `:${one.key}` === event.target.value)
             if (mine) own?.onPick(mine)
             else props.onPick(event.target.value || null)
           }}
         >
+          {props.open && <option value=":open" disabled>{props.open}</option>}
           <option value="">{props.none ?? t.results.otherMarker}</option>
           {own && own.all.length > 0 && (
             <optgroup label={t.results.ownMarkers}>
@@ -103,6 +106,7 @@ export function ResultFields(props: {
   text: ResultText
   onChange: (text: ResultText) => void
   markerHelp?: string
+  openMarker?: string
 }) {
   const { t } = useWords()
   const { knowledge } = usePerson()
@@ -123,6 +127,7 @@ export function ResultFields(props: {
       <MarkerField
         value={text.marker_id}
         help={props.markerHelp}
+        open={props.openMarker}
         onPick={(id) => pick(id, id ? knowledge.marker(id) : ownNow ? '' : text.name, (id ? knowledge.markers.get(id)?.unit : null) ?? '')}
         own={{ all: own, now: ownNow, onPick: (one) => pick(null, one.name, one.unit) }}
       />

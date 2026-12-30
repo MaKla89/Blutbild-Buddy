@@ -116,7 +116,7 @@ export function useValues() {
     const all = one.notable && isOff(one.status) ? t.values.clearly(words) : words
     return one.clarified && isOff(one.status) ? t.values.clarified(all) : all
   }
-  const withUnit = (one: Result) => [value(one), one.unit, one.ai && `(${t.review.ai.sign})`].filter(Boolean).join(' ')
+  const withUnit = (one: Result) => [value(one), one.unit, one.fasting_open && `(${t.values.fastingOpen})`, one.ai && `(${t.review.ai.sign})`].filter(Boolean).join(' ')
   /** What was printed, for a value that is shown in another unit. */
   const printed = (one: Result) => (one.original ? withUnit({ ...asPrinted(one), ai: false }) : null)
   const name = (one: Result) => knowledge.marker(one.marker_id, one.name)

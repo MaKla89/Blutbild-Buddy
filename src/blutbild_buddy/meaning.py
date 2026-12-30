@@ -28,7 +28,8 @@ same test. Use the unit, the material and the heading as a hint. Answer with the
 list does not have this test or if you are not sure. A related test is not the same test. These \
 are always different: free and total, direct and total, a ratio and its parts, a percentage of \
 something else, blood and urine, IgG and IgM and IgA, an antibody and the total amount of \
-immunoglobulin, a disease and another disease.
+immunoglobulin, a disease and another disease. Blood glucose is only "glucose_fasting" if the name \
+says so. Otherwise it is "glucose".
 
 Laboratories often print only codes. Then use the heading and the other names of the same report: \
 if it has both HST (Harnstoff, urea) and HS, then HS is Harnsäure (uric acid). A code can carry a \

@@ -67,6 +67,7 @@ def check(access: Viewer, request: Request, db: Db):
 
 class SuggestionIn(BaseModel):
     key: Annotated[str, Field(max_length=120)]
+    other: bool = False  # the second answer of a question that has two
 
 
 def _find(key: str, access, request: Request, db) -> datacheck.Suggestion:
@@ -79,11 +80,12 @@ def _find(key: str, access, request: Request, db) -> datacheck.Suggestion:
 @router.post("/check/accept")
 def accept(body: SuggestionIn, access: Editor, request: Request, db: Db):
     one = _find(body.key, access, request, db)
-    if not one.change:
+    change = one.other if body.other else one.change
+    if not change:
         raise Problem(409, "nothing_to_change")
     knowledge = request.app.state.knowledge.knowledge(db)
     for result_id in one.results if one.every else one.results[:1]:
-        records.change_result(db, access.person, knowledge, result_id, one.change,
+        records.change_result(db, access.person, knowledge, result_id, change,
                               access.me.account.name)
     db.commit()
     return {"ok": True}
