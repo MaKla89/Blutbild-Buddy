@@ -9,6 +9,7 @@ from datetime import timedelta
 
 from blutbild_buddy.assess import ADULT, Profile, in_unit, months_before
 from blutbild_buddy.glucose import Reading, marker_id
+from blutbild_buddy.knowledge import names
 from blutbild_buddy.knowledge.lookup import Knowledge
 
 # How far back each chart looks, and how long after the last reading a laboratory value still
@@ -33,7 +34,8 @@ BEFORE, AFTER = ("fasting", "before_meal"), ("after_meal", "bedtime")
 def _numbers(results: list, marker: str) -> list:
     """Exact numbers that count, oldest first. "<40" has no place on a scale."""
     return [one for one in results if one.marker_id == marker and one.used
-            and one.kind == "number" and one.value is not None and not one.sign]
+            and one.kind == "number" and one.value is not None and not one.sign
+            and not names.fasting_open(one)]
 
 
 def _lab_marker(context: str) -> str:

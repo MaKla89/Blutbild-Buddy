@@ -108,6 +108,7 @@ function Course(props: { course: GlucoseCourse }) {
   const marker = course.context === 'fasting' ? 'glucose_fasting' : 'glucose'
   const saved = (id: string) => everything.results.find((one) => one.id === id)
   const has = (id: string) => everything.results.some((one) => one.marker_id === id && one.used)
+  const open = everything.results.some((one) => one.fasting_open && one.used)
   const show = (value: number) => number(Number(value.toPrecision(3)))
   const beyond = chart.points.some((one) => (low !== null && one.least < low) || (high !== null && one.most > high))
   return (
@@ -123,7 +124,7 @@ function Course(props: { course: GlucoseCourse }) {
       <GlucoseChart key={time} course={course} chart={chart} />
       <p className="mt-2 text-[13px] text-quiet">{t.glucose.steps[chart.step]} {beyond && t.glucose.beyond}</p>
       {chart.lab.length > 0 && <p className="mt-1 text-[13px] text-quiet"><LabMark /> {t.glucose.lab.legend[marker]}</p>}
-      {marker === 'glucose_fasting' && has('glucose') && <p className="mt-1 text-[13px] text-quiet">{t.glucose.lab.notStated}</p>}
+      {open && <p className="mt-1 text-[13px] text-quiet">{t.glucose.lab.fastingOpen} <LinkButton to={to('results/check')}>{t.glucose.lab.toCheck}</LinkButton></p>}
       {has(marker) && <LinkButton to={to(markerPage(marker))}>{t.glucose.lab.all[marker]}</LinkButton>}
       <details className="mt-1">
         <summary className="min-h-11 cursor-pointer content-center font-medium text-accent">{t.trends.table(chart.points.length)}</summary>

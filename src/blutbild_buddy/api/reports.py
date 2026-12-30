@@ -15,6 +15,7 @@ from blutbild_buddy import bloodgas, extract, files, home_pages, places, records
 from blutbild_buddy.access import Db, Editor, Viewer
 from blutbild_buddy.api.fields import Day, Note, Short, Time, file_name
 from blutbild_buddy.api.results import FindingIn, finding_fields
+from blutbild_buddy.knowledge import names
 from blutbild_buddy.models import Entry, Finding, Person, Report, Result, Task
 from blutbild_buddy.problems import Problem, not_found
 
@@ -378,7 +379,15 @@ def decide(report_id: str, entry_id: str, body: EntryIn, access: Editor, request
         if entry.item_id and not any(
                 one["code"] in review.REPLACES for one in entry.questions):
             entry.questions = [*entry.questions, {"code": "correction"}]
+    if body.decision is None and content is None and any(
+            one["code"] == "fasting" for one in entry.questions):
+        # Else the answer would stay, and nothing would ask for it any more.
+        entry.content = entry.content | {
+            "marker_id": names.NOT_FASTING, "name": entry.printed.get("name", "")}
     if body.decision == "use":
+        if any(one["code"] == "fasting" for one in entry.questions) and extract.asks_fasting(
+                knowledge, entry.content.get("marker_id"), entry.content["name"]):
+            raise Problem(422, "fasting_missing")
         if review.day_of(report, entry.content) is None:
             raise Problem(422, "date_missing_first")
         if entry.kind == "value":

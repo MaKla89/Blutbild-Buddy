@@ -1,10 +1,10 @@
 {
  "format": 1,
- "version": "2026.12.29",
- "date": "2026-12-29",
+ "version": "2026.12.30",
+ "date": "2026-12-30",
  "notes": {
-  "de": "Normbereiche, Grenzen und Umrechnungen mit veröffentlichten Quellen abgeglichen, aber nicht ärztlich geprüft. Blutzucker zu Hause mit Messsituation. Gewicht und Body-Mass-Index zu Hause.",
-  "en": "Ranges, limits and conversions compared with published sources, but not reviewed by a doctor. Home blood glucose with measurement context. Home weight and body mass index."
+  "de": "Normbereiche, Grenzen und Umrechnungen mit veröffentlichten Quellen abgeglichen, aber nicht ärztlich geprüft. Blutzucker zu Hause mit Messsituation. Gewicht und Body-Mass-Index zu Hause. Glukose aus dem Labor ist nüchtern oder nicht nüchtern, und nicht nüchtern ohne Normbereich.",
+  "en": "Ranges, limits and conversions compared with published sources, but not reviewed by a doctor. Home blood glucose with measurement context. Home weight and body mass index. Laboratory glucose is either fasting or not fasting, and has no range if not fasting."
  },
  "units": [
   {"id": "g/l", "dimension": "g/l"},
@@ -4313,11 +4313,13 @@
   },
   {
    "id": "glucose",
-   "name": {"de": "Glukose (nicht nüchtern oder ohne Angabe)", "en": "Glucose (not fasting or not stated)"},
+   "name": {"de": "Glukose (nicht nüchtern)", "en": "Glucose (not fasting)"},
    "spellings": [
     "Glukose", "Glucose", "Blutzucker", "Blutglukose", "Blood glucose", "Glukose i.P.", "Glucose im Plasma", "Plasmaglukose", "BZ",
-    "Gelegenheitsblutzucker", "GLU", "GLUC"
+    "Gelegenheitsblutzucker", "GLU", "GLUC", "Blutzucker nicht nüchtern", "Non-fasting glucose", "Random glucose",
+    "Glukose postprandial", "Postprandial glucose"
    ],
+   "printed_range": false,
    "unit": "mg/dl",
    "units": ["mg/dl", "mmol/l"],
    "conversions": [

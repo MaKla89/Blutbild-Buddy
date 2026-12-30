@@ -15,6 +15,7 @@ from blutbild_buddy import extract, glucose_lab, pressure, records, review, unit
 from blutbild_buddy.access import Db, Editor, Viewer
 from blutbild_buddy.api.fields import Day, Note, Short, Time
 from blutbild_buddy.assess import Judged, Seen, area_of, comparable, in_order, in_unit
+from blutbild_buddy.knowledge import names
 from blutbild_buddy.models import Change, Entry, Person, PersonalRange, Report, Result
 from blutbild_buddy.problems import Problem, not_found
 
@@ -41,7 +42,7 @@ def result_out(knowledge, one: Result, judged: Judged) -> dict:
         "date_source": one.date_source, "kind": one.kind, "sign": one.sign, "value": one.value,
         "word": one.word, "titer": one.titer, "unit": one.unit, "text": one.printed["value"],
         "used": one.used, "corrected": one.corrected, "ai": bool(one.ai),
-        "clarified": one.clarified,
+        "clarified": one.clarified, "fasting_open": names.fasting_open(one),
         "report_id": one.report_id,
         "average": {"first": one.first, "days": one.days, "readings": one.readings,
                     "period": one.average_period}

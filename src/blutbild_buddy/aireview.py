@@ -22,7 +22,8 @@ from blutbild_buddy.models import Entry, Person, Report
 
 MAX_TOKENS = 2000
 # Only a person can answer these. The page does not say it, or a mistake would be serious.
-FOR_A_PERSON = {"duplicate", "differs_from_saved", "not_read_again", "correction", "urgent"}
+FOR_A_PERSON = {"duplicate", "differs_from_saved", "not_read_again", "correction", "urgent",
+                "fasting"}
 # If a rule still has one of these doubts, two equal readings do not remove it.
 DOUBTS = {"decimal_point", "unlikely", "duplicate"}
 # Questions about the whole report that are answered by reading its values again.

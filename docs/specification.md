@@ -279,6 +279,13 @@ Weight is no longer edited in the person profile. The old profile value remains 
 
 **Which range counts:** personal range, then range printed in the report, then local default by an admin, then default from the knowledge package. The app always shows which one was used.
 
+**Glucose from the laboratory** is either fasting or not fasting. There is no third marker for “not stated”.
+
+- Fasting glucose has its usual range and limits.
+- Glucose that is not fasting has no range, because none is generally agreed. The range printed in the report does not count either, because laboratories often print the one for fasting. It is not judged, and never “Notable”. Only the limits for “Act soon” stay, below 2.5 and above 20 mmol/l. A personal range still counts.
+- If the report does not say which one it is, the review asks. An answer goes for one blood sample and is never remembered for the next one. A second copy of a value that was answered is not asked about.
+- Values that version 2.8 or older saved without this statement are not guessed. The data check asks once for each of them. Until then they are marked “fasting?”, are not judged except beyond the limits for “Act soon”, and are left out of the charts with readings from home.
+
 **Findings** come from doctor’s letters, examination reports and lab comments. Each one keeps the original quote and page. Its follow-up is *needed*, *planned* or *nothing open*. The app never rates how serious a finding is.
 
 ## Reading reports and review
@@ -312,6 +319,7 @@ Nothing from a report counts until a person has reviewed it, or until the *AI re
 | Very far outside of the range | Potassium 9.8. Beyond the checked limit for “Act soon”, or without one, more than ten times beyond the range. Not asked if a similar value was saved before |
 | Unknown or unusual unit | Iron in µmol/l instead of µg/dl |
 | A range that makes no sense | Lower limit above the upper limit |
+| Glucose without a statement about fasting | “Glukose” or “GLU”, but not “Glukose (nüchtern)” or “Gelegenheitsblutzucker”. Answered with *Fasting* or *Not fasting*, for each blood sample |
 | Marker unknown or unclear | Leukocytes in blood or in urine, or protein in the blood with a result in words, which only exists in urine |
 | Probable meaning of a name, code or word | “Kaliémie” is potassium, “HS” beside “HST” is uric acid. All of these can be confirmed together, and a confirmed name is not asked again for this person |
 | Day and month may be swapped | 03/04/2026 in an English report |
@@ -339,7 +347,7 @@ A missing range is a note beside the value and not a question, because a person 
 **Accept all suggestions.** A shortcut for one report, for people who do not want to look at every question. It is not recommended, and a dialog says so before anything happens, with the number of questions that it answers and that stay open.
 
 - It takes the value that the app suggests. Without one, it assumes that the value, the unit, the range and the sentence were read correctly. If the same value is already there for this day, the second one is left out.
-- These stay open: every value that would be “Act soon”, a value that cannot be read, stands in another column of the PDF or differs from another one of the same day, one that would replace a saved value, a suggestion that the rules doubt as well, a name with several meanings or with similar markers to choose from, and names such as “IgG” that mean nothing alone.
+- These stay open: every value that would be “Act soon”, a value that cannot be read, stands in another column of the PDF or differs from another one of the same day, one that would replace a saved value, a suggestion that the rules doubt as well, a name with several meanings or with similar markers to choose from, names such as “IgG” that mean nothing alone, and whether glucose was measured fasting.
 - Of the questions about the whole report, it only answers the one about numbers that differ from the text of the PDF, and only if no other one is open and no rows seem to have slipped. Whose report it is, dates and times, the kind of blood, the role of a column, samples with the same values and the same sample in two reports stay with a person. Without a date of the report, nothing is accepted.
 - No person has checked what is accepted this way, so it carries the mark “AI” everywhere, as after an AI review, and the review says “suggestion accepted, not checked”. Finishing the review does not remove this mark. Only confirming or changing the single value does. If the question about numbers that differ from the text is accepted, all values of that page that had no question get the mark as well.
 - The answers can be changed one by one, and nothing is imported before the review is finished. If an AI review was started before, they count right away, as every other answer does.
@@ -353,7 +361,7 @@ A missing range is a note beside the value and not a question, because a person 
 - For an unknown name, the list of markers has all names that the medical knowledge has, in German, English and other spellings. If the context of the model is too small for all of them, or not known, each marker gets fewer, with English and German first.
 - The day of a column stays with a person. Only reports that an older version of the app has read can still have this question at single values.
 - Fixed rules compare its answer with the first reading. It counts only if the model says that it saw the place clearly, both readings agree (or it agrees with the second reading, the text of the PDF or the suggested decimal point), and no rule has a doubt left. Otherwise the question stays open and says why that was not enough. If the readings differ, it shows all of them below each other, with unit and range.
-- These always stay with a person: whose report it is, a missing or unclear date and the times of samples, arterial or venous blood, the same sample in two reports, a value that differs from a saved one, and every value that would be “Act soon”.
+- These always stay with a person: whose report it is, a missing or unclear date and the times of samples, arterial or venous blood, the same sample in two reports, a value that differs from a saved one, whether glucose was measured fasting, and every value that would be “Act soon”.
 - What is answered, and what was read without doubt, counts right away, while the review stays open. As long as a question about the whole report is open, nothing from it counts. An open question about the day of a column only holds back this column.
 - Answers of the AI are light blue in the review and say “answered by the AI”. Everything that no person has confirmed carries the mark “AI” in the overview, the results, the trends, the risks, the assistant, the report for the doctor and the Excel file.
 - A mark goes away when a person confirms or changes the value, or finishes the review, except for suggestions that were accepted unchecked. Every answer can be taken back, and so can the whole AI review of a report. What a person confirmed or changed stays then.
@@ -409,7 +417,7 @@ Counts such as “0-5” in urine and “<0.35” in allergy tests can be real r
 
 Clear venous samples need no question. pH, pCO₂ and bicarbonate are judged as printed in every case.
 
-**Data check.** After every import, and on request, the app looks for mixed units, duplicate names, unusual jumps and missing ranges in saved results. It suggests changes with a preview and never makes them by itself.
+**Data check.** After every import, and on request, the app looks for mixed units, duplicate names, unusual jumps, missing ranges, and glucose without a statement about fasting in saved results. It suggests changes with a preview and never makes them by itself.
 
 It also looks for values that are saved more than once for the same day, within one report as well, unless both times are known and different:
 
@@ -597,7 +605,7 @@ Home meter readings are not laboratory results. They have their own tables, impo
 
 - If the average is beyond the same limit, it is one risk, not two.
 - The chart shows one context at a time, in the chosen unit or in the one of its newest reading: averages for each day, week or month, with the lowest and highest reading behind them. Single readings beyond a checked limit stand out, so that an average does not hide them. A personal target is shown as a band. The limits are drawn for adults only, and the upper one only if a reading comes near it.
-- Laboratory values of glucose are never merged with home readings, because a meter may be off by 15 % (ISO 15197:2013). They stand in the same chart as diamonds without a line, in the unit of the context, and enter no average, target or risk of the home readings. A fasting value from the laboratory only appears with fasting readings, and one that is not fasting or not stated only with the other contexts. Each chart shows the values of its time span and up to 91 days after the last reading. Values with “<” or “>” are left out.
+- Laboratory values of glucose are never merged with home readings, because a meter may be off by 15 % (ISO 15197:2013). They stand in the same chart as diamonds without a line, in the unit of the context, and enter no average, target or risk of the home readings. A fasting value from the laboratory only appears with fasting readings, and one that is not fasting only with the other contexts. Each chart shows the values of its time span and up to 91 days after the last reading. Values with “<” or “>” are left out.
 - The readings of the three months before the newest HbA1c are compared with it. The table of the American Diabetes Association (Standards of Care 2026, from 507 adults) says which average glucose belongs to an HbA1c, and in which range 95 % of people are. Between two rows the app interpolates. If the average of the readings is outside this range, a hint names possible reasons. It is no risk and changes no status. The app says why there is no comparison if there are readings from fewer than 10 days, if more than 75 % of them were taken only before meals or only after them, or if the HbA1c is outside 5 to 12 %. These two limits for the readings are rules of this app, not of a source. There is no comparison for children.
 - The page of the HbA1c shows this average with its range as an estimate, also without readings from home, in the unit for blood glucose. The table of its values has it for each of them. It is no result, and enters no status, risk or text.
 - Single readings, imported files and their removal are shown separately from laboratory values. The Excel export has a separate home-glucose sheet.

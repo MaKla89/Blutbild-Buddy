@@ -16,7 +16,7 @@ from blutbild_buddy.knowledge.lookup import Knowledge, name_key
 class Suggestion:
     key: str
     # duplicate, copied, same_sample, day_odd, jump, units, unit_unknown, marker_known,
-    # same_name, range_far, range_missing, profile
+    # same_name, range_far, range_missing, profile, fasting
     kind: str
     results: list[str]
     marker: str | None = None
@@ -27,6 +27,7 @@ class Suggestion:
     by_model: bool = False
     range: tuple[float | None, float | None] | None = None
     day: date | None = None  # of the same sample in another report
+    other: dict = field(default_factory=dict)  # a second possible answer, instead of `change`
 
 
 def look(knowledge: Knowledge, results: list, assessment: Assessment, profile: Profile,
@@ -55,6 +56,9 @@ def look(knowledge: Knowledge, results: list, assessment: Assessment, profile: P
     found += _same_samples(knowledge, used)
     found += [Suggestion(f"day:{one.id}:{one.date}", "day_odd", [one.id], one.marker_id)
               for one in used if not records.possible_day(one.date, profile.birth_date)]
+    found += [Suggestion(f"fasting:{one.id}", "fasting", [one.id], one.marker_id,
+                         {"marker_id": names.FASTING}, other={"name": "Glucose (not fasting)"})
+              for one in used if names.fasting_open(one)]
     found += _names(knowledge, used, answers or {})
     for marker_id, line in by_marker.items():
         found += _duplicates(knowledge, marker_id, line, places)

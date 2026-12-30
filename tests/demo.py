@@ -128,6 +128,10 @@ LETTER = samples.Sample("letter", "Alex Sample", "14.05.1974", "", "", "Praxis B
         "Sonographie der Schilddrüse: Unauffälliger Befund.", "Leichte Fettleber.",
         "Wir empfehlen eine Kontrolle in sechs Monaten."])
 
+# The report does not say whether the person was fasting, and prints the range for fasting.
+SUGAR = samples.Sample("sugar", "Alex Sample", "14.05.1974", "12.05.2026", "", "Praxislabor", [
+    ("Glukose", ["118"], "70 - 99", "mg/dl"), ("Kalium", ["4,2"], "3,5 - 5,1", "mmol/l")])
+
 # What the pretend model says about names that the app does not know.
 NAMES = {
     "Osteocalcin": {"en": "Osteocalcin", "de": "Osteocalcin", "area": "vitamins",
@@ -373,7 +377,8 @@ class DemoModel(FakeModel):
             data = re.search(r"base64,([\w+/=]+)", json.dumps(question))[1]
             width, height = Image.open(io.BytesIO(base64.b64decode(data))).size
             page = copied(BESIDE if width == height else SHEET if width > height
-                          else LETTER if height > 3 * width else samples.BLOOD)
+                          else LETTER if height > 3 * width else SUGAR if height > 2 * width
+                          else samples.BLOOD)
             if width > 3 * height:  # reads only the first sample, however often it is asked
                 for row in page["rows"]:
                     row["values"][1]["text"] = row["values"][0]["text"]
