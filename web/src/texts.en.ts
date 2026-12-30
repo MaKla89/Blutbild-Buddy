@@ -383,7 +383,7 @@ export const en = {
   doctor: {
     make: 'Report for your doctor',
     title: 'Report for your doctor',
-    intro: 'A short overview for the appointment: the main points first, then what is fine. Everything comes from the saved results and fixed rules. The language model wrote nothing in it, unless you add ideas from the Holistic Analysis.',
+    intro: 'A short overview for the appointment: at first only the main points and what every practice asks for. Tick whatever else you want to take along. Everything comes from the saved results and fixed rules. The language model wrote nothing in it, unless you add ideas from the Holistic Analysis.',
     print: 'Print or save as PDF',
     printHelp: 'For a file, choose “Save as PDF” as the printer in the next window. Nothing is sent anywhere.',
     options: 'What the report contains',
@@ -394,6 +394,7 @@ export const en = {
       glucose: 'Home blood glucose averages', weight: 'Weight and BMI at home', findings: 'Other findings in words', fine: 'Values within the range', table: 'Table of all newest values',
     },
     tableHelp: 'Adds one or more pages.',
+    fineHelp: 'Also the values that the app does not judge, such as glucose that was not fasting.',
     pressureChart: 'With a chart of the averages',
     glucoseChart: 'With charts of the averages',
     weightChart: 'With a chart of the weight readings',
@@ -448,6 +449,11 @@ export const en = {
     },
     oldTitle: 'Not measured for a long time',
     oldText: 'These values are too old to say something about today.',
+    leftOut: (parts: string) => `Saved, but left out here: ${parts}.`,
+    left: {
+      glucose: 'blood glucose at home', weight: 'weight with BMI at home', findings: 'other findings',
+      fine: 'values within the range', unknown: 'values that are not judged',
+    },
     oldOut: 'Some values that were not measured for a long time are left out.',
     chart: {
       day: 'One point is the average of a day.',
@@ -470,7 +476,8 @@ export const en = {
     glucose: 'Home blood glucose, measured with a meter',
     glucosePeriod: 'Average of the last six calendar months for each measurement context; laboratory results are separate.',
     weight: 'Weight and BMI, measured at home',
-    weightPeriod: 'Newest reading. The chart uses the same unit for all readings.',
+    weightPeriod: 'Newest reading.',
+    weightChartUnit: 'The chart uses the same unit for all readings.',
     weightExtremes: (low: string, high: string) => `Single readings: ${low} to ${high}.`,
     periods: { month: 'Last 30 days', quarter: 'Last 3 months', year: 'Last 12 months', all: 'All readings' },
     pressureLine: (count: number, days: number, high: number, limit: string) =>

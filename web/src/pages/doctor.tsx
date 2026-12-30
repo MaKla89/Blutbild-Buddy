@@ -49,10 +49,17 @@ export function DoctorReport() {
   const { title } = useRiskWords()
   const { keysOf } = useKeys()
   const [language, setLanguage] = useState<Language>(own)
-  const [sections, setSections] = useState<Record<Section, boolean>>({
-    profile: true, pressure: true, glucose: true, weight: true, findings: true, fine: true, table: false,
-    pressureChart: true, glucoseChart: true, weightChart: true, old: false,
-  })
+  const [chosen, setChosen] = useState<Partial<Record<Section, boolean>>>({})
+  const flagged = everything.risks.filter((one) => !isOld(one))
+  // Short at first: what the rules flag, and what every practice asks for.
+  const sections: Record<Section, boolean> = {
+    profile: true, pressure: true, findings: false, fine: false, table: false, old: false,
+    glucose: flagged.some((one) => isGlucoseRisk(one) || keysOf(one).some(isHomeGlucose)),
+    weight: flagged.some(isWeightRisk),
+    pressureChart: false, glucoseChart: false, weightChart: false,
+    ...chosen,
+  }
+  const choose = (one: Section, on: boolean) => setChosen({ ...chosen, [one]: on })
   const [without, setWithout] = useState<string[]>([])
   const [picked, setPicked] = useState<string[]>([])
   const [questions, setQuestions] = useState('')
@@ -130,16 +137,16 @@ export function DoctorReport() {
                 <Fragment key={one}>
                   <Check
                     label={d.sections[one]}
-                    help={one === 'table' ? d.tableHelp : undefined}
+                    help={one === 'table' ? d.tableHelp : one === 'fine' ? d.fineHelp : undefined}
                     checked={sections[one]}
-                    onChange={(on) => setSections({ ...sections, [one]: on })}
+                    onChange={(on) => choose(one, on)}
                   />
                   {chart && sections[one] && (
                     <div className="pl-8">
                       <Check
                         label={d[chart as 'pressureChart' | 'glucoseChart' | 'weightChart']}
                         checked={sections[chart]}
-                        onChange={(on) => setSections({ ...sections, [chart]: on })}
+                        onChange={(on) => choose(chart, on)}
                       />
                     </div>
                   )}
@@ -148,7 +155,7 @@ export function DoctorReport() {
             })}
             {old.length > 0 && (
               <>
-                <Check label={d.old} help={d.oldHelp} checked={sections.old} onChange={(on) => setSections({ ...sections, old: on })} />
+                <Check label={d.old} help={d.oldHelp} checked={sections.old} onChange={(on) => choose('old', on)} />
                 {sections.old && <div className="pl-8">{old.map(toggle)}</div>}
               </>
             )}
@@ -263,10 +270,17 @@ function Sheet(props: SheetProps) {
   const showPressure = sections.pressure && everything.readings > 0 &&
     !hidden.some((one) => (one.kind === 'readings' && !isGlucoseRisk(one) && !isWeightRisk(one)) ||
       keysOf(one).some((key) => lines.get(key)!.at(-1)!.average && !isHomeGlucose(key)))
-  const showGlucose = sections.glucose && everything.glucose_readings > 0 &&
+  const hasGlucose = everything.glucose_readings > 0 &&
     !hidden.some((one) => isGlucoseRisk(one) || keysOf(one).some(isHomeGlucose))
-  const showWeight = sections.weight && (everything.weight_readings > 0 || person.weight_kg !== null) &&
-    !hidden.some(isWeightRisk)
+  const hasWeight = (everything.weight_readings > 0 || person.weight_kg !== null) && !hidden.some(isWeightRisk)
+  // Only parts that are not ticked at first. Who takes out another one has a reason, and points that were left out stay unnamed.
+  const leftOut = [
+    hasGlucose && !sections.glucose && d.left.glucose,
+    hasWeight && everything.weight_readings > 0 && !sections.weight && d.left.weight,
+    findings.length > 0 && !sections.findings && d.left.findings,
+    fine.length > 0 && !sections.fine && !sections.table && d.left.fine,
+    unknown.length > 0 && !sections.fine && !sections.table && d.left.unknown,
+  ].filter((one) => one !== false)
   const facts = [
     person.birth_date && d.born(date(person.birth_date), age(person.birth_date)),
     person.sex && t.people.sexes[person.sex].toLowerCase(),
@@ -301,7 +315,7 @@ function Sheet(props: SheetProps) {
             const mine = points.filter((one) => one.risk.urgency === urgency)
             if (!mine.length) return null
             return (
-              <section key={urgency} className="mt-5 first:mt-0">
+              <section key={urgency} className="mt-5 first:mt-0 print:not-first:mt-3">
                 <h4 className="flex items-center gap-2 border-b border-edge pb-1.5 font-semibold break-after-avoid">
                   <StateIcon state={URGENCY_STATE[urgency]} size={16} />
                   {d.urgency[urgency]}
@@ -321,8 +335,8 @@ function Sheet(props: SheetProps) {
       )}
 
       {showPressure && props.pressure && <PressurePart data={props.pressure} chart={sections.pressureChart} />}
-      {showGlucose && props.glucose && <GlucosePart data={props.glucose} chart={sections.glucoseChart} />}
-      {showWeight && props.weight && <WeightPart data={props.weight} chart={sections.weightChart} />}
+      {sections.glucose && hasGlucose && props.glucose && <GlucosePart data={props.glucose} chart={sections.glucoseChart} />}
+      {sections.weight && hasWeight && props.weight && <WeightPart data={props.weight} chart={sections.weightChart} />}
 
       {outside.length > 0 && (
         <Part title={d.outside} text={d.outsideText}>
@@ -367,8 +381,9 @@ function Sheet(props: SheetProps) {
 
       {sections.table && current.length > 0 && <Table items={current} />}
 
-      <footer className="mt-8 grid gap-1 border-t border-line pt-3 text-[0.860em] text-quiet">
+      <footer className="mt-8 print:mt-5 grid gap-1 border-t border-line pt-3 text-[0.860em] text-quiet">
         {used.length > 0 && <p>{d.sources(used.length, date(used[0]!.date!), date(used.at(-1)!.date!), list(labs))}</p>}
+        {leftOut.length > 0 && <p>{d.leftOut(list(leftOut))}</p>}
         {!sections.old && stale.size > 0 && <p>{d.oldOut}</p>}
         {(everything.results.some((one) => one.ai && one.used) || everything.findings.some((one) => one.ai)) && <p>{d.aiNote}</p>}
         {everything.results.some((one) => one.original && one.used) && <p>{d.unitNote}</p>}
@@ -380,7 +395,7 @@ function Sheet(props: SheetProps) {
 
 function Part(props: { title: string; text?: string; children: ReactNode }) {
   return (
-    <section className="mt-8 print:mt-7">
+    <section className="mt-8 print:mt-5">
       <h3 className="text-[1.250em] leading-tight font-semibold tracking-tight break-after-avoid">{props.title}</h3>
       {props.text && <p className="mt-0.5 text-quiet break-after-avoid">{props.text}</p>}
       <div className="mt-2.5">{props.children}</div>
@@ -432,7 +447,7 @@ function Point(props: { risk: Risk; lines: Result[][]; known: Set<string> }) {
   const { risk, lines } = props
   const finding = everything.findings.find((one) => one.id === risk.finding)
   return (
-    <li className="border-b border-line py-3 break-inside-avoid break-words last:border-0">
+    <li className="border-b border-line py-3 break-inside-avoid break-words last:border-0 print:py-2">
       <p>
         <strong className="mr-1 text-[1.070em] font-semibold">{title(risk)}</strong>{' '}
         <span className="text-quiet">
@@ -575,7 +590,7 @@ function WeightPart(props: { data: WeightSummary; chart: boolean }) {
   const drawn = props.chart && data.simple !== null
   if (!data.newest && data.fallback_kg === null) return null
   return (
-    <Part title={t.doctor.weight} text={data.count > 0 ? t.doctor.weightPeriod : undefined}>
+    <Part title={t.doctor.weight} text={data.count > 0 ? `${t.doctor.weightPeriod}${drawn ? ` ${t.doctor.weightChartUnit}` : ''}` : undefined}>
       <ul className="grid gap-1">
         {data.newest ? (
           <li>
@@ -610,7 +625,7 @@ function PressurePart(props: { data: PressureSummary; chart: boolean }) {
     <Part title={d.pressure}>
       <div className={`break-inside-avoid ${drawn ? 'grid items-start gap-x-8 gap-y-4 @lg:grid-cols-2' : ''}`}>
         <div>
-          <ul className="grid gap-2">
+          <ul className={`grid gap-x-8 gap-y-2 ${drawn ? '' : '@lg:grid-cols-2'}`}>
             {periods.map((one) => (
               <li key={one.name} className="break-inside-avoid">
                 {d.periods[one.name as keyof typeof d.periods]}: <strong className="font-semibold">{pair(one.average)} mmHg</strong>

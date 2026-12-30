@@ -11,6 +11,7 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- **The report for your doctor is short at first.** It starts with what the app flags, known conditions and medication, and blood pressure with pulse. Values within the range, other findings and all charts are no longer ticked. Blood glucose and weight at home are only ticked if the app flags something about them. You can still tick every part, and the last lines of the report name what is left out. It also takes less space on paper.
 - **Glucose from the laboratory is either fasting or not fasting.** If a report does not say which one it is, the review asks. Neither the AI review nor “Accept all suggestions” answers this for you.
 - **Glucose that is not fasting has no range any more.** Until now, the range printed in the report was used, which is often the one for fasting. So normal values after a meal could be shown as too high. Only the warnings for dangerously low and high values stay, below 45 and above 360 mg/dl.
 
