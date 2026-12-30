@@ -60,6 +60,48 @@ demo('the language model copies a photo, and a person checks every reading', asy
   await expect(page.getByText('list.jpg').first()).toBeVisible()
 })
 
+demo('a photo of a diary that was uploaded as a report goes to its import', async ({ open }) => {
+  const page = await open()
+  const base = await signIn(page)
+  await page.getByTestId('upload').setInputFiles(await photo(page))
+  const title = page.getByRole('heading', { name: '“list.jpg” seems to hold readings from home' })
+  await expect(title).toBeVisible({ timeout: 30_000 })
+  await checkPage(page)
+  await page.goto(`${base}/overview`)
+  await page.getByRole('link', { name: '1 file with readings from home is waiting' }).click()
+  await page.getByRole('link', { name: 'Open: list.jpg' }).click()
+  await expect(page.getByRole('heading', { name: 'This file seems to hold readings from home' })).toBeVisible()
+  await checkPage(page)
+
+  // The import gets the file, and the report stays until the readings are saved.
+  await page.getByRole('button', { name: 'Open the import with this file' }).click()
+  await expect(page).toHaveURL(/\/results\/pressure$/)
+  await page.getByRole('button', { name: 'Let the language model read it' }).click()
+  await expect(page.getByRole('img', { name: 'The picture with your readings' })).toBeVisible({ timeout: 30_000 })
+  // Also if somebody looks at another page in the meantime.
+  await page.goto(`${base}/reports`)
+  await expect(title).toBeVisible()
+  await page.goto(`${base}/results/pressure`)
+  await page.getByRole('button', { name: 'Check them now' }).click()
+  await page.getByLabel('Which year are the dates from?').fill('2020')
+  await page.getByRole('button', { name: 'Save 4 readings' }).click()
+  await expect(page.getByText('4 readings saved.')).toBeVisible()
+  await page.getByRole('link', { name: 'Reports', exact: true }).click()
+  await expect(page.getByRole('heading', { name: 'Reports', exact: true })).toBeVisible()
+  await expect(page.getByText('list.jpg')).toHaveCount(0)
+})
+
+demo('a person can still let it be read as a report, on a phone', async ({ open }) => {
+  const page = await open({ viewport: { width: 390, height: 844 } })
+  await signIn(page)
+  await page.getByTestId('upload').setInputFiles(await photo(page))
+  await expect(page.getByRole('heading', { name: 'seems to hold readings from home' })).toBeVisible({ timeout: 30_000 })
+  await checkPage(page)
+  await page.getByRole('button', { name: 'Read it as a report anyway' }).click()
+  await expect(page.getByRole('heading', { name: 'seems to hold readings from home' })).toHaveCount(0)
+  await expect(page.getByRole('heading', { name: /ready to review/ })).toBeVisible({ timeout: 30_000 })
+})
+
 demo('a table with one column per day, on a phone', async ({ open }) => {
   const page = await open({ viewport: { width: 390, height: 844 } })
   const base = await signIn(page)

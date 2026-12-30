@@ -161,8 +161,10 @@ def newest(db: Session, person: Person, table, skip: int, *order) -> tuple[list,
 
 @router.post("/copy")
 def copy(access: Editor, request: Request, db: Db,
-         table: Annotated[Literal["pressure", "glucose", "weight"], Query()], name: Name = ""):
-    """The language model copies the readings of a file. Nothing is saved as a reading."""
+         table: Annotated[Literal["pressure", "glucose", "weight"], Query()], name: Name = "",
+         report: Annotated[str, Query(max_length=16)] = ""):
+    """The language model copies the readings of a file. Nothing is saved as a reading.
+    `report`: the file was uploaded there first, and leaves the reports once it is saved."""
     if not settings.load_model(db).ready:
         raise Problem(409, "not_configured")
     db.commit()  # others can save while this file is read
@@ -180,7 +182,7 @@ def copy(access: Editor, request: Request, db: Db,
                   or max(map(len, lines)) > llm_readings.MOST_LINE):
         raise Problem(422, "text_too_long")
     task = tasks.add(db, home_files.KIND, access.me.account.id, access.person.id,
-                     payload={"table": table, "name": file_name(name, table)},
+                     payload={"table": table, "name": file_name(name, table), "report": report},
                      priority=tasks.SOON)
     task.outcome = {"table": table}  # so that the right page shows it while it is running
     home_files.tidy(db, folder)

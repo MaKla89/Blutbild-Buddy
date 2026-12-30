@@ -1,6 +1,6 @@
 import { type DragEvent, useRef, useState } from 'react'
-import { useParams } from 'react-router'
-import { isActive, post, type Report } from '../api'
+import { useNavigate, useParams } from 'react-router'
+import { getFile, isActive, post, type Report } from '../api'
 import { usePerson, useTasks, useUploads } from '../data'
 import { reason, useWords } from '../i18n'
 import { UPLOAD_FILES, useSendFiles } from '../Shell'
@@ -31,6 +31,7 @@ function ReportList() {
   const ready = reports.filter((one) => one.state === 'review' && !skipped().includes(one.id))
   const running = reports.filter((one) => one.task)
   const next = ready[0]
+  const fromHome = reports.filter((one) => one.state === 'home' && !one.task)
   const forAi = reports.filter((one) => one.state === 'review' && !one.task && !one.live && one.open > 0)
   return (
     <>
@@ -52,6 +53,7 @@ function ReportList() {
           </div>
         </section>
       )}
+      {canEdit && fromHome.map((one) => <FromHome key={one.id} report={one} named />)}
       {canEdit && forAi.length > 0 && <AiReviewOfAll count={forAi.length} questions={forAi.reduce((sum, one) => sum + one.open, 0)} />}
       <AiToReview className="mt-4.5" />
       <div className="mt-4.5 flex flex-wrap gap-4">
@@ -73,6 +75,7 @@ function ReportList() {
                 <span className="block text-[13px] font-normal text-quiet">
                   {one.state === 'done' ? t.reports.saved(one.results)
                     : one.state === 'review' ? t.reports.open(one.open)
+                    : one.state === 'home' ? one.home.map((kind) => t.results.tabs[kind]).join(', ')
                     : one.state === 'failed' && one.error ? reason(t, one.error) : ''}
                 </span>
                 {one.by_ai > 0 && <span className="block text-[13px] font-normal text-ai">{t.reports.aiCounts(one.by_ai)}</span>}
@@ -87,6 +90,39 @@ function ReportList() {
         <p className="mt-6 text-quiet">{t.reports.none}</p>
       )}
     </>
+  )
+}
+
+/** Readings from home have their own import. A person decides whether the file belongs there. */
+export function FromHome(props: { report: Report; named?: boolean }) {
+  const { t } = useWords()
+  const { base, person, reload, to } = usePerson()
+  const { refresh, model } = useTasks()
+  const { moveToImport } = useUploads()
+  const navigate = useNavigate()
+  const { busy, error, run } = useAction()
+  const { report } = props
+  const path = `${base}/reports/${report.id}`
+  const kinds = report.home.map((kind) => t.results.tabs[kind])
+  const open = () => run(async () => {
+    const file = await getFile(`${path}/file`, report.file_name)
+    moveToImport(person.id, report.id, file, report.home)
+    navigate(to(`results/${report.home[0]}`))
+  })
+  const read = () => run(async () => {
+    await post(`${path}/read?as_report=true`)
+    await Promise.all([refresh(), reload()])
+  })
+  return (
+    <section className="mt-4.5 rounded-lg border border-accent px-5 py-4">
+      <h2 className="text-[17px] font-semibold break-words">{t.reports.home.title(props.named ? report.file_name : '')}</h2>
+      <p className="mt-1 max-w-[80ch] text-quiet">{t.reports.home.text(kinds)}</p>
+      <Message text={error} />
+      <div className="mt-3 flex flex-wrap gap-2.5">
+        <Button look="primary" disabled={busy} onClick={() => void open()}>{t.reports.home.open}</Button>
+        <Button disabled={busy || !model} onClick={() => void read()}>{t.reports.home.read}</Button>
+      </div>
+    </section>
   )
 }
 

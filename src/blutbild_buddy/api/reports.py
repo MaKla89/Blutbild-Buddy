@@ -11,7 +11,7 @@ from pydantic import BaseModel, Field, StringConstraints
 from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
-from blutbild_buddy import bloodgas, extract, files, places, records, review, tasks
+from blutbild_buddy import bloodgas, extract, files, home_pages, places, records, review, tasks
 from blutbild_buddy.access import Db, Editor, Viewer
 from blutbild_buddy.api.fields import Day, Note, Short, Time, file_name
 from blutbild_buddy.api.results import FindingIn, finding_fields
@@ -58,6 +58,8 @@ def report_out(report: Report, entries: list[Entry], task: Task | None, results:
         # After an AI review, or accepted without checking: what counts, although no person has
         # confirmed it.
         "live": review.is_live(report),
+        # The imports of readings from home that the file seems to belong to.
+        "home": (report.printed or {}).get("home", []) if report.state == home_pages.STATE else [],
         "by_ai": sum(1 for one in entries if review.by_ai(one) and one.decision != "skip")
         if review.is_live(report) else marked,
         "task": tasks.out(task) if task and task.state in tasks.ACTIVE else None,
@@ -578,10 +580,14 @@ def take_over(report_id: str, access: Editor, request: Request, db: Db):
 
 
 @router.post("/{report_id}/read")
-def read_again(report_id: str, access: Editor, request: Request, db: Db):
+def read_again(report_id: str, access: Editor, request: Request, db: Db,
+               as_report: bool = False):
+    """`as_report`: a person says that these are no readings from home."""
     report = find(db, access.person, report_id)
     if _active(db, report) is not None:
         raise Problem(409, "already_running")
+    if as_report:
+        review.treat_as_report(report)
     _read(db, access, report)
     db.commit()
     request.app.state.worker.wake()
@@ -599,9 +605,31 @@ def by_hand(report_id: str, access: Editor, db: Db):
         tasks.stop(db, task)
     review.leave_out_deleted(db, report)
     report.state, report.error = "review", None
-    report.printed = report.printed or {"person": "", "birth_date": None, "questions": []}
+    review.treat_as_report(report)
     db.commit()
     return {"ok": True}
+
+
+class HomeIn(BaseModel):
+    table: Literal["pressure", "glucose", "weight"]
+
+
+@router.post("/{report_id}/home")
+def saved_from_home(report_id: str, body: HomeIn, access: Editor, request: Request, db: Db):
+    """The import of readings from home has saved this file. It is no report, so it goes away
+    as soon as nothing of it is left to import."""
+    report = find(db, access.person, report_id)
+    if report.state != home_pages.STATE or _active(db, report) is not None:
+        raise Problem(409, "not_in_review")
+    left = [one for one in report.printed["home"] if one != body.table]
+    if left:
+        report.printed = report.printed | {"home": left}
+        db.commit()
+        return {"left": left}
+    db.delete(report)
+    db.commit()
+    files.remove(request.app.state.database.folder, report_id)
+    return {"left": []}
 
 
 @router.post("/{report_id}/stop")

@@ -17,6 +17,7 @@
 | `src/blutbild_buddy/weight_file.py`, `weight.py` | Weight at home: columns of a table, course, BMI and its rules |
 | `src/blutbild_buddy/llm_columns.py` | The language model names unknown columns, for all three home tables |
 | `src/blutbild_buddy/llm_readings.py`, `home_files.py` | The language model copies readings from home out of photos and unusual files, the checks for that, and the files meanwhile |
+| `src/blutbild_buddy/home_pages.py` | Notices if a file under “Reports” holds readings from home, so that a person can open the right import |
 | `src/blutbild_buddy/glucose_lab.py` | Laboratory glucose and HbA1c beside the readings from home, compared but never mixed |
 | `src/blutbild_buddy/units.py` | The unit that an account prefers. Only for showing, never for rules |
 | `src/blutbild_buddy/llm.py`, `texts.py`, `assistant.py`, `topic.py`, `suggest.py`, `holistic.py`, `calculate.py`, `tasks.py`, `worker.py` | Language model, texts, background tasks |
@@ -38,6 +39,7 @@
 - Status, urgency and corrections come from fixed rules, never from the language model.
 - The language model may say what an unknown name or word means (`meaning.py`), but a person has to confirm it, or an AI review that a person started.
 - Nothing from a report counts before a person has confirmed it, an AI review that a person started has checked it, or a person has chosen “accept all suggestions” and finished the review. What only the AI has checked, or what was accepted with “accept all suggestions”, is marked everywhere, also for the doctor, until a person confirms it.
+- The language model may say that a file under “Reports” holds readings from home, but a person decides whether it goes to the import or is read as a report.
 - The language model copies readings from home only if a person asks for it. Fixed rules look up every value and date in the text, and a photo is read twice. What they cannot confirm is only saved if a person ticks it. A person sees every reading before it is saved, so these readings carry no “AI” mark.
 - In an AI review the model never learns what was read before, and fixed rules decide whether its answer counts. Whose report it is, dates, arterial or venous blood, the same sample in two reports, and every value that would be “Act soon” stay with a person.
 - Medical ranges, limits, factors and patterns need a source and a date to be `checked`. Without them they stay unchecked and are not used for “Notable” or “Act soon”. A comparison by an AI is marked as `source-check`, never as a check by a doctor.

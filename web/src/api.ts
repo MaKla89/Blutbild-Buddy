@@ -54,6 +54,14 @@ async function request<T>(method: string, path: string, body?: unknown, signal?:
   throw new Refusal(answer?.error ?? 'failed', answer ?? {})
 }
 
+/** The original file of a report, to use it somewhere else in the app. */
+export async function getFile(path: string, name: string): Promise<File> {
+  const response = await fetch(`/api${path}`).catch(() => { throw new Refusal('offline') })
+  if (response.status === 401) onSignedOut()
+  if (!response.ok) throw new Refusal(((await response.json().catch(() => null)) as { error?: string } | null)?.error ?? 'failed')
+  return new File([await response.blob()], name)
+}
+
 export const get = <T>(path: string) => request<T>('GET', path)
 export const post = <T = unknown>(path: string, body?: unknown, signal?: AbortSignal) => request<T>('POST', path, body, signal)
 export const patch = <T = unknown>(path: string, body: unknown) => request<T>('PATCH', path, body)
@@ -294,7 +302,9 @@ export type Report = {
   kind: string
   size: number
   pages: number | null
-  state: 'waiting' | 'reading' | 'review' | 'done' | 'failed'
+  state: 'waiting' | 'reading' | 'review' | 'home' | 'done' | 'failed'
+  /** The imports that it seems to belong to, because it holds readings from home. */
+  home: ('pressure' | 'glucose' | 'weight')[]
   error: string | null
   date: string | null
   date_source: 'sample' | 'report'
@@ -421,6 +431,8 @@ export type CopiedRow = {
 }
 export type Copied = {
   name: string
+  /** The file was uploaded as this report first. */
+  report?: string
   /** Pictures to compare with. 0: the rows name their line instead. */
   pages: number
   rows: CopiedRow[]

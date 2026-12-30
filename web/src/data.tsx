@@ -111,9 +111,20 @@ type Uploads = {
   tables: Table[]
   /** Finds out what the tables hold. Answers with the import of the first one. */
   addTables: (personId: string, files: File[]) => Promise<TableKind | null>
+  /** The file of a report that holds readings from home, for each of these imports. */
+  moveToImport: (personId: string, report: string, file: File, kinds: TableKind[]) => void
   dropTable: (id: number) => void
 }
 type Table = { id: number; personId: string; file: File; kind: TableKind }
+
+/** Files that were uploaded as a report first, with its ID. */
+const reportOf = new WeakMap<File, string>()
+export const cameFrom = (file: File | null) => (file ? reportOf.get(file) : undefined)
+/** After the import: the file leaves the reports. If that fails, a person can still delete it. */
+export async function leaveReports(base: string, kind: TableKind, report?: string) {
+  if (report) await post(`${base}/reports/${report}/home`, { table: kind }).catch(() => null)
+}
+
 const UploadsContext = createContext<Uploads | null>(null)
 let nextUpload = 1
 
@@ -175,13 +186,23 @@ export function UploadsProvider(props: { children: ReactNode }) {
     },
     [],
   )
+  const moveToImport = useCallback(
+    (personId: string, report: string, file: File, kinds: TableKind[]) => {
+      reportOf.set(file, report)
+      setTables((all) => [
+        ...all.filter((one) => cameFrom(one.file) !== report),
+        ...kinds.map((kind) => ({ id: nextUpload++, personId, file, kind })),
+      ])
+    },
+    [],
+  )
   const dropTable = useCallback(
     (id: number) => setTables((all) => all.filter((one) => one.id !== id)),
     [],
   )
   const value = useMemo(
-    () => ({ uploads, send, forget, tables, addTables, dropTable }),
-    [uploads, send, forget, tables, addTables, dropTable],
+    () => ({ uploads, send, forget, tables, addTables, moveToImport, dropTable }),
+    [uploads, send, forget, tables, addTables, moveToImport, dropTable],
   )
   return <UploadsContext value={value}>{props.children}</UploadsContext>
 }

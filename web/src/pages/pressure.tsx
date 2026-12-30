@@ -2,7 +2,7 @@ import { useState } from 'react'
 import {
   type ColumnRole, post, type PressureSummary, type Reading, type ReadingsPreview,
 } from '../api'
-import { usePerson } from '../data'
+import { cameFrom, leaveReports, usePerson } from '../data'
 import { reason, useWords } from '../i18n'
 import { Message, SelectField, useAction } from '../ui'
 import { Dot, useValues } from '../values'
@@ -128,6 +128,7 @@ function Import(props: { first: boolean; onImport: Changed }) {
       more.set('name', copy.open?.found.name ?? file!.name)
       await props.onImport(async () => {
         const saved = await post<{ added: number; known: number }>(`${base}/readings?${more}`, source)
+        await leaveReports(base, 'pressure', copy.open ? copy.open.found.report : cameFrom(file))
         close()
         setDone(t.imports.added(saved.added, saved.known))
       })

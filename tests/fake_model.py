@@ -10,7 +10,7 @@ import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from blutbild_buddy import aireview, meaning, samples
+from blutbild_buddy import aireview, home_pages, meaning, samples
 
 
 def copied(one: samples.Sample, **head) -> dict:
@@ -53,6 +53,9 @@ class FakeModel:
         # The page as it really is, for the AI review: copied(...). Else the answer from above.
         self.truth: dict | None = None
         self.checked: list[str] = []
+        # What kind of page a file begins with, one after the other. Else it is a report.
+        self.kinds: list = []
+        self.looked = 0
         self.pictures: list[int] = []  # how many came with each of these questions
         self.most_pictures = 9
         self.keys: list[str | None] = []
@@ -98,6 +101,11 @@ class FakeModel:
                 if body["messages"][0]["content"] == meaning.SYSTEM:
                     outer.asked.append(body["messages"][1]["content"])
                     self._stream(json.dumps(outer.meant(outer.asked[-1])))
+                    return
+                if body["messages"][0]["content"] == home_pages.SYSTEM:
+                    outer.looked += 1
+                    answer = outer.kind_of(body)
+                    self._stream(answer if isinstance(answer, str) else json.dumps(answer))
                     return
                 if body["messages"][0]["content"] == aireview.SYSTEM:
                     *pictures, text = body["messages"][1]["content"]
@@ -151,6 +159,9 @@ class FakeModel:
         self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
         self.server.daemon_threads = True
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
+
+    def kind_of(self, _body: dict) -> dict | str:
+        return self.kinds.pop(0) if self.kinds else {"kind": "report", "readings": []}
 
     def meant(self, question: str) -> dict:
         tests, words = question.split("\nTESTS\n")[1].split("\nWORDS\n")
