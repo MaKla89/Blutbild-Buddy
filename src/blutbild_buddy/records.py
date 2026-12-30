@@ -299,8 +299,10 @@ def discussed(db: Session, person: Person, risks: list, results: list) -> dict[s
         select(RiskMark).where(RiskMark.person_id == person.id))}
     found = {}
     for risk in risks:
-        mark = marks.get(risk.key)
-        # What was said before an older result was clarified was about that one.
+        mark, said = marks.get(risk.key), risk.clarified
+        # What was said before an older result, or a lower BMI, was clarified was about that one.
+        if mark and said and said["open_again"] and mark.date.isoformat() <= said["date"]:
+            continue
         if mark and not any(old.used and old.clarified and old.marker_id in risk.markers
                             and old.id not in risk.to_clarify
                             and mark.date.isoformat() <= old.clarified["date"] for old in results):

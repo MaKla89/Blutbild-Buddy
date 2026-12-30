@@ -3,6 +3,16 @@
 All notable changes to Blutbild-Buddy are documented here.
 This project adheres to [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Please read before updating
+
+- **The database changes a little,** so that the app can remember a clarified BMI. The app saves a copy before the upgrade. An older version cannot open the database afterwards.
+
+### Added
+
+- **Silence the alert about your BMI.** Open the risk “BMI in the obesity range”, choose *Mark as clarified*, and note what the doctor said. It then stays quiet, also with new weight readings, and only comes back if your BMI reaches the next category (35 or 40) or you weigh over 5% more than when you marked it. Your BMI and its category stay visible, and alerts about a weight loss are not affected.
+
 ## [v2.9.0] — 2026-12-30
 
 *Check all saved values against their reports again, find your next steps on the overview, and enter a single blood pressure reading by hand.*

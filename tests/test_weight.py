@@ -410,3 +410,143 @@ def test_one_wrong_reading_is_no_fast_loss(family):
     assert losses(owner, base) == []  # somebody else was on the scale 40 days ago
     add(owner, base, date.today(), "30")
     assert losses(owner, base) == []  # and today
+
+
+KEY = "weight:obesity"
+
+
+def bmi_risk(owner, base):
+    """(the list that it is in, the risk)"""
+    found = ok(owner.get(f"{base}/results"))
+    return next(((name, one) for name in ("risks", "settled") for one in found[name]
+                 if one["key"] == KEY), (None, None))
+
+
+def clarify(owner, base, note="Known", day=None):
+    ok(owner.put(f"{base}/risks/{KEY}/clarified",
+                 json={"date": str(day or date.today()), "note": note}))
+
+
+def state(owner, base):
+    where, risk = bmi_risk(owner, base)
+    return where, risk["clarified"] and risk["clarified"]["open_again"]
+
+
+def test_a_clarified_bmi_stays_quiet_with_new_weights(family):
+    owner, base = family["owner"], f"/api/people/{family['person']}"
+    ok(owner.patch(base, json={"height_cm": 180}))
+    add(owner, base, date.today() - timedelta(days=9), "100")  # BMI 30.9
+    assert state(owner, base) == ("risks", None)
+    refused(owner.put(f"{base}/risks/{KEY}/clarified",
+                      json={"date": str(date.today()), "note": " "}), 422, "invalid")
+    clarify(owner, base)
+    where, risk = bmi_risk(owner, base)
+    assert where == "settled"
+    said = risk["clarified"]
+    assert (said["value"], said["unit"], said["bmi"], said["next"], said["by"]) == (
+        100, "kg", 30.9, 35, "Olga")
+    add(owner, base, date.today() - timedelta(days=8), "105")  # exactly 5% more
+    assert state(owner, base) == ("settled", None)
+    assert bmi_risk(owner, base)[1]["detail"]["value"] == 32.4  # still shown as it is
+    assert ok(owner.get(f"{base}/weight"))["bmi"]["category"] == "obesity"
+    # Another note does not move the weight that it is compared with.
+    clarify(owner, base, "Known for years")
+    assert bmi_risk(owner, base)[1]["clarified"]["value"] == 100
+    add(owner, base, date.today() - timedelta(days=7), "105.1")
+    assert state(owner, base) == ("risks", "weight")
+    assert bmi_risk(owner, base)[1]["clarified"]["note"] == "Known for years"
+    # Clarified again, it is about the new weight.
+    clarify(owner, base)
+    assert bmi_risk(owner, base)[1]["clarified"]["value"] == 105.1
+    add(owner, base, date.today() - timedelta(days=6), "80")
+    assert state_or_none(owner, base) is None  # no obesity any more
+    add(owner, base, date.today() - timedelta(days=5), "104")
+    assert state(owner, base) == ("settled", None)
+    ok(owner.delete(f"{base}/risks/{KEY}/clarified"))
+    assert state(owner, base) == ("risks", None)
+    refused(owner.delete(f"{base}/risks/{KEY}/clarified"), 404, "not_found")
+
+
+def state_or_none(owner, base):
+    return bmi_risk(owner, base)[0]
+
+
+def test_the_next_class_of_the_bmi_opens_it_again(family):
+    owner, base = family["owner"], f"/api/people/{family['person']}"
+    ok(owner.patch(base, json={"height_cm": 180}))
+    for before, after, reached in (("112", "113.4", 35), ("129", "129.6", 40)):
+        add(owner, base, date.today(), before, time=f"0{reached % 7 + 1}:00")
+        clarify(owner, base)
+        assert bmi_risk(owner, base)[1]["clarified"]["next"] == reached
+        add(owner, base, date.today(), after, time=f"0{reached % 7 + 1}:30")
+        assert state(owner, base) == ("risks", "bmi"), after
+    # Beyond the last class, only the weight counts.
+    clarify(owner, base)
+    assert bmi_risk(owner, base)[1]["clarified"]["next"] is None
+    add(owner, base, date.today(), "137", time="08:00")
+    assert state(owner, base) == ("risks", "weight")
+
+
+def test_a_clarified_bmi_was_about_one_weight_and_one_height(family):
+    owner, base = family["owner"], f"/api/people/{family['person']}"
+    ok(owner.patch(base, json={"height_cm": 180}))
+    add(owner, base, date.today() - timedelta(days=1), "220.5", "lb")
+    clarify(owner, base)
+    add(owner, base, date.today(), "101")
+    assert state(owner, base) == ("settled", None)
+    ok(owner.patch(base, json={"height_cm": 168}))  # BMI 35.8 with the right height
+    assert state(owner, base) == ("risks", "bmi")
+    ok(owner.patch(base, json={"height_cm": 180}))
+    # The unit of the account is used for the weight at that time as well.
+    ok(owner.put("/api/me/units", json={"marker_id": "weight", "unit": "kg"}))
+    assert bmi_risk(owner, base)[1]["clarified"]["value"] == 100
+    # A reading that is removed was a mistake, so what was said about it does not count.
+    rows = ok(owner.get(f"{base}/weight/list"))["readings"]
+    ok(owner.delete(f"{base}/weight/{rows[-1]['id']}"))
+    assert state(owner, base) == ("risks", "removed")
+
+
+def test_only_the_bmi_can_be_clarified_and_a_loss_stays_open(family):
+    owner, base = family["owner"], f"/api/people/{family['person']}"
+    body = {"date": str(date.today()), "note": "Known"}
+    refused(owner.put(f"{base}/risks/{KEY}/clarified", json=body), 409, "nothing_to_clarify")
+    ok(owner.patch(base, json={"height_cm": 170}))
+    add(owner, base, date.today() - timedelta(days=240), "110")
+    add(owner, base, date.today() - timedelta(days=200), "109")
+    ok(owner.put(f"{base}/risks/{KEY}/discussed", json={"date": str(date.today())}))
+    clarify(owner, base)
+    add(owner, base, date.today(), "95")
+    refused(owner.put(f"{base}/risks/weight:loss/clarified", json=body), 409,
+            "nothing_to_clarify")
+    assert state(owner, base) == ("settled", None)
+    assert [one[0] for one in losses(owner, base)] == ["weight:loss"]
+    refused(family["viewer"].put(f"{base}/risks/{KEY}/clarified", json=body), 403, "not_allowed")
+    # What was discussed before belongs to the lower weight, once it is open again.
+    assert bmi_risk(owner, base)[1]["discussed"]
+    add(owner, base, date.today(), "120", time="08:00")
+    assert state(owner, base) == ("risks", "bmi")
+    assert bmi_risk(owner, base)[1]["discussed"] is None
+
+
+def test_the_language_model_knows_that_a_bmi_was_clarified(home, family):
+    from blutbild_buddy import texts
+
+    owner, base = family["owner"], f"/api/people/{family['person']}"
+    ok(owner.patch(base, json={"height_cm": 180}))
+    add(owner, base, date.today() - timedelta(days=2), "100")
+    clarify(owner, base, "Muscles, says the doctor")
+    for areas in ((), ("lipids",)):
+        about, known = facts(home, family["person"], areas)
+        assert "Points found by the rules" not in known
+        assert "Clarified with a doctor, not open any more:" in known
+        assert "Muscles, says the doctor" in known
+    assert "Muscles, says the doctor" in about.overall()
+    text = about.risk(KEY)
+    assert "so it is not open" in text and "nothing else is open here" in text
+    before = [texts.basis(one) for one in (text, about.overall())]
+    add(owner, base, date.today() - timedelta(days=1), "101")
+    about = facts(home, family["person"])[0]
+    assert [texts.basis(one) for one in (about.risk(KEY), about.overall())] == before
+    add(owner, base, date.today(), "106")
+    about, known = facts(home, family["person"])
+    assert "It is open again" in about.risk(KEY) and "Points found by the rules" in known

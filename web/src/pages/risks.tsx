@@ -17,6 +17,9 @@ const URGENCIES: Urgency[] = ['act', 'discuss', 'watch']
 
 export const isGlucoseRisk = (one: Risk) => one.key.startsWith('glucose:')
 export const isWeightRisk = (one: Risk) => one.key.startsWith('weight:')
+const isBmiRisk = (one: Risk) => one.key === 'weight:obesity'
+/** What stands below "discussed": whether the entry can also be clarified. */
+const canBeClarified = (one: Risk) => one.to_clarify.length > 0 || isBmiRisk(one)
 
 export function useRiskWords() {
   const { t, list, date, number } = useWords()
@@ -45,7 +48,7 @@ export function useRiskWords() {
       const { count, day } = one.detail
       if (isWeightRisk(one) && 'value' in one.detail) {
         if (one.reason === 'obesity')
-          return t.weight.rules.obesity(count, `${number(one.detail.value)} ${one.detail.unit}`, date(day))
+          return t.weight.rules.obesity(count, `${number(one.detail.value)} ${one.detail.unit}`, date(day), everything.settled.includes(one))
         if ('percent' in one.detail)
           return t.weight.rules[one.reason as 'loss'](
             number(one.detail.percent),
@@ -307,6 +310,8 @@ function Detail(props: { risk: Risk }) {
         </section>
       )}
 
+      {isBmiRisk(risk) && (risk.clarified || canEdit) && <ClarifiedBmi risk={risk} />}
+
       {!settled && (risk.discussed || canEdit) && (
         <section className="mt-5">
           <h3 className="font-semibold">{t.risks.discussion}</h3>
@@ -314,7 +319,7 @@ function Detail(props: { risk: Risk }) {
             <>
               <p className="mt-1">{t.risks.discussedOn(date(risk.discussed.date), risk.discussed.by)}</p>
               {risk.discussed.note && <p className="mt-1 max-w-[64ch] whitespace-pre-line">{risk.discussed.note}</p>}
-              <p className="mt-1 text-[13px] text-quiet">{risk.to_clarify.length ? t.risks.staysUntil : t.risks.stays}</p>
+              <p className="mt-1 text-[13px] text-quiet">{canBeClarified(risk) ? t.risks.staysUntil : t.risks.stays}</p>
             </>
           ) : (
             <p className="mt-1 text-[13px] text-quiet">{t.risks.notDiscussed}</p>
@@ -349,6 +354,59 @@ function Detail(props: { risk: Risk }) {
   )
 }
 
+/** The BMI is worked out again with every weight, so the note belongs to the risk and not to a value. */
+function ClarifiedBmi(props: { risk: Risk }) {
+  const { t, date, number } = useWords()
+  const { base, canEdit, reload } = usePerson()
+  const { busy, error, run } = useAction()
+  const [open, setOpen] = useState(false)
+  const { risk } = props
+  const { clarified } = risk
+  const words = t.weight.clarified
+  const path = `${base}/risks/${encodeURIComponent(risk.key)}/clarified`
+  const counts = clarified !== null && clarified.open_again === null
+  const at = clarified ? words.at(`${number(clarified.value)} ${clarified.unit}`, number(clarified.bmi)) : ''
+  return (
+    <section className="mt-5">
+      <h3 className="font-semibold">{t.risks.clarified}</h3>
+      {clarified && (
+        <>
+          <p className="mt-1">{counts ? t.risks.clarifiedOn(date(clarified.date), clarified.by) : words.before(date(clarified.date))} {at}</p>
+          <p className="max-w-[64ch] whitespace-pre-line break-words">{clarified.note}</p>
+          <p className="mt-1 max-w-[64ch] text-[13px] text-quiet">{clarified.open_again ? words.openAgain[clarified.open_again] : words.comesBack(clarified.next)}</p>
+        </>
+      )}
+      {canEdit && !counts && <p className="mt-1 max-w-[64ch] text-[13px] text-quiet">{words.help}</p>}
+      {canEdit && (
+        <div className="mt-2 flex flex-wrap items-center gap-x-5">
+          <Button onClick={() => setOpen(true)}>{counts ? t.common.change : t.risks.clarify}</Button>
+          {counts && (
+            <Button look="link" disabled={busy} onClick={() => run(async () => { await remove(path); await reload() })}>
+              {t.risks.notClarified}
+            </Button>
+          )}
+        </div>
+      )}
+      <Message text={open ? null : error} />
+      {open && (
+        <NoteDialog
+          title={t.risks.clarify}
+          text={counts ? words.comesBack(clarified.next) : words.text}
+          label={t.risks.reason}
+          help={words.reasonHelp}
+          required
+          start={counts ? clarified : risk.discussed}
+          onClose={() => setOpen(false)}
+          onSave={async (body) => {
+            await put(path, body)
+            await reload()
+          }}
+        />
+      )}
+    </section>
+  )
+}
+
 /** What a doctor said about the newest results behind a risk, and about an older one. */
 function useClarified(risk: Risk) {
   const { everything } = usePerson()
@@ -368,15 +426,39 @@ export function MarkDialog(props: {
   onSave: (body: { date: string; note: string }) => Promise<void>
 }) {
   const { t } = useWords()
+  return (
+    <NoteDialog
+      title={t.risks.mark}
+      text={canBeClarified(props.risk) ? t.risks.staysUntil : t.risks.stays}
+      label={t.values.note}
+      help={t.risks.noteHelp}
+      start={props.start ?? props.risk.discussed}
+      onClose={props.onClose}
+      onSave={props.onSave}
+    />
+  )
+}
+
+function NoteDialog(props: {
+  title: string
+  text: string
+  label: string
+  help: string
+  required?: boolean
+  start: { date: string | null; note: string } | null
+  onClose: () => void
+  onSave: (body: { date: string; note: string }) => Promise<void>
+}) {
+  const { t } = useWords()
   const { busy, error, run } = useAction()
-  const [day, setDay] = useState((props.start ?? props.risk.discussed)?.date ?? today())
-  const [note, setNote] = useState((props.start ?? props.risk.discussed)?.note ?? '')
+  const [day, setDay] = useState(props.start?.date ?? today())
+  const [note, setNote] = useState(props.start?.note ?? '')
   return (
     <FormDialog
       open
       onClose={props.onClose}
-      title={t.risks.mark}
-      text={props.risk.to_clarify.length ? t.risks.staysUntil : t.risks.stays}
+      title={props.title}
+      text={props.text}
       button={t.common.save}
       busy={busy}
       error={error}
@@ -385,7 +467,7 @@ export function MarkDialog(props: {
       }}
     >
       <TextField label={t.values.date} type="date" required max={today()} value={day} onChange={(event) => setDay(event.target.value)} />
-      <TextField label={t.values.note} help={t.risks.noteHelp} maxLength={500} value={note} onChange={(event) => setNote(event.target.value)} />
+      <TextField label={props.label} help={props.help} required={props.required} maxLength={500} value={note} onChange={(event) => setNote(event.target.value)} />
     </FormDialog>
   )
 }

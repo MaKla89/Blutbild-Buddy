@@ -18,6 +18,12 @@ from blutbild_buddy.pressure import charts, simple, value_point
 
 MARKER = "weight"
 BMI = "bmi"
+OBESITY = "weight:obesity"  # the key of the risk
+# What a doctor said about the BMI counts until the BMI reaches the next one of these, or the weight
+# is so many percent higher. Classes II and III of obesity in adults, compared by an AI on
+# 2026-12-30 with the MSD Manual (professional, "Obesity"), never by a doctor.
+NEXT_CLASSES = (35, 40)
+CLEARLY_HEAVIER = 5
 # No body-map area on purpose: the risks must not change the status of an area.
 AREA = "weight"
 # The windows of the checked clear_change sources, before the newest reading: 6 to 12 months for
@@ -196,13 +202,46 @@ def _fast_loss(knowledge: Knowledge, rows: list[Reading], percent: float) -> Rea
     return base if before[-1] is base or _lost(knowledge, base, before[-1]) > percent else None
 
 
+def to_remember(knowledge: Knowledge, person, rows: list[Reading]) -> dict:
+    """The newest reading and its BMI, to be saved beside what a doctor said about them."""
+    value, newest = bmi_of(knowledge, person.height_cm, rows)
+    return {"day": newest.day.isoformat(), "time": newest.time, "value": newest.value,
+            "unit": newest.unit, "bmi": value}
+
+
+def clarified(knowledge: Knowledge, person, rows: list[Reading]) -> dict | None:
+    """What a doctor said about the BMI, and `open_again`: why it does not count any more.
+
+    bmi: it reached the next class. weight: it is clearly higher. removed: the reading that it was
+    about is gone, for example because it was a mistake. None: it counts. `next` is the class that
+    would open it again, if there is one.
+    """
+    said = person.bmi_clarified
+    if not said:
+        return None
+    then = Reading(date.fromisoformat(said["day"]), said["time"], said["value"], said["unit"])
+    known = any((one.day, one.time, one.value, one.unit)
+                == (then.day, then.time, then.value, then.unit) for one in rows)
+    now, before = bmi_of(knowledge, person.height_cm, rows), bmi_of(
+        knowledge, person.height_cm, [then])
+    open_again, following = "removed", None
+    if known and now and before:
+        # If the height was corrected since, the lower BMI counts, so that nothing is missed.
+        lower = min(said["bmi"], before[0])
+        following = next((one for one in NEXT_CLASSES if one > lower), None)
+        heavier = (in_kg(knowledge, rows[-1]) / in_kg(knowledge, then) - 1) * 100
+        open_again = ("bmi" if following and now[0] >= following
+                      else "weight" if round(heavier, 6) > CLEARLY_HEAVIER else None)
+    return {**said, "next": following, "open_again": open_again}
+
+
 def risks(knowledge: Knowledge, profile: Profile, person, rows: list[Reading],
           today: date) -> list[Risk]:
     """Obesity from the BMI, and a loss beyond the checked limit within 12 months.
 
-    These are fixed rules for adults. Home readings cannot be clarified with a doctor,
-    so the risks have the kind of the other home series. A weight that is older than the
-    knowledge package allows says nothing about today, so it is no risk.
+    These are fixed rules for adults. A single home reading cannot be clarified with a doctor,
+    so the risks have the kind of the other home series. Only the BMI can. A weight that is older
+    than the knowledge package allows says nothing about today, so it is no risk.
     """
     age = profile.age(today)
     if age is not None and age < ADULT:  # the limits come from sources about adults
@@ -223,9 +262,10 @@ def risks(knowledge: Knowledge, profile: Profile, person, rows: list[Reading],
                           if (one.level, one.side, one.review.state) == checked), None)
         if limit and value >= limit.value:
             found.append(Risk(
-                "weight:obesity", "readings", "discuss", AREA, "obesity", [BMI],
+                OBESITY, "readings", "discuss", AREA, "obesity", [BMI],
                 newest=newest.day, detail={"count": len(rows), "day": newest.day.isoformat(),
-                                           "value": value, "unit": known.unit}))
+                                           "value": value, "unit": known.unit},
+                clarified=clarified(knowledge, person, rows)))
     change = known_weight.clear_change
     if change and change.review.state == "checked":
         fast = _fast_loss(knowledge, rows, change.percent)

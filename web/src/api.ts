@@ -242,6 +242,15 @@ export type Risk = {
   discussed: { date: string; note: string; by: string } | null
   /** The results that a doctor can explain. Once all are, the risk is settled. */
   to_clarify: string[]
+  /** Only for the BMI, which is no result: what a doctor said about it, with the weight at that time. */
+  clarified: {
+    date: string; note: string; by: string
+    value: number; unit: string; bmi: number
+    /** The next class of the BMI, which opens the risk again. */
+    next: number | null
+    /** Why it does not count any more. */
+    open_again: 'bmi' | 'weight' | 'removed' | null
+  } | null
 }
 /** A change that the assistant suggests below an answer. */
 export type Suggestion =

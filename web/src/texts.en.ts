@@ -904,12 +904,26 @@ export const en = {
       fast_loss: 'Weight loss within 6 months',
     },
     rules: {
-      obesity: (count: number, value: string, day: string) =>
-        `${count === 1 ? '1 reading' : `${count} readings`}, the newest with BMI ${value} on ${day}. This is a fixed-rule hint for adults, not a diagnosis; discuss it at your next appointment.`,
+      obesity: (count: number, value: string, day: string, clarified: boolean) =>
+        `${count === 1 ? '1 reading' : `${count} readings`}, the newest with BMI ${value} on ${day}. This is a fixed-rule hint for adults, not a diagnosis${clarified ? '' : '; discuss it at your next appointment'}.`,
       fast_loss: (percent: string, before: string, beforeDay: string, value: string, day: string) =>
         `The weight fell by ${percent}% from ${before} on ${beforeDay} to ${value} on ${day}. The app does not know whether you wanted this. If you did not, have the cause looked into and do not wait long for an appointment: more than 5% within 6 months counts as significant (MSD Manual). If you are losing weight on purpose, a mention at your next appointment is enough.`,
       loss: (percent: string, before: string, beforeDay: string, value: string, day: string) =>
         `The weight fell by ${percent}% from ${before} on ${beforeDay} to ${value} on ${day}. The reason is not known; discuss the change at your next appointment.`,
+    },
+    clarified: {
+      help: 'If you have talked about your BMI with a doctor and don’t want to be reminded, the alert can stay quiet, also with new weight readings.',
+      text: 'Your BMI and its category stay visible, but no longer raise an alert. It only comes back if your BMI reaches the next category (35 or 40), or you weigh over 5% more than now.',
+      reasonHelp: 'For example: known, blood pressure and blood sugar are fine, look at it again next year.',
+      at: (weight: string, bmi: string) => `Weight at that time: ${weight}, BMI ${bmi}.`,
+      before: (date: string) => `Clarified on ${date}, but open again.`,
+      comesBack: (next: number | null) =>
+        `New weight readings change nothing about this. The alert comes back if you weigh over 5% more than at that time${next ? `, or your BMI reaches ${next}` : ''}.`,
+      openAgain: {
+        bmi: 'Your BMI has reached the next category since.',
+        weight: 'You weigh over 5% more than at that time.',
+        removed: 'The weight reading that this was about is no longer there.',
+      },
     },
   },
   pressure: {
