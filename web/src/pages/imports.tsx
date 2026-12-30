@@ -24,6 +24,10 @@ const PAGES: Record<TableKind, [page: string, save: string]> = {
   pressure: ['readings', 'readings'], glucose: ['glucose', 'glucose/import'], weight: ['weight', 'weight/import'],
 }
 
+/** Values and dates were found, and only the unit is missing. Then nobody needs to look at the columns. */
+const noUnit = (seen: ImportPreview<string>) =>
+  seen.readings === 0 && seen.problems.length > 0 && seen.problems.every((one) => one.code === 'unit')
+
 /** The import of a table with readings: choosing a file, a preview with everything that a person
  *  can change, and saving. `More` are the options that only this kind of table has. */
 export function TableImport<Seen extends ImportPreview<string> & { kind: string }, More extends Record<string, string>>(props: {
@@ -69,7 +73,7 @@ export function TableImport<Seen extends ImportPreview<string> & { kind: string 
     task.reset()
     const found = await look(picked, null, defaults)
     // Unknown headings: the language model works out what they mean.
-    if (!found.certain && found.kind !== 'pdf' && task.model) await task.ask(picked)
+    if (!found.certain && !noUnit(found) && found.kind !== 'pdf' && task.model) await task.ask(picked)
   })
   // The preview has to show exactly what would be saved, so options only count once it has them.
   const change = (part: Partial<Always & More>) => {
@@ -102,7 +106,7 @@ export function TableImport<Seen extends ImportPreview<string> & { kind: string 
   const known = seen ? seen.readings - seen.new - (options.removed === 'skip' ? seen.removed : 0) : 0
   const about = seen && props.about(seen, known, options)
   const fields = seen && props.fields({ seen, options, busy, choose: (part) => change(part as Partial<Always & More>) })
-  const asked = seen !== null && (!seen.certain || task.source !== '')
+  const asked = seen !== null && ((!seen.certain && !noUnit(seen)) || task.source !== '')
   return (
     <ImportBox kind={kind} onClose={close} title={props.empty ? t[kind].importFirst : t[kind].import} label={t[kind].import} text={t[kind].importText} file={file} seen={seen !== null} busy={busy} testId={page} onChoose={(picked) => void choose(picked)}>
       {busy && file && !seen && <p role="status" className="mt-3">{t.imports.reading}</p>}
@@ -114,7 +118,7 @@ export function TableImport<Seen extends ImportPreview<string> & { kind: string 
           <p className="font-semibold">
             {seen.readings > 0 && seen.first && seen.last
               ? <>{t.imports.found(seen.readings, date(seen.first), date(seen.last))} {about?.title}</>
-              : copy.open ? t.copied.nothing : t.imports.nothing}
+              : copy.open ? t.copied.nothing : noUnit(seen) ? t.imports.noUnit : t.imports.nothing}
           </p>
           {about?.text && <p className="mt-0.5">{about.text}</p>}
           {fields?.early}
@@ -343,16 +347,18 @@ function LeftOut(props: { seen: ImportPreview<string> }) {
   )
 }
 
-/** The form for a single reading with one value. `more`: what else is saved, with its field. */
-export function Manual<Unit extends string>(props: {
-  kind: 'glucose' | 'weight'
-  units: readonly Unit[]
-  /** Chosen at first. */
-  unit: Unit
-  more?: Record<string, string>
-  children?: ReactNode
+/** The form for a single reading: day, time and note, with the fields of its kind between them. */
+export function ReadingForm(props: {
+  address: string
+  text: string
+  /** What the fields between hold. */
+  body: Record<string, unknown>
+  children: ReactNode
+  /** Only asked as long as there is no time. */
+  untimed?: ReactNode
   /** Where the course of this reading is. */
   trend: string
+  onSaved: () => void
   onChange: Changed
 }) {
   const { t } = useWords()
@@ -360,27 +366,23 @@ export function Manual<Unit extends string>(props: {
   const { busy, error, run } = useAction()
   const [day, setDay] = useState(today())
   const [time, setTime] = useState('')
-  const [value, setValue] = useState('')
-  const [unit, setUnit] = useState(props.unit)
   const [note, setNote] = useState('')
   const [saved, setSaved] = useState<string | null>(null)
-  const { kind } = props
   const send = () => run(async () => {
     setSaved(null)
-    await props.onChange(() => post(`${base}/${kind}`, { day, time: time || null, value, unit, note, ...props.more }))
-    setValue('')
+    await props.onChange(() => post(`${base}/${props.address}`, { day, time: time || null, note, ...props.body }))
+    props.onSaved()
     setNote('')
     setSaved(props.trend)
   })
   return (
     <Section title={t.imports.manual}>
-      <p className="max-w-[72ch] text-[13px] text-quiet">{t[kind].manualText}</p>
-      <form className={FORM} onSubmit={onSubmit(() => void send())}>
+      <p className="max-w-[72ch] text-[13px] text-quiet">{props.text}</p>
+      <form className={`${FORM} max-w-[720px]`} onSubmit={onSubmit(() => void send())}>
         <TextField label={t.imports.day} type="date" required max={today()} value={day} onChange={(event) => setDay(event.target.value)} />
         <TextField label={t.imports.time} type="time" value={time} onChange={(event) => setTime(event.target.value)} />
+        {!time && props.untimed}
         {props.children}
-        <TextField label={t.values.value} required maxLength={200} value={value} onChange={(event) => setValue(event.target.value)} />
-        <SelectField label={t.values.unit} value={unit} onPick={setUnit} options={props.units.map((one) => [one, one] as const)} />
         <TextField className="col-span-full" label={t.values.note} maxLength={200} value={note} onChange={(event) => setNote(event.target.value)} />
         <div className="col-span-full grid gap-3">
           <Message text={error} />
@@ -389,6 +391,29 @@ export function Manual<Unit extends string>(props: {
         </div>
       </form>
     </Section>
+  )
+}
+
+/** The same with one value and its unit. `more`: what else is saved, with its field. */
+export function Manual<Unit extends string>(props: {
+  kind: 'glucose' | 'weight'
+  units: readonly Unit[]
+  /** Chosen at first. */
+  unit: Unit
+  more?: Record<string, string>
+  children?: ReactNode
+  trend: string
+  onChange: Changed
+}) {
+  const { t } = useWords()
+  const [value, setValue] = useState('')
+  const [unit, setUnit] = useState(props.unit)
+  return (
+    <ReadingForm address={props.kind} text={t[props.kind].manualText} trend={props.trend} body={{ value, unit, ...props.more }} onSaved={() => setValue('')} onChange={props.onChange}>
+      {props.children}
+      <TextField label={t.values.value} required maxLength={200} value={value} onChange={(event) => setValue(event.target.value)} />
+      <SelectField label={t.values.unit} value={unit} onPick={setUnit} options={props.units.map((one) => [one, one] as const)} />
+    </ReadingForm>
   )
 }
 
@@ -410,7 +435,7 @@ export function Files(props: { page: string; files: ImportedFile[]; onChange: Ch
               t.imports.importedBy(dateTime(one.at), one.by),
             ].join(' · ')}
           >
-            {canEdit && <Button look="link" aria-label={`${t.common.remove}: ${one.name}`} onClick={() => { setError(null); setGoing(one) }}>{t.common.remove}</Button>}
+            {canEdit && <Button look="remove" aria-label={`${t.common.remove}: ${one.name}`} onClick={() => { setError(null); setGoing(one) }}>{t.common.remove}</Button>}
           </Row>
         ))}
       </ul>
@@ -465,7 +490,7 @@ export function SingleReadings<T extends { id: number }>(props: {
           const { title, detail, name } = props.show(one)
           return (
             <Row key={one.id} title={title} detail={detail.filter(Boolean).join(' · ')}>
-              {canEdit && <Button look="link" disabled={busy} aria-label={`${t.results.delete}: ${name}`} onClick={() => drop(one)}>{t.results.delete}</Button>}
+              {canEdit && <Button look="remove" disabled={busy} aria-label={`${t.results.delete}: ${name}`} onClick={() => drop(one)}>{t.results.delete}</Button>}
             </Row>
           )
         })}

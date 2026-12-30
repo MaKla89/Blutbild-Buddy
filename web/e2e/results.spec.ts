@@ -159,6 +159,7 @@ demo('the overview says what is included', async ({ open }) => {
   await page.goto(base)
   await page.getByRole('button', { name: 'Import 8 entries' }).click()
   await page.getByRole('link', { name: 'Overview', exact: true }).click()
+  await page.getByText('What is included here?').click()
   await expect(page.getByText(/^All 8 saved values are included\. Last import: .*, 8 entries\.$/)).toBeVisible()
 
   // Somebody else changes something: shown when the overview is opened again later.
@@ -173,6 +174,7 @@ demo('the overview says what is included', async ({ open }) => {
   await page.clock.fastForward(31_000)
   await page.getByRole('link', { name: 'Risks', exact: true }).click()
   await page.getByRole('link', { name: 'Overview', exact: true }).click()
+  await page.getByText('What is included here?').click()
   await expect(page.getByText(/^All 9 saved values are included/)).toBeVisible()
 
   // Nothing pretends to be new if the server cannot be reached.

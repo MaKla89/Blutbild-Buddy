@@ -8,9 +8,27 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 ### Please read before updating
 
 - **Glucose from the laboratory that was saved without “fasting” needs an answer.** Open Results, Data check, and choose *Fasting* or *Not fasting* for each value. Until then, the app does not judge these values, unless they are dangerously high or low.
+- **The database changes a little,** so that a blood pressure reading can exist without a file. The app saves a copy before the upgrade. An older version cannot open the database afterwards.
+
+### Added
+
+- **Enter a single blood pressure reading by hand,** under Results, Blood pressure, with pulse, time and note if you like. Until now, blood pressure could only be imported from a file.
+- **The overview lists your next steps,** the most urgent first: risks to clear up soon, reports to review or import, questions of the data check, and values that only the AI has read. They replace a loose group of links. The numbers about what is included are folded below.
 
 ### Changed
 
+- **Every page now starts at its top, and going back returns to where you were in the list.** Until now, a new page could open somewhere in its middle, most of all on a phone.
+- **On a phone, the page of the report stands right below the question about it** in a review. It used to come last, below the whole list.
+- “Sign out” has its own entry in the settings. It was only in the list of your devices.
+- “People and sharing” opens with the person whose results you were looking at.
+- Trends start with the markers. The two boxes that write all texts are below them.
+- On a phone, the table of lab values no longer scrolls inside the page, and no entry of a list looks chosen before you open one.
+- The pages for blood pressure, blood glucose and weight are built the same way: the form, the import, the files, the single readings. The link from a trend to its readings is always at the top.
+- Everything that deletes something is red.
+- The explanation of the AI review is one sentence, and the rest can be unfolded. The note about reports to review appears only beside lab values and findings.
+- The form for blood glucose starts with the unit of your readings, and averages show three digits instead of five.
+- If only the unit is missing in a file with readings from home, the app asks for the unit and not for the columns. The preview for blood pressure says how many readings are new.
+- If a review cannot be finished yet, a sentence says why.
 - **The report for your doctor is short at first.** It starts with what the app flags, known conditions and medication, and blood pressure with pulse. Values within the range, other findings and all charts are no longer ticked. Blood glucose and weight at home are only ticked if the app flags something about them. You can still tick every part, and the last lines of the report name what is left out. It also takes less space on paper.
 - **Glucose from the laboratory is either fasting or not fasting.** If a report does not say which one it is, the review asks. Neither the AI review nor “Accept all suggestions” answers this for you.
 - **Glucose that is not fasting has no range any more.** Until now, the range printed in the report was used, which is often the one for fasting. So normal values after a meal could be shown as too high. Only the warnings for dangerously low and high values stay, below 45 and above 360 mg/dl.

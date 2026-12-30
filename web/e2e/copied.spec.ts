@@ -40,11 +40,11 @@ demo('the language model copies a photo, and a person checks every reading', asy
 
   // What is not possible is named beside the row and left out.
   await page.getByRole('button', { name: /^Correct: 7\.3\.2020/ }).click()
-  await page.getByLabel('Upper value').fill('70')
+  await page.getByRole('dialog').getByLabel('Upper value').fill('70')
   await page.getByRole('button', { name: 'Apply' }).click()
   await expect(page.getByText('Not saved: These values are not possible.')).toBeVisible()
   await page.getByRole('button', { name: /^Correct: 7\.3\.2020/ }).click()
-  await page.getByLabel('Upper value').fill('127')
+  await page.getByRole('dialog').getByLabel('Upper value').fill('127')
   await page.getByRole('button', { name: 'Apply' }).click()
 
   // Nothing is lost if somebody looks at another page.
@@ -69,7 +69,6 @@ demo('a photo of a diary that was uploaded as a report goes to its import', asyn
   await checkPage(page)
   await page.goto(`${base}/overview`)
   await page.getByRole('link', { name: '1 file with readings from home is waiting' }).click()
-  await page.getByRole('link', { name: 'Open: list.jpg' }).click()
   await expect(page.getByRole('heading', { name: 'This file seems to hold readings from home' })).toBeVisible()
   await checkPage(page)
 

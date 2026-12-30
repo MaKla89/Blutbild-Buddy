@@ -126,6 +126,20 @@ export function FromHome(props: { report: Report; named?: boolean }) {
   )
 }
 
+/** One sentence, and the rest for whoever wants to know. */
+export function AiReviewText() {
+  const { t } = useWords()
+  return (
+    <>
+      <p className="mt-1 max-w-[80ch] text-quiet">{t.review.ai.short}</p>
+      <details className="max-w-[80ch] text-quiet">
+        <summary className="min-h-11 w-fit cursor-pointer content-center text-[13px]">{t.review.ai.how}</summary>
+        <p>{t.review.ai.text}</p>
+      </details>
+    </>
+  )
+}
+
 /** Starts one AI review for each report. Without a model there is nothing to offer. */
 function AiReviewOfAll(props: { count: number; questions: number }) {
   const { t } = useWords()
@@ -136,7 +150,7 @@ function AiReviewOfAll(props: { count: number; questions: number }) {
   return (
     <section className="mt-4.5 rounded-lg border border-ai px-5 py-4">
       <h2 className="font-semibold">{t.review.ai.titleAll(props.count, props.questions)}</h2>
-      <p className="mt-1 max-w-[80ch] text-quiet">{t.review.ai.text}</p>
+      <AiReviewText />
       <Message text={error} />
       <Button className="mt-3" disabled={busy} onClick={() => run(async () => { await post(`${base}/reports/ai_review`); await Promise.all([refresh(), reload()]) })}>
         {props.count === 1 ? t.review.ai.start : t.review.ai.startAll}

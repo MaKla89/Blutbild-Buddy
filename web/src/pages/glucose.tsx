@@ -29,7 +29,7 @@ export function GlucosePage() {
         {data.count === 0 ? canEdit ? t.glucose.empty : t.glucose.emptyView : t.glucose.count(data.count)}
       </p>
       {data.count > 0 && <Now data={data} />}
-      {canEdit && <NewReading onChange={adding} />}
+      {canEdit && <NewReading unit={data.courses[0]?.unit} onChange={adding} />}
       {canEdit && <Import empty={data.count === 0} onChange={adding} />}
       {data.files.length > 0 && <Files page="glucose" files={data.files} onChange={changed} />}
       {data.count > 0 && (
@@ -62,7 +62,7 @@ function Now(props: { data: GlucoseSummary }) {
         return (
           <span key={one.id} className="inline-flex flex-wrap items-center gap-x-1.5">
             {t.glucose.contexts[one.marker_id.replace('glucose_home_', '') as GlucoseContext]}
-            <strong className="font-semibold">{number(one.value)} {one.unit}</strong>
+            <strong className="font-semibold">{number(Number(one.value.toPrecision(3)))} {one.unit}</strong>
             {result && result.status !== 'unknown' && (
               <span className="inline-flex items-center gap-1.5 text-[13px] text-quiet"><Dot one={result} />{values.status(result)}</span>
             )}
@@ -73,12 +73,13 @@ function Now(props: { data: GlucoseSummary }) {
   )
 }
 
-function NewReading(props: { onChange: Changed }) {
+/** `unit`: the one of the readings that are there. */
+function NewReading(props: { unit?: string; onChange: Changed }) {
   const { t } = useWords()
   const { me } = useSignedIn()
   const [context, setContext] = useState<GlucoseContext>('fasting')
   return (
-    <Manual kind="glucose" units={UNITS} unit={me.units.glucose ?? 'mmol/l'} more={{ context }} trend={`trends/glucose/${context}`} onChange={props.onChange}>
+    <Manual kind="glucose" units={UNITS} unit={UNITS.find((one) => one === props.unit) ?? me.units.glucose ?? 'mmol/l'} more={{ context }} trend={`trends/glucose/${context}`} onChange={props.onChange}>
       <SelectField label={t.glucose.context} value={context} onPick={setContext} options={CONTEXTS.map((one) => [one, t.glucose.contexts[one]])} />
     </Manual>
   )

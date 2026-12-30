@@ -76,6 +76,8 @@ EXAMPLES = {
         "decision": "use"},
     ("PUT", "/api/people/{person_id}/findings/{finding_id}"): FINDING,
     ("POST", "/api/people/{person_id}/glucose"): GLUCOSE_READING,
+    ("POST", "/api/people/{person_id}/readings/one"): {
+        "day": "2026-01-02", "systolic": 128, "diastolic": 82},
     ("POST", "/api/people/{person_id}/weight"): WEIGHT_READING,
 }
 
@@ -140,7 +142,7 @@ def ask(client, method, path, person, account="0" * 16, ids=None):
     address = re.sub(r"{(\w+)(:path)?}", lambda one: str(known[one[1]]), path)
     if (method, path) == ("POST", "/api/people/{person_id}/reports"):
         return client.post(address, content=samples.pdf(samples.URINE))
-    if method == "POST" and "/readings" in path:
+    if method == "POST" and "/readings" in path and not path.endswith("/one"):
         return client.post(address, content=TABLE.replace(b"120", b"121"))
     if method == "POST" and "/weight/" in path:
         return client.post(address, content=WEIGHT_TABLE)

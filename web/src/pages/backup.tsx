@@ -153,7 +153,7 @@ export function BackupPage() {
                   <Button look="link" disabled={busy || saving} aria-label={b.of(b.restore, when)} onClick={() => ask('restore', one)}>{b.restore}</Button>
                 </>
               )}
-              <Button look="link" disabled={busy || saving} aria-label={b.of(b.delete, one.usable ? when : one.name)} onClick={() => ask('delete', one)}>{b.delete}</Button>
+              <Button look="remove" disabled={busy || saving} aria-label={b.of(b.delete, one.usable ? when : one.name)} onClick={() => ask('delete', one)}>{b.delete}</Button>
             </Row>
           )
         })}

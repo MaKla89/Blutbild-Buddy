@@ -4,6 +4,7 @@ import { type Catalog, type Name, post, put, Refusal, remove } from '../api'
 import type { AreaId } from '../BodyMap'
 import { useLoad } from '../data'
 import { useWords } from '../i18n'
+import { SCROLL } from '../scroll'
 import type { Texts } from '../texts.en'
 import {
   Button, Field, FormDialog, LinkButton, Message, Notice, onSubmit, Row, Section, SelectField,
@@ -308,7 +309,7 @@ function Entry(props: { kind: Kind; id: string }) {
   const title = kind === 'rules' ? k.ruleNames[id as RuleId] : (name?.[language] ?? id)
   return (
     <>
-      <LinkButton to="/settings/knowledge">{k.back}</LinkButton>
+      <LinkButton to="/settings/knowledge" state={SCROLL.back}>{k.back}</LinkButton>
       <SettingsTitle title={title} intro={data.changed_by && data.changed_at ? k.changedBy(data.changed_by, dateTime(data.changed_at)) : k.asShipped} />
       {!data.used && <Notice className="mb-4">{k.notUsed}</Notice>}
       {data.conflict && (

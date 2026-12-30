@@ -23,7 +23,7 @@ export function UnitChoice(props: { marker: string }) {
         disabled={busy}
         // The person is loaded again as soon as the account has the new unit.
         onPick={(unit) => void run(async () => { await put('/me/units', { marker_id: marker.id, unit: unit || null }); await reload() })}
-        options={[['', props.marker === 'weight' ? t.units.measured : t.units.printed], ...marker.choices.map((one) => [one, one] as const)]}
+        options={[['', props.marker === 'weight' || isHomeGlucose(props.marker) ? t.units.measured : t.units.printed], ...marker.choices.map((one) => [one, one] as const)]}
       />
       <Message text={error} />
     </div>

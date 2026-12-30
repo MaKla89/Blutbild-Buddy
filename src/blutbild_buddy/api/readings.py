@@ -2,15 +2,17 @@
 
 from dataclasses import asdict
 from datetime import date
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Request
-from sqlalchemy import insert
+from pydantic import BaseModel, StringConstraints
+from sqlalchemy import insert, select
 from sqlalchemy.orm import Session
 
 from blutbild_buddy import pressure, pressure_file, records, sheets
 from blutbild_buddy.access import Db, Editor, Viewer
 from blutbild_buddy.api import imports
-from blutbild_buddy.api.fields import file_name
+from blutbild_buddy.api.fields import Day, Note, Time, file_name
 from blutbild_buddy.models import BloodPressure, Person, ReadingFile, ReadingSource
 from blutbild_buddy.problems import Problem
 
@@ -41,6 +43,44 @@ def _compare(saved: list[BloodPressure], found, shifted: str) -> pressure_file.C
 def _gone(compared: pressure_file.Compared) -> dict[int, tuple]:
     """What this file holds and somebody deleted before."""
     return {row.id: (one, row) for one, row in compared.known if row.removed}
+
+
+class ReadingIn(BaseModel):
+    """One reading that a person types in. Without a time, `part` can say when it was."""
+
+    day: Day
+    time: Time | None = None
+    part: Literal["", "morning", "evening"] = ""
+    systolic: int
+    diastolic: int
+    pulse: int | None = None
+    irregular: bool = False
+    note: Annotated[Note, StringConstraints(max_length=200)] = ""
+
+
+@router.post("/one")
+def add_reading(body: ReadingIn, access: Editor, db: Db):
+    """Save one manually entered reading."""
+    records.check_day(access.person, body.day)
+    if not pressure_file.possible(body.systolic, body.diastolic, body.pulse):
+        raise Problem(422, "odd", fields=["systolic"])
+    values = body.model_dump() | {"part": "" if body.time else body.part}
+    one = BloodPressure
+    # Without a time, two equal readings of one day can both be real.
+    same = body.time and db.scalar(select(one).where(
+        one.person_id == access.person.id, one.day == body.day, one.time == body.time,
+        one.systolic == body.systolic, one.diastolic == body.diastolic,
+        one.pulse.is_not_distinct_from(body.pulse)))
+    if same and not same.removed:
+        raise Problem(409, "reading_known")
+    if same:  # it was deleted before, and a person wants it back
+        row = same
+        row.removed, row.irregular, row.note = False, body.irregular, body.note
+    else:
+        row = one(person_id=access.person.id, **values)
+        db.add(row)
+    db.commit()
+    return {"id": row.id}
 
 
 @router.post("/preview")
@@ -87,11 +127,13 @@ def import_file(access: Editor, request: Request, db: Db, columns: imports.Colum
             asdict(one) | {"note": records.clean(one.note), "person_id": access.person.id,
                            "file_id": file.id} for one in fresh])
     # The other readings stand in this file as well, also those that came back. They still
-    # belong to their first file. Whichever of the files is removed, they stay.
+    # belong to their first file. Whichever of the files is removed, they stay. What a person
+    # typed in belongs to no file.
     same = compared.known + (compared.shifted if shifted == "skip" else [])
-    if same:
+    if any(row.file_id is not None for _one, row in same):
         db.execute(insert(ReadingSource), [
-            {"reading_id": one, "file_id": file.id} for one in {row.id for _one, row in same}])
+            {"reading_id": one, "file_id": file.id}
+            for one in {row.id for _one, row in same if row.file_id is not None}])
     pressure_file.complete(compared, saved, shifted == "skip")
     db.commit()
     added = len(fresh) + len(back)

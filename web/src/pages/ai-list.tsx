@@ -4,6 +4,7 @@ import { type Finding, get, put, remove, type Report, type Result } from '../api
 import type { AreaId } from '../BodyMap'
 import { useLoad, usePerson } from '../data'
 import { useWords } from '../i18n'
+import { SCROLL } from '../scroll'
 import { Button, LinkButton, Message, onSubmit, PagePicture, PageTitle, TextField, useAction } from '../ui'
 import { Dot, useValues } from '../values'
 import { useFollowUp } from './finding-card'
@@ -53,7 +54,7 @@ export function AiList() {
   }
   return (
     <>
-      <LinkButton to={to('results')}>{t.aiList.back}</LinkButton>
+      <LinkButton to={to('results')} state={SCROLL.back}>{t.aiList.back}</LinkButton>
       <PageTitle>{t.aiList.title}</PageTitle>
       {error ? <p role="alert" className="mt-4">{problem(error)}</p>
         : !data ? <p className="mt-4 text-quiet">{t.common.loading}</p>

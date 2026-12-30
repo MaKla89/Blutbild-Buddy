@@ -1,6 +1,7 @@
 import { Dialog as BaseDialog } from '@base-ui/react/dialog'
 import {
   type ComponentProps, type ReactNode, type SubmitEvent, useEffect, useId, useRef, useState,
+  useSyncExternalStore,
 } from 'react'
 import { Link, type LinkProps } from 'react-router'
 import { Refusal } from './api'
@@ -11,6 +12,8 @@ const LOOKS = {
   normal: 'border border-edge px-3.5',
   danger: 'border border-edge px-3.5 text-bad',
   link: 'font-medium text-accent',
+  /** Deletes something, in a list or beside links. */
+  remove: 'font-medium text-bad',
 }
 
 export function Button(props: ComponentProps<'button'> & { look?: keyof typeof LOOKS }) {
@@ -75,6 +78,19 @@ export function Choices<T extends string>(props: {
         </button>
       ))}
     </div>
+  )
+}
+
+/** Whether the window is at least this wide, in rem. */
+export function useWide(rem = 64) {
+  const query = `(min-width: ${rem}rem)`
+  return useSyncExternalStore(
+    (changed) => {
+      const media = matchMedia(query)
+      media.addEventListener('change', changed)
+      return () => media.removeEventListener('change', changed)
+    },
+    () => matchMedia(query).matches,
   )
 }
 

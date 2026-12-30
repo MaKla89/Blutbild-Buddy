@@ -4,8 +4,9 @@ import { type Finding, type FollowUp, post, put, remove } from '../api'
 import type { AreaId } from '../BodyMap'
 import { usePerson } from '../data'
 import { useWords } from '../i18n'
+import { SCROLL } from '../scroll'
 import {
-  Button, Field, FormDialog, LinkButton, Message, onSubmit, SelectField, TextField, useAction,
+  Button, Field, FormDialog, LinkButton, Message, onSubmit, SelectField, TextField, useAction, useWide,
 } from '../ui'
 import { AiMark } from '../values'
 import { AiNotice } from './ai-notice'
@@ -25,12 +26,14 @@ export function Findings(props: { id?: string }) {
   const chosen = findings.find((one) => one.id === props.id)
   const open = Boolean(chosen) || adding
   const selected = chosen ?? (adding ? undefined : findings[0])
+  // On a phone nothing is open at first, so nothing may look chosen.
+  const shows = useWide() || open
   const { due, rest } = useMemo(() => ({
     due: findings.filter((one) => one.follow_up === 'needed').length, rest: findings.length,
   }), [findings])
   return (
     <div className="mt-5 flex flex-wrap items-start gap-x-12 gap-y-8">
-      <div className={`min-w-0 flex-[2_1_min(480px,100%)] ${open ? 'max-lg:hidden' : ''}`}>
+      <div data-list className={`min-w-0 flex-[2_1_min(480px,100%)] ${open ? 'max-lg:hidden' : ''}`}>
         <p className="max-w-[72ch]">
           <strong className="font-semibold">{t.findings.count(rest, due)}</strong> {t.findings.intro}
         </p>
@@ -45,8 +48,9 @@ export function Findings(props: { id?: string }) {
                   <li key={one.id}>
                     <Link
                       to={to(`results/findings/${one.id}`)}
-                      aria-current={one === selected ? 'true' : undefined}
-                      className={`flex min-h-14 flex-wrap justify-between gap-x-5 border-b border-line px-3 py-2.5 hover:bg-surface ${one === selected ? 'bg-surface' : ''}`}
+                      state={SCROLL.beside}
+                      aria-current={shows && one === selected ? 'true' : undefined}
+                      className={`flex min-h-14 flex-wrap justify-between gap-x-5 border-b border-line px-3 py-2.5 hover:bg-surface ${shows && one === selected ? 'bg-surface' : ''}`}
                     >
                       <span className="min-w-0 flex-[1_1_240px] break-words">
                         <strong className="font-semibold">{one.title}</strong> {one.ai && <AiMark />}
@@ -63,11 +67,11 @@ export function Findings(props: { id?: string }) {
             </section>
           )
         })}
-        {canEdit && <LinkButton look="normal" className="mt-4" to={to('results/findings/new')}>{t.findings.add}</LinkButton>}
+        {canEdit && <LinkButton look="normal" className="mt-4" to={to('results/findings/new')} state={SCROLL.beside}>{t.findings.add}</LinkButton>}
       </div>
       {(selected || adding) && (
-        <section aria-label={t.findings.selected} className={`min-w-0 flex-[1_1_340px] ${open ? '' : 'max-lg:hidden'}`}>
-          <LinkButton to={to('results/findings')} className="lg:hidden">{t.findings.back}</LinkButton>
+        <section aria-label={t.findings.selected} data-entry className={`min-w-0 flex-[1_1_340px] ${open ? '' : 'max-lg:hidden'}`}>
+          <LinkButton to={to('results/findings')} state={SCROLL.back} className="lg:hidden">{t.findings.back}</LinkButton>
           <FindingForm key={selected?.id ?? 'new'} finding={selected} />
         </section>
       )}
@@ -101,7 +105,7 @@ function FindingForm(props: { finding?: Finding }) {
       } else {
         const { id } = await post<{ id: string }>(`${base}/findings`, body)
         await reload()
-        navigate(to(`results/findings/${id}`), { replace: true })
+        navigate(to(`results/findings/${id}`), { replace: true, state: SCROLL.beside })
       }
     })
   return (
