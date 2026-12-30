@@ -90,8 +90,7 @@ class Topic:
         behind = [f"[{names[one]}]" for one in wanted if one in names]
         if behind:
             lines.append(f"Behind it: {', '.join(behind)}")
-        if risk in about.assessment.settled:
-            lines.append("A doctor has clarified it, so nothing is open for these results.")
+        lines += about.said_about(risk)
         if self.discussed:
             note = self.discussed["note"]
             lines.append("The person has discussed it with a doctor on "

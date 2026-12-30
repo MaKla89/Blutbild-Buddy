@@ -11,7 +11,7 @@ from pydantic import AfterValidator, BaseModel, Field, StringConstraints
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from blutbild_buddy import extract, glucose_lab, pressure, records, review, units
+from blutbild_buddy import extract, glucose_lab, pressure, records, review, units, weight
 from blutbild_buddy.access import Db, Editor, Viewer
 from blutbild_buddy.api.fields import Day, Note, Short, Time
 from blutbild_buddy.assess import Judged, Seen, area_of, comparable, in_order, in_unit
@@ -83,6 +83,8 @@ def list_results(access: Viewer, request: Request, db: Db):
         out = asdict(one) | {"discussed": marks.get(one.key)}
         if one.detail and "unit" in one.detail:  # a single reading of a meter
             out["detail"] = units.show(knowledge, chosen, one.markers[0], one.detail)
+        if one.clarified:  # the weight at that time
+            out["clarified"] = units.show(knowledge, chosen, weight.MARKER, one.clarified)
         return out
 
     def shown(one) -> dict:

@@ -109,6 +109,8 @@ def facts(about: Facts, areas: list[str], most: int = MOST_RESULTS,
     if risks:
         lines += ["", "Points found by the rules:"]
         lines += [f"- {about.risk_line(one)}" for one in risks[:20]]
+    if explained := about.clarified_bmi():
+        lines += ["", "Clarified with a doctor, not open any more:", *explained]
     markers = [one for one in about.by_marker if about.knowledge.markers[one].area in ids]
     # Few values per marker are better than some markers without any.
     each = max(1, min(12, most // max(1, len(markers))))

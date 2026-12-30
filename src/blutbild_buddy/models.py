@@ -118,6 +118,8 @@ class Person(Base):
     height_cm: Mapped[float | None]
     weight_kg: Mapped[float | None]
     context: Mapped[str] = mapped_column(String(4000), default="")
+    # A doctor explained the BMI: date, note, by, and the weight reading and BMI of that moment.
+    bmi_clarified: Mapped[dict | None]
     created_at: Mapped[datetime] = mapped_column(default=now)
 
     owner: Mapped[Account] = relationship()

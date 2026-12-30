@@ -1,14 +1,14 @@
-"""Marks for risks that were discussed, and the check of saved results."""
+"""Marks for risks that were discussed or clarified, and the check of saved results."""
 
 from dataclasses import asdict
 from datetime import date
 from typing import Annotated
 
 from fastapi import APIRouter, Request
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StringConstraints
 from sqlalchemy import select
 
-from blutbild_buddy import datacheck, records, unknown
+from blutbild_buddy import datacheck, records, unknown, weight
 from blutbild_buddy.access import Db, Editor, Viewer
 from blutbild_buddy.api.results import Day, Note
 from blutbild_buddy.models import Dismissal, RiskMark
@@ -44,6 +44,39 @@ def not_discussed(key: str, access: Editor, db: Db):
     if row is None:
         raise not_found()
     db.delete(row)
+    db.commit()
+    return {"ok": True}
+
+
+class ClarifiedIn(BaseModel):
+    date: Day
+    note: Annotated[Note, StringConstraints(min_length=1)]
+
+
+@router.put("/risks/{key}/clarified")
+def clarify(key: str, body: ClarifiedIn, access: Editor, request: Request, db: Db):
+    """Only for the BMI. All others belong to single results, or cannot be clarified."""
+    knowledge = request.app.state.knowledge.knowledge(db)
+    found = records.assessment(db, access.person, knowledge, date.today())
+    risk = next((one for one in (*found.assessment.risks, *found.assessment.settled)
+                 if one.key == key), None)
+    if risk is None or key != weight.OBESITY:
+        raise Problem(409, "nothing_to_clarify")
+    about = access.person.bmi_clarified
+    if risk.clarified is None or risk.clarified["open_again"]:
+        about = weight.to_remember(knowledge, access.person, found.weight_readings)
+    # Otherwise only the words change. The weight that it is compared with must not creep up.
+    access.person.bmi_clarified = {**about, "date": body.date.isoformat(), "note": body.note,
+                                   "by": access.me.account.name}
+    db.commit()
+    return {"ok": True}
+
+
+@router.delete("/risks/{key}/clarified")
+def not_clarified(key: str, access: Editor, db: Db):
+    if key != weight.OBESITY or not access.person.bmi_clarified:
+        raise not_found()
+    access.person.bmi_clarified = None
     db.commit()
     return {"ok": True}
 

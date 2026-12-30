@@ -906,12 +906,26 @@ export const de: Texts = {
       fast_loss: 'Gewichtsverlust innerhalb von 6 Monaten',
     },
     rules: {
-      obesity: (count, value, day) =>
-        `${count === 1 ? '1 Messung' : `${count} Messungen`}, zuletzt BMI ${value} am ${day}. Das ist ein Hinweis nach einer festen Regel für Erwachsene und keine Diagnose. Besprich ihn beim nächsten Termin.`,
+      obesity: (count, value, day, clarified) =>
+        `${count === 1 ? '1 Messung' : `${count} Messungen`}, zuletzt BMI ${value} am ${day}. Das ist ein Hinweis nach einer festen Regel für Erwachsene und keine Diagnose.${clarified ? '' : ' Besprich ihn beim nächsten Termin.'}`,
       fast_loss: (percent, before, beforeDay, value, day) =>
         `Das Gewicht ist von ${before} am ${beforeDay} auf ${value} am ${day} um ${percent} % gesunken. Die App weiß nicht, ob du das wolltest. Wenn nicht, lass die Ursache abklären und warte nicht lange auf einen Termin: Mehr als 5 % innerhalb von 6 Monaten gelten als bedeutsam (MSD Manual). Wenn du bewusst abnimmst, reicht es, das beim nächsten Termin zu erwähnen.`,
       loss: (percent, before, beforeDay, value, day) =>
         `Das Gewicht ist von ${before} am ${beforeDay} auf ${value} am ${day} um ${percent} % gesunken. Der Grund ist nicht bekannt. Besprich die Veränderung beim nächsten Termin.`,
+    },
+    clarified: {
+      help: 'Wenn du deinen BMI ärztlich besprochen hast und nicht mehr daran erinnert werden willst, bleibt die Warnung still, auch bei neuen Gewichtsmessungen.',
+      text: 'Dein BMI und seine Einteilung bleiben sichtbar, lösen aber keine Warnung mehr aus. Sie kommt nur wieder, wenn dein BMI die nächste Stufe erreicht (35 oder 40) oder du über 5 % mehr wiegst als jetzt.',
+      reasonHelp: 'Zum Beispiel: bekannt, Blutdruck und Blutzucker sind in Ordnung, nächstes Jahr wieder ansehen.',
+      at: (weight, bmi) => `Gewicht damals: ${weight}, BMI ${bmi}.`,
+      before: (date) => `Am ${date} geklärt, aber wieder offen.`,
+      comesBack: (next) =>
+        `Neue Gewichtsmessungen ändern daran nichts. Die Warnung kommt wieder, wenn du über 5 % mehr wiegst als damals${next ? ` oder dein BMI ${next} erreicht` : ''}.`,
+      openAgain: {
+        bmi: 'Dein BMI hat seitdem die nächste Stufe erreicht.',
+        weight: 'Du wiegst über 5 % mehr als damals.',
+        removed: 'Die Gewichtsmessung, um die es ging, ist nicht mehr da.',
+      },
     },
   },
   pressure: {

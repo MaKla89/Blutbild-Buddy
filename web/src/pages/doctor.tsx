@@ -253,6 +253,7 @@ function Sheet(props: SheetProps) {
     .map(([key, line]) => ({ key, one: line.at(-1)! }))
   // What a doctor has explained is no main point any more, but the next doctor should see it.
   const clarified = current.filter(({ key, one }) => one.clarified && !covered.has(key))
+  const bmi = everything.settled.filter((one) => one.clarified && !without.includes(one.key))
   const fine = current.filter(({ key, one }) => !covered.has(key) && !one.clarified && (one.harmless || one.status === 'within' || one.status === 'expected'))
   const outside = current.filter(({ key, one }) => isOff(one.status) && !one.harmless && !one.clarified && !covered.has(key))
   const unknown = current.filter(({ key, one }) => one.status === 'unknown' && !one.clarified && !covered.has(key))
@@ -329,9 +330,9 @@ function Sheet(props: SheetProps) {
         </Part>
       )}
 
-      {clarified.length > 0 && (
+      {(clarified.length > 0 || bmi.length > 0) && (
         <Part title={d.clarified}>
-          <div className="grid gap-2.5">{clarified.map(({ key }) => byUnit(lines.get(key)!).map((part, index) => <Values key={`${key} ${index}`} line={part} short={false} />))}</div>
+          <div className="grid gap-2.5">{bmi.map((one) => <ClarifiedBmi key={one.key} risk={one} />)}{clarified.map(({ key }) => byUnit(lines.get(key)!).map((part, index) => <Values key={`${key} ${index}`} line={part} short={false} />))}</div>
         </Part>
       )}
 
@@ -503,6 +504,18 @@ function Values(props: { line: Result[]; short: boolean }) {
       {one.clarified && !props.short && (
         <p className="mt-0.5">{t.doctor.clarifiedOn(date(one.clarified.date))} {one.clarified.note}</p>
       )}
+    </div>
+  )
+}
+
+function ClarifiedBmi(props: { risk: Risk }) {
+  const { t, date } = useWords()
+  const why = useWhy()
+  const { clarified } = props.risk
+  return (
+    <div className="break-inside-avoid break-words">
+      <p>{why(props.risk, false)}</p>
+      <p className="mt-0.5">{t.doctor.clarifiedOn(date(clarified!.date))} {clarified!.note}</p>
     </div>
   )
 }

@@ -333,6 +333,8 @@ class Risk:
     detail: dict | None = None  # numbers of single readings at home
     # The results that a doctor can explain. Once all are, the risk is settled.
     to_clarify: list[str] = field(default_factory=list)
+    # For the BMI, which is no result: what a doctor said about it, see `weight.clarified`.
+    clarified: dict | None = None
 
 
 @dataclass
@@ -409,7 +411,10 @@ def _is_settled(risk: Risk, current: dict[str, Seen]) -> bool:
 
     Older ones do not count, so a new result opens the risk again. Of a pattern, every result
     outside its range needs an explanation. Averages of the blood pressure cannot get one.
+    The explanation of a BMI counts until it changes clearly.
     """
+    if risk.clarified:
+        return risk.clarified["open_again"] is None
     if risk.kind not in ("outside", "trend", "change", "pattern"):
         return False
     behind = [current[one] for one in risk.markers]

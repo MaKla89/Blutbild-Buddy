@@ -418,6 +418,8 @@ class Facts:
                       f"- What can follow: {getattr(effect.risk, self.language)}",
                       f"- What a person may notice: {getattr(effect.symptoms, self.language)}"]
         covered = {one for *_rest, names in known for one in names}
+        explained = {one for risk in self.assessment.settled if risk.clarified
+                     for one in risk.markers}
         open_ = [one for one in dict.fromkeys(markers) if one not in covered and (
             self._side(one) or self._moves(one))]
         if open_:
@@ -425,7 +427,8 @@ class Facts:
                          f"{', '.join(self.marker_name(one) for one in open_)}. Name none "
                          "for it, and say that a doctor can judge what it means.")
         clarified = [one for one in dict.fromkeys(markers)
-                     if one in self.by_marker and self._newest(one).clarified]
+                     if one in explained
+                     or one in self.by_marker and self._newest(one).clarified]
         if clarified:
             lines.append(f"A doctor clarified {', '.join(map(self.marker_name, clarified))}. Name "
                          "no consequences and no symptoms for it.")
@@ -514,14 +517,30 @@ class Facts:
             "" if risk.urgency_known else
             " There is no checked limit, so the urgency cannot be judged for certain.")
 
+    def said_about(self, risk) -> list[str]:
+        """Whether a doctor has clarified it. Of a BMI, the note stands here, and not with a
+        result."""
+        said, settled = risk.clarified, risk in self.assessment.settled
+        if said is None:
+            return ["A doctor has clarified it, so nothing is open for these results."
+                    ] if settled else []
+        day = self.day(date.fromisoformat(said["date"]))
+        if settled:
+            return [f'A doctor has clarified it on {day} ("{said["note"]}"), so it is not open.']
+        return [f'A doctor clarified it on {day} ("{said["note"]}"), but this does not count any '
+                "more, because the BMI has changed clearly since. It is open again."]
+
+    def clarified_bmi(self) -> list[str]:
+        return [f"- {self.marker_name(name)}: {line}" for risk in self.assessment.settled
+                if risk.clarified for name in risk.markers for line in self.said_about(risk)]
+
     def risk(self, key: str) -> str | None:
         found = self.assessment
         risk = next((one for one in (*found.risks, *found.settled) if one.key == key), None)
         if risk is None:
             return None
         lines = [*self.profile(), "The point:", self.risk_line(risk)]
-        if risk in found.settled:
-            lines.append("A doctor has clarified it, so nothing is open for these results.")
+        lines += self.said_about(risk)
         for one in risk.markers:
             if one in self.by_marker:
                 lines += ["", *self.marker(one, 4)]
@@ -549,7 +568,8 @@ class Facts:
             lines += [f"- {self.marker_name(name)}, "
                       f"{self.line(self.assessment.current[name].result)}"
                       for name in dict.fromkeys(name for risk in self.assessment.settled
-                                                for name in risk.markers)]
+                                                if not risk.clarified for name in risk.markers)]
+            lines += self.clarified_bmi()
         open_ = [one for one in self.findings if one.follow_up != "none"]
         if open_:
             lines += ["", "Open written findings:", *(self.finding(one) for one in open_)]
