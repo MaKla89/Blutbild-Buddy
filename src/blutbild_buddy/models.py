@@ -205,7 +205,7 @@ class Report(Base):
     sha256: Mapped[str] = mapped_column(String(64))
     pages: Mapped[int | None]
     state: Mapped[str] = mapped_column(String(10), default="waiting")
-    # waiting, reading, review, done, failed
+    # waiting, reading, review, done, failed, or home: it holds readings from home
     error: Mapped[str | None] = mapped_column(String(40))
     date: Mapped[date | None]  # of the sample, or else of the report
     date_source: Mapped[str] = mapped_column(String(6), default="sample")  # sample, report

@@ -52,6 +52,7 @@ EXAMPLES = {
     ("POST", "/api/people/{person_id}/findings"): FINDING,
     ("POST", "/api/people/{person_id}/reports/{report_id}/meanings"): {"entries": ["none"]},
     ("POST", "/api/people/{person_id}/reports/{report_id}/findings"): {"use": ["none"]},
+    ("POST", "/api/people/{person_id}/reports/{report_id}/home"): {"table": "weight"},
     ("PUT", "/api/people/{person_id}/risks/{key}/discussed"): {"date": "2026-01-02"},
     ("POST", "/api/people/{person_id}/check/accept"): {"key": "profile"},
     ("POST", "/api/people/{person_id}/names/look"): {"name": "Invented"},

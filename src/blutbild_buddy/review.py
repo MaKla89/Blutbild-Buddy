@@ -7,7 +7,7 @@ from types import SimpleNamespace
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from blutbild_buddy import extract, meaning, reading, records
+from blutbild_buddy import extract, home_pages, meaning, reading, records
 from blutbild_buddy.assess import Profile, judge
 from blutbild_buddy.knowledge import names
 from blutbild_buddy.knowledge.lookup import Knowledge, name_key
@@ -25,6 +25,8 @@ from blutbild_buddy.problems import Problem
 
 # Questions about the columns, which come up with every reading.
 COLUMNS = ("same_values", "day_odd", "column_day")
+# What is known about a report as a whole before it was read.
+NOT_READ = {"person": "", "birth_date": None, "questions": []}
 SAVED = {"value": Result, "finding": Finding}
 # The import changes a result that was saved before: read differently, or corrected in the review.
 REPLACES = ("differs_from_saved", "correction")
@@ -118,7 +120,8 @@ def save_reading(db: Session, person: Person, report: Report, head: dict, found:
     if report.imported_at is None:
         report.date = date.fromisoformat(head["date"]) if head["date"] else None
         report.date_source, report.lab = head["date_source"], head["lab"]
-        report.printed = head
+        report.printed = head | (
+            {"is_report": True} if (report.printed or {}).get("is_report") else {})
     else:
         # The person and the date were confirmed. What is new are columns that look wrong.
         report.printed = (report.printed or {}) | {"columns": head["columns"], "questions": [
@@ -174,6 +177,25 @@ def save_reading(db: Session, person: Person, report: Report, head: dict, found:
     _only_open_columns(db, report, set(days))
     check_again(db, person, report, dated, knowledge)
     report.state, report.error = "review", None
+
+
+def is_surely_report(db: Session, report: Report) -> bool:
+    """A person said so, or something of it is saved already. Then nobody is asked again whether
+    it holds readings from home."""
+    return report.imported_at is not None or is_live(report) or bool(
+        (report.printed or {}).get("is_report")) or db.scalar(select(Entry.id).where(
+            Entry.report_id == report.id, Entry.item_id.is_not(None)).limit(1)) is not None
+
+
+def ask_about_home(report: Report, kinds: list[str]) -> None:
+    """It seems to hold readings from home, for these imports. A person decides."""
+    report.state, report.error = home_pages.STATE, None
+    report.printed = (report.printed or NOT_READ) | {"home": kinds}
+
+
+def treat_as_report(report: Report) -> None:
+    printed = {name: one for name, one in (report.printed or NOT_READ).items() if name != "home"}
+    report.printed = printed | {"is_report": True}
 
 
 def _days_of_columns(head: dict, old: list[Entry]) -> dict[str, str]:

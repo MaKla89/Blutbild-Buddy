@@ -8,7 +8,7 @@ import {
   TextField, useAction,
 } from '../ui'
 import { FindingFields, type FindingText } from './findings'
-import { Progress, reportName, skip } from './reports'
+import { FromHome, Progress, reportName, skip } from './reports'
 import { WriteTexts } from './write-texts'
 import { Doubts, FORM, Printed, ResultFields, type ResultText, TimeField, useSave } from './result-form'
 import { today } from './risks'
@@ -156,6 +156,7 @@ function Saved(props: { report: Detail }) {
           : report.state === 'failed' ? `${t.reports.states.failed}. ${report.error ? reason(t, report.error) : ''}`
           : t.reports.states[report.state]}
       </p>
+      {report.state === 'home' && canEdit && <FromHome report={report} />}
       <div className="mt-2 flex flex-wrap gap-x-6">
         {report.state === 'done' && <LinkButton to={to('overview')}>{t.reports.toOverview}</LinkButton>}
         {next && canEdit && <LinkButton to={to(`reports/${next.id}`)}>{t.reports.nextReport}</LinkButton>}
@@ -177,7 +178,7 @@ function Saved(props: { report: Detail }) {
       <div className="mt-5 flex flex-wrap items-start gap-x-10 gap-y-7">
         <Pages report={report} />
         <div className="min-w-0 flex-[1_1_min(400px,100%)]">
-          {report.items.length > 0 && <Entries report={report} selected={null} />}
+          {report.items.length > 0 && report.state !== 'home' && <Entries report={report} selected={null} />}
           <Manage report={report} />
         </div>
       </div>
@@ -199,7 +200,7 @@ function Manage(props: { report: Detail }) {
       <h2 className="font-semibold">{t.reports.file}</h2>
       <div className="flex flex-wrap gap-x-6">
         <a href={`/api${path}/file`} className="inline-flex min-h-11 items-center font-medium text-accent">{t.reports.download}</a>
-        {canEdit && report.state !== 'failed' && (
+        {canEdit && report.state !== 'failed' && report.state !== 'home' && (
           <Button look="link" disabled={busy || !model} title={t.reports.readAgainHelp} onClick={() => run(async () => { await post(`${path}/read`); await Promise.all([refresh(), reload()]) })}>
             {t.reports.readAgain}
           </Button>

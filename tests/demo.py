@@ -315,6 +315,7 @@ def pressure_table() -> bytes:
 PHOTO = [("5.3.", "7:30", "128", "82", "64"), ("5.3.", "19:10", "134", "86", "70"),
          ("6.3.", "7:25", "131", "84", "66"), ("6.3.", "19:05", "137", "88", "71"),
          ("7.3.", "7:40", "126", "81", "63")]
+PHOTO_SHAPE = 720 / 560
 
 
 class DemoModel(FakeModel):
@@ -353,6 +354,13 @@ class DemoModel(FakeModel):
         return [rest | {"line": int(number), "day": day, "time": "", "value": value, "unit": "kg"}
                 for number, line in lines[1:] if line.startswith("Gewicht")
                 for day, value in zip(days, line.split(";")[1:], strict=False)]
+
+    def kind_of(self, body: dict) -> dict:
+        """A photo with the shape of the handwritten list is one, everything else a report."""
+        data = re.search(r"base64,([\w+/=]+)", json.dumps(body))[1]
+        width, height = Image.open(io.BytesIO(base64.b64decode(data))).size
+        home = abs(width / height - PHOTO_SHAPE) < 0.01
+        return {"kind": "home" if home else "report", "readings": ["pressure"] if home else []}
 
     def reply(self, body: dict) -> str:
         messages = body["messages"]

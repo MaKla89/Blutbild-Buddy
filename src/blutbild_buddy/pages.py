@@ -14,6 +14,7 @@ from pypdfium2 import raw
 
 DPI = 200
 LONGEST = 2400  # pixels; more costs time and context of the model, but shows no more
+SMALL = 1200  # pixels, to see what kind of page it is
 CLOSER = 1.15  # times as large, for the AI review
 QUALITY = 85
 MOST_PAGES = 60
@@ -63,6 +64,12 @@ def second_look(jpeg: bytes) -> bytes:
     with Image.open(io.BytesIO(jpeg)) as image:
         scale = 0.85 if max(image.size) > 1800 else 1.2  # small ones must stay readable
         return _jpeg(_moved(image, scale))
+
+
+def small_look(jpeg: bytes) -> bytes:
+    """Enough to see what kind of page it is, and much less work for the model."""
+    with Image.open(io.BytesIO(jpeg)) as image:
+        return _photo(image, SMALL)
 
 
 def _moved(image: Image.Image, scale: float) -> Image.Image:

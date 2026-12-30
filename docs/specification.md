@@ -293,6 +293,14 @@ Nothing from a report counts until a person has reviewed it, or until the *AI re
 6. **Review.** The report page and the questions are side by side. Entries without a question can be opened too. A question that was answered shows its answer instead of the form, with *Change answer* and *Next open question*. It keeps its number, and the list below says which ones are answered. If the app suggests a value, the form is filled with it, and both buttons name the value that they save. After an answer, the page goes to the start of the next question, and after the last one to the button for the import.
 7. **Import.** Confirmed entries become results and findings. Status and risks are calculated again.
 
+**Readings from home among the reports**
+
+- Before a PDF or photo is read, the language model gets a small picture of the first page and says whether it is a report, readings from home (blood pressure, blood glucose or weight), or neither. Only if the first page is no report, it looks at the next ones, up to three. One page of a report is enough to read the whole file as a report, and so is an answer that cannot be used.
+- A report that only mentions a weight or a blood pressure stays a report, and so does a long-term measurement that a practice evaluated.
+- For readings from home, nothing is read. The app asks, and a person opens the import with the same file or lets it be read as a report. In the import, the rules are the same as for a file that was chosen there.
+- A file with several kinds of readings waits in each of their imports. When the readings of all of them are saved, the file leaves the reports. Until then it stays there, and it can be deleted.
+- The app does not ask again after a person has said that it is a report, or if results of it are saved. *Read again* also looks at files from before this check.
+
 **When the app asks a question**
 
 | Reason | Example |
@@ -528,7 +536,7 @@ Series with several readings a day are no lab results. They have their own table
 **Import**
 
 - CSV, Excel (.xlsx) and PDF with text. Omron files and other tables with clear headings are read by fixed rules alone.
-- “Upload report” and the drop area take these tables as well and open the import with them. The headings decide whether a table holds blood pressure, home blood glucose or home weight, and the numbers if the headings do not say it. A table with both pressure and another series opens the import of blood pressure, and so does one that nobody can assign. Several files wait for their import one after the other. A PDF chosen there is read as a report, so PDF exports of a device are chosen on the blood pressure page.
+- “Upload report” and the drop area take these tables as well and open the import with them. The headings decide whether a table holds blood pressure, home blood glucose or home weight, and the numbers if the headings do not say it. A table with both pressure and another series opens the import of blood pressure, and so does one that nobody can assign. Several files wait for their import one after the other. PDF files and photos that hold readings from home are noticed as well, see *Readings from home among the reports*.
 - If headings are unknown, the language model gets the headings and a few sample rows and says what each column holds. In this step it reads no numbers. A person sees the result and can change every column.
 - If that is not enough, a person can let the language model copy the readings, see *Readings copied by the language model*.
 - Nothing is saved before a person has seen the preview. Readings that are saved already are left out, also if one of the files has no pulse or no time. A missing pulse or time is added, but not the time of a clock that was set differently. Two different pulses are two readings, and so are one in the morning and one in the evening, and the order of the rows in a file makes no difference.
@@ -796,7 +804,7 @@ This table lists what each screen must do.
 | Results: Weight | One line with the newest reading and the BMI and a link to the trend, manual readings and CSV/XLSX import with preview, files and single readings with removal |
 | Results: Findings | Quotes, area, follow-up, due date, add by hand |
 | Results: Data check | Suggestions with preview, names the app does not know, recent changes with undo |
-| Reports | Upload, progress, waiting reviews, list of all reports, open the original file |
+| Reports | Upload, progress, waiting reviews, files with readings from home and the way to their import, list of all reports, open the original file |
 | Review | Page beside questions, suggestion, correct as read, don’t import, skip for now, accept all suggestions |
 | Assistant | Conversations, choice of results, the risk or analysis that a conversation is about, answers with the results behind them and links to edit them, cards with suggested changes, deleting a conversation after a question |
 | Settings, everyone | Account, people and sharing, about |

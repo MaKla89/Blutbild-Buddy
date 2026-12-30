@@ -1,7 +1,7 @@
 /** Readings that the language model copied from a photo or a file the rules cannot read. */
 import { useEffect, useState } from 'react'
 import { get, type Copied, type CopiedRow, type ImportPreview, isActive, post, remove } from '../api'
-import { type TableKind, usePerson, useTasks } from '../data'
+import { cameFrom, type TableKind, usePerson, useTasks } from '../data'
 import { reason, useWords } from '../i18n'
 import {
   Button, FormDialog, Message, Notice, SelectField, TextField, useAction,
@@ -76,7 +76,7 @@ export function useCopy(kind: TableKind, onTable: (table: Table) => Promise<bool
     table: open && tableOf(kind, open.rows, open.year),
     columns: FIELDS[kind].map(([, role]) => role),
     start: async (file: File) => {
-      const more = new URLSearchParams({ table: kind, name: file.name })
+      const more = new URLSearchParams({ table: kind, name: file.name, report: cameFrom(file) ?? '' })
       const { task } = await post<{ task: string }>(`${base}/tables/copy?${more}`, file)
       setAsked(task)
       await refresh()
@@ -94,7 +94,7 @@ export function useCopy(kind: TableKind, onTable: (table: Table) => Promise<bool
 }
 
 /** Refusals after which the language model may still be able to read the file. */
-const READABLE = ['sheet_unknown', 'sheet_picture', 'sheet_no_text']
+const READABLE = ['sheet_unknown', 'sheet_picture', 'sheet_no_text', 'file_too_large']
 
 /** Everything around the reading by the language model, before its rows are shown. */
 export function CopyPart(props: {

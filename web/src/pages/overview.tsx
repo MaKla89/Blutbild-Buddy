@@ -82,6 +82,7 @@ function Filled() {
   const finished = reports.filter((one) => one.state === 'review' && one.open === 0 && !one.live)
   const last = reports.reduce<Report | null>(
     (found, one) => (one.imported_at && one.imported_at > (found?.imported_at ?? '') ? one : found), null)
+  const fromHome = reports.filter((one) => one.state === 'home' && !one.task).length
   const reading = reports.filter((one) => one.task).length
   const overall = text('overall', '')
 
@@ -114,6 +115,7 @@ function Filled() {
             {review > 0 && (
               <LinkButton to={to('reports')}>{t.overview.review(review)}</LinkButton>
             )}
+            {fromHome > 0 && <LinkButton to={to('reports')}>{t.overview.fromHome(fromHome)}</LinkButton>}
             {reading > 0 && (
               <LinkButton to={to('reports')}>{t.overview.reading(reading)}</LinkButton>
             )}

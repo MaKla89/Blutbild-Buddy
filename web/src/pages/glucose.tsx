@@ -3,7 +3,7 @@ import {
   type GlucoseColumnRole, type GlucoseContext, type GlucosePreview, type GlucoseReading,
   type GlucoseSummary, post,
 } from '../api'
-import { usePerson } from '../data'
+import { cameFrom, leaveReports, usePerson } from '../data'
 import { reason, useWords } from '../i18n'
 import { useSignedIn } from '../session'
 import { Button, Message, Section, SelectField, TextField, onSubmit, useAction } from '../ui'
@@ -172,6 +172,7 @@ function Import(props: { first: boolean; onChange: Changed }) {
     more.set('name', copy.open?.found.name ?? file!.name)
     await props.onChange(async () => {
       const saved = await post<{ added: number; known: number }>(`${base}/glucose/import?${more}`, source)
+      await leaveReports(base, 'glucose', copy.open ? copy.open.found.report : cameFrom(file))
       close()
       setDone(t.imports.added(saved.added, saved.known))
     })

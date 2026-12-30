@@ -13,6 +13,7 @@ from blutbild_buddy import (
     glucose_file,
     holistic,
     home_files,
+    home_pages,
     llm,
     llm_readings,
     meaning,
@@ -40,7 +41,8 @@ from blutbild_buddy.worker import Failed, Run
 
 
 def read_report(run: Run) -> dict:
-    """Make pictures of the pages, let the model copy them, and prepare the questions."""
+    """Make pictures of the pages, let the model copy them, and prepare the questions.
+    Readings from home are not read as a report, unless a person wants that."""
     with run.database.write() as db:
         report = db.get(Report, run.report_id)
         report.state, report.error, kind = "reading", None, report.kind
@@ -50,6 +52,8 @@ def read_report(run: Run) -> dict:
     done = dict(run.payload.get("pages", {}))  # finished before a break
     run.progress(len(done), count)
     client = run.client()
+    if kinds := _from_home(run, client, count):
+        return {"home": kinds}
     with run.database.read() as db:
         areas = list(run.store.knowledge(db).areas)
     twice = run.model.read_twice
@@ -91,6 +95,37 @@ def read_report(run: Run) -> dict:
         db.commit()
     empty = [number for number, page, *_rest in pages if not page.rows and not page.findings]
     return {"entries": len(found), "empty_pages": empty}
+
+
+def _from_home(run: Run, client, count: int) -> list[str]:
+    """Whether the file belongs to the import of readings from home. Then a person is asked."""
+    if "home" not in run.payload:
+        with run.database.read() as db:
+            report = db.get(Report, run.report_id)
+            if report is None:
+                raise llm.Stopped
+            sure = review.is_surely_report(db, report)
+        kinds = []
+        if not sure:
+            from blutbild_buddy import pages
+
+            def pictures():
+                for number in range(1, min(count, home_pages.MOST_PAGES) + 1):
+                    run.check()
+                    yield pages.small_look(
+                        files.page_file(run.folder, run.report_id, number).read_bytes())
+
+            kinds = home_pages.found(client, pictures())
+        run.progress(len(run.payload.get("pages", {})), home=kinds)
+    kinds = run.payload["home"]
+    if kinds:
+        with run.database.write() as db:
+            report = db.get(Report, run.report_id)
+            if report is None:
+                raise llm.Stopped
+            review.ask_about_home(report, kinds)
+            db.commit()
+    return kinds
 
 
 def _lines(run: Run, original, kind: str, count: int) -> dict[int, list]:
@@ -372,6 +407,7 @@ def copy_readings(run: Run) -> dict:
         raise Failed("text_too_long")
     home_files.save(folder / "result.json", {
         "table": kind, "name": run.payload["name"], "pages": count, "rows": rows,
+        "report": run.payload.get("report", ""),
         "left": left[:100], "left_count": len(left)})
     return {"table": kind, "count": len(rows)}
 

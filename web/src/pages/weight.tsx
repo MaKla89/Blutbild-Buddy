@@ -2,7 +2,7 @@ import { useState } from 'react'
 import {
   type WeightColumnRole, type WeightPreview, type WeightReading, type WeightSummary, type WeightUnit, post,
 } from '../api'
-import { usePerson } from '../data'
+import { cameFrom, leaveReports, usePerson } from '../data'
 import { reason, useWords } from '../i18n'
 import { Button, Message, Section, SelectField, TextField, onSubmit, useAction } from '../ui'
 import { CopiedRows, CopyPart, type Table, useCopy } from './copied'
@@ -162,6 +162,7 @@ function Import(props: { first: boolean; onChange: Changed }) {
     more.set('name', copy.open?.found.name ?? file!.name)
     await props.onChange(async () => {
       const saved = await post<{ added: number; known: number }>(`${base}/weight/import?${more}`, source)
+      await leaveReports(base, 'weight', copy.open ? copy.open.found.report : cameFrom(file))
       close()
       setDone(t.imports.added(saved.added, saved.known))
     })
