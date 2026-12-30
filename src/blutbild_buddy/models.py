@@ -246,6 +246,24 @@ class Entry(Base):
     ai: Mapped[dict | None]
 
 
+class Check(Base):
+    """The last check of a finished report: its pages were read again, see recheck.py."""
+
+    __tablename__ = "checks"
+
+    report_id: Mapped[str] = mapped_column(
+        ForeignKey("reports.id", ondelete="CASCADE"), primary_key=True)
+    reading: Mapped[int] = mapped_column(default=0)  # of the report, when it was compared
+    rules: Mapped[int] = mapped_column(default=0)
+    model: Mapped[str] = mapped_column(String(200), default="")
+    at: Mapped[datetime | None]  # None: not finished
+    values: Mapped[int] = mapped_column(default=0)  # how many were compared
+    found: Mapped[list] = mapped_column(default=list)
+    kept: Mapped[list] = mapped_column(default=list)  # what a person has answered
+    unread: Mapped[list] = mapped_column(default=list)  # pages that the model could not read
+    work: Mapped[dict] = mapped_column(default=dict)  # pages and answers of a check that goes on
+
+
 class Result(Base):
     """One value of one marker on one day."""
 

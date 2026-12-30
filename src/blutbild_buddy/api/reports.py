@@ -16,7 +16,7 @@ from blutbild_buddy.access import Db, Editor, Viewer
 from blutbild_buddy.api.fields import Day, Note, Short, Time, file_name
 from blutbild_buddy.api.results import FindingIn, finding_fields
 from blutbild_buddy.knowledge import names
-from blutbild_buddy.models import Entry, Finding, Person, Report, Result, Task
+from blutbild_buddy.models import Check, Entry, Finding, Person, Report, Result, Task
 from blutbild_buddy.problems import Problem, not_found
 
 router = APIRouter(prefix="/api/people/{person_id}/reports")
@@ -184,10 +184,13 @@ def get_page(report_id: str, page: int, access: Viewer, request: Request, db: Db
 
 @router.get("/{report_id}/places")
 def get_places(report_id: str, access: Viewer, request: Request, db: Db):
-    """Where everything stands on the pages that no person has confirmed yet."""
+    """Where everything stands on the pages that no person has confirmed yet, or that the check
+    of saved values has a question about."""
     report = find(db, access.person, report_id)
     items = {name for table in (Result, Finding) for name in db.scalars(select(table.id).where(
         table.report_id == report.id, table.ai.is_(True)))}
+    if check := db.get(Check, report.id):
+        items |= {name for one in check.found for name in one["results"]}
     entries = list(db.scalars(select(Entry).where(Entry.report_id == report.id)
                               .order_by(Entry.position)))
     return places.find(request.app.state.database.folder, report, entries, items)
@@ -329,7 +332,7 @@ class EntryIn(BaseModel):
     confirmed: bool = False
 
 
-def _ask_first(db: Session, person: Person, report: Report, knowledge, content: dict,
+def ask_first(db: Session, person: Person, report: Report, knowledge, content: dict,
                item_id: str | None = None) -> None:
     """Typing errors. What is saved already is a question of its own before the import."""
     doubts = [one for one in extract.check_value(
@@ -339,7 +342,7 @@ def _ask_first(db: Session, person: Person, report: Report, knowledge, content: 
         raise Problem(409, "please_confirm", doubts=doubts)
 
 
-def _content(knowledge, person: Person, report: Report, kind: str,
+def typed_in(knowledge, person: Person, report: Report, kind: str,
              body: EntryIn) -> dict | None:
     """Checked like something typed in by hand."""
     part = body.value if kind == "value" else body.finding
@@ -366,12 +369,12 @@ def decide(report_id: str, entry_id: str, body: EntryIn, access: Editor, request
     if entry is None or entry.report_id != report.id:
         raise not_found()
     knowledge = request.app.state.knowledge.knowledge(db)
-    content = _content(knowledge, access.person, report, entry.kind, body)
+    content = typed_in(knowledge, access.person, report, entry.kind, body)
     suggested = entry.content.get("marker_id")
     if content is not None and content != entry.content:
         if entry.kind == "value" and not body.confirmed and any(
                 content[one] != entry.content.get(one) for one in ("marker_id", "value", "unit")):
-            _ask_first(db, access.person, report, knowledge, content, entry.item_id)
+            ask_first(db, access.person, report, knowledge, content, entry.item_id)
         entry.content = content
         # A chosen marker or area is an answer, not a correction of the text.
         entry.edited = entry.kind == "value" and any(
@@ -545,11 +548,11 @@ def add_entry(report_id: str, body: EntryNew, access: Editor, request: Request, 
     in_review(report)
     knowledge = request.app.state.knowledge.knowledge(db)
     kind = "value" if body.value else "finding"
-    content = _content(knowledge, access.person, report, kind, body)
+    content = typed_in(knowledge, access.person, report, kind, body)
     if content is None:
         raise Problem(422, "invalid", fields=["value"])
     if kind == "value" and not body.confirmed:
-        _ask_first(db, access.person, report, knowledge, content)
+        ask_first(db, access.person, report, knowledge, content)
     last = db.scalar(select(func.max(Entry.position)).where(Entry.report_id == report.id)) or 0
     entry = Entry(report_id=report.id, reading=0, page=body.page, position=last + 1, kind=kind,
                   printed={}, content=content, questions=[], decision="use")

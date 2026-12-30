@@ -55,6 +55,9 @@ EXAMPLES = {
     ("POST", "/api/people/{person_id}/reports/{report_id}/home"): {"table": "weight"},
     ("PUT", "/api/people/{person_id}/risks/{key}/discussed"): {"date": "2026-01-02"},
     ("POST", "/api/people/{person_id}/check/accept"): {"key": "profile"},
+    ("POST", "/api/people/{person_id}/recheck"): {"all": False},
+    ("POST", "/api/people/{person_id}/recheck/answer"): {
+        "report_id": "none", "key": "none", "action": "keep"},
     ("POST", "/api/people/{person_id}/names/look"): {"name": "Invented"},
     ("POST", "/api/people/{person_id}/names/look/ask"): {"name": "Invented"},
     ("POST", "/api/people/{person_id}/names/assign"): {"key": "none", "marker_id": "tsh"},

@@ -20,6 +20,7 @@ from blutbild_buddy import (
     modeltest,
     pdfrows,
     pressure_file,
+    recheck,
     review,
     settings,
     texts,
@@ -29,6 +30,7 @@ from blutbild_buddy import (
 )
 from blutbild_buddy.models import (
     Account,
+    Check,
     Conversation,
     Entry,
     Message,
@@ -39,6 +41,9 @@ from blutbild_buddy.models import (
 )
 from blutbild_buddy.worker import Failed, Run
 
+# The next text or page would fail as well.
+FOR_ALL = ("key_wrong", "model_unknown", "address_wrong", "bad_certificate")
+
 
 def read_report(run: Run) -> dict:
     """Make pictures of the pages, let the model copy them, and prepare the questions.
@@ -48,7 +53,7 @@ def read_report(run: Run) -> dict:
         report.state, report.error, kind = "reading", None, report.kind
         original = files.original(run.folder, report)
         db.commit()
-    count = _make_pages(run, original, kind)
+    count = _make_pages(run, original, kind, run.report_id)
     done = dict(run.payload.get("pages", {}))  # finished before a break
     run.progress(len(done), count)
     client = run.client()
@@ -57,7 +62,7 @@ def read_report(run: Run) -> dict:
     with run.database.read() as db:
         areas = list(run.store.knowledge(db).areas)
     twice = run.model.read_twice
-    lines = _lines(run, original, kind, count)
+    lines = _lines(run, original, kind, count, run.report_id)
     for number in range(1, count + 1):
         for again in range(2 if twice else 1):
             key = f"{number}b" if again else str(number)
@@ -69,12 +74,7 @@ def read_report(run: Run) -> dict:
                 from blutbild_buddy import pages as pictures
 
                 jpeg = pictures.second_look(jpeg)
-
-            def slipped(page, of=lines.get(number, [])) -> str:
-                page = columns.check(page)
-                return pdfrows.told(page, pdfrows.compare(page, of))
-
-            done[key] = extract.read_page(client, jpeg, areas, slipped=slipped).model_dump()
+            done[key] = _read_page(client, jpeg, areas, lines.get(number, []))
             run.progress(number if again or not twice else number - 1, pages=done)
     pages = [(number, columns.check(extract.Page(**done[str(number)])),
               columns.check(extract.Page(**done[f"{number}b"])) if f"{number}b" in done else None,
@@ -95,6 +95,14 @@ def read_report(run: Run) -> dict:
         db.commit()
     empty = [number for number, page, *_rest in pages if not page.rows and not page.findings]
     return {"entries": len(found), "empty_pages": empty}
+
+
+def _read_page(client, jpeg: bytes, areas: list[str], lines: list) -> dict:
+    def slipped(page) -> str:
+        page = columns.check(page)
+        return pdfrows.told(page, pdfrows.compare(page, lines))
+
+    return extract.read_page(client, jpeg, areas, slipped=slipped).model_dump()
 
 
 def _from_home(run: Run, client, count: int) -> list[str]:
@@ -128,14 +136,14 @@ def _from_home(run: Run, client, count: int) -> list[str]:
     return kinds
 
 
-def _lines(run: Run, original, kind: str, count: int) -> dict[int, list]:
+def _lines(run: Run, original, kind: str, count: int, report_id: str) -> dict[int, list]:
     """What the PDF says itself, word by word. Not for scans, whose text was only guessed."""
     if kind != "pdf":
         return {}
     from blutbild_buddy import cutout
 
     return {number: cutout.words(original, number) for number in range(1, count + 1)
-            if files.page_file(run.folder, run.report_id, number, "txt").stat().st_size}
+            if files.page_file(run.folder, report_id, number, "txt").stat().st_size}
 
 
 def review_report(run: Run) -> dict:
@@ -176,6 +184,146 @@ def review_report(run: Run) -> dict:
     return outcome
 
 
+def check_values(run: Run) -> dict:
+    """Reads the pages of finished reports again and compares them with what is saved. Every
+    page is kept as soon as it is read, so a later check goes on where this one was stopped."""
+    left, failed = list(run.payload["reports"]), list(run.payload.get("failed", ()))
+    counts = dict(run.payload.get("counts") or {"reports": 0, "values": 0, "found": 0})
+    before, total = run.payload.get("before", 0), run.payload["pages"]
+    while left:
+        run.check()
+        pages = 1  # if it is gone
+        try:
+            pages, unread, values, found = _check_report(run, left[0], before, total)
+            if unread:
+                failed.append(left[0])
+            counts["reports"] += 1
+            counts["values"] += values
+            counts["found"] += found
+        except _Gone:
+            pass  # deleted, or read again in the meantime
+        except Failed:
+            failed.append(left[0])
+        left.pop(0)
+        before += pages
+        run.progress(before, max(total, before), reports=left, failed=failed, counts=counts,
+                     before=before)
+    return counts | {"failed": failed}
+
+
+class _Gone(Exception):
+    """The report is not there any more, or is being read or reviewed again."""
+
+
+def _finished(db, report_id: str) -> Report:
+    report = db.get(Report, report_id)
+    if report is None or report.state != "done":
+        raise _Gone
+    return report
+
+
+def _check_report(run: Run, report_id: str, before: int, total: int) -> tuple[int, list, int, int]:
+    """(pages, pages that could not be read, values that were compared, differences)"""
+    from blutbild_buddy import cutout
+    from blutbild_buddy import pages as pictures
+
+    with run.database.write() as db:
+        report = _finished(db, report_id)
+        original, kind, reading = files.original(run.folder, report), report.kind, report.reading
+        name, areas = settings.load_model(db).model, list(run.store.knowledge(db).areas)
+        check = db.get(Check, report_id)
+        if check is None:
+            check = Check(report_id=report_id)
+            db.add(check)
+            db.flush()
+        same = {"reading": reading, "model": name, "rules": recheck.RULES}
+        work = dict(check.work)
+        if any(work.get(one) != value for one, value in same.items()):
+            work = same | {"pages": {}, "answers": {}}
+        db.commit()
+    count = _make_pages(run, original, kind, report_id)
+    lines, unread = _lines(run, original, kind, count, report_id), []
+
+    def keep() -> None:
+        with run.database.write() as db:
+            check = db.get(Check, report_id)
+            if check is None:
+                raise _Gone
+            check.work = work
+            db.commit()
+
+    def first(number: int) -> bytes:
+        return files.page_file(run.folder, report_id, number).read_bytes()
+
+    def compared(db, report: Report) -> tuple[list, list]:
+        knowledge, person = run.store.knowledge(db), db.get(Person, report.person_id)
+        saved = recheck.saved_values(db, report)
+        read = [(number, columns.check(extract.Page(**work["pages"][str(number)])), None,
+                 files.page_file(run.folder, report_id, number, "txt").read_text("utf-8"))
+                for number in range(1, count + 1) if work["pages"].get(str(number))]
+        return saved, recheck.compare(knowledge, person, report, saved, read,
+                                      review.known(db, person, report), lines)
+
+    for number in range(1, count + 1):
+        if str(number) not in work["pages"]:
+            run.check()
+            with run.database.read() as db:
+                mine = [one for one in recheck.saved_values(db, _finished(db, report_id))
+                        if one.page == number]
+                agrees = recheck.text_agrees(run.store.knowledge(db), mine, lines.get(number, []))
+            page = None  # the text of the PDF says it all
+            if not agrees:
+                try:
+                    page = _read_page(run.client(), pictures.closer_look(
+                        original, kind, number, first(number)), areas, lines.get(number, []))
+                except (llm.Unreachable, llm.Stopped):
+                    raise
+                except llm.ModelError as error:
+                    if error.code in FOR_ALL:
+                        raise
+                    unread.append(number)
+                    continue
+            work["pages"] = work["pages"] | {str(number): page}
+            keep()
+        run.progress(before + number, max(total, before + count))
+
+    with run.database.read() as db:
+        report = _finished(db, report_id)
+        headings = (report.printed or {}).get("columns", {})
+        # The headings of the new reading belong to its rows.
+        fresh = {number: [{"header": one["header"]} for one in page["columns"]
+                          if one["role"] in ("result", "range")]
+                 for number, page in work["pages"].items() if page}
+        asked = [one for doubt in compared(db, report)[1]
+                 if (one := doubt.question(headings | fresh)) is not None]
+    looks = aireview.Pictures()
+    for one in sorted(asked, key=lambda each: each.page):
+        if one.key in work["answers"]:
+            continue
+        run.check()
+        page = first(one.page)
+        part = cutout.cut(original, one.page, one.spot) if kind == "pdf" else None
+        work["answers"] = work["answers"] | {one.key: aireview.ask(
+            run.client(), looks, pictures.closer_look(
+                original, kind, one.page, page, pictures.CLOSEST),
+            pictures.second_look(page), part, one)}
+        keep()
+    with run.database.write() as db:
+        report = _finished(db, report_id)
+        if report.reading != reading or db.get(Check, report_id) is None:
+            raise _Gone
+        knowledge = run.store.knowledge(db)
+        saved, doubts = compared(db, report)
+        found = [item for doubt in doubts if (item := recheck.judge(
+            knowledge, doubt, work["answers"].get(doubt.key))) is not None]
+        found.sort(key=lambda one: one["page"])
+        values = sum(1 for one in saved if one.result and str(one.page) in work["pages"])
+        recheck.write_down(db, report, found, values, unread, name)
+        kept = db.get(Check, report_id).kept
+        db.commit()
+    return count, unread, values, sum(1 for one in found if one["key"] not in kept)
+
+
 def _meanings(run: Run, client, pages: list, count: int) -> meaning.Meanings:
     """Names in other languages. Only asks if the medical knowledge does not know them."""
     if "meant" in run.payload:
@@ -194,25 +342,25 @@ def _meanings(run: Run, client, pages: list, count: int) -> meaning.Meanings:
     return meant
 
 
-def _make_pages(run: Run, original, kind: str) -> int:
-    ready = files.pages_ready(run.folder, run.report_id)
+def _make_pages(run: Run, original, kind: str, report_id: str) -> int:
+    ready = files.pages_ready(run.folder, report_id)
     if ready is None:
         from blutbild_buddy import pages
 
         try:
             for number, count, jpeg, text in pages.read(original, kind):
                 run.check()
-                files.write(files.page_file(run.folder, run.report_id, number), jpeg)
-                files.write(files.page_file(run.folder, run.report_id, number, "txt"),
+                files.write(files.page_file(run.folder, report_id, number), jpeg)
+                files.write(files.page_file(run.folder, report_id, number, "txt"),
                             text.encode("utf-8", "replace"))
                 ready = count
         except pages.FileProblem as error:
             raise Failed(error.code) from error
         except OSError as error:
             raise Failed("file_not_saved") from error
-        files.pages_done(run.folder, run.report_id, ready)
+        files.pages_done(run.folder, report_id, ready)
     with run.database.write() as db:
-        db.get(Report, run.report_id).pages = ready
+        db.get(Report, report_id).pages = ready
         db.commit()
     return ready
 
@@ -232,8 +380,8 @@ def write_texts(run: Run) -> dict:
         except llm.Unreachable:
             raise
         except llm.ModelError as error:
-            if error.code in ("key_wrong", "model_unknown", "address_wrong", "bad_certificate"):
-                raise  # the next text would fail as well
+            if error.code in FOR_ALL:
+                raise
             failed.append([kind, key, error.code])
         left.pop(0)
         run.progress(done + len(failed), total, items=left, written=done, failed=failed)
@@ -447,4 +595,4 @@ JOBS = {"report": read_report, "review": review_report, "columns": find_columns,
         "readings": copy_readings,
         "names": look_at_names,
         "texts": write_texts, "question": answer_question, "test": test_model,
-        "compare": compare_models}
+        "compare": compare_models, "recheck": check_values}
