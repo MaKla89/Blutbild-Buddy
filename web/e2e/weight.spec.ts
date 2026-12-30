@@ -34,8 +34,13 @@ test('home weight: manual entry, confirmed import, BMI and doctor report', async
   await expect(page.getByText('2 scale readings are kept separately from laboratory results.')).toBeVisible()
   await checkPage(page)
 
+  // Nothing is flagged, so the report only says that the weight is left out.
   await page.goto(`${base}/doctor`)
+  await expect(page.getByText('Saved, but left out here: weight with BMI at home.')).toBeVisible()
+  await expect(page.getByText('Weight and BMI, measured at home')).toBeHidden()
+  await page.getByRole('checkbox', { name: 'Weight and BMI at home' }).check()
   await expect(page.getByText('Weight and BMI, measured at home')).toBeVisible()
+  await expect(page.getByText('Saved, but left out here')).toBeHidden()
   await expect(page.getByText('BMI:', { exact: false }).first()).toContainText('27.7')
 
   await page.goto(`/settings/people/${id}`)
@@ -81,4 +86,10 @@ test('home weight: pounds convert for BMI and fixed-rule risks stay outside body
   await page.getByRole('link', { name: 'Open weight at home' }).first().click()
   await expect(page).toHaveURL(/trends\/weight$/)
   await checkPage(page)
+
+  // Flagged, so it is in the report from the start, without the chart.
+  await page.goto(`${base}/doctor`)
+  await expect(page.getByRole('checkbox', { name: 'Weight and BMI at home' })).toBeChecked()
+  await expect(page.getByText('Weight and BMI, measured at home')).toBeVisible()
+  await expect(page.getByRole('checkbox', { name: 'With a chart of the weight readings' })).not.toBeChecked()
 })

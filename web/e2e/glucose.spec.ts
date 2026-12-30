@@ -32,6 +32,10 @@ test('home glucose: manual entry, confirmed import and doctor report', async ({ 
 
   await page.goto(`${base}/doctor`)
   await expect(page.getByRole('heading', { name: 'Report for your doctor' })).toBeVisible()
+  // Nothing is flagged, so the report only says that they are left out.
+  await expect(page.getByText('Saved, but left out here: blood glucose at home.')).toBeVisible()
+  await expect(page.getByText('Home blood glucose, measured with a meter')).toBeHidden()
+  await page.getByRole('checkbox', { name: 'Home blood glucose averages' }).check()
   await expect(page.getByText('Home blood glucose, measured with a meter')).toBeVisible()
   await expect(page.getByText(/Home blood glucose, fasting/).first()).toBeVisible()
   await expect(page.getByText(/Home blood glucose, after a meal/).first()).toBeVisible()
@@ -97,6 +101,8 @@ test('home glucose: the preview shows what is saved, targets count at once, low 
   await expect(page.getByText('Home blood glucose, measured with a meter')).toBeVisible()
   await page.getByRole('checkbox', { name: 'Low blood glucose readings at home' }).click()
   await expect(page.getByText('Home blood glucose, measured with a meter')).toBeHidden()
+  // A point that was left out is not named as a missing part either.
+  await expect(page.getByText(/left out here.*blood glucose/)).toBeHidden()
 })
 
 test('home glucose: laboratory values stand beside it, and the average is compared with the HbA1c', async ({ server, open }) => {

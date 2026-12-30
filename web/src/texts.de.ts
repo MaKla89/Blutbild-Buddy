@@ -386,7 +386,7 @@ export const de: Texts = {
   doctor: {
     make: 'Bericht für die Arztpraxis',
     title: 'Bericht für die Arztpraxis',
-    intro: 'Eine kurze Übersicht für den Termin: zuerst das Wichtigste, dann, was in Ordnung ist. Alles stammt aus den gespeicherten Ergebnissen und festen Regeln. Das Sprachmodell hat nichts davon geschrieben, außer du nimmst Ideen aus der Holistischen Analyse dazu.',
+    intro: 'Eine kurze Übersicht für den Termin: am Anfang nur die wichtigsten Punkte und das, wonach jede Praxis fragt. Was du sonst noch mitnehmen willst, hakst du an. Alles stammt aus den gespeicherten Ergebnissen und festen Regeln. Das Sprachmodell hat nichts davon geschrieben, außer du nimmst Ideen aus der Holistischen Analyse dazu.',
     print: 'Drucken oder als PDF speichern',
     printHelp: 'Für eine Datei wählst du im nächsten Fenster „Als PDF speichern“ als Drucker. Es wird nichts verschickt.',
     options: 'Was der Bericht enthält',
@@ -397,6 +397,7 @@ export const de: Texts = {
       glucose: 'Durchschnitte des Blutzuckers zu Hause', weight: 'Gewicht und BMI zu Hause', findings: 'Weitere Befunde in Worten', fine: 'Werte im Normbereich', table: 'Tabelle aller neuesten Werte',
     },
     tableHelp: 'Ergibt eine oder mehrere Seiten zusätzlich.',
+    fineHelp: 'Auch die Werte, die die App nicht bewertet, zum Beispiel Glukose, die nicht nüchtern gemessen wurde.',
     pressureChart: 'Mit Diagramm der Durchschnitte',
     glucoseChart: 'Mit Diagrammen der Durchschnitte',
     weightChart: 'Mit Diagramm der Gewichtsmessungen',
@@ -450,6 +451,11 @@ export const de: Texts = {
     },
     oldTitle: 'Seit Langem nicht gemessen',
     oldText: 'Diese Werte sind zu alt, um etwas über heute zu sagen.',
+    leftOut: (parts) => `Gespeichert, aber hier weggelassen: ${parts}.`,
+    left: {
+      glucose: 'Blutzucker zu Hause', weight: 'Gewicht mit BMI zu Hause', findings: 'weitere Befunde',
+      fine: 'Werte im Normbereich', unknown: 'nicht bewertete Werte',
+    },
     oldOut: 'Einige Werte, die seit Langem nicht gemessen wurden, sind weggelassen.',
     chart: {
       day: 'Ein Punkt ist der Durchschnitt eines Tages.',
@@ -472,7 +478,8 @@ export const de: Texts = {
     glucose: 'Blutzucker zu Hause, mit dem Messgerät gemessen',
     glucosePeriod: 'Durchschnitt der letzten sechs Kalendermonate je Messsituation; Laborwerte sind getrennt.',
     weight: 'Gewicht und BMI, zu Hause gemessen',
-    weightPeriod: 'Neueste Messung. Das Diagramm zeigt alle Messungen in derselben Einheit.',
+    weightPeriod: 'Neueste Messung.',
+    weightChartUnit: 'Das Diagramm zeigt alle Messungen in derselben Einheit.',
     weightExtremes: (low, high) => `Einzelne Messungen: ${low} bis ${high}.`,
     periods: { month: 'Letzte 30 Tage', quarter: 'Letzte 3 Monate', year: 'Letzte 12 Monate', all: 'Alle Messungen' },
     pressureLine: (count, days, high, limit) =>
