@@ -13,6 +13,7 @@ import { DataCheck, useCheck } from './check'
 import { Findings } from './findings'
 import { GlucosePage } from './glucose'
 import { PressurePage } from './pressure'
+import { Compared, useRecheck } from './recheck'
 import { AddResult, CorrectResult } from './result-form'
 import { WeightPage } from './weight'
 
@@ -25,6 +26,7 @@ export function Results() {
   const [view = '', id] = rest.split('/')
   const [search] = useSearchParams()
   const check = useCheck()
+  const compared = useRecheck()
   const review = reports.filter((one) => one.state === 'review').length
   // Only these two show what comes from reports.
   const fromReports = view === '' || view === 'findings'
@@ -32,6 +34,7 @@ export function Results() {
   // Trends used to be a part of this page.
   if (view === 'trends') return <Navigate replace to={to(id ? markerPage(rest.slice('trends/'.length)) : 'trends')} />
   if (view === 'ai') return <AiList />
+  if (view === 'compared') return <Compared />
   return (
     <>
       {/* On narrow screens the opened entry takes the place of the title. */}
@@ -44,7 +47,7 @@ export function Results() {
             to: to(one ? `results/${one}` : 'results'),
             name: t.results.tabs[one || 'all'],
             open: view === one,
-            count: one === 'check' ? check.open.length : 0,
+            count: one === 'check' ? check.open.length + (compared.data?.items.length ?? 0) : 0,
           }))}
         />
         {fromReports && review > 0 && (
@@ -59,7 +62,7 @@ export function Results() {
         : view === 'glucose' ? <GlucosePage />
         : view === 'weight' ? <WeightPage />
         : view === 'findings' ? <Findings id={id} />
-        : view === 'check' ? <DataCheck check={check} />
+        : view === 'check' ? <DataCheck check={check} compared={compared} />
         : <AllValues asked={new Set(check.open.flatMap((one) => one.results.slice(0, 1)))} />}
     </>
   )

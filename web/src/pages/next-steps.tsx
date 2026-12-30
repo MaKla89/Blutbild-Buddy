@@ -3,12 +3,14 @@ import { usePerson } from '../data'
 import { useWords } from '../i18n'
 import { StateIcon } from '../values'
 import { useCheck } from './check'
+import { useRecheck } from './recheck'
 
 /** What a person can do now, the most urgent first. */
 export function NextSteps() {
   const { t } = useWords()
   const { everything, reports, canEdit, to } = usePerson()
   const check = useCheck().open.length
+  const compared = useRecheck().data?.items.length ?? 0
   const { risks } = everything
   const act = risks.filter((one) => one.urgency === 'act').length
   const waiting = reports.filter((one) => one.state === 'review' && !one.task)
@@ -26,6 +28,7 @@ export function NextSteps() {
       finished.length > 0 && [t.overview.notImported(finished.length), page(finished)] as const,
       review.length > 0 && [t.overview.review(review.length), page(review)] as const,
       fromHome.length > 0 && [t.overview.fromHome(fromHome.length), page(fromHome)] as const,
+      compared > 0 && [t.recheck.found(compared), 'results/compared'] as const,
       check > 0 && [t.overview.check(check), 'results/check'] as const,
       byAi > 0 && [t.aiList.waiting(byAi), 'results/ai'] as const,
     ] : []),

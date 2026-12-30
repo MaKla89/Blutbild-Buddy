@@ -1353,7 +1353,7 @@ test('without a language model: enter the values of a report by hand', async ({ 
   // The same file again.
   await page.getByTestId('upload').setInputFiles(
     { name: 'again.png', mimeType: 'image/png', buffer: picture })
-  await page.getByRole('link', { name: 'Reports' }).click()
+  await page.getByRole('link', { name: 'Reports', exact: true }).click()
   await expect(page.getByText('This file was uploaded already.')).toBeVisible()
 })
 

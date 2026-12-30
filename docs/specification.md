@@ -833,7 +833,7 @@ This table lists what each screen must do.
 | Results: Blood glucose | One line with the six-month averages and a link to the trend, manual readings and CSV/XLSX import with preview, files and single readings with removal |
 | Results: Weight | One line with the newest reading and the BMI and a link to the trend, manual readings and CSV/XLSX import with preview, files and single readings with removal |
 | Results: Findings | Quotes, area, follow-up, due date, add by hand |
-| Results: Data check | Suggestions with preview, names the app does not know, recent changes with undo |
+| Results: Data check | Check against the reports with its progress and the way to the differences, suggestions with preview, names the app does not know, recent changes with undo |
 | Reports | Upload, progress, waiting reviews, files with readings from home and the way to their import, list of all reports, open the original file |
 | Review | Page beside questions, suggestion, correct as read, don’t import, skip for now, accept all suggestions |
 | Assistant | Conversations, choice of results, the risk or analysis that a conversation is about, answers with the results behind them and links to edit them, cards with suggested changes, deleting a conversation after a question |
@@ -842,7 +842,7 @@ This table lists what each screen must do.
 
 “Results” holds single values: what was measured, entered, imported or corrected. “Trends” holds what follows from them over time. After a home reading is saved, a link leads to its trend. Old addresses below `results/trends` lead to the new ones.
 
-“Next steps” on the overview lists only what is there: risks to clear up soon, reviewed reports that are not imported, reports to review, files with readings from home, questions of the data check, values that only the AI has read, and last the other risks. With a single report, the entry leads right to it. People who may only look see the risks alone.
+“Next steps” on the overview lists only what is there: risks to clear up soon, reviewed reports that are not imported, reports to review, files with readings from home, differences from the reports, questions of the data check, values that only the AI has read, and last the other risks. With a single report, the entry leads right to it. People who may only look see the risks alone.
 
 **Body map**
 

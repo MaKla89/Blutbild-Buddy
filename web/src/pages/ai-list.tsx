@@ -18,7 +18,7 @@ type Item = { report_id: string | null; page: number | null; column: string } & 
   | { kind: 'finding'; item: Finding; printed: null }
 )
 /** Where something stands on its page, as parts of its width and height. */
-type Place = {
+export type Place = {
   shape: number
   left: number
   right: number
@@ -37,7 +37,7 @@ export function AiList() {
   const { data, error } = useLoad<Item[]>(canEdit ? `${base}/unconfirmed` : null)
   const [done, setDone] = useState<Record<string, Outcome>>({})
   const [editing, setEditing] = useState<string | null>(null)
-  const places = usePlaces(data)
+  const places = usePlaces(useMemo(() => [...new Set((data ?? []).flatMap((one) => one.report_id ?? []))], [data]))
   const groups = useGroups(data)
   // The other pages learn about the answers when this one is left.
   const answers = useRef(false)
@@ -99,13 +99,13 @@ function useGroups(data: Item[] | null): Group[] {
 }
 
 /** One report after the other, because the server opens each PDF for it. */
-function usePlaces(data: Item[] | null) {
+export function usePlaces(reports: string[]) {
   const { base } = usePerson()
   const [places, setPlaces] = useState<Record<string, Record<string, Place>>>({})
   useEffect(() => {
     let current = true
     const load = async () => {
-      for (const id of new Set((data ?? []).flatMap((one) => one.report_id ?? []))) {
+      for (const id of reports) {
         // Without them, the whole page is shown.
         const found = await get<Record<string, Place>>(`${base}/reports/${id}/places`).catch(() => ({}))
         if (!current) return
@@ -114,7 +114,7 @@ function usePlaces(data: Item[] | null) {
     }
     void load()
     return () => { current = false }
-  }, [data, base])
+  }, [reports, base])
   return places
 }
 
@@ -165,12 +165,12 @@ function PageGroup(props: {
 }
 
 /** For photos and scans, where nobody but a person can find the row. */
-function WholePage(props: { source: string; page: number; report: Report }) {
+export function WholePage(props: { source: string; page: number; report: Report; text?: string }) {
   const { t, date } = useWords()
   const { page, report } = props
   return (
     <div className="min-w-0 flex-[1_1_min(440px,100%)] lg:sticky lg:top-14">
-      <p className="mb-1.5 text-[13px] text-quiet">{t.aiList.noPlace}</p>
+      <p className="mb-1.5 text-[13px] text-quiet">{props.text ?? t.aiList.noPlace}</p>
       <PagePicture source={props.source} label={t.review.pageOf(page, report.pages ?? page)} alt={t.review.pageAlt(page, reportName(report, date), Boolean(report.date))} />
     </div>
   )
@@ -179,7 +179,7 @@ function WholePage(props: { source: string; page: number; report: Report }) {
 const percent = (part: number) => `${part * 100}%`
 
 /** The row with its neighbours, cut out of the picture of the page, below the headings. */
-function Cutout(props: { source: string; place: Place; alt: string }) {
+export function Cutout(props: { source: string; place: Place; alt: string }) {
   const { place } = props
   const width = place.right - place.left
   const strip = ([top, bottom]: [number, number], marked: boolean) => {
@@ -308,7 +308,7 @@ function Card(props: {
   )
 }
 
-function CorrectValue(props: { path: string; onClose: () => void; onDone: () => void }) {
+export function CorrectValue(props: { path: string; onClose: () => void; onDone: () => void }) {
   const { t, problem } = useWords()
   const { data, error: missing } = useLoad<Detail>(props.path)
   const [changed, setChanged] = useState<Partial<ResultText & { date: string; time: string | null }>>({})
@@ -356,7 +356,7 @@ function CorrectFinding(props: { path: string; finding: Finding; onClose: () => 
   )
 }
 
-function FormButtons(props: { busy: boolean; onClose: () => void }) {
+export function FormButtons(props: { busy: boolean; onClose: () => void }) {
   const { t } = useWords()
   return (
     <div className="flex flex-wrap gap-2.5">

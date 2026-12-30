@@ -61,8 +61,13 @@ function ReportList() {
         {running.map((one) => <Progress key={one.id} report={one} />)}
       </div>
       <Uploading />
+      {canEdit && reports.some((one) => one.state === 'done') && (
+        <p className="mt-5 flex flex-wrap items-center gap-x-3 text-quiet">
+          {t.recheck.fromReports} <LinkButton to={to('results/check')}>{t.recheck.title}</LinkButton>
+        </p>
+      )}
       {reports.length > 0 ? (
-        <ul className="mt-6 border-t border-edge">
+        <ul className="mt-3 border-t border-edge">
           {reports.map((one) => (
             <li key={one.id} className="flex min-h-16 flex-wrap items-center gap-x-6 gap-y-1 border-b border-line py-2">
               <span className="min-w-0 flex-[2_1_200px] break-words">

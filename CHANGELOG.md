@@ -8,10 +8,11 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 ### Please read before updating
 
 - **Glucose from the laboratory that was saved without “fasting” needs an answer.** Open Results, Data check, and choose *Fasting* or *Not fasting* for each value. Until then, the app does not judge these values, unless they are dangerously high or low.
-- **The database changes a little,** so that a blood pressure reading can exist without a file. The app saves a copy before the upgrade. An older version cannot open the database afterwards.
+- **The database changes a little,** so that a blood pressure reading can exist without a file, and the app can remember which reports were checked again. The app saves a copy before the upgrade. An older version cannot open the database afterwards.
 
 ### Added
 
+- **Check all saved values against their reports again,** under Results, Data check. The language model reads every finished report once more without knowing what is saved, and fixed rules compare both. You see each difference, each value that was missed and each value that is not on the page, beside the page itself. Nothing changes until you agree. It runs in the background, and you can stop it and go on later. If the text of a PDF confirms a page, the model is not needed; scans and photos take the longest.
 - **Enter a single blood pressure reading by hand,** under Results, Blood pressure, with pulse, time and note if you like. Until now, blood pressure could only be imported from a file.
 - **The overview lists your next steps,** the most urgent first: risks to clear up soon, reports to review or import, questions of the data check, and values that only the AI has read. They replace a loose group of links. The numbers about what is included are folded below.
 

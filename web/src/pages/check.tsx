@@ -6,6 +6,7 @@ import { Button, LinkButton, Message, useAction } from '../ui'
 import { asPrinted, useValues } from '../values'
 import { type Change, ChangeList } from './changes'
 import { type Names, UnknownNames, useBounds } from './names'
+import { RecheckBox, type useRecheck } from './recheck'
 
 export type Suggestion = {
   key: string
@@ -50,7 +51,7 @@ export function useCheck() {
   }
 }
 
-export function DataCheck(props: { check: ReturnType<typeof useCheck> }) {
+export function DataCheck(props: { check: ReturnType<typeof useCheck>; compared: ReturnType<typeof useRecheck> }) {
   const { t } = useWords()
   const { base, reload, canEdit } = usePerson()
   const { check } = props
@@ -76,6 +77,7 @@ export function DataCheck(props: { check: ReturnType<typeof useCheck> }) {
   return (
     <div className="mt-5 flex flex-wrap items-start gap-x-12 gap-y-8">
       <div className="min-w-0 flex-[2_1_min(520px,100%)]">
+        <RecheckBox check={props.compared} />
         <p className="max-w-[72ch]">
           <strong className="font-semibold">{check.loaded ? t.check.count(check.open.length) : t.common.loading}</strong>{' '}
           {t.check.intro}
