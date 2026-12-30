@@ -277,6 +277,40 @@ def test_import_and_removal(person):
     refused(owner.delete(f"{base}/readings/{rows[0]['id']}"), 404, "not_found")
 
 
+def test_a_single_reading_can_be_typed_in(person):
+    owner, base, _send = person
+    one = {"day": "2026-02-01", "time": "07:12", "systolic": 128, "diastolic": 82, "pulse": 64}
+    saved = ok(owner.post(f"{base}/readings/one", json=one | {"note": " after coffee "}))
+    refused(owner.post(f"{base}/readings/one", json=one), 409, "reading_known")
+    for wrong in ({"systolic": 80}, {"diastolic": 5}, {"pulse": 900}):
+        refused(owner.post(f"{base}/readings/one", json=one | wrong), 422, "odd")
+    refused(owner.post(f"{base}/readings/one", json=one | {"day": "2999-01-01"}), 422, "invalid")
+    row, = ok(owner.get(f"{base}/readings/list"))["readings"]
+    assert (row["id"], row["pulse"], row["note"]) == (saved["id"], 64, "after coffee")
+    # Deleted by mistake, and typed in again.
+    ok(owner.delete(f"{base}/readings/{row['id']}"))
+    assert ok(owner.post(f"{base}/readings/one", json=one)) == saved
+    # Without a time, two equal ones can both be real. The part of the day still counts.
+    late = one | {"time": None, "part": "evening"}
+    for _ in range(2):
+        ok(owner.post(f"{base}/readings/one", json=late))
+    found = ok(owner.get(f"{base}/readings"))
+    assert (found["count"], found["files"]) == (3, [])
+    assert found["periods"][-1]["evening"]["systolic"] == 128
+
+
+def test_a_file_does_not_take_a_reading_that_was_typed_in(person):
+    owner, base, _send = person
+    seen = ok(owner.post(f"{base}/readings/preview", content=OMRON))["examples"][0]
+    ok(owner.post(f"{base}/readings/one", json={
+        name: seen[name] for name in ("day", "time", "systolic", "diastolic", "pulse")}))
+    assert ok(owner.post(f"{base}/readings/preview", content=OMRON))["new"] == 1
+    file = ok(owner.post(f"{base}/readings", content=OMRON))
+    assert (file["added"], file["known"]) == (1, 1)
+    ok(owner.delete(f"{base}/readings/files/{file['id']}"))
+    assert ok(owner.get(f"{base}/readings"))["count"] == 1
+
+
 def test_a_person_can_say_what_the_columns_are(person):
     owner, base, _send = person
     odd = b"A;B;C;D\n05.03.2026;64;128;82\n06.03.2026;65;129;83\n"

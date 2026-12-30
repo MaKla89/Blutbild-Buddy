@@ -5,6 +5,7 @@ import type { AreaId } from '../BodyMap'
 import { Cited, GeneralNote, Sources } from '../cited'
 import { useLoad, usePerson, useTasks } from '../data'
 import { reason, useWords } from '../i18n'
+import { SCROLL } from '../scroll'
 import { Button, FormDialog, LinkButton, Message, Notice, onSubmit, PageTitle, useAction } from '../ui'
 import { useRiskWords } from './risks'
 import { SuggestionCard } from './suggestion'
@@ -65,7 +66,7 @@ export function Assistant() {
         <p className="mt-3 px-3 text-[13px] text-quiet">{t.assistant.private}</p>
       </nav>
       <div className="min-w-0 flex-[999_1_min(520px,100%)]">
-        {id && <LinkButton to={to('assistant')} className="lg:hidden">{t.assistant.back}</LinkButton>}
+        {id && <LinkButton to={to('assistant')} state={SCROLL.back} className="lg:hidden">{t.assistant.back}</LinkButton>}
         {!model && <Notice className="mb-4">{t.texts.noModel}</Notice>}
         {id && error ? <p role="alert">{problem(error)}</p>
           : id && !data ? <p className="text-quiet">{t.common.loading}</p>
@@ -108,10 +109,6 @@ function Talk(props: { opened: Opened | null; begins: About | null; locked: bool
   useEffect(() => {
     if (messages.length > 2) end.current?.scrollIntoView({ block: 'nearest' })
   }, [messages.length])
-  // The button that leads here stands far down on long pages.
-  useEffect(() => {
-    if (begins) scrollTo(0, 0)
-  }, [])
   const areaName = (id: string) => t.areas[id as AreaId] ?? knowledge.area(id)
 
   const ask = (question: string) =>
@@ -132,7 +129,7 @@ function Talk(props: { opened: Opened | null; begins: About | null; locked: bool
       <div className="flex flex-wrap items-start justify-between gap-x-6">
         <PageTitle>{opened?.title ?? (topic ? t.assistant.titleAbout(topic.name) : t.assistant.title)}</PageTitle>
         {opened && (
-          <Button look="link" disabled={busy} onClick={() => { setError(null); setDeleting(true) }}>
+          <Button look="remove" disabled={busy} onClick={() => { setError(null); setDeleting(true) }}>
             {t.assistant.delete}
           </Button>
         )}

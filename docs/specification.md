@@ -545,6 +545,12 @@ A page to print or save as PDF, made by the browser from what the app already kn
 
 Series with several readings a day are no lab results. They have their own table, their own import and their own page, and only their averages take part in status, risks, texts and the assistant.
 
+**Single readings by hand**
+
+- A person can enter one reading with a day, the upper and lower value, and optionally a time, a pulse, an irregular heartbeat and a note. Without a time, they can say whether it was in the morning or in the evening.
+- Impossible values are refused. The same reading at the same time is only saved once. Without a time, both can be real and are saved.
+- It belongs to no file, so removing an import never deletes it, also if the file contains it. An import leaves it out as already saved.
+
 **Import**
 
 - CSV, Excel (.xlsx) and PDF with text. Omron files and other tables with clear headings are read by fixed rules alone.
@@ -804,14 +810,14 @@ This table lists what each screen must do.
 
 | Screen | Must do |
 | --- | --- |
-| Overview | Summary and links to risks and waiting reviews, then a dividing line, area list, body map and area detail |
-| Trends: Lab values | Choose a marker, preferred unit, chart with range, estimated blood glucose for the HbA1c, explanation, interpretation, both batch updates for all markers |
+| Overview | Summary, “Next steps” with the most urgent first, links to the holistic analysis and the report for the doctor, what is included (folded), then a dividing line, area list, body map and area detail |
+| Trends: Lab values | Choose a marker, preferred unit, chart with range, estimated blood glucose for the HbA1c, explanation, interpretation, and below all that both batch updates for all markers |
 | Trends: Blood pressure | Average of 30 days, table from the last 7 days to everything, chart, explanations, interpretations, personal target, link to the single readings |
 | Trends: Blood glucose | Preferred unit, six-month averages per context, chart of the chosen context with laboratory values beside it, comparison with the HbA1c, explanation, interpretation, its personal target, link to the single readings |
 | Risks | List by urgency, then the clarified ones, detail with rule, meaning, consequences, symptoms, next step and links to the results |
 | Results: Lab values | Table by marker and date, search, filters, correction beside the table (closed with a button, Escape or the same value again), Excel export |
 | Results: Review AI values | Everything that no person has confirmed yet, by report and page, beside its row or the whole page, confirm, correct or leave out in the list, how many are left, link from the reports |
-| Results: Blood pressure | One line with the average of 30 days and a link to the trend, import with preview, files and single readings with removal |
+| Results: Blood pressure | One line with the average of 30 days and a link to the trend, manual readings and import with preview, files and single readings with removal |
 | Results: Blood glucose | One line with the six-month averages and a link to the trend, manual readings and CSV/XLSX import with preview, files and single readings with removal |
 | Results: Weight | One line with the newest reading and the BMI and a link to the trend, manual readings and CSV/XLSX import with preview, files and single readings with removal |
 | Results: Findings | Quotes, area, follow-up, due date, add by hand |
@@ -819,10 +825,12 @@ This table lists what each screen must do.
 | Reports | Upload, progress, waiting reviews, files with readings from home and the way to their import, list of all reports, open the original file |
 | Review | Page beside questions, suggestion, correct as read, don’t import, skip for now, accept all suggestions |
 | Assistant | Conversations, choice of results, the risk or analysis that a conversation is about, answers with the results behind them and links to edit them, cards with suggested changes, deleting a conversation after a question |
-| Settings, everyone | Account, people and sharing, about |
+| Settings, everyone | Account, people and sharing (opens with the person whose results were open), about, sign out |
 | Settings, admins | Users, language model, medical knowledge, background tasks, backup, activity |
 
 “Results” holds single values: what was measured, entered, imported or corrected. “Trends” holds what follows from them over time. After a home reading is saved, a link leads to its trend. Old addresses below `results/trends` lead to the new ones.
+
+“Next steps” on the overview lists only what is there: risks to clear up soon, reviewed reports that are not imported, reports to review, files with readings from home, questions of the data check, values that only the AI has read, and last the other risks. With a single report, the entry leads right to it. People who may only look see the risks alone.
 
 **Body map**
 
@@ -832,6 +840,10 @@ This table lists what each screen must do.
 
 **For all screens**
 
+- A new page starts at its top. Going back, with the browser or with a “Back to …” link, returns to the old place in the list.
+- If a list stands beside its details, the first entry is open and marked. On a phone nothing is open at first, so nothing is marked.
+- Buttons and links that delete something are red. On every page with readings from home, the form for one reading comes first, then the import, the files and the single readings. The link from a trend to its readings is always above the figures.
+- If a button that ends a task cannot be used yet, a sentence below it says why.
 - German and English. Dates and decimal commas follow the language.
 - Usable from 360 pixels width. On phones, detail views replace the list and the main menu is at the bottom. It has room for five entries there, so the assistant is in the bar at the top, and the switch between light and dark is in the settings.
 - Light and dark theme.

@@ -7,6 +7,7 @@ import { PersonScreens } from './pages/screens'
 import { WelcomePage } from './pages/welcome'
 import { lastPerson, useSession, useSignedIn } from './session'
 import { Shell } from './Shell'
+import { useScrollPlace } from './scroll'
 import { applyTheme } from './theme'
 import { Button } from './ui'
 
@@ -48,6 +49,7 @@ function Entry() {
   const { state, reload } = useSession()
   const { t } = useWords()
   const { pathname } = useLocation()
+  useScrollPlace()
   // A link that works once also opens while someone else is signed in here.
   if (pathname === '/link') return <LinkPage />
   if (state.kind === 'loading') return <p className="p-8 text-quiet">{t.common.loading}</p>

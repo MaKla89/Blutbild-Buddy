@@ -2,16 +2,16 @@ import type { PressureSummary } from '../api'
 import { PressureChart } from '../chart'
 import { usePerson } from '../data'
 import { useWords } from '../i18n'
-import { LinkButton, Section } from '../ui'
+import { Section } from '../ui'
 import { Dot, useValues } from '../values'
 import { MarkerTexts } from './marker-texts'
-import { Figure, pair, PointTable, usePressure, usePressureNow, useTime } from './readings'
+import { Figure, pair, PointTable, ToReadings, usePressure, usePressureNow, useTime } from './readings'
 import { PersonalRangeForm } from './result-form'
 
 /** Averages, course and texts. The single readings are under the results. */
 export function PressureTrend() {
   const { t, problem } = useWords()
-  const { canEdit, knowledge, to } = usePerson()
+  const { canEdit, knowledge } = usePerson()
   const { data, error, reload } = usePressure()
   if (!data) return <p className="mt-6 text-quiet">{error ? problem(error) : t.common.loading}</p>
   if (data.count === 0)
@@ -19,15 +19,15 @@ export function PressureTrend() {
       <div className="mt-5">
         <h2 className="text-[17px] font-semibold">{t.pressure.name}</h2>
         <p className="mt-1 max-w-[68ch] text-quiet">{canEdit ? t.pressure.empty : t.pressure.emptyView}</p>
-        {canEdit && <LinkButton to={to('results/pressure')}>{t.pressure.import}</LinkButton>}
+        {canEdit && <ToReadings page="results/pressure" first />}
       </div>
     )
   const known = (['systolic', 'diastolic', 'pulse'] as const).filter((id) =>
     knowledge.markers.has(id) && (id !== 'pulse' || data.periods.some((one) => one.average.pulse !== null)))
   return (
-    <div className="mt-5">
+    <div className="mt-2">
+      <ToReadings page="results/pressure" />
       <Figures data={data} />
-      <LinkButton to={to('results/pressure')}>{t.trends.readings}</LinkButton>
       <MarkerTexts markers={known} empty={t.pressure.meaningEmpty} />
       <Targets onSaved={reload} />
     </div>
@@ -44,7 +44,7 @@ function Figures(props: { data: PressureSummary }) {
   const { main, judged, pulse } = usePressureNow(data)
   return (
     <>
-      <div className="flex flex-wrap items-end gap-x-12 gap-y-4">
+      <div className="mt-2 flex flex-wrap items-end gap-x-12 gap-y-4">
         <Figure name={t.pressure.name} value={pair(main.average)} unit="mmHg" text={t.pressure.averageIn(t.pressure.periods[main.name](main.days))} />
         {main.average.pulse !== null && (
           <Figure name={t.pressure.pulse} value={main.average.pulse} unit="/min" text={pulse ? values.status(pulse) : '\u00a0'} />

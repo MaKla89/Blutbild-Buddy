@@ -4,6 +4,7 @@ import type { AreaId } from '../BodyMap'
 import { Cited, GeneralNote } from '../cited'
 import { NamesInLanguage, useLoad, usePerson } from '../data'
 import { InLanguage, type Language, useWords } from '../i18n'
+import { SCROLL } from '../scroll'
 import { age } from '../Shell'
 import { Button, Field, LinkButton, PageTitle, SelectField } from '../ui'
 import { byUnit, isHomeGlucose, isOff, rowKey, series, StateIcon, statusSign, URGENCY_STATE, useValues } from '../values'
@@ -109,7 +110,7 @@ export function DoctorReport() {
   return (
     <>
       <div className="print:hidden">
-        <LinkButton to={to('overview')}>{t.nav.overview}</LinkButton>
+        <LinkButton to={to('overview')} state={SCROLL.back}>{t.overview.back}</LinkButton>
         <PageTitle>{d.title}</PageTitle>
         <p className="mt-2 max-w-[72ch] text-quiet">{d.intro}</p>
         {open > 0 && <p className="mt-1 max-w-[72ch]">{d.open(open)}</p>}

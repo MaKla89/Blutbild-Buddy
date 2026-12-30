@@ -1,9 +1,11 @@
 import type { ReactNode } from 'react'
 import { Link, Navigate, NavLink, Route, Routes, useLocation } from 'react-router'
+import { post } from '../api'
 import { useWords } from '../i18n'
+import { SCROLL } from '../scroll'
 import { useSignedIn } from '../session'
 import { ThemeIcon, useFlipTheme } from '../Shell'
-import { Notice, PageTitle } from '../ui'
+import { Message, Notice, PageTitle, useAction } from '../ui'
 import { AboutPage } from './about'
 import { AccountPage } from './account'
 import { ActivityPage, UsersPage } from './admin'
@@ -37,6 +39,7 @@ export function SettingsPages() {
             <ThemeIcon />
             {t.nav.theme}
           </button>
+          <SignOut />
         </Group>
         {me.is_admin && (
           <Group title={t.settings.administration} note={t.settings.adminOnly}>
@@ -51,7 +54,7 @@ export function SettingsPages() {
       </nav>
       <div className={`min-w-0 max-w-[860px] flex-[999_1_min(560px,100%)] ${open ? '' : 'max-lg:order-first'}`}>
         {open && (
-          <Link to="/settings" className="mb-2 inline-flex min-h-11 items-center font-medium text-accent lg:hidden">
+          <Link to="/settings" state={SCROLL.back} className="mb-2 inline-flex min-h-11 items-center font-medium text-accent lg:hidden">
             {t.common.back}
           </Link>
         )}
@@ -71,6 +74,20 @@ export function SettingsPages() {
         </Routes>
       </div>
     </div>
+  )
+}
+
+function SignOut() {
+  const { t } = useWords()
+  const { signedOut } = useSignedIn()
+  const { busy, error, run } = useAction()
+  return (
+    <>
+      <button type="button" disabled={busy} onClick={() => run(async () => { await post('/sign-out'); signedOut() })} className="flex min-h-11 w-full items-center rounded-md px-3 text-left hover:bg-surface">
+        {t.account.signOut}
+      </button>
+      <Message text={error} />
+    </>
   )
 }
 

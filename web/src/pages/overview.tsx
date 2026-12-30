@@ -1,14 +1,16 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router'
-import { type Area, type AreaState, type Report, type Result } from '../api'
+import type { Area, AreaState, Report, Result } from '../api'
 import { type AreaId, BodyMap } from '../BodyMap'
 import { canDraw, Spark, TrendChart } from '../chart'
 import { usePerson } from '../data'
 import { useWords } from '../i18n'
+import { SCROLL } from '../scroll'
 import { Folded, ModelText } from '../texts'
-import { Button, LinkButton, PageTitle } from '../ui'
+import { Button, LinkButton, PageTitle, useWide } from '../ui'
 import { AiMark, byUnit, chartUnit, Dot, isOff, series, StateIcon, trendPage, useValues } from '../values'
 import { FindingCard } from './finding-card'
+import { NextSteps } from './next-steps'
 import { WriteTexts } from './write-texts'
 
 const GROUPS: [name: 'attention' | 'fine' | 'unclear' | 'nothing', states: AreaState[]][] = [
@@ -67,23 +69,19 @@ function Filled() {
   }))
   const chosen = search.get('area')
   const open = chosen !== null && areas.has(chosen)
+  // On a phone nothing is open at first, so nothing may look chosen.
+  const shows = useWide(72) || open
   const selected = areas.get(chosen ?? '') ?? sorted.flatMap((one) => one.items)[0]!
-  const active = pointed ?? selected.id
+  const active = pointed ?? (shows ? selected.id : null)
   const pick = (id: string) => {
-    setSearch({ area: id }, { replace: open, preventScrollReset: true })
-    if (!matchMedia('(min-width: 72rem)').matches) scrollTo(0, 0)
+    setSearch({ area: id }, { replace: open, state: SCROLL.beside })
   }
 
   const count = (...states: AreaState[]) => listed.filter((one) => states.includes(one.status)).length
   const printed = everything.results.filter((one) => !one.average)
   const newest = everything.results.reduce((day, one) => (one.date > day ? one.date : day), '')
-  const act = everything.risks.filter((one) => one.urgency === 'act').length
-  const review = reports.filter((one) => one.state === 'review' && (one.open > 0 || one.live)).length
-  const finished = reports.filter((one) => one.state === 'review' && one.open === 0 && !one.live)
   const last = reports.reduce<Report | null>(
     (found, one) => (one.imported_at && one.imported_at > (found?.imported_at ?? '') ? one : found), null)
-  const fromHome = reports.filter((one) => one.state === 'home' && !one.task).length
-  const reading = reports.filter((one) => one.task).length
   const overall = text('overall', '')
 
   const phone = open ? 'max-[72rem]:hidden' : ''
@@ -99,27 +97,24 @@ function Filled() {
           <p className="mt-2.5 text-quiet text-balance">
             {newest && t.overview.latest(date(newest))} {t.overview.notHealth}
           </p>
-          <p role="status" className="mt-1 text-[13px] text-quiet">
-            {updating ? t.overview.updating
-              : `${[printed.length ? t.overview.included(printed.filter((one) => one.used).length, printed.length) : '', everything.readings ? t.pressure.included(everything.readings) : '', everything.glucose_readings ? t.glucose.included(everything.glucose_readings) : '', everything.weight_readings ? t.weight.included(everything.weight_readings) : ''].filter(Boolean).join(' ')} ${last?.imported_at ? t.overview.lastImport(dateTime(last.imported_at), last.results) : ''}`}
-          </p>
-          <div className="flex flex-wrap gap-x-6">
-            {finished.length > 0 && (
-              <LinkButton to={to(finished.length === 1 ? `reports/${finished[0]!.id}` : 'reports')}>
-                {t.overview.notImported(finished.length)}
-              </LinkButton>
-            )}
-            <LinkButton to={to('risks')}>{t.overview.risks(everything.risks.length, act)}</LinkButton>
+          <p role="status" className="mt-1 text-[13px] text-quiet">{updating && t.overview.updating}</p>
+          <NextSteps />
+          <div className="mt-2 flex flex-wrap gap-x-6">
             <LinkButton to={to('risks/holistic')}>{t.holistic.teaser(text('holistic', '')?.content.connections?.length)}</LinkButton>
             <LinkButton to={to('doctor')}>{t.doctor.make}</LinkButton>
-            {review > 0 && (
-              <LinkButton to={to('reports')}>{t.overview.review(review)}</LinkButton>
-            )}
-            {fromHome > 0 && <LinkButton to={to('reports')}>{t.overview.fromHome(fromHome)}</LinkButton>}
-            {reading > 0 && (
-              <LinkButton to={to('reports')}>{t.overview.reading(reading)}</LinkButton>
-            )}
           </div>
+          <details className="text-[13px] text-quiet">
+            <summary className="min-h-11 w-fit cursor-pointer content-center">{t.overview.whatIsIn}</summary>
+            <p>
+              {[
+                printed.length && t.overview.included(printed.filter((one) => one.used).length, printed.length),
+                everything.readings && t.pressure.included(everything.readings),
+                everything.glucose_readings && t.glucose.included(everything.glucose_readings),
+                everything.weight_readings && t.weight.included(everything.weight_readings),
+                last?.imported_at && t.overview.lastImport(dateTime(last.imported_at), last.results),
+              ].filter(Boolean).join(' ')}
+            </p>
+          </details>
         </div>
         <section aria-label={t.overview.summary} className="min-w-0 flex-[1_1_min(560px,100%)]">
           {overall ? (
@@ -139,7 +134,7 @@ function Filled() {
       <hr className={`mt-6 border-edge ${phone}`} />
       <div className="mt-7 flex flex-wrap items-start gap-x-10 gap-y-8 max-[72rem]:mt-5">
         <div className={`flex min-w-0 flex-[1_1_min(620px,100%)] flex-wrap items-start gap-6 ${phone}`}>
-          <div className="min-w-0 flex-[1_1_250px] md:max-w-[400px]">
+          <div data-list className="min-w-0 flex-[1_1_250px] md:max-w-[400px]">
             {sorted.map(
               (group) =>
                 group.items.length > 0 && (
@@ -151,11 +146,11 @@ function Filled() {
                       <button
                         key={one.id}
                         type="button"
-                        aria-pressed={one.id === selected.id}
+                        aria-pressed={shows && one.id === selected.id}
                         onClick={() => pick(one.id)}
                         onMouseEnter={() => setPointed(one.id)}
                         onMouseLeave={() => setPointed(null)}
-                        className={`flex min-h-11 w-full items-center gap-3 border-b border-line px-3 py-1.5 text-left hover:bg-surface ${one.id === active ? 'bg-surface' : ''} ${one.id === selected.id ? 'font-semibold' : ''}`}
+                        className={`flex min-h-11 w-full items-center gap-3 border-b border-line px-3 py-1.5 text-left hover:bg-surface ${one.id === active ? 'bg-surface' : ''} ${shows && one.id === selected.id ? 'font-semibold' : ''}`}
                       >
                         <StateIcon state={one.status} />
                         <span className="min-w-0 flex-1">
@@ -202,12 +197,13 @@ function Filled() {
         </div>
         <section
           aria-label={t.overview.selected}
+          data-entry
           className={`min-w-0 flex-[1_1_min(420px,100%)] ${open ? '' : 'max-[72rem]:hidden'}`}
         >
           <Button
             look="link"
             className="mb-1 min-[72rem]:hidden"
-            onClick={() => setSearch({}, { replace: true })}
+            onClick={() => setSearch({}, { replace: true, state: SCROLL.back })}
           >
             {t.overview.back}
           </Button>
@@ -376,31 +372,26 @@ function Current(props: { line: Result[] }) {
   const values = useValues()
   const now = props.line.at(-1)!
   return (
-    <div className="flex flex-wrap items-end justify-between gap-x-4 gap-y-1">
-      <div>
-        <div className="font-medium">{values.name(now)}</div>
-        <div className="flex items-baseline gap-2">
-          <span
-            className={`leading-tight font-medium tracking-[-0.04em] ${values.value(now).length > 8 ? 'text-[30px]' : 'text-[44px]'}`}
-          >
-            {values.value(now)}
-          </span>
-          <span className="text-quiet">{now.unit}</span>
-          {now.ai && <AiMark />}
-        </div>
+    <div>
+      <div className="font-medium">{values.name(now)}</div>
+      <div className="flex flex-wrap items-baseline gap-x-2">
+        <span
+          className={`leading-tight font-medium tracking-[-0.04em] ${values.value(now).length > 8 ? 'text-[30px]' : 'text-[44px]'}`}
+        >
+          {values.value(now)}
+        </span>
+        <span className="text-quiet">{now.unit}</span>
+        {now.ai && <AiMark />}
       </div>
-      <div className="pb-1.5 text-right text-[13px] text-quiet">
+      <p className="flex flex-wrap gap-x-4 pb-1.5 text-[13px] text-quiet">
         <span className="inline-flex items-center gap-1.5">
           <Dot one={now} />
           {values.status(now)}
         </span>
-        <br />
-        {values.range(now.range)}
-        <br />
-        {now.average && <>{t.pressure.averageOf(now.average.days)}<br /></>}
-        {values.when(now)}
-      </div>
+        <span>{values.range(now.range)}</span>
+        {now.average && <span>{t.pressure.averageOf(now.average.days)}</span>}
+        <span>{values.when(now)}</span>
+      </p>
     </div>
   )
 }
-

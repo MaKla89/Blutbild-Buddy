@@ -244,7 +244,7 @@ export function Doubts(props: { doubts: Doubt[]; value?: string; busy: boolean; 
 export const FORM = 'mt-4 grid grid-cols-2 items-start gap-3'
 const EMPTY: ResultText = { marker_id: null, name: '', value: '', unit: '', range: '', note: '' }
 
-export function AddResult(props: { onDone: () => void }) {
+export function AddResult() {
   const { t } = useWords()
   const { base, reload } = usePerson()
   const [text, setText] = useState(EMPTY)
@@ -282,10 +282,7 @@ export function AddResult(props: { onDone: () => void }) {
           <Message text={error} />
           <Doubts doubts={doubts} value={text.value} busy={busy} onSave={() => void send(true)} />
           <Message good text={saved ? t.results.added : null} />
-          <div className="flex flex-wrap gap-2.5">
-            <Button type="submit" look="primary" disabled={busy}>{t.common.save}</Button>
-            <Button onClick={props.onDone}>{t.common.close}</Button>
-          </div>
+          <div><Button type="submit" look="primary" disabled={busy}>{t.common.save}</Button></div>
         </div>
       </form>
     </>

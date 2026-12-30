@@ -3,17 +3,18 @@ import type { GlucoseCourse, GlucoseSummary } from '../api'
 import { GlucoseChart, LabMark } from '../chart'
 import { usePerson } from '../data'
 import { useWords } from '../i18n'
+import { SCROLL } from '../scroll'
 import { LinkButton, Section } from '../ui'
 import { AiMark, Dot, markerPage, useValues } from '../values'
 import { MarkerTexts } from './marker-texts'
-import { useGlucose, useTime, ValueTable } from './readings'
+import { ToReadings, useGlucose, useTime, ValueTable } from './readings'
 import { PersonalRangeForm } from './result-form'
 import { Hba1cAndGlucose, UnitChoice } from './unit-choice'
 
 /** Averages, course and texts for every context. The single readings are under the results. */
 export function GlucoseTrend(props: { context?: string }) {
   const { t, problem } = useWords()
-  const { canEdit, everything, reload: reloadAll, to } = usePerson()
+  const { canEdit, everything, reload: reloadAll } = usePerson()
   const { data, error, reload } = useGlucose()
   if (!data) return <p className="mt-6 text-quiet">{error ? problem(error) : t.common.loading}</p>
   // The context that was asked for, or else the one with the most readings.
@@ -23,21 +24,21 @@ export function GlucoseTrend(props: { context?: string }) {
     return (
       <div className="mt-5">
         <h2 className="text-[17px] font-semibold">{t.glucose.name}</h2>
-        <p className="mt-1 max-w-[68ch] text-quiet">{canEdit ? t.glucose.empty : t.glucose.emptyView}</p>
-        {canEdit && <LinkButton to={to('results/glucose')}>{t.trends.readings}</LinkButton>}
+        <p className="mt-1 max-w-[68ch] text-quiet">{canEdit ? t.trends.noReadings : t.glucose.emptyView}</p>
+        {canEdit && <ToReadings page="results/glucose" first />}
       </div>
     )
   const marker = course.marker_id
   const hba1c = everything.results.find((one) => one.id === data.hba1c?.result_id)
   const personal = everything.ranges.find((one) => one.marker_id === marker) ?? null
   return (
-    <div className="mt-5">
-      <h2 className="text-[17px] font-semibold">{t.glucose.averages}</h2>
+    <div className="mt-2">
+      <ToReadings page="results/glucose" />
+      <h2 className="mt-2 text-[17px] font-semibold">{t.glucose.averages}</h2>
       <p className="mt-1 mb-2 max-w-[72ch] text-[13px] text-quiet">{t.glucose.averageText}</p>
       <div className="mb-3"><UnitChoice marker={marker} /></div>
       <Averages data={data} chosen={course} />
       <Course key={course.context} course={course} />
-      <LinkButton to={to('results/glucose')}>{t.trends.readings}</LinkButton>
       {hba1c && <Hba1cAndGlucose from="glucose" result={hba1c} found={data.hba1c} />}
       <MarkerTexts key={marker} markers={[marker]} empty={t.glucose.meaningEmpty} />
       <Section title={t.imports.targets}>
@@ -70,7 +71,7 @@ function Averages(props: { data: GlucoseSummary; chosen: GlucoseCourse }) {
             <Link
               to={to(`trends/glucose/${course.context}`)}
               replace
-              preventScrollReset
+              state={SCROLL.stay}
               aria-current={chosen ? 'true' : undefined}
               className={`flex min-h-12 flex-wrap items-center justify-between gap-x-5 border-b border-line px-3 py-1.5 hover:bg-surface ${chosen ? 'bg-surface' : ''}`}
             >
@@ -82,7 +83,7 @@ function Averages(props: { data: GlucoseSummary; chosen: GlucoseCourse }) {
               </span>
               {one && (
                 <span className="sm:text-right">
-                  <span className="tabular-nums"><strong className="font-semibold">{number(one.value)}</strong> {one.unit}</span>
+                  <span className="tabular-nums"><strong className="font-semibold">{number(Number(one.value.toPrecision(3)))}</strong> {one.unit}</span>
                   {result && <span className="flex items-center gap-1.5 text-[13px] text-quiet"><Dot one={result} />{values.status(result)}</span>}
                 </span>
               )}

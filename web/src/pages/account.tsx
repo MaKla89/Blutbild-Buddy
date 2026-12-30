@@ -129,7 +129,6 @@ function ChangePassword(props: { onClose: (done: boolean) => void }) {
 
 function Devices() {
   const { t, dateTime } = useWords()
-  const { signedOut } = useSignedIn()
   const [devices, setDevices] = useState<Device[]>([])
   const { busy, error, run } = useAction()
   const load = useCallback(async () => setDevices(await get<Device[]>('/me/devices')), [])
@@ -148,24 +147,12 @@ function Devices() {
               title={name}
               detail={one.current ? t.account.thisDevice : t.account.lastUsed(dateTime(one.last_used_at))}
             >
-              <Button
-                look="link"
-                disabled={busy}
-                aria-label={t.account.signOutDevice(name)}
-                onClick={() =>
-                  run(async () => {
-                    if (one.current) {
-                      await post('/sign-out')
-                      signedOut()
-                    } else {
-                      await remove(`/me/devices/${one.id}`)
-                      await load()
-                    }
-                  })
-                }
-              >
-                {t.account.signOut}
-              </Button>
+              {/* This device has its own button, beside the parts of the settings. */}
+              {!one.current && (
+                <Button look="link" disabled={busy} aria-label={t.account.signOutDevice(name)} onClick={() => run(async () => { await remove(`/me/devices/${one.id}`); await load() })}>
+                  {t.account.signOut}
+                </Button>
+              )}
             </Row>
           )
         })}

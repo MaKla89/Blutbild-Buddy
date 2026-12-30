@@ -3,12 +3,13 @@ import { useNavigate, useSearchParams } from 'react-router'
 import { post, put, remove, type Report } from '../api'
 import { useLoad, usePerson, useTasks } from '../data'
 import { reason, useWords } from '../i18n'
+import { SCROLL } from '../scroll'
 import {
   Button, FormDialog, LinkButton, Message, Notice, onSubmit, PageTitle, SelectField,
   TextField, useAction,
 } from '../ui'
 import { FindingFields, type FindingText } from './findings'
-import { FromHome, Progress, reportName, skip } from './reports'
+import { AiReviewText, FromHome, Progress, reportName, skip } from './reports'
 import { WriteTexts } from './write-texts'
 import { Doubts, FORM, Printed, ResultFields, type ResultText, TimeField, useSave } from './result-form'
 import { today } from './risks'
@@ -123,7 +124,7 @@ export function ReportPage(props: { report: Report }) {
   const shown = data ?? seen
   return (
     <>
-      <LinkButton to={to('reports')}>{t.reports.back}</LinkButton>
+      <LinkButton to={to('reports')} state={SCROLL.back}>{t.reports.back}</LinkButton>
       {error ? <p role="alert">{problem(error)}</p>
         : !shown ? <p className="text-quiet">{t.common.loading}</p>
         : report.task ? (
@@ -209,9 +210,9 @@ function Manage(props: { report: Detail }) {
             {t.reports.readAgain}
           </Button>
         )}
-        {canEdit && <Button look="link" className="text-bad" onClick={() => setDeleting(true)}>{t.reports.delete}</Button>}
       </div>
       {canEdit && report.state === 'done' && model && <p className="text-[13px] text-quiet">{t.reports.readAgainHelp}</p>}
+      {canEdit && <Button look="remove" onClick={() => setDeleting(true)}>{t.reports.delete}</Button>}
       <Message text={deleting ? null : error} />
       {deleting && (
         <FormDialog
@@ -464,35 +465,43 @@ function Review(props: { report: Detail; reload: () => Promise<void> }) {
           </Button>
         </div>
       </div>
+      {(queue.length > 0 || report.items.length === 0) && (
+        <p className="mt-1.5 text-[13px] text-quiet lg:text-right">{queue.length ? t.review.finishFirst : t.review.finishEmpty}</p>
+      )}
       <Message text={error} />
       <AiReview report={report} path={path} open={queue.length} onDone={again} />
       <Meanings report={report} path={path} onPick={select} onDone={again} />
       <div className="mt-5 flex flex-wrap items-start gap-x-10 gap-y-7">
-        <Pages report={report} page={page} onPage={setPage} className="max-lg:order-last lg:sticky lg:top-4" />
-        <div ref={panel} className="min-w-0 flex-[1_1_min(400px,100%)] scroll-mt-4">
-          <div className="flex items-center justify-between gap-3">
-            <span className="text-quiet" role="status">
-              {place >= 0 ? t.review.question(place + 1, asked.length) : selected.startsWith('new') ? t.review.adding : t.review.noQuestion}
-              {answeredNow && <span className={`font-semibold ${aiNow ? 'text-ai' : 'text-ok'}`}>, {aiNow ? (acceptedNow ? t.review.acceptAll.mark : t.review.ai.answered) : t.review.answered}</span>}
-            </span>
-            {asked.length > 1 && (
-              <span className="flex gap-x-5">
-                <Button look="link" onClick={() => step(-1)}>{t.review.before}</Button>
-                <Button look="link" onClick={() => step(1)}>{t.review.after}</Button>
+        <Pages report={report} page={page} onPage={setPage} className="max-lg:order-1 lg:sticky lg:top-4" />
+        {/* On a phone the page comes right after the question about it, and the list after both. */}
+        <div className="min-w-0 flex-[1_1_min(400px,100%)] max-lg:contents">
+          <div ref={panel} className="scroll-mt-4 max-lg:w-full">
+            <div className="flex items-center justify-between gap-3">
+              <span className="text-quiet" role="status">
+                {place >= 0 ? t.review.question(place + 1, asked.length) : selected.startsWith('new') ? t.review.adding : t.review.noQuestion}
+                {answeredNow && <span className={`font-semibold ${aiNow ? 'text-ai' : 'text-ok'}`}>, {aiNow ? (acceptedNow ? t.review.acceptAll.mark : t.review.ai.answered) : t.review.answered}</span>}
               </span>
-            )}
+              {asked.length > 1 && (
+                <span className="flex gap-x-5">
+                  <Button look="link" onClick={() => step(-1)}>{t.review.before}</Button>
+                  <Button look="link" onClick={() => step(1)}>{t.review.after}</Button>
+                </span>
+              )}
+            </div>
+            {selected === HEAD ? <Head key={`${HEAD}${answeredNow}${report.date}`} byAi={aiNow} accepted={acceptedNow} report={report} path={path} answered={answeredNow} onNext={goOn} onDone={answered} />
+              : selected === FINDINGS && findings.length ? <Findings key={`${FINDINGS}${answeredNow}`} entries={findings} path={path} onPick={select} onPage={setPage} onNext={goOn} onDone={answered} />
+              : entry ? <EntryPanel key={`${entry.id}${entry.decision}`} onConfirmed={confirmed} entry={entry} report={report} path={path} answered={answeredNow} onNext={goOn} onDone={answered} onKept={again} />
+              : <NewEntry key={selected} kind={selected === NEW.finding ? 'finding' : 'value'} page={page} path={path} onDone={again} />}
+            <div className="mt-5 flex flex-wrap gap-x-6">
+              <Button look="link" onClick={() => select(NEW.value)}>{t.review.addValue}</Button>
+              <Button look="link" onClick={() => select(NEW.finding)}>{t.review.addFinding}</Button>
+              <Button look="link" onClick={() => select(HEAD)}>{t.review.dateAndLab}</Button>
+            </div>
           </div>
-          {selected === HEAD ? <Head key={`${HEAD}${answeredNow}${report.date}`} byAi={aiNow} accepted={acceptedNow} report={report} path={path} answered={answeredNow} onNext={goOn} onDone={answered} />
-            : selected === FINDINGS && findings.length ? <Findings key={`${FINDINGS}${answeredNow}`} entries={findings} path={path} onPick={select} onPage={setPage} onNext={goOn} onDone={answered} />
-            : entry ? <EntryPanel key={`${entry.id}${entry.decision}`} onConfirmed={confirmed} entry={entry} report={report} path={path} answered={answeredNow} onNext={goOn} onDone={answered} onKept={again} />
-            : <NewEntry key={selected} kind={selected === NEW.finding ? 'finding' : 'value'} page={page} path={path} onDone={again} />}
-          <div className="mt-5 flex flex-wrap gap-x-6">
-            <Button look="link" onClick={() => select(NEW.value)}>{t.review.addValue}</Button>
-            <Button look="link" onClick={() => select(NEW.finding)}>{t.review.addFinding}</Button>
-            <Button look="link" onClick={() => select(HEAD)}>{t.review.dateAndLab}</Button>
+          <div className="max-lg:order-2 max-lg:w-full">
+            {report.items.length > 0 && <Entries report={report} selected={selected} onPick={select} />}
+            <Manage report={report} />
           </div>
-          {report.items.length > 0 && <Entries report={report} selected={selected} onPick={select} />}
-          <Manage report={report} />
         </div>
       </div>
     </>
@@ -550,7 +559,7 @@ function AiReview(props: { report: Detail; path: string; open: number; onDone: (
   return (
     <section className={`mt-5 rounded-lg border border-ai px-5 py-4 ${report.live ? 'bg-ai-bg' : ''}`}>
       <h2 className="font-semibold">{report.live ? t.review.ai.done(count) : t.review.ai.title}</h2>
-      <p className="mt-1 max-w-[80ch] text-quiet">{!report.live ? t.review.ai.text : openHead(report) && !report.by_ai ? t.review.ai.waits : t.review.ai.doneText(report.by_ai, report.items.filter(accepted).length)}</p>
+      {!report.live ? <AiReviewText /> : <p className="mt-1 max-w-[80ch] text-quiet">{openHead(report) && !report.by_ai ? t.review.ai.waits : t.review.ai.doneText(report.by_ai, report.items.filter(accepted).length)}</p>}
       <Message text={undoing ? null : error} />
       {report.live ? (
         <div className="flex flex-wrap gap-x-6">
