@@ -417,6 +417,17 @@ Counts such as “0-5” in urine and “<0.35” in allergy tests can be real r
 
 Clear venous samples need no question. pH, pCO₂ and bicarbonate are judged as printed in every case.
 
+**Check against the reports.** On request, the app reads every page of the finished reports again and compares it with what is saved now, for example because older values were saved before today's checks existed. It covers measured values, not written findings.
+
+- If the PDF contains its own text and every value of a page stands there in its row and column, and no row of a known test is left over, the page needs no model. The text of a scan is only guessed and proves nothing, so scans and photos are always read by the model.
+- For all other pages, the model copies the whole page once more, from a picture that is made from the original again, larger and moved a little. It does not learn what is saved.
+- Fixed rules compare both readings row by row. Where value, unit or range differ, a value was missed or is not there any more, or the day is another one, the model looks at this one row again in a third picture. If that agrees with the saved value, there is no question. If all readings differ, the app shows all of them and says that it is not certain.
+- A person sees every difference beside the page and takes over the new reading, or says that the saved value is right. Nothing changes by itself. Every change can be undone. The same difference is not shown again, also not after another check.
+- What was left out or deleted before is not offered again. Neither is a value that is saved from another report.
+- A match does not remove the mark “AI”, because the same model can make the same mistake twice. An answer by a person does. A check with another model is a better second opinion.
+- It runs in the background with low priority, for all reports or only for those not checked yet. Every page is kept as soon as it is read, so a stopped check goes on where it was. A page that cannot be read does not end the check. It is named, and its report stays “not checked”.
+- Reports that wait for a review and values without a report cannot be checked. The app says how many there are.
+
 **Data check.** After every import, and on request, the app looks for mixed units, duplicate names, unusual jumps, missing ranges, and glucose without a statement about fasting in saved results. It suggests changes with a preview and never makes them by itself.
 
 It also looks for values that are saved more than once for the same day, within one report as well, unless both times are known and different:
@@ -653,6 +664,7 @@ The language model reads reports and writes explanations. It never decides a sta
 | Task | Input | Result | Shared |
 | --- | --- | --- | --- |
 | Read a page | Image of one page | Entries and quotes, then checked by rules | No |
+| Check against the reports | Image of one page, then one question about each row that differs | The rows as in the first reading, compared with the saved values by rules | No |
 | AI review | Image of one page, an enlarged part of it if possible, and one question about it | One detail, then compared with the first reading by rules | No |
 | Explanation of a marker | Entry in the knowledge package | What the marker is, in general | With everyone |
 | Interpretation of a marker | This person’s results, related markers, profile, consequences and symptoms from the knowledge package | What the results mean, and why it matters if they stay like this | No |
@@ -821,7 +833,7 @@ This table lists what each screen must do.
 | Results: Blood glucose | One line with the six-month averages and a link to the trend, manual readings and CSV/XLSX import with preview, files and single readings with removal |
 | Results: Weight | One line with the newest reading and the BMI and a link to the trend, manual readings and CSV/XLSX import with preview, files and single readings with removal |
 | Results: Findings | Quotes, area, follow-up, due date, add by hand |
-| Results: Data check | Suggestions with preview, names the app does not know, recent changes with undo |
+| Results: Data check | Check against the reports with its progress and the way to the differences, suggestions with preview, names the app does not know, recent changes with undo |
 | Reports | Upload, progress, waiting reviews, files with readings from home and the way to their import, list of all reports, open the original file |
 | Review | Page beside questions, suggestion, correct as read, don’t import, skip for now, accept all suggestions |
 | Assistant | Conversations, choice of results, the risk or analysis that a conversation is about, answers with the results behind them and links to edit them, cards with suggested changes, deleting a conversation after a question |
@@ -830,7 +842,7 @@ This table lists what each screen must do.
 
 “Results” holds single values: what was measured, entered, imported or corrected. “Trends” holds what follows from them over time. After a home reading is saved, a link leads to its trend. Old addresses below `results/trends` lead to the new ones.
 
-“Next steps” on the overview lists only what is there: risks to clear up soon, reviewed reports that are not imported, reports to review, files with readings from home, questions of the data check, values that only the AI has read, and last the other risks. With a single report, the entry leads right to it. People who may only look see the risks alone.
+“Next steps” on the overview lists only what is there: risks to clear up soon, reviewed reports that are not imported, reports to review, files with readings from home, differences from the reports, questions of the data check, values that only the AI has read, and last the other risks. With a single report, the entry leads right to it. People who may only look see the risks alone.
 
 **Body map**
 

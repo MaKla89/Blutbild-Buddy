@@ -143,6 +143,16 @@ def _numbers(words: Line) -> list[Word] | None:
     return None if sign else found
 
 
+def names_with_values(lines: list[Line]) -> list[str]:
+    """What stands in the first cell of every line that has a number further right."""
+    found = []
+    for line in lines:
+        end = next((place for place, one in enumerate(line) if place and one.first), len(line))
+        if any(_NUMBER.fullmatch(_BEHIND.sub("", _plain(one.text))) for one in line[end:]):
+            found.append(" ".join(one.text for one in line[:end]))
+    return found
+
+
 def _without_ranges(words: Line) -> Line:
     """Without every "3,5 - 5,1" and "< 5", whatever was read as the range of this row."""
     left, place = [], 0

@@ -163,15 +163,20 @@ def _place(entry: Entry, entries: list[Entry]) -> str:
     return text
 
 
-def _cell(entry: Entry, entries: list[Entry], spot: Spot) -> Question:
+def _cell(entry: Entry, entries: list[Entry], headings: dict) -> Question:
     # An unreadable date must not make a value unclear that has nothing to do with it.
     dated = any(one["code"] == "columns" for one in entry.questions)
-    return Question(f"cell:{entry.id}", "dated" if dated else "cell", entry.page, (
+    return cell(entry, entries, headings, f"cell:{entry.id}", dated)
+
+
+def cell(entry: Entry, entries: list[Entry], headings: dict, key: str, dated: bool) -> Question:
+    """What stands in this row? Also for the check of saved values, see recheck.py."""
+    return Question(key, "dated" if dated else "cell", entry.page, (
         f"Find {_place(entry, entries)}. Copy the result into \"value\", without a flag such as H "
         "or an arrow that only marks it as abnormal. Copy the unit and the reference range of this "
         'row into "unit" and "range", or "" if none is printed.' + (
             ' Copy the date of the sample that stands above this column or at the top of the page '
-            'into "date", or "".' if dated else "")), spot)
+            'into "date", or "".' if dated else "")), _spot(entry, entries, headings))
 
 
 def _names(marker) -> tuple[str, ...]:
@@ -269,7 +274,7 @@ def plan(knowledge: Knowledge, report: Report, entries: list[Entry]) -> Plan:
             keys += [found.add(_word(knowledge, entry, entry.printed[one], spot)) for one in (
                 "value", "range") if one in entry.printed.get("meant", {})]
         if entry.id in again or codes - set(review.NAMES) - {"word_meant"}:
-            keys.append(found.add(_cell(entry, entries, spot)))
+            keys.append(found.add(_cell(entry, entries, headings)))
         found.entries[entry.id] = keys
     return found
 
@@ -345,7 +350,7 @@ def _plain(text: str) -> str:
     return re.sub(r"\s", "", text).replace("μ", "µ").casefold()
 
 
-def _same_value(knowledge: Knowledge, left: str, right: str, unit: str) -> bool:
+def same_value(knowledge: Knowledge, left: str, right: str, unit: str) -> bool:
     if _plain(left) == _plain(right):
         return True
     one, other = (reading.value(text, knowledge, unit or None) for text in (left, right))
@@ -353,7 +358,7 @@ def _same_value(knowledge: Knowledge, left: str, right: str, unit: str) -> bool:
         other.value, other.sign, other.word, other.titer)
 
 
-def _same_unit(knowledge: Knowledge, left: str, right: str, marker_id: str | None) -> bool:
+def same_unit(knowledge: Knowledge, left: str, right: str, marker_id: str | None) -> bool:
     if _plain(left) == _plain(right):
         return True
     marker = knowledge.markers.get(marker_id or "")
@@ -361,7 +366,7 @@ def _same_unit(knowledge: Knowledge, left: str, right: str, marker_id: str | Non
     return one is not None and one == other
 
 
-def _same_range(knowledge: Knowledge, left: str, right: str, unit: str) -> bool:
+def same_range(knowledge: Knowledge, left: str, right: str, unit: str) -> bool:
     if _plain(left) == _plain(right):
         return True
     one, other = (reading.expected(text, knowledge, unit or None) for text in (left, right))
@@ -371,10 +376,10 @@ def _same_range(knowledge: Knowledge, left: str, right: str, unit: str) -> bool:
         other.low, other.high, other.words, other.titer)
 
 
-def _same_row(knowledge: Knowledge, marker_id: str | None, left: dict, right: dict) -> bool:
-    return (_same_value(knowledge, left["value"], right["value"], left["unit"])
-            and _same_unit(knowledge, left["unit"], right["unit"], marker_id)
-            and _same_range(knowledge, left["range"], right["range"], left["unit"]))
+def same_row(knowledge: Knowledge, marker_id: str | None, left: dict, right: dict) -> bool:
+    return (same_value(knowledge, left["value"], right["value"], left["unit"])
+            and same_unit(knowledge, left["unit"], right["unit"], marker_id)
+            and same_range(knowledge, left["range"], right["range"], left["unit"]))
 
 
 def _judge_cell(knowledge: Knowledge, entry: Entry, read: dict,
@@ -384,18 +389,18 @@ def _judge_cell(knowledge: Knowledge, entry: Entry, read: dict,
     codes = {one["code"]: one for one in entry.questions}
     marker = content["marker_id"]
     printed = {one: entry.printed.get(one, "") for one in ("value", "unit", "range")}
-    if _same_row(knowledge, marker, printed, read):
+    if same_row(knowledge, marker, printed, read):
         if codes.get("range_odd", {}).get("same"):
             return content, "rules"  # one of the two is in the wrong column
         return content, None
     other = codes.get("readings_differ", {}).get("other")
     if other:
         second = dict(zip(("value", "unit", "range"), other, strict=True))
-        if _same_row(knowledge, marker, second, read):
+        if same_row(knowledge, marker, second, read):
             return content | second, None
     for code in ("decimal_point", "not_in_row"):
         suggested = codes.get(code, {}).get("suggest")
-        if suggested and _same_row(knowledge, marker, printed | suggested, read):
+        if suggested and same_row(knowledge, marker, printed | suggested, read):
             return content | {"value": read["value"]}, None
     return content, "differs"
 

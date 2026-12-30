@@ -16,6 +16,7 @@ DPI = 200
 LONGEST = 2400  # pixels; more costs time and context of the model, but shows no more
 SMALL = 1200  # pixels, to see what kind of page it is
 CLOSER = 1.15  # times as large, for the AI review
+CLOSEST = 1.35  # for the second look in the check of saved values: again another picture
 QUALITY = 85
 MOST_PAGES = 60
 MOST_BYTES = 110_000_000  # of an opened picture. A coloured A4 scan with 600 DPI fits
@@ -80,11 +81,12 @@ def _moved(image: Image.Image, scale: float) -> Image.Image:
     return paper
 
 
-def closer_look(file: Path, kind: str, number: int, jpeg: bytes) -> bytes:
+def closer_look(file: Path, kind: str, number: int, jpeg: bytes,
+                times: float = CLOSER) -> bytes:
     """A page for the AI review: made from the original again, larger than at the first reading.
     It is moved a little as well, see `second_look`. `jpeg` is the page of the first reading."""
     with Image.open(io.BytesIO(jpeg)) as first:
-        longest = round(max(first.size) * CLOSER)
+        longest = round(max(first.size) * times)
     try:
         if kind == "pdf":
             with pdfium.PdfDocument(file) as document:

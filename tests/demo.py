@@ -376,6 +376,8 @@ class DemoModel(FakeModel):
                 return json.dumps(self.pages.pop(0))
             data = re.search(r"base64,([\w+/=]+)", json.dumps(question))[1]
             width, height = Image.open(io.BytesIO(base64.b64decode(data))).size
+            if height > 2600 and width < height < 2 * width:  # the check of saved values
+                return json.dumps(copied(REPORTS[-1]))
             page = copied(BESIDE if width == height else SHEET if width > height
                           else LETTER if height > 3 * width else SUGAR if height > 2 * width
                           else samples.BLOOD)

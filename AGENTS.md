@@ -12,6 +12,7 @@
 | `src/blutbild_buddy/knowledge/` | Medical knowledge as data, with its checks |
 | `src/blutbild_buddy/reading.py`, `assess.py`, `datacheck.py` | Rules: reading a value, status and risks, data check |
 | `src/blutbild_buddy/extract.py`, `meaning.py`, `review.py`, `aireview.py`, `cutout.py`, `places.py`, `pdfrows.py`, `pages.py` | Reading reports, questions, AI review, import |
+| `src/blutbild_buddy/recheck.py` | Compares saved values with their reports again, page by page. Finds differences and never changes anything itself |
 | `src/blutbild_buddy/sheets.py`, `pressure_file.py`, `pressure.py` | Blood pressure: opening a table, its columns, averages and their rules |
 | `src/blutbild_buddy/glucose_file.py`, `glucose.py` | Blood glucose at home: columns of a table, averages and rules for single readings |
 | `src/blutbild_buddy/weight_file.py`, `weight.py` | Weight at home: columns of a table, course, BMI and its rules |
@@ -43,6 +44,7 @@
 - The language model may say that a file under “Reports” holds readings from home, but a person decides whether it goes to the import or is read as a report.
 - The language model copies readings from home only if a person asks for it. Fixed rules look up every value and date in the text, and a photo is read twice. What they cannot confirm is only saved if a person ticks it. A person sees every reading before it is saved, so these readings carry no “AI” mark.
 - In an AI review the model never learns what was read before, and fixed rules decide whether its answer counts. Whose report it is, dates, arterial or venous blood, the same sample in two reports, and every value that would be “Act soon” stay with a person.
+- In the check of saved values the model never learns what is saved. Every difference waits for a person, and a match does not remove the “AI” mark.
 - Medical ranges, limits, factors and patterns need a source and a date to be `checked`. Without them they stay unchecked and are not used for “Notable” or “Act soon”. A comparison by an AI is marked as `source-check`, never as a check by a doctor.
 - What the language model writes is only shown if every number in it was given to it. The app does all calculations (`calculate.py`). The model may only name a formula, with references instead of measured values. Only the assistant and the holistic analysis may add numbers from general knowledge, in braces, and the interface marks them.
 - The language model never changes anything. It may suggest a change only with the words of the person, and it happens when that person presses the button (`suggest.py`).

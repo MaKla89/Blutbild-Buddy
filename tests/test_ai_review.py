@@ -346,7 +346,7 @@ def test_the_date_is_asked_for_only_if_it_is_in_question():
     def question(code):
         entry = Entry(id="one", page=1, kind="value", printed={"name": "Kalium"},
                       questions=[{"code": code}])
-        return aireview._cell(entry, [entry], aireview.Spot("Kalium"))
+        return aireview._cell(entry, [entry], {})
     dated, usual = question("columns"), question("hard_to_read")
     assert dated.kind == "dated" and '"date"' in dated.text
     assert usual.kind == "cell" and "date" not in usual.text
