@@ -5,6 +5,14 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- **The language model can copy readings from home** out of photos, scanned PDF files and unusual lists, for blood pressure with pulse, blood glucose and weight. The app offers it on the import page if it cannot read a file by itself. A photo is read twice, and in other files the app looks up every value and date. What is uncertain is not ticked. You compare every reading with the original, and nothing is saved before that. For photos, the model must be able to read pictures. So far this was only tested with a pretend language model.
+
+### Changed
+
+- “Morning” or “evening” in the time column of a blood pressure table now counts as the part of the day.
+
 ## [v2.7.0] — 2026-12-29
 
 *Keep track of your weight at home, answer fewer questions after uploading a report, and go through everything that only the AI has read in one list.*

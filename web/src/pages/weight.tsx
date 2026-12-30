@@ -5,6 +5,7 @@ import {
 import { usePerson } from '../data'
 import { reason, useWords } from '../i18n'
 import { Button, Message, Section, SelectField, TextField, onSubmit, useAction } from '../ui'
+import { CopiedRows, CopyPart, type Table, useCopy } from './copied'
 import {
   type Again, type Changed, Columns, DayOrder, Files, type First, ImportBox, LeftOut, RemovedBefore,
   SaveImport, SingleReadings, useColumnTask,
@@ -116,7 +117,7 @@ function Manual(props: { unit: WeightUnit; onChange: Changed }) {
 function Import(props: { first: boolean; onChange: Changed }) {
   const { t, date } = useWords()
   const { base } = usePerson()
-  const { busy, error, run, setError } = useAction()
+  const { busy, code, error, run, setError } = useAction()
   const [file, setFile] = useState<File | null>(null)
   const [seen, setSeen] = useState<WeightPreview | null>(null)
   const [options, setOptions] = useState(DEFAULTS)
@@ -127,7 +128,7 @@ function Import(props: { first: boolean; onChange: Changed }) {
     if (first) more.set('first', first)
     return more
   }
-  const look = async (picked: File, columns: (WeightColumnRole | null)[] | null, chosen: Options) => {
+  const look = async (picked: File | Table, columns: (WeightColumnRole | null)[] | null, chosen: Options) => {
     const found = await post<WeightPreview>(`${base}/weight/preview?${query(columns, chosen)}`, picked)
     setSeen(found)
     return found
@@ -135,7 +136,9 @@ function Import(props: { first: boolean; onChange: Changed }) {
   const columnTask = useColumnTask('weight', file, (answer) => {
     void run(() => look(file!, answer as (WeightColumnRole | null)[], options))
   })
+  const copy = useCopy('weight', (table) => run(() => look(table, copy.columns as WeightColumnRole[], options)))
   const choose = (picked: File) => run(async () => {
+    copy.hide()
     setFile(picked)
     setSeen(null)
     setOptions(DEFAULTS)
@@ -147,17 +150,18 @@ function Import(props: { first: boolean; onChange: Changed }) {
   const choosing = (part: Partial<Options>) => {
     const chosen = { ...options, ...part }
     void run(async () => {
-      await look(file!, seen!.columns, chosen)
+      await look(copy.table ?? file!, seen!.columns, chosen)
       setOptions(chosen)
     })
   }
-  const close = () => { setFile(null); setSeen(null); setDone(null); setError(null); columnTask.reset() }
+  const close = () => { setFile(null); setSeen(null); setDone(null); setError(null); columnTask.reset(); if (copy.open) void copy.drop(copy.open.id) }
   const save = () => run(async () => {
-    if (!file || !seen) return
+    const source = copy.table ?? file
+    if (!source || !seen) return
     const more = query(seen.columns, options)
-    more.set('name', file.name)
+    more.set('name', copy.open?.found.name ?? file!.name)
     await props.onChange(async () => {
-      const saved = await post<{ added: number; known: number }>(`${base}/weight/import?${more}`, file)
+      const saved = await post<{ added: number; known: number }>(`${base}/weight/import?${more}`, source)
       close()
       setDone(t.imports.added(saved.added, saved.known))
     })
@@ -168,17 +172,18 @@ function Import(props: { first: boolean; onChange: Changed }) {
       <Message text={error} />
       <Saved text={done} page="trends/weight" />
       {columnTask.working && <p role="status" className="mt-2">{columnTask.task?.state === 'no_model' ? t.texts.waits : t.weight.asking}</p>}
-      {columnTask.task?.state === 'failed' && !columnTask.source && <p className="mt-2">{reason(t, columnTask.task.error ?? '')}</p>}
-      {seen && (
+      {columnTask.task?.state === 'failed' && !copy.open && !copy.running && !columnTask.source && <p className="mt-2">{reason(t, columnTask.task.error ?? '')}</p>}
+      <CopyPart copy={copy} file={file} seen={seen} code={code} busy={busy || columnTask.working} />
+      {seen && !copy.running && (
         <div className="mt-4 border-t border-line pt-4">
           <p className="font-semibold">
             {seen.readings > 0 && seen.first && seen.last
               ? t.imports.found(seen.readings, date(seen.first), date(seen.last))
-              : t.imports.nothing}
+              : copy.open ? t.copied.nothing : t.imports.nothing}
           </p>
           {seen.new > 0 && <p className="mt-0.5">{t.weight.new(seen.new, seen.readings - seen.new - left)}</p>}
           <RemovedBefore count={seen.removed} value={options.removed} busy={busy} onPick={(removed) => choosing({ removed })} />
-          {!columnTask.working && (!seen.certain || columnTask.source !== '') && (
+          {!copy.open && !columnTask.working && (!seen.certain || columnTask.source !== '') && (
             <p className="mt-2">{columnTask.source === 'model' ? t.weight.byModel : t.imports.check}</p>
           )}
           <DayOrder seen={seen} value={options.first} busy={busy} onPick={(first) => choosing({ first })} />
@@ -190,7 +195,7 @@ function Import(props: { first: boolean; onChange: Changed }) {
             onPick={(unit) => choosing({ unit })}
             options={[['', t.weight.unitFromFile], ['kg', 'kg'], ['lb', 'lb']]}
           />
-          <Columns
+          {copy.open ? <CopiedRows copy={copy} seen={seen} busy={busy} /> : <><Columns
             seen={seen}
             roles={ROLES.map((one) => [one, t.weight.roles[one || 'nothing']])}
             open={!seen.certain || columnTask.source !== ''}
@@ -200,8 +205,8 @@ function Import(props: { first: boolean; onChange: Changed }) {
               void run(() => look(file!, columns, options))
             }}
           />
-          <LeftOut seen={seen} />
-          <SaveImport count={seen.new} busy={busy} waiting={columnTask.working} onSave={() => void save()} onClose={close} />
+          <LeftOut seen={seen} /></>}
+          <SaveImport cancel={copy.open ? t.copied.discard : undefined} count={seen.new} busy={busy} waiting={columnTask.working} onSave={() => void save()} onClose={close} />
         </div>
       )}
     </ImportBox>

@@ -270,7 +270,7 @@ export type Everything = {
 export type TaskState = 'waiting' | 'running' | 'no_model' | 'done' | 'failed' | 'stopped'
 export type Task = {
   id: string
-  kind: 'report' | 'review' | 'texts' | 'question' | 'test' | 'compare' | 'columns' | 'names'
+  kind: 'report' | 'review' | 'texts' | 'question' | 'test' | 'compare' | 'columns' | 'readings' | 'names'
   state: TaskState
   done: number
   total: number | null
@@ -408,12 +408,32 @@ export type ImportPreview<Role extends string> = {
   /** Other sheets, which are not used. */
   skipped: string[]
 }
+/** One reading that the language model copied from a file. */
+export type CopiedRow = {
+  cells: Record<string, string>
+  /** What fixed rules or a second reading could not confirm. */
+  doubts: ('unsure' | 'value' | 'day' | 'time' | 'differs' | 'once')[]
+  line: number
+  source: string
+  page?: number
+  /** What the second reading of a photo says. */
+  other: Record<string, string> | null
+}
+export type Copied = {
+  name: string
+  /** Pictures to compare with. 0: the rows name their line instead. */
+  pages: number
+  rows: CopiedRow[]
+  /** Lines with numbers, but without a reading. */
+  left: { line: number; text: string }[]
+  left_count: number
+}
 export type ImportedFile = {
   id: string; name: string; at: string; by: string; readings: number
   first: string | null; last: string | null
 }
 export type ReadingsPreview = ImportPreview<ColumnRole> & {
-  kind: 'csv' | 'xlsx' | 'pdf'
+  kind: 'csv' | 'xlsx' | 'pdf' | 'copied'
   /** Probably saved already, with a clock that differs by so many hours. */
   shifted: { count: number; hours: number } | null
   examples: Omit<Reading, 'id'>[]
@@ -482,7 +502,7 @@ export type GlucoseSummary = {
 }
 export type GlucoseColumnRole = '' | 'date' | 'time' | 'value' | 'unit' | 'context' | 'note'
 export type GlucosePreview = ImportPreview<GlucoseColumnRole> & {
-  kind: 'csv' | 'xlsx'
+  kind: 'csv' | 'xlsx' | 'copied'
   examples: Omit<GlucoseReading, 'id' | 'file_id'>[]
 }
 
@@ -526,6 +546,6 @@ export type WeightSummary = {
 }
 export type WeightColumnRole = '' | 'date' | 'time' | 'value' | 'unit' | 'note'
 export type WeightPreview = ImportPreview<WeightColumnRole> & {
-  kind: 'csv' | 'xlsx'
+  kind: 'csv' | 'xlsx' | 'copied'
   examples: Omit<WeightReading, 'id' | 'file_id'>[]
 }

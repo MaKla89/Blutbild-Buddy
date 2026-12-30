@@ -12,7 +12,9 @@ from blutbild_buddy import (
     files,
     glucose_file,
     holistic,
+    home_files,
     llm,
+    llm_readings,
     meaning,
     modeltest,
     pdfrows,
@@ -334,6 +336,68 @@ def find_columns(run: Run) -> dict:
     return {"columns": roles}
 
 
+def copy_readings(run: Run) -> dict:
+    """Readings from home, copied from a text or from pictures. A person checks them all."""
+    kind, folder = run.payload["table"], home_files.folder_of(run.folder, run.task_id)
+    lines = home_files.load(folder / "lines.json")
+    count = 0 if lines is not None else _pages_of_readings(run, folder)
+    # The text in parts, or every page twice.
+    steps = llm_readings.parts(lines) if lines is not None else [
+        (page, again) for page in range(1, count + 1) for again in (False, True)]
+    done = list(run.payload.get("found", ()))  # finished before a break
+    run.progress(len(done), len(steps))
+    client = run.client()
+    for step in steps[len(done):]:
+        run.check()
+        if lines is not None:
+            done.append(llm_readings.read_text(client, kind, lines, *step))
+        else:
+            page, again = step
+            jpeg = (folder / f"{page}.jpg").read_bytes()
+            if again:
+                from blutbild_buddy import pages
+
+                jpeg = pages.second_look(jpeg)
+            done.append(llm_readings.read_picture(client, kind, jpeg))
+        run.progress(len(done), found=done)
+    if lines is not None:
+        rows = [row for found, _left in done for row in found]
+        left = [line for _found, some in done for line in some]
+    else:
+        rows, left = [row | {"page": page} for page in range(1, count + 1) for row in
+                      llm_readings.merge(kind, *done[2 * page - 2:2 * page])], []
+    if not rows:
+        raise Failed("readings_none")
+    if len(rows) > llm_readings.MOST_READINGS:
+        raise Failed("text_too_long")
+    home_files.save(folder / "result.json", {
+        "table": kind, "name": run.payload["name"], "pages": count, "rows": rows,
+        "left": left[:100], "left_count": len(left)})
+    return {"table": kind, "count": len(rows)}
+
+
+def _pages_of_readings(run: Run, folder) -> int:
+    count = home_files.load(folder / "pages.json")
+    if count is None:
+        from blutbild_buddy import pages
+
+        file = home_files.original(folder)
+        if file is None:
+            raise Failed("failed")
+        try:
+            for number, all_pages, jpeg, _text in pages.read(file, file.suffix[1:]):
+                run.check()
+                files.write(folder / f"{number}.jpg", jpeg)
+                count = all_pages
+        except pages.FileProblem as error:
+            raise Failed(error.code) from error
+        except OSError as error:
+            raise Failed("file_not_saved") from error
+        home_files.save(folder / "pages.json", count)
+        file.unlink()
+    return count
+
+
 def look_at_names(run: Run) -> dict:
     """What unknown names mean, and which of them are the same. All of them, or only the last."""
     with run.database.read() as db:
@@ -344,6 +408,7 @@ def look_at_names(run: Run) -> dict:
 
 
 JOBS = {"report": read_report, "review": review_report, "columns": find_columns,
+        "readings": copy_readings,
         "names": look_at_names,
         "texts": write_texts, "question": answer_question, "test": test_model,
         "compare": compare_models}

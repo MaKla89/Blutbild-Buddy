@@ -45,6 +45,11 @@ class Folder:
         return self.root / "reports"
 
     @property
+    def readings(self) -> Path:
+        """Files with readings from home that the language model copies, see home_files.py."""
+        return self.root / "readings"
+
+    @property
     def key(self) -> Path:
         """Encrypts the access key of the language model. Not part of a backup."""
         return self.root / "secret.key"

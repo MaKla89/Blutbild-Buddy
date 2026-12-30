@@ -310,12 +310,20 @@ def pressure_table() -> bytes:
     return "\n".join(lines).encode()
 
 
+# A handwritten list with blood pressure, as the pretend model reads it: (day, time, upper, lower,
+# pulse). The second time it reads one number differently.
+PHOTO = [("5.3.", "7:30", "128", "82", "64"), ("5.3.", "19:10", "134", "86", "70"),
+         ("6.3.", "7:25", "131", "84", "66"), ("6.3.", "19:05", "137", "88", "71"),
+         ("7.3.", "7:40", "126", "81", "63")]
+
+
 class DemoModel(FakeModel):
     """Copies the pages above and writes the texts above."""
 
     def __init__(self):
         super().__init__()
         self.pages: list[dict] = []
+        self.photos = 0
         self.models = ["demo-model", "demo-model-small"]
         self.otherwise = self.reply
         self.meanings = MEANINGS
@@ -330,9 +338,27 @@ class DemoModel(FakeModel):
                 break
         return answer
 
+    def copied_readings(self, question) -> list[dict]:
+        rest = {"note": "", "unsure": False}
+        if not isinstance(question, str):
+            self.photos += 1
+            rows = [rest | dict(zip(("day", "time", "systolic", "diastolic", "pulse"), one,
+                                    strict=True)) | {"irregular": ""} for one in PHOTO]
+            if self.photos % 2 == 0:
+                rows[3]["systolic"] = "131"
+            return rows
+        # One column per day: the dates in the first line, the weight in the second one.
+        lines = [line.split(": ", 1) for line in question.split("LINES TO COPY:\n")[1].splitlines()]
+        days = lines[0][1].split(";")[1:]
+        return [rest | {"line": int(number), "day": day, "time": "", "value": value, "unit": "kg"}
+                for number, line in lines[1:] if line.startswith("Gewicht")
+                for day, value in zip(days, line.split(";")[1:], strict=False)]
+
     def reply(self, body: dict) -> str:
         messages = body["messages"]
         question = messages[-1]["content"]
+        if "took at home into JSON" in messages[0]["content"]:
+            return json.dumps({"readings": self.copied_readings(question)})
         if not isinstance(question, str):  # with a picture
             if self.pages:
                 return json.dumps(self.pages.pop(0))

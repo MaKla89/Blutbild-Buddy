@@ -3,6 +3,7 @@ import {
   type ComponentProps, type ReactNode, type SubmitEvent, useEffect, useId, useRef, useState,
 } from 'react'
 import { Link, type LinkProps } from 'react-router'
+import { Refusal } from './api'
 import { useWords } from './i18n'
 
 const LOOKS = {
@@ -167,6 +168,7 @@ export function Notice(props: { children: ReactNode; className?: string }) {
 /** Runs one request at a time and keeps its error. */
 export function useAction() {
   const { problem } = useWords()
+  const [code, setCode] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const running = useRef(false)
@@ -175,18 +177,20 @@ export function useAction() {
     running.current = true
     setBusy(true)
     setError(null)
+    setCode(null)
     try {
       await action()
       return true
     } catch (caught) {
       setError(problem(caught))
+      setCode(caught instanceof Refusal ? caught.code : null)
       return false
     } finally {
       running.current = false
       setBusy(false)
     }
   }
-  return { busy, error, setError, run }
+  return { busy, error, code, setError, run }
 }
 
 export const onSubmit = (call: () => void) => (event: SubmitEvent) => {

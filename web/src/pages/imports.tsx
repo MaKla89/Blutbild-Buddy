@@ -213,14 +213,14 @@ export function LeftOut(props: { seen: ImportPreview<string> }) {
   )
 }
 
-export function SaveImport(props: { count: number; busy: boolean; waiting?: boolean; onSave: () => void; onClose: () => void }) {
+export function SaveImport(props: { cancel?: string; count: number; busy: boolean; waiting?: boolean; onSave: () => void; onClose: () => void }) {
   const { t } = useWords()
   return (
     <div className="mt-3 flex flex-wrap gap-2.5">
       <Button look="primary" disabled={props.busy || props.waiting || props.count === 0} onClick={props.onSave}>
         {props.count > 0 ? t.imports.save(props.count) : t.imports.nothingNew}
       </Button>
-      <Button disabled={props.busy} onClick={props.onClose}>{t.common.cancel}</Button>
+      <Button disabled={props.busy} onClick={props.onClose}>{props.cancel ?? t.common.cancel}</Button>
     </div>
   )
 }

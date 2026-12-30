@@ -14,7 +14,7 @@ from starlette.exceptions import HTTPException
 from starlette.requests import cookie_parser as http_cookies
 from starlette.responses import JSONResponse
 
-from blutbild_buddy import backup, files, review, web_files
+from blutbild_buddy import backup, files, home_files, review, web_files
 from blutbild_buddy.access import COOKIE, Public, is_signed_in
 from blutbild_buddy.api import (
     about,
@@ -57,6 +57,7 @@ UPLOADS = (
     (re.compile(r"/api/people/\w+/reports"), 40 * 1024 * 1024),
     (re.compile(r"/api/people/\w+/readings(/preview|/columns)?"), 10 * 1024 * 1024),
     (re.compile(r"/api/people/\w+/tables"), 10 * 1024 * 1024),
+    (re.compile(r"/api/people/\w+/tables/copy"), 40 * 1024 * 1024),
     (re.compile(r"/api/people/\w+/glucose/(?:preview|import|columns)"), 10 * 1024 * 1024),
     (re.compile(r"/api/people/\w+/weight/(?:preview|import|columns)"), 10 * 1024 * 1024),
 )
@@ -222,6 +223,7 @@ def create_app(folder: Folder, announce=print, work: bool = True) -> FastAPI:
         app.state.setup_code = None
         with app.state.database.read() as db:
             files.tidy(folder, set(db.scalars(select(Report.id))))
+            home_files.tidy(db, folder)
             if not session.has_accounts(db):
                 app.state.setup_code = new_setup_code()
                 announce(app.state.setup_code)
