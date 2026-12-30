@@ -1,13 +1,12 @@
-import { useState } from 'react'
 import { Link } from 'react-router'
 import type { GlucoseCourse, GlucoseSummary } from '../api'
 import { GlucoseChart, LabMark } from '../chart'
 import { usePerson } from '../data'
 import { useWords } from '../i18n'
-import { Choices, LinkButton, Section } from '../ui'
+import { LinkButton, Section } from '../ui'
 import { AiMark, Dot, markerPage, useValues } from '../values'
 import { MarkerTexts } from './marker-texts'
-import { useGlucose } from './readings'
+import { useGlucose, useTime, ValueTable } from './readings'
 import { PersonalRangeForm } from './result-form'
 import { Hba1cAndGlucose, UnitChoice } from './unit-choice'
 
@@ -100,10 +99,8 @@ function Course(props: { course: GlucoseCourse }) {
   const { everything, to } = usePerson()
   const values = useValues()
   const { course } = props
-  const names = Object.keys(course.charts) as (keyof GlucoseCourse['charts'])[]
-  const [picked, setTime] = useState(names.at(-1)!)
-  const time = course.charts[picked] ? picked : names.at(-1)!
-  const chart = course.charts[time]!
+  const { time, chart: found, choice } = useTime(course.charts)
+  const chart = found!
   const { low, high } = course.limits
   const marker = course.context === 'fasting' ? 'glucose_fasting' : 'glucose'
   const saved = (id: string) => everything.results.find((one) => one.id === id)
@@ -113,41 +110,13 @@ function Course(props: { course: GlucoseCourse }) {
   const beyond = chart.points.some((one) => (low !== null && one.least < low) || (high !== null && one.most > high))
   return (
     <Section title={t.glucose.chart(t.glucose.contexts[course.context])}>
-      {names.length > 1 && (
-        <Choices
-          label={t.trends.time}
-          value={time}
-          onPick={setTime}
-          options={names.map((one) => [one, t.pressure.periods[one](0)])}
-        />
-      )}
+      {choice}
       <GlucoseChart key={time} course={course} chart={chart} />
       <p className="mt-2 text-[13px] text-quiet">{t.glucose.steps[chart.step]} {beyond && t.glucose.beyond}</p>
       {chart.lab.length > 0 && <p className="mt-1 text-[13px] text-quiet"><LabMark /> {t.glucose.lab.legend[marker]}</p>}
       {open && <p className="mt-1 text-[13px] text-quiet">{t.glucose.lab.fastingOpen} <LinkButton to={to('results/check')}>{t.glucose.lab.toCheck}</LinkButton></p>}
       {has(marker) && <LinkButton to={to(markerPage(marker))}>{t.glucose.lab.all[marker]}</LinkButton>}
-      <details className="mt-1">
-        <summary className="min-h-11 cursor-pointer content-center font-medium text-accent">{t.trends.table(chart.points.length)}</summary>
-        <table className="w-full text-left tabular-nums">
-          <thead className="text-[13px] text-quiet">
-            <tr className="border-b border-edge">
-              {[t.pressure.from[chart.step], `${t.pressure.average} (${course.unit})`, t.glucose.lowest, t.glucose.highest, t.pressure.readings].map((one) => (
-                <th key={one} scope="col" className="py-1.5 pr-3 font-medium">{one}</th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {[...chart.points].reverse().map((one) => (
-              <tr key={one.day} className="border-b border-line">
-                <td className="py-1.5 pr-3">{date(one.day)}</td>
-                <td className="py-1.5 pr-3">{show(one.average)}</td>
-                <td className="py-1.5 pr-3">{show(one.least)}</td>
-                <td className="py-1.5 pr-3">{show(one.most)}</td>
-                <td className="py-1.5">{one.readings}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+      <ValueTable chart={chart} unit={course.unit} show={show}>
         {chart.lab.length > 0 && (
           <table className="mt-5 w-full text-left tabular-nums">
             <caption className="pb-1.5 text-left font-medium">{t.glucose.lab.table}</caption>
@@ -172,7 +141,7 @@ function Course(props: { course: GlucoseCourse }) {
             </tbody>
           </table>
         )}
-      </details>
+      </ValueTable>
     </Section>
   )
 }

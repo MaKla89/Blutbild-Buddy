@@ -4,7 +4,7 @@ import { type Finding, get, put, remove, type Report, type Result } from '../api
 import type { AreaId } from '../BodyMap'
 import { useLoad, usePerson } from '../data'
 import { useWords } from '../i18n'
-import { Button, LinkButton, Message, onSubmit, PageTitle, TextField, useAction } from '../ui'
+import { Button, LinkButton, Message, onSubmit, PagePicture, PageTitle, TextField, useAction } from '../ui'
 import { Dot, useValues } from '../values'
 import { useFollowUp } from './finding-card'
 import { FindingFields, type FindingText } from './findings'
@@ -166,19 +166,11 @@ function PageGroup(props: {
 /** For photos and scans, where nobody but a person can find the row. */
 function WholePage(props: { source: string; page: number; report: Report }) {
   const { t, date } = useWords()
-  const [large, setLarge] = useState(false)
   const { page, report } = props
   return (
     <div className="min-w-0 flex-[1_1_min(440px,100%)] lg:sticky lg:top-14">
       <p className="mb-1.5 text-[13px] text-quiet">{t.aiList.noPlace}</p>
-      <div tabIndex={0} role="region" aria-label={t.review.pageOf(page, report.pages ?? page)} className="max-h-[45dvh] overflow-auto rounded bg-white outline-offset-2 focus-visible:outline-2 focus-visible:outline-accent lg:max-h-[78dvh]">
-        <img
-          src={props.source}
-          alt={t.review.pageAlt(page, reportName(report, date), Boolean(report.date))}
-          className={`block h-auto ${large ? 'w-[200%] max-w-none' : 'w-full'}`}
-        />
-      </div>
-      <Button look="link" aria-pressed={large} onClick={() => setLarge(!large)}>{large ? t.review.smaller : t.review.larger}</Button>
+      <PagePicture source={props.source} label={t.review.pageOf(page, report.pages ?? page)} alt={t.review.pageAlt(page, reportName(report, date), Boolean(report.date))} />
     </div>
   )
 }

@@ -252,7 +252,7 @@ function Sheet(props: SheetProps) {
     .map(([key, line]) => ({ key, one: line.at(-1)! }))
   // What a doctor has explained is no main point any more, but the next doctor should see it.
   const clarified = current.filter(({ key, one }) => one.clarified && !covered.has(key))
-  const fine = current.filter(({ key, one }) => !covered.has(key) && !one.clarified && ( one.harmless || one.status === 'within' || one.status === 'expected'))
+  const fine = current.filter(({ key, one }) => !covered.has(key) && !one.clarified && (one.harmless || one.status === 'within' || one.status === 'expected'))
   const outside = current.filter(({ key, one }) => isOff(one.status) && !one.harmless && !one.clarified && !covered.has(key))
   const unknown = current.filter(({ key, one }) => one.status === 'unknown' && !one.clarified && !covered.has(key))
   const aboutRisk = new Set(everything.risks.map((one) => one.finding))
@@ -262,7 +262,8 @@ function Sheet(props: SheetProps) {
   const newest = current.reduce((day, { one }) => (one.date > day ? one.date : day), '')
   const used = reports.filter((one) => one.imported_at && one.date).sort((a, b) => a.date!.localeCompare(b.date!))
   const labs = [...new Set(used.map((one) => one.lab).filter(Boolean))]
-  const weightFact = props.weight?.newest
+  const hasWeight = (everything.weight_readings > 0 || person.weight_kg !== null) && !hidden.some(isWeightRisk)
+  const weightFact = !hasWeight ? null : props.weight?.newest
     ? `${values.plain(props.weight.newest.value)} ${props.weight.newest.unit}`
     : props.weight?.fallback_kg != null
       ? `${values.plain(props.weight.fallback_kg)} kg, ${t.weight.undated}`
@@ -272,7 +273,6 @@ function Sheet(props: SheetProps) {
       keysOf(one).some((key) => lines.get(key)!.at(-1)!.average && !isHomeGlucose(key)))
   const hasGlucose = everything.glucose_readings > 0 &&
     !hidden.some((one) => isGlucoseRisk(one) || keysOf(one).some(isHomeGlucose))
-  const hasWeight = (everything.weight_readings > 0 || person.weight_kg !== null) && !hidden.some(isWeightRisk)
   // Only parts that are not ticked at first. Who takes out another one has a reason, and points that were left out stay unnamed.
   const leftOut = [
     hasGlucose && !sections.glucose && d.left.glucose,
@@ -669,8 +669,8 @@ const Rows = (props: { children: ReactNode }) => <div className="divide-y divide
 function useAreas(items: Item[]): [name: string, items: Item[]][] {
   const { t } = useWords()
   const { knowledge } = usePerson()
-  return [...knowledge.catalog.areas.map((one) => one.id)]
-    .map((id): [string, Item[]] => [t.areas[id as AreaId] ?? knowledge.area(id), items.filter(({ one }) => one.area === id)])
+  return knowledge.catalog.areas
+    .map(({ id }): [string, Item[]] => [t.areas[id as AreaId] ?? knowledge.area(id), items.filter(({ one }) => one.area === id)])
     .filter(([, mine]) => mine.length > 0)
 }
 

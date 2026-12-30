@@ -1,12 +1,11 @@
-import { useState } from 'react'
 import type { PressureSummary } from '../api'
 import { PressureChart } from '../chart'
 import { usePerson } from '../data'
 import { useWords } from '../i18n'
-import { Choices, LinkButton, Section } from '../ui'
+import { LinkButton, Section } from '../ui'
 import { Dot, useValues } from '../values'
 import { MarkerTexts } from './marker-texts'
-import { pair, usePressure, usePressureNow } from './readings'
+import { Figure, pair, PointTable, usePressure, usePressureNow, useTime } from './readings'
 import { PersonalRangeForm } from './result-form'
 
 /** Averages, course and texts. The single readings are under the results. */
@@ -36,36 +35,19 @@ export function PressureTrend() {
 }
 
 function Figures(props: { data: PressureSummary }) {
-  const { t, date } = useWords()
+  const { t } = useWords()
   const values = useValues()
   const { data } = props
-  const names = (Object.keys(data.charts) as (keyof PressureSummary['charts'])[])
-  const [time, setTime] = useState(names.at(-1)!)
-  const chart = data.charts[time] ?? data.charts[names.at(-1)!]!
+  const { time, chart: found, choice } = useTime(data.charts)
+  const chart = found!
   const [upper, lower] = [data.limits.systolic?.high ?? null, data.limits.diastolic?.high ?? null]
   const { main, judged, pulse } = usePressureNow(data)
   return (
     <>
       <div className="flex flex-wrap items-end gap-x-12 gap-y-4">
-        <div>
-          <h2 className="font-medium">{t.pressure.name}</h2>
-          <p className="flex items-baseline gap-2">
-            <span className="text-[44px] leading-tight font-medium tracking-[-0.04em]">{pair(main.average)}</span>
-            <span className="text-quiet">mmHg</span>
-          </p>
-          <p className="text-[13px] text-quiet">{t.pressure.averageIn(t.pressure.periods[main.name](main.days))}</p>
-        </div>
+        <Figure name={t.pressure.name} value={pair(main.average)} unit="mmHg" text={t.pressure.averageIn(t.pressure.periods[main.name](main.days))} />
         {main.average.pulse !== null && (
-          <div>
-            <h2 className="font-medium">{t.pressure.pulse}</h2>
-            <p className="flex items-baseline gap-2">
-              <span className="text-[44px] leading-tight font-medium tracking-[-0.04em]">{main.average.pulse}</span>
-              <span className="text-quiet">/min</span>
-            </p>
-            <p className="text-[13px] text-quiet">
-              {pulse ? values.status(pulse) : ' '}
-            </p>
-          </div>
+          <Figure name={t.pressure.pulse} value={main.average.pulse} unit="/min" text={pulse ? values.status(pulse) : '\u00a0'} />
         )}
         {judged.length > 0 && (
           <ul className="pb-0.5">
@@ -116,43 +98,18 @@ function Figures(props: { data: PressureSummary }) {
       </Section>
 
       <Section title={t.pressure.chart}>
-        {names.length > 1 && (
-          <Choices
-            label={t.trends.time}
-            value={time}
-            onPick={setTime}
-            options={names.map((one) => [one, t.pressure.periods[one](0)])}
-          />
-        )}
+        {choice}
         <PressureChart key={time} chart={chart} upper={upper} lower={lower} />
         <p className="mt-2 text-[13px] text-quiet">
           {t.pressure.steps[chart.step]}
           {chart.points.some((one) => one.diastolic_range[1] >= one.systolic_range[0]) && ` ${t.pressure.overlap}`}
         </p>
-        <details className="mt-1">
-          <summary className="min-h-11 cursor-pointer content-center font-medium text-accent">{t.trends.table(chart.points.length)}</summary>
-          <table className="w-full text-left tabular-nums">
-            <thead className="text-[13px] text-quiet">
-              <tr className="border-b border-edge">
-                {[t.pressure.from[chart.step], t.pressure.average, t.pressure.pulse, t.pressure.readings].map((one) => (
-                  <th key={one} scope="col" className="py-1.5 pr-3 font-medium">{one}</th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {[...chart.points].reverse().map((one) => (
-                <tr key={one.day} className="border-b border-line">
-                  <td className="py-1.5 pr-3">{date(one.day)}</td>
-                  <td className="py-1.5 pr-3">{pair(one)}</td>
-                  <td className="py-1.5 pr-3">{one.pulse ?? '–'}</td>
-                  <td className="py-1.5">{one.readings}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </details>
+        <PointTable
+          count={chart.points.length}
+          heads={[t.pressure.from[chart.step], t.pressure.average, t.pressure.pulse, t.pressure.readings]}
+          rows={chart.points.map((one) => ({ day: one.day, cells: [pair(one), one.pulse ?? '–', one.readings] }))}
+        />
       </Section>
-
     </>
   )
 }

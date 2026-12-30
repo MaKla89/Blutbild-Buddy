@@ -4,12 +4,14 @@ import io
 import json
 
 import pytest
-from conftest import ok, refused
+from conftest import my_id, ok, refused
 from fake_model import Cut
 from PIL import Image
 from test_pressure import pdf
 
 from blutbild_buddy import home_files, llm_readings
+from blutbild_buddy.models import Task
+from blutbild_buddy.worker import QUICK_TRIES
 
 WIDE = "Gewicht im März;01.03.2026;02.03.2026;03.03.2026\nmorgens;82,4;82,1;81,9\n".encode()
 KINDS = {"pressure": "readings", "glucose": "glucose", "weight": "weight"}
@@ -255,6 +257,39 @@ def test_a_damaged_picture(home, place, model):
     owner, base = place
     _task, found = ask(home, owner, base, "weight", b"\xff\xd8\xff broken")
     assert (found["state"], found["error"]) == ("failed", "file_damaged")
+    assert folders(home) == []
+
+
+def test_files_go_if_the_model_fails_each_time(home, place, model):
+    owner, base = place
+    model.answers = [(503, "Loading model")] * 3
+    task = ok(owner.post(f"{base}/tables/copy?table=weight", content=WIDE))["task"]
+    with home.app.state.database.write() as db:
+        saved = db.get(Task, task)
+        saved.payload = saved.payload | {"tried": QUICK_TRIES}
+        db.commit()
+    home.work()
+    found = next(each for each in ok(owner.get("/api/tasks"))["tasks"] if each["id"] == task)
+    assert (found["state"], found["error"]) == ("failed", "model_trouble")
+    assert folders(home) == []
+
+
+@pytest.mark.parametrize("change", ["view", "end", "leave", "block"])
+def test_files_go_with_the_access_of_who_asked(home, family, place, model, change):
+    owner, base = place
+    editor = family["editor"]
+    ok(editor.post(f"{base}/tables/copy?table=weight", content=WIDE))
+    assert len(folders(home)) == 1
+    share = f"{base}/shares/{my_id(editor)}"
+    if change == "view":
+        ok(owner.patch(share, json={"role": "view"}))
+    elif change == "end":
+        ok(owner.delete(share))
+    elif change == "leave":
+        ok(editor.post(f"{base}/leave"))
+    else:
+        ok(family["admin"].put(f"/api/admin/accounts/{my_id(editor)}/blocked",
+                               json={"blocked": True}))
     assert folders(home) == []
 
 

@@ -81,7 +81,7 @@ function LabTrends(props: { marker?: string }) {
   const missing = texts.missing.filter((one) => one.kind === 'interpretation')
   const batch = tasks.find((one) => isActive(one) && one.kind === 'texts' && [null, person.id].includes(one.person_id) && (one.total ?? 0) > 1)
   const word = query.trim().toLowerCase()
-  const groups = [...knowledge.catalog.areas.map((one) => one.id)].map((area) => ({
+  const groups = knowledge.catalog.areas.map(({ id: area }) => ({
     area,
     items: [...known, ...others]
       .filter(([, one]) => one.at(-1)!.area === area)

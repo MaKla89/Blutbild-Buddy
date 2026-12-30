@@ -6,6 +6,7 @@ comes back as "not readable", and the original text is always kept.
 
 import re
 import unicodedata
+from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import date
 from typing import Literal
@@ -277,6 +278,22 @@ def day_order(text: str) -> Literal["day", "month", "either"] | None:
     if first == second:
         return None
     return "day" if first > 12 else "month" if second > 12 else "either"
+
+
+_HYPHENS = re.compile(r"(?<!\d)(\d{1,2})-(\d{1,2})-(\d{4}|\d{2})(?!\d)")
+
+
+def table_day(text: str) -> str:
+    """A date in a table with readings from home. Apps and devices also write the American
+    order with hyphens, so "03-04-2026" is as uncertain there as with slashes."""
+    return _HYPHENS.sub(r"\1/\2/\3", text)
+
+
+def table_order(cells: Iterable[str]) -> Literal["day", "month", "either"] | None:
+    """One clear date decides for the whole table. "either": nothing in it proves the order."""
+    said = {day_order(table_day(one)) for one in cells} - {None}
+    clear = said - {"either"}
+    return clear.pop() if len(clear) == 1 else "either" if said else None
 
 
 def day(text: str, month_first: bool = False) -> date | None:

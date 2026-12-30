@@ -92,4 +92,12 @@ test('home weight: pounds convert for BMI and fixed-rule risks stay outside body
   await expect(page.getByRole('checkbox', { name: 'Weight and BMI at home' })).toBeChecked()
   await expect(page.getByText('Weight and BMI, measured at home')).toBeVisible()
   await expect(page.getByRole('checkbox', { name: 'With a chart of the weight readings' })).not.toBeChecked()
+
+  // Without the points about the weight, it stands nowhere, also not beside the name.
+  const sheet = page.getByRole('article', { name: 'Preview of the report' })
+  await expect(sheet.locator('header')).toContainText('150 cm, 99.8 kg')
+  await page.getByRole('checkbox', { name: 'BMI in the obesity range' }).uncheck()
+  await page.getByRole('checkbox', { name: 'Weight loss' }).uncheck()
+  await expect(sheet.locator('header')).toContainText('150 cm')
+  await expect(sheet).not.toContainText('99.8')
 })

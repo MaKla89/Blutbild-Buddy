@@ -218,7 +218,8 @@ def test_files_of_common_meters(family):
             "\n2026-03-05T07:30:00,110,4,20,70\n",
             "Timestamp,Insulin Value (u),Glucose Value (mg/dL)\n2026-03-05T07:30:00,4,110\n",
             "Zeitstempel;Glukose;Einheit\n05.03.2026 07:30;110;mg/dl\n",
-            "Datum/Uhrzeit;Blutzucker mg/dl\n05.03.2026 07:30;110\n"):
+            "Datum/Uhrzeit;Blutzucker mg/dl\n05.03.2026 07:30;110\n",
+            "Timestamp,Glucose Unit,Glucose\n2026-03-05 07:30,mg/dl,110\n"):
         seen = seen_of(owner, base, text)
         assert [(one["day"], one["time"], one["value"], one["unit"]) for one in seen["examples"]
                 ] == [("2026-03-05", "07:30", 110, "mg/dl")], text
@@ -247,6 +248,7 @@ def test_one_clear_date_decides_the_order(family):
         assert seen_of(owner, base, head + unclear, "?first=month")["first"] == "2026-03-04"
         seen = seen_of(owner, base, head + unclear + f"03{mark}15{mark}2026,111,mg/dl\n")
         assert (seen["order"], seen["first"]) == ("month", "2026-03-04")
+    assert seen_of(owner, base, head + "03-04-26,110,mg/dl\n")["order"] == "either"
 
 
 def test_a_deleted_reading_can_be_brought_back(family):

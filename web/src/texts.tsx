@@ -119,7 +119,7 @@ export function TalkButton(props: { about: 'risk' | 'holistic'; textKey?: string
   return <LinkButton look="normal" className={props.className} to={to(`assistant?${search}`)}>{t.assistant.talk}</LinkButton>
 }
 
-export function Paragraphs(props: { text: string; className?: string }) {
+function Paragraphs(props: { text: string; className?: string }) {
   return (
     <div className={`grid gap-2.5 ${props.className ?? ''}`}>
       {props.text.split(/\n+/).filter(Boolean).map((one, index) => (

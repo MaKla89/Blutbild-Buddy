@@ -146,27 +146,29 @@ def find_share(access, account_id: str) -> Share:
 
 
 @router.patch("/{person_id}/shares/{account_id}")
-def change_share(account_id: str, body: RoleIn, access: Owner, db: Db):
+def change_share(account_id: str, body: RoleIn, access: Owner, request: Request, db: Db):
     find_share(access, account_id).role = body.role
     if body.role == "view":
         tasks.stop_for(db, account_id, access.person.id, tasks.EDITING)
     db.commit()
+    home_files.tidy(db, request.app.state.database.folder)
     return {"ok": True}
 
 
 @router.delete("/{person_id}/shares/{account_id}")
-def end_share(account_id: str, access: Owner, db: Db):
+def end_share(account_id: str, access: Owner, request: Request, db: Db):
     found = find_share(access, account_id)
     target = found.account.name
     db.delete(found)
     tasks.stop_for(db, account_id, access.person.id)
     activity.record(db, "share_ended", actor=access.me.account.name, target=target)
     db.commit()
+    home_files.tidy(db, request.app.state.database.folder)
     return {"ok": True}
 
 
 @router.post("/{person_id}/leave")
-def leave(access: Viewer, db: Db):
+def leave(access: Viewer, request: Request, db: Db):
     """Give up access that somebody else shared."""
     if access.role == "owner":
         raise Problem(400, "owner_cannot_leave")
@@ -174,6 +176,7 @@ def leave(access: Viewer, db: Db):
     tasks.stop_for(db, access.me.account.id, access.person.id)
     activity.record(db, "share_ended", actor=access.me.account.name, target=access.me.account.name)
     db.commit()
+    home_files.tidy(db, request.app.state.database.folder)
     return {"ok": True}
 
 
@@ -183,7 +186,7 @@ class TransferIn(BaseModel):
 
 
 @router.post("/{person_id}/transfer")
-def transfer(body: TransferIn, access: Owner, db: Db):
+def transfer(body: TransferIn, access: Owner, request: Request, db: Db):
     """Make another account the owner. The old owner keeps only what `keep` says."""
     account = find_account(db, body.name, access.me.account.id)
     person = access.person
@@ -198,4 +201,5 @@ def transfer(body: TransferIn, access: Owner, db: Db):
                        tasks.EDITING if body.keep else None)
     activity.record(db, "transferred", actor=access.me.account.name, target=account.name)
     db.commit()
+    home_files.tidy(db, request.app.state.database.folder)
     return {"ok": True}

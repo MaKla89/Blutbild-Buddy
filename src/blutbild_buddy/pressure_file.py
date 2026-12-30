@@ -145,8 +145,8 @@ def _by_content(rows: list[list[str]], roles: list[str], free: list[bool]) -> li
                 roles[index] = "both"
     if "date" not in roles:
         for index, cells in enumerate(columns):
-            if free[index] and not roles[index] and _share(
-                    cells, lambda one: _DATES.search(one) and reading.day(one)) > 0.6:
+            if free[index] and not roles[index] and _share(cells, lambda one: (
+                    _DATES.search(one) and reading.day(reading.table_day(one)))) > 0.6:
                 roles[index] = "date"
                 break
     if "time" not in roles:
@@ -191,12 +191,9 @@ def fits(rows: list[list[str]], found: Layout) -> bool:
 
 
 def day_order(rows: list[list[str]], found: Layout) -> str | None:
-    """day or month comes first. "either": nothing in the file proves it."""
-    said = {reading.day_order(row[index]) for row in rows[found.header + 1:]
-            for index, role in enumerate(found.roles) if role == "date" and index < len(row)}
-    if "day" in said and "month" in said:
-        return "either"
-    return next((one for one in ("day", "month", "either") if one in said), None)
+    return reading.table_order(
+        row[index] for row in rows[found.header + 1:]
+        for index, role in enumerate(found.roles) if role == "date" and index < len(row))
 
 
 def _possible(systolic: int, diastolic: int, pulse: int | None) -> bool:
@@ -250,7 +247,7 @@ def _rows(rows, found: Layout, month_first: bool, today: date, earliest: date | 
 
         printed = " ".join(cell(one) for one in dates).strip()
         if printed:
-            last = reading.day(printed, month_first)
+            last = reading.day(reading.table_day(printed), month_first)
         for group in groups:
             both = cell(group.get("both"))
             upper, lower = cell(group.get("systolic")), cell(group.get("diastolic"))
@@ -560,10 +557,6 @@ def complete(compared: Compared, saved: Iterable, shifted: bool) -> None:
             continue  # the database takes each reading only once
         row.time, row.pulse = clock, pulse
         there.add(new)
-
-
-def only_new(readings: list[Reading], saved: Iterable) -> list[Reading]:
-    return compare(readings, saved).fresh
 
 
 # The language model says what unknown columns mean

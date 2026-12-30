@@ -1,12 +1,13 @@
 """What the imports of blood pressure, blood glucose and weight from home have in common."""
 
+from dataclasses import asdict, dataclass
 from datetime import date
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Query, Request
 from fastapi.responses import Response
 from pydantic import BaseModel, Field, StringConstraints, ValidationError
-from sqlalchemy import func, select
+from sqlalchemy import exists, func, insert, select, update
 from sqlalchemy.orm import Session
 
 from blutbild_buddy import (
@@ -15,15 +16,21 @@ from blutbild_buddy import (
 from blutbild_buddy import (
     glucose_file,
     home_files,
+    llm_columns,
     llm_readings,
     pressure_file,
+    reading,
+    records,
     settings,
     sheets,
     tasks,
+    value_tables,
     weight_file,
 )
 from blutbild_buddy.access import Access, Db, Editor
-from blutbild_buddy.api.fields import file_name
+from blutbild_buddy.api.fields import Day, Note, Short, Time, file_name
+from blutbild_buddy.knowledge.lookup import Knowledge
+from blutbild_buddy.knowledge.model import Marker
 from blutbild_buddy.models import Person, Task
 from blutbild_buddy.problems import Problem, not_found
 
@@ -39,6 +46,7 @@ First = Annotated[Literal["day", "month"] | None, Query()]
 # Readings that somebody deleted here before, or that are saved with a time some hours apart
 Again = Annotated[Literal["skip", "keep"], Query()]
 Name = Annotated[str, Query(max_length=400)]
+Unit = Annotated[str, Query(max_length=40)]  # for values without one
 Skip = Annotated[int, Query(ge=0, le=MOST)]
 
 
@@ -49,6 +57,16 @@ class Copied(BaseModel):
     rows: Annotated[list[Annotated[list[Annotated[str, StringConstraints(max_length=200)]],
                                    Field(max_length=10)]],
                     Field(max_length=llm_readings.MOST_READINGS + 1)]
+
+
+@dataclass(frozen=True)
+class Tables:
+    """Where one kind of reading is saved: the readings, their files, and other files that hold
+    the same reading."""
+
+    reading: type
+    file: type
+    source: type
 
 
 def content(request: Request, db: Session) -> dict:
@@ -82,12 +100,10 @@ def kind_of(access: Editor, request: Request, db: Db):
         return {"kind": "pressure"}
     knowledge = request.app.state.knowledge.knowledge(db)
     # Only "Date" and "Value". The unit may be missing, the preview asks for it.
-    found = glucose_file.understand(
-        table, date.today(), knowledge=knowledge, default_unit="mg/dl")
+    found = glucose_file.understand(table, date.today(), knowledge, default_unit="mg/dl")
     if found and found.layout.certain and found.readings:
         return {"kind": "glucose"}
-    found = weight_file.understand(
-        table, date.today(), knowledge=knowledge, default_unit="kg")
+    found = weight_file.understand(table, date.today(), knowledge, default_unit="kg")
     if found and found.layout.certain and found.readings:
         return {"kind": "weight"}
     # The language model can only find the columns if it knows what the table is about.
@@ -147,6 +163,50 @@ def files(db: Session, person: Person, table, file_table) -> list[dict]:
     return found
 
 
+def saved(db: Session, person: Person, table) -> list:
+    """Also readings that somebody deleted, so that an import does not bring them back."""
+    return list(db.scalars(select(table).where(table.person_id == person.id)
+                           .order_by(table.day, table.id)))
+
+
+def ask_model(request: Request, db: Session, access: Access, kind: str, understand) -> dict:
+    """The language model works out what the columns of an unknown table contain."""
+    if not settings.load_model(db).ready:
+        raise Problem(409, "not_configured")
+    _kind, found = understand(request, db, access.person)
+    task = tasks.add(db, "columns", access.me.account.id, access.person.id,
+                     payload={"rows": llm_columns.sample(found), "kind": kind},
+                     priority=tasks.SOON)
+    db.commit()
+    request.app.state.worker.wake()
+    return {"task": task.id}
+
+
+def remove_file(db: Session, person: Person, tables: Tables, file_id: str) -> dict:
+    """With everything that came from it, but not what another file holds as well."""
+    file = db.get(tables.file, file_id)
+    if file is None or file.person_id != person.id:
+        raise not_found()
+    one, source = tables.reading, tables.source
+    others = source.reading_id == one.id, source.file_id != file.id
+    db.execute(update(one).where(one.file_id == file.id, exists().where(*others)).values(
+        file_id=select(func.min(source.file_id)).where(*others).scalar_subquery()),
+        execution_options={"synchronize_session": False})
+    db.delete(file)  # and with it what belongs to it, see models.py
+    db.commit()
+    return {"ok": True}
+
+
+def remove_reading(db: Session, person: Person, tables: Tables, reading_id: int) -> dict:
+    """It does not count any more. The next import of the same readings leaves it out."""
+    row = db.get(tables.reading, reading_id)
+    if row is None or row.person_id != person.id or row.removed:
+        raise not_found()
+    row.removed, row.note = True, ""
+    db.commit()
+    return {"ok": True}
+
+
 def newest(db: Session, person: Person, table, skip: int, *order) -> tuple[list, bool]:
     """(some single readings, whether there are more)."""
     rows = list(db.scalars(select(table).where(
@@ -154,6 +214,86 @@ def newest(db: Session, person: Person, table, skip: int, *order) -> tuple[list,
         table.day.desc(), table.time.is_(None), table.time.desc(), *order, table.id.desc())
         .offset(skip).limit(SHOWN + 1)))
     return rows[:SHOWN], len(rows) > SHOWN
+
+
+# Readings with one value: blood glucose and weight
+
+
+class ValueIn(BaseModel):
+    """One reading that a person types in."""
+
+    day: Day
+    time: Time | None = None
+    value: Annotated[Short, StringConstraints(min_length=1)]
+    unit: Annotated[Short, StringConstraints(max_length=40)] = ""
+    note: Annotated[Note, StringConstraints(max_length=200)] = ""
+
+
+def add_value(db: Session, person: Person, knowledge: Knowledge, kind: value_tables.Kind,
+              tables: Tables, marker: Marker, body: ValueIn, **more):
+    records.check_day(person, body.day)
+    parsed = reading.value(body.value, knowledge, body.unit or None)
+    if parsed.kind != "number" or parsed.value is None or parsed.sign:
+        raise Problem(422, "value_unreadable", fields=["value"])
+    unit = reading.unit_of(body.unit or parsed.rest, knowledge, marker)
+    if unit is None or unit not in marker.units:
+        raise Problem(422, "unit_missing", fields=["unit"])
+    if body.unit and parsed.rest and reading.unit_of(
+            parsed.rest, knowledge, marker) not in (None, unit):
+        raise Problem(422, "invalid", fields=["unit"])
+    if not kind.possible(knowledge, marker, parsed.value, unit):
+        raise Problem(422, "odd", fields=["value"])
+    row = tables.reading(person_id=person.id, day=body.day, time=body.time, value=parsed.value,
+                         unit=unit, note=body.note, **more)
+    db.add(row)
+    db.commit()
+    return row
+
+
+def value_table(request: Request, db: Session) -> dict:
+    """Unlike blood pressure, these readings are not looked for in the text of a PDF."""
+    found = content(request, db)
+    if found["kind"] == "pdf":
+        raise Problem(422, "sheet_unknown")
+    return found
+
+
+def preview_values(db: Session, person: Person, tables: Tables, kind: str, found: sheets.Found,
+                   removed: str) -> dict:
+    """What an import would contain."""
+    fresh, known = value_tables.compare(found.readings, saved(db, person, tables.reading))
+    gone = sum(row.removed for _one, row in known)
+    return seen(kind, found) | {
+        "new": len(fresh) + (gone if removed == "keep" else 0), "removed": gone,
+        "examples": [asdict(one) for one in found.readings[:5]],
+    }
+
+
+def save_values(db: Session, access: Access, tables: Tables, found: sheets.Found, name: str,
+                removed: str) -> dict:
+    person = access.person
+    fresh, known = value_tables.compare(found.readings, saved(db, person, tables.reading))
+    # A deleted reading only comes back if a person asks for it in the preview.
+    back = [(one, row) for one, row in known if row.removed] if removed == "keep" else []
+    check(db, person, tables.reading, found, len(fresh), len(back))
+    file = tables.file(person_id=person.id, name=name, created_by=access.me.account.name)
+    db.add(file)
+    db.flush()
+    for one, row in back:
+        row.removed, row.note = False, records.clean(one.note)
+    if fresh:
+        db.execute(insert(tables.reading), [
+            asdict(one) | {"note": records.clean(one.note), "person_id": person.id,
+                           "file_id": file.id} for one in fresh])
+    # The other readings stand in this file as well. Whichever file is removed, they stay until
+    # their last one is removed. What a person typed in belongs to no file.
+    sources = [{"reading_id": row.id, "file_id": file.id}
+               for _one, row in known if row.file_id is not None]
+    if sources:
+        db.execute(insert(tables.source), sources)
+    db.commit()
+    added = len(fresh) + len(back)
+    return {"id": file.id, "added": added, "known": len(found.readings) - added}
 
 
 # Readings that the language model copies, if a person asks for it

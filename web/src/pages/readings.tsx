@@ -1,10 +1,10 @@
 /** What the pages with home readings share: single readings under the results, averages under the trends. */
-import { type ReactNode, useEffect, useRef } from 'react'
-import type { GlucoseSummary, Pressure, PressureSummary, WeightSummary } from '../api'
+import { type ReactNode, useEffect, useRef, useState } from 'react'
+import type { GlucoseSummary, Pressure, PressureSummary, ValuePoint, WeightSummary } from '../api'
 import { useLoad, usePerson } from '../data'
 import { useWords } from '../i18n'
 import { useSignedIn } from '../session'
-import { LinkButton, Message } from '../ui'
+import { Choices, LinkButton, Message } from '../ui'
 
 function useReadings<T>(page: 'readings' | 'glucose' | 'weight', count: number, more = '') {
   const { base, everything, update } = usePerson()
@@ -69,5 +69,78 @@ export function Saved(props: { text: string | null; page: string }) {
       <Message good text={props.text} />
       {props.text && <LinkButton to={to(props.page)}>{t.trends.open}</LinkButton>}
     </div>
+  )
+}
+
+/** One large number with its unit, and what it is. */
+export function Figure(props: { name: string; value: ReactNode; unit: string; text: ReactNode }) {
+  return (
+    <div>
+      <h2 className="font-medium">{props.name}</h2>
+      <p className="flex items-baseline gap-2">
+        <span className="text-[44px] leading-tight font-medium tracking-[-0.04em]">{props.value}</span>
+        <span className="text-quiet">{props.unit}</span>
+      </p>
+      <p className="text-[13px] text-quiet">{props.text}</p>
+    </div>
+  )
+}
+
+type Time = 'quarter' | 'year' | 'all'
+
+/** The chart for the chosen time, and the buttons for it. The longest one comes first. */
+export function useTime<Chart>(charts: Partial<Record<Time, Chart>>) {
+  const { t } = useWords()
+  const names = Object.keys(charts) as Time[]
+  const [picked, setPicked] = useState(names.at(-1)!)
+  const time = charts[picked] ? picked : names.at(-1)!
+  return {
+    time, chart: charts[time],
+    choice: names.length > 1 && (
+      <Choices label={t.trends.time} value={time} onPick={setPicked} options={names.map((one) => [one, t.pressure.periods[one](0)])} />
+    ),
+  }
+}
+
+/** The points of a chart, the newest first. */
+export function PointTable(props: { count: number; heads: string[]; rows: { day: string; cells: ReactNode[] }[]; children?: ReactNode }) {
+  const { t, date } = useWords()
+  return (
+    <details className="mt-1">
+      <summary className="min-h-11 cursor-pointer content-center font-medium text-accent">{t.trends.table(props.count)}</summary>
+      <table className="w-full text-left tabular-nums">
+        <thead className="text-[13px] text-quiet">
+          <tr className="border-b border-edge">
+            {props.heads.map((one) => <th key={one} scope="col" className="py-1.5 pr-3 font-medium">{one}</th>)}
+          </tr>
+        </thead>
+        <tbody>
+          {[...props.rows].reverse().map((one) => (
+            <tr key={one.day} className="border-b border-line">
+              <td className="py-1.5 pr-3">{date(one.day)}</td>
+              {one.cells.map((cell, index) => <td key={index} className="py-1.5 pr-3">{cell}</td>)}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {props.children}
+    </details>
+  )
+}
+
+/** The same for readings with one value. */
+export function ValueTable(props: {
+  chart: { step: 'day' | 'week' | 'month'; points: ValuePoint[] }; unit: string; show: (value: number) => string; children?: ReactNode
+}) {
+  const { t } = useWords()
+  const { chart: { step, points }, show } = props
+  return (
+    <PointTable
+      count={points.length}
+      heads={[t.pressure.from[step], `${t.pressure.average} (${props.unit})`, t.glucose.lowest, t.glucose.highest, t.pressure.readings]}
+      rows={points.map((one) => ({ day: one.day, cells: [show(one.average), show(one.least), show(one.most), one.readings] }))}
+    >
+      {props.children}
+    </PointTable>
   )
 }
