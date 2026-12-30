@@ -102,7 +102,7 @@ function LabTrends(props: { marker?: string }) {
   return (
     <>
       <div className="mt-6 flex flex-wrap items-start gap-x-12 gap-y-7 max-lg:mt-4">
-        <div data-list className={`min-w-0 flex-[1_1_280px] lg:sticky lg:top-4 ${hide}`}>
+        <div data-list className={`min-w-0 flex-[1_1_280px] min-[110rem]:basis-[360px] lg:sticky lg:top-4 ${hide}`}>
           <input type="search" aria-label={t.results.search} placeholder={t.results.search} value={query} onChange={(event) => setQuery(event.target.value)} className="field" />
           <div tabIndex={0} role="region" aria-label={t.trends.markers} className="mt-3 overflow-y-auto outline-offset-2 focus-visible:outline-2 focus-visible:outline-accent lg:max-h-[calc(100dvh-6rem)]">
             {groups.map((group) => (
@@ -204,7 +204,10 @@ function MarkerDetail(props: { marker: string; line: Result[] }) {
   const estimate = (one: Result) => one.estimate && `≈ ${number(Number(one.estimate.average.toPrecision(3)))} ${one.estimate.unit}`
   const estimated = shown.some((one) => one.estimate)
   return (
-    <>
+    <div className="@container">
+    {/* On a wide screen the texts stand beside the chart. */}
+    <div className="grid items-start gap-x-10 @min-[70rem]:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
+      <div className="min-w-0">
       <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-2.5">
         <p className="text-quiet">{known && (t.areas[known.area as AreaId] ?? knowledge.area(known.area))}</p>
         {known && <UnitChoice marker={marker} />}
@@ -239,8 +242,10 @@ function MarkerDetail(props: { marker: string; line: Result[] }) {
       </details>
       <LinkButton to={to(`results?value=${line.at(-1)!.id}`)}>{t.trends.correct}</LinkButton>
       {marker === 'hba1c' && <GlucoseOfHba1c line={line} />}
-      {known && <MarkerTexts markers={[marker]} />}
-    </>
+      </div>
+      {known && <div className="min-w-0"><MarkerTexts markers={[marker]} /></div>}
+    </div>
+    </div>
   )
 }
 

@@ -3,7 +3,7 @@ import type { WeightColumnRole, WeightPreview, WeightReading, WeightSummary } fr
 import { usePerson } from '../data'
 import { useWords } from '../i18n'
 import { SelectField } from '../ui'
-import { type Changed, Files, Manual, SingleReadings, TableImport } from './imports'
+import { type Changed, Files, FormAndImport, Manual, SingleReadings, TableImport } from './imports'
 import { TrendLine, useWeight } from './readings'
 
 const ROLES: WeightColumnRole[] = ['', 'date', 'time', 'value', 'unit', 'note']
@@ -23,9 +23,10 @@ export function WeightPage() {
         {data.count === 0 ? canEdit ? t.weight.empty : t.weight.emptyView : t.weight.count(data.count)}
       </p>
       {(data.newest || data.fallback_kg !== null) && <Now data={data} />}
-      {canEdit && <Manual kind="weight" units={UNITS} unit={data.unit} trend="trends/weight" onChange={adding} />}
-      {canEdit && <Import empty={data.count === 0} onChange={adding} />}
-      {data.files.length > 0 && <Files page="weight" files={data.files} onChange={changed} />}
+      <FormAndImport form={canEdit && <Manual kind="weight" units={UNITS} unit={data.unit} trend="trends/weight" onChange={adding} />}>
+        {canEdit && <Import empty={data.count === 0} onChange={adding} />}
+        {data.files.length > 0 && <Files page="weight" files={data.files} onChange={changed} />}
+      </FormAndImport>
       {data.count > 0 && (
         <SingleReadings<WeightReading>
           key={[added, ...data.files.map((one) => one.id)].join()}

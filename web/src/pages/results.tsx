@@ -153,7 +153,8 @@ function AllValues(props: { asked: Set<string> }) {
         if (event.key === 'Escape' && open && !(event.target as HTMLElement).matches('input, select, textarea')) close()
       }}
     >
-      <div data-list className={`min-w-0 flex-[999_1_min(620px,100%)] ${open ? 'max-lg:hidden' : ''}`}>
+      {/* As wide as its columns need. With only a few, the values would be far from their names. */}
+      <div data-list style={{ maxWidth: `max(1232px, ${320 + samples.all.length * 150}px)` }} className={`min-w-0 flex-[999_1_min(620px,100%)] ${open ? 'max-lg:hidden' : ''}`}>
         <div className="flex flex-wrap items-center gap-2.5">
           <input
             type="search"
@@ -277,7 +278,7 @@ function AllValues(props: { asked: Set<string> }) {
         {results.length > 0 && <p className="mt-3.5 text-[13px] text-quiet">{t.results.legend} {rows.some(fits.ai) && t.review.ai.legend}</p>}
       </div>
       {open && (
-        <section aria-label={t.results.selected} data-entry className="min-w-0 flex-[1_1_340px]">
+        <section aria-label={t.results.selected} data-entry className="min-w-0 flex-[1_1_340px] lg:max-w-[560px]">
           <Button look="link" className="lg:hidden" onClick={close}>{t.results.back}</Button>
           <div className="flex justify-end max-lg:hidden">
             <Button onClick={close}>{t.common.close}<span aria-hidden="true" className="ml-2">✕</span></Button>

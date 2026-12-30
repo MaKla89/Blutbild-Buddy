@@ -61,6 +61,7 @@ function Figures(props: { data: PressureSummary }) {
         )}
       </div>
 
+      <div className="grid items-start gap-x-12 min-[96rem]:grid-cols-2 *:min-w-0">
       <Section title={t.pressure.overTime}>
         <div tabIndex={0} role="region" aria-label={t.pressure.overTime} className="relative overflow-x-auto outline-offset-2 focus-visible:outline-2 focus-visible:outline-accent">
           <table className="w-full min-w-[640px] text-left tabular-nums">
@@ -110,6 +111,7 @@ function Figures(props: { data: PressureSummary }) {
           rows={chart.points.map((one) => ({ day: one.day, cells: [pair(one), one.pulse ?? '–', one.readings] }))}
         />
       </Section>
+      </div>
     </>
   )
 }

@@ -822,7 +822,7 @@ This table lists what each screen must do.
 
 | Screen | Must do |
 | --- | --- |
-| Overview | Summary, “Next steps” with the most urgent first, links to the holistic analysis and the report for the doctor, what is included (folded), then a dividing line, area list, body map and area detail |
+| Overview | Summary, “Next steps” with the most urgent first, links to the holistic analysis and the report for the doctor, what is included (folded), then a dividing line, one frame with area list and body map, and beside it the area detail: values, the five newest findings with a button for all of them, summary |
 | Trends: Lab values | Choose a marker, preferred unit, chart with range, estimated blood glucose for the HbA1c, explanation, interpretation, and below all that both batch updates for all markers |
 | Trends: Blood pressure | Average of 30 days, table from the last 7 days to everything, chart, explanations, interpretations, personal target, link to the single readings |
 | Trends: Blood glucose | Preferred unit, six-month averages per context, chart of the chosen context with laboratory values beside it, comparison with the HbA1c, explanation, interpretation, its personal target, link to the single readings |
@@ -849,6 +849,8 @@ This table lists what each screen must do.
 - It has 14 areas: blood lipids, blood sugar, thyroid, liver, kidneys and electrolytes, blood count and iron, inflammation and immunity, urine, heart and muscles, breathing and blood gases, vitamins and bones, hormones, blood clotting, and digestion. Everything else goes to “Other”. Home weight is not a 15th body-map area.
 - Pointing at an area highlights it in the list and on the body, and the other way round. A click opens the detail.
 - The area list does the same without a mouse, so the map is never the only way.
+- The body is in the middle of its half of the frame. The name of the chosen area stands beside it if there is room, otherwise below it.
+- From 1152 pixels on, the frame and the detail are two equal halves. The frame stays in view while the page scrolls, but only if it is not higher than the window.
 
 **For all screens**
 
@@ -857,6 +859,8 @@ This table lists what each screen must do.
 - Buttons and links that delete something are red. On every page with readings from home, the form for one reading comes first, then the import, the files and the single readings. The link from a trend to its readings is always above the figures.
 - If a button that ends a task cannot be used yet, a sentence below it says why.
 - German and English. Dates and decimal commas follow the language.
+- Large screens are used up to 2240 pixels on the overview, trends, risks, results and reports, and the header has the same edges. Pages that are mostly text or a form (assistant, report for the doctor, settings) stay at 1296 pixels. Running text never gets longer than about 80 characters per line, and the page of a report is not made higher than the window.
+- What belongs together stands beside each other where there is room: chart and texts, a risk and its results, a form and the import. The preview of an import gets the whole width.
 - Usable from 360 pixels width. On phones, detail views replace the list and the main menu is at the bottom. It has room for five entries there, so the assistant is in the bar at the top, and the switch between light and dark is in the settings.
 - Light and dark theme.
 - Status always has an icon and a word, not only a colour. Orange is used only for controls.

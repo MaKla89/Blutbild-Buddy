@@ -4,7 +4,7 @@ import { isActive, post, put, type Task } from '../api'
 import { useLoad, usePerson, useTasks } from '../data'
 import { reason, useWords } from '../i18n'
 import { Button, LinkButton, Message, onSubmit, PageTitle, TextField, useAction } from '../ui'
-import { CorrectValue, Cutout, FormButtons, type Place, usePlaces, WholePage } from './ai-list'
+import { CorrectValue, Cutout, FormButtons, type Place, TWO, usePlaces, WholePage } from './ai-list'
 import { reportName } from './reports'
 import { Doubts, FORM, ResultFields, type ResultText, useSave } from './result-form'
 import { today } from './risks'
@@ -227,6 +227,7 @@ function PageGroup(props: {
   if (!report) return null
   const source = `/api${base}/reports/${report_id}/pages/${page}`
   const placeOf = (one: Found) => (one.kind === 'differs' || one.kind === 'not_found' ? places?.[one.results[0]!] : undefined)
+  const whole = places && items.some((one) => !placeOf(one))
   return (
     <section className={props.first ? 'mt-7' : 'mt-5'}>
       {props.first && <h2 className="text-[17px] font-semibold break-words">{t.reports.titleOf(reportName(report, date), Boolean(report.date))}</h2>}
@@ -235,8 +236,8 @@ function PageGroup(props: {
         <LinkButton to={to(`reports/${report_id}?page=${page}`)}>{t.results.openReport}</LinkButton>
       </div>
       <div className="flex flex-wrap items-start gap-x-8 gap-y-4">
-        {places && items.some((one) => !placeOf(one)) && <WholePage source={source} page={page} report={report} text={t.recheck.noPlace} />}
-        <ul className="grid min-w-0 max-w-[800px] grid-cols-[minmax(0,1fr)] flex-[1_1_min(400px,100%)] gap-4">
+        {whole && <WholePage source={source} page={page} report={report} text={t.recheck.noPlace} />}
+        <ul className={`grid min-w-0 flex-[1_1_min(400px,100%)] grid-cols-[minmax(0,1fr)] items-start gap-4 ${whole ? 'max-w-[800px]' : TWO}`}>
           {items.map((one) => (
             <Card
               key={one.key}

@@ -69,7 +69,8 @@ export function ModelText(props: {
   const content = saved?.content
   const size = props.large ? 'text-base leading-[1.55]' : ''
   return (
-    <div>
+    // The button stays beside the text, also in a wide box.
+    <div className="max-w-[80ch]">
       {content?.text && (
         <Paragraphs text={content.text} className={`max-w-[72ch] ${size}`} />
       )}

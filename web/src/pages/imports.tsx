@@ -205,6 +205,18 @@ function useColumnTask(
   return { model, ask, task, working, source, setSource, reset }
 }
 
+/** On a wide screen the form stands beside the import and its files.
+ *  The preview of a file needs the whole width, so the form goes below it meanwhile. */
+export function FormAndImport(props: { form: ReactNode; children: ReactNode }) {
+  if (!props.form) return props.children
+  return (
+    <div className="group grid items-start gap-x-12 *:min-w-0 min-[96rem]:grid-cols-2 has-[[data-preview]]:grid-cols-1">
+      <div>{props.form}</div>
+      <div className="min-[96rem]:group-has-[[data-preview]]:order-first">{props.children}</div>
+    </div>
+  )
+}
+
 /** The frame of an import, with the button for the file. Takes what was chosen with "Upload report". */
 function ImportBox(props: {
   kind: TableKind
@@ -239,7 +251,7 @@ function ImportBox(props: {
     onChoose(next.file)
   }, [next, file, busy])
   return (
-    <section ref={box} aria-label={props.label} className="mt-7 rounded-lg border border-edge px-5 py-4.5">
+    <section ref={box} aria-label={props.label} data-preview={props.file ? '' : undefined} className="mt-7 rounded-lg border border-edge px-5 py-4.5">
       <h2 className="text-[17px] font-semibold">{props.title}</h2>
       <p className="mt-0.5 max-w-[72ch] text-quiet">{props.text}</p>
       <div className="mt-3 flex flex-wrap items-center gap-x-5 gap-y-2">

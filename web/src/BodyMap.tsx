@@ -44,7 +44,9 @@ export function BodyMap(props: {
   const [x, y] = line ? PLACES[line] : [0, 0]
   return (
     // The list beside it says the same, so screen readers skip the drawing.
-    <svg viewBox={onPick ? "-70 6 500 660" : "30 6 260 660"} aria-hidden="true" className="mx-auto block max-h-[640px] w-full">
+    <div aria-hidden="true" className="@container">
+    {/* The body is in the middle. Its label may stand beside the drawing, where there is room for it. */}
+    <svg viewBox="30 6 260 660" className={`mx-auto block w-full overflow-visible ${onPick ? 'max-h-[720px] max-md:max-h-[470px]' : 'max-h-[640px]'}`}>
       <defs>
       <g id="half">
       <path d="M203 119 C226 121 233 145 236 175 C239 205 247 232 251 264 C255 296 259 320 261 344 L244 347 C237 318 227 292 222 264 C216 236 208 206 200 182 Z">
@@ -164,7 +166,7 @@ export function BodyMap(props: {
       </path>
       </g>
       {line && onPick && (
-        <g pointerEvents="none">
+        <g pointerEvents="none" className="hidden @min-[36rem]:block">
           <path d={`M${x} ${y}L272 ${Math.max(y - 20, 60)}H290`} fill="none" stroke="var(--fg)" strokeWidth="1.5" />
           <circle cx={x} cy={y} r="3.5" fill="var(--fg)" stroke="var(--bg)" strokeWidth="1.5" />
           <text x="296" y={Math.max(y - 20, 60) + 2} fontSize="17" fontWeight="600" fill="var(--fg)">
@@ -176,5 +178,16 @@ export function BodyMap(props: {
         </g>
       )}
     </svg>
+    {onPick && (
+      <p className="mt-3 min-h-11 text-center max-md:hidden @min-[36rem]:hidden">
+        {line && (
+          <>
+            <span className="block font-semibold">{t.areasShort[line]}</span>
+            <span className="block text-[13px] text-quiet">{t.areaStates[state(line)]}</span>
+          </>
+        )}
+      </p>
+    )}
+    </div>
   )
 }

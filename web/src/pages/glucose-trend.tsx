@@ -34,11 +34,15 @@ export function GlucoseTrend(props: { context?: string }) {
   return (
     <div className="mt-2">
       <ToReadings page="results/glucose" />
-      <h2 className="mt-2 text-[17px] font-semibold">{t.glucose.averages}</h2>
+      <div className="grid items-start gap-x-12 min-[96rem]:grid-cols-2 *:min-w-0">
+      <div>
+      <h2 className="mt-2 text-[17px] font-semibold min-[96rem]:mt-7">{t.glucose.averages}</h2>
       <p className="mt-1 mb-2 max-w-[72ch] text-[13px] text-quiet">{t.glucose.averageText}</p>
       <div className="mb-3"><UnitChoice marker={marker} /></div>
       <Averages data={data} chosen={course} />
+      </div>
       <Course key={course.context} course={course} />
+      </div>
       {hba1c && <Hba1cAndGlucose from="glucose" result={hba1c} found={data.hba1c} />}
       <MarkerTexts key={marker} markers={[marker]} empty={t.glucose.meaningEmpty} />
       <Section title={t.imports.targets}>
