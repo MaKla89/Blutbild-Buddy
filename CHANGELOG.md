@@ -5,15 +5,31 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [v2.8.0] — 2026-12-30
+
+*Let the language model copy your readings from home out of a photo or an unusual list, and get asked if you upload such a file as a report.*
+
+### Please read before updating
+
+- **Check older uploads.** If you ever uploaded a photo or PDF of a blood glucose diary under Reports, its values may have been saved as the laboratory value glucose. This version does not change what is saved. Delete that report under Reports, and import the file again under Results, Blood glucose.
+- **The new parts were only tested with invented files and a pretend language model.** How well a real one reads handwriting, or tells a diary from a laboratory report, is not known yet. Try it with one photo first, and compare every reading with the original.
+- **The database keeps its structure this time.** A backup before the update is still a good idea, under Settings, Backup. Readings that the language model has copied but you have not saved yet are not part of a backup.
+- **On a NAS, change only the version number** in the YAML text. Everything else, such as your port, stays as it is.
+
 ### Added
 
-- **The language model can copy readings from home** out of photos, scanned PDF files and unusual lists, for blood pressure with pulse, blood glucose and weight. The app offers it on the import page if it cannot read a file by itself. A photo is read twice, and in other files the app looks up every value and date. What is uncertain is not ticked. You compare every reading with the original, and nothing is saved before that. For photos, the model must be able to read pictures. So far this was only tested with a pretend language model.
-- **A photo or PDF with readings from home is noticed under Reports.** If it holds blood pressure, blood glucose or weight that somebody measured at home, the app asks before it reads the file as a report, and opens the right import with it. Once the readings are saved, the file leaves the reports. You can still let it be read as a report. Until now, blood glucose from a photographed diary could become a laboratory value without a question. This was only tested with a pretend language model as well.
+- **The language model can copy readings from home** out of photos, scanned PDF files and unusual lists, for blood pressure with pulse, blood glucose and weight. The app offers it on the import page if it cannot read a file by itself. A photo is read twice, and in other files the app looks up every value and date. What is uncertain is not ticked. You compare every reading with the original, and nothing is saved before that. For photos, the model must be able to read pictures.
+- **A photo or PDF with readings from home is noticed under Reports.** If it holds blood pressure, blood glucose or weight that somebody measured at home, the app asks before it reads the file as a report, and opens the right import with it. Once the readings are saved, the file leaves the reports. You can still let it be read as a report. Until now, blood glucose from a photographed diary could become a laboratory value without a question.
 
 ### Changed
 
-- Before a report is read, the language model takes a short look at it to see what kind of page it is. That is usually one question with a small picture.
+- Before a report is read, the language model takes a short look at it to see what kind of page it is. That is usually one question with a small picture, so reading takes slightly longer.
 - “Morning” or “evening” in the time column of a blood pressure table now counts as the part of the day.
+- The README describes your readings from home in one place, with weight and a picture of its trend.
+
+### Tests
+
+- 1,069 server tests and 74 tests in a real browser. One browser test failed once, because it left the page before its upload had arrived. The app was fine, the test is corrected and passes.
 
 ## [v2.7.0] — 2026-12-29
 
@@ -524,6 +540,7 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 
 The changes up to v1.0.0 are in the [changelog of version 1](https://github.com/MaKla89/Blutbild-Buddy/blob/v1.0.0/CHANGELOG.md).
 
+[v2.8.0]: https://github.com/MaKla89/Blutbild-Buddy/compare/v2.7.0...v2.8.0
 [v2.7.0]: https://github.com/MaKla89/Blutbild-Buddy/compare/v2.6.0...v2.7.0
 [v2.6.0]: https://github.com/MaKla89/Blutbild-Buddy/compare/v2.5.0...v2.6.0
 [v2.5.0]: https://github.com/MaKla89/Blutbild-Buddy/compare/v2.4.0...v2.5.0

@@ -7,7 +7,7 @@ A private, self-hosted web app that turns lab and doctor’s reports into an und
 
 ![The overview: a body map, the status of every health area, and the newest results of one area](docs/images/overview.webp)
 
-> **New in version 2.7.** Keep track of your weight at home, with its course and your BMI. Reading reports leads to fewer questions: the app now looks up every value in the text of the PDF, if it has one, notices values from the wrong row, and asks only once about a column without a date. If you are in a hurry, you can accept all suggestions of a report at once, which is not recommended, and check everything with the mark “AI” later in one list. The [changelog](CHANGELOG.md) lists everything and says what to do before updating.
+> **New in version 2.8.** Take a photo of your handwritten diary, and let your language model copy the blood pressure, blood glucose or weight from it. That also works with scanned PDF files and unusual lists. You compare every reading with the original before it is saved. If you upload such a photo or PDF as a report by mistake, the app asks and opens the right import with it. The [changelog](CHANGELOG.md) lists everything and says what to do before updating.
 
 > **Coming from version 1?** Version 2 was written from scratch. Data of [version 1](https://github.com/MaKla89/Blutbild-Buddy/releases/tag/v1.0.0) cannot be taken over. Version 2 is in use on a Synology DS720+, with real reports and Mistral 5 Nano as a local language model. Reports from other laboratories, other devices and other models can still cause surprises, so keep your original reports.
 
@@ -16,25 +16,28 @@ A private, self-hosted web app that turns lab and doctor’s reports into an und
 ## What it does
 
 - **Reads reports.** Upload a PDF or a photo. It can be in any language. A language model reads it, fixed rules look for reading errors, impossible dates and values that are very far outside of their range, and nothing counts before you, or the AI review you started, has checked it.
-- **AI review, if you want it.** For one report or for all, the language model can answer the review questions by looking at the page again, one question at a time. Only clear answers count. They stay marked with “AI” until you confirm them, one list shows all of them beside the original report, and you can undo everything.
-- **Takes in blood pressure and pulse.** Import the CSV or PDF export of an Omron device, an Excel file or another table. Averages from the last days up to several years count for the heart area, the risks and the assistant.
-- **Takes in blood glucose from home.** Enter single readings or import the CSV or Excel file of a meter, with the situation of each measurement, such as fasting or after a meal. Averages have their own chart with your laboratory values beside them, and dangerously low or high readings stand out. The app also says if the readings do not fit your HbA1c.
-- **Takes in your weight.** Enter single readings in kg or lb or import a CSV or Excel file. The app shows the course and the BMI, and points out if your weight falls by more than 5 % within months.
-- **Copies readings from photos and unusual lists.** If the app cannot read a file with blood pressure, blood glucose or weight, your language model can try, also with a photo of a handwritten list. You compare every reading with the original before it is saved. If you upload such a file as a report, the app notices and offers the right import.
+- **AI review, if you want it.** For one report or for all, the language model can answer the review questions by looking at the page again, one question at a time. Only clear answers count. They stay marked with “AI” until you confirm them, one list shows all of them beside the original report, and you can undo everything. If you are in a hurry, you can also accept all suggestions of a report at once. That is not recommended, and those values carry the same mark.
+- **Keeps your readings from home: blood pressure and pulse, blood glucose, and weight.** Enter blood glucose and weight by hand, or import a CSV or Excel file. For blood pressure, import the CSV or PDF export of an Omron device, an Excel file or another table. Each has its own chart, and all of them count for the risks, the texts and the assistant.
+  - **Blood pressure:** averages from the last days up to several years, also for the heart area.
+  - **Blood glucose:** with the situation of each measurement, such as fasting or after a meal. Your laboratory values stand beside the averages, and dangerously low or high readings stand out. The app also says if the readings do not fit your HbA1c, and which average usually belongs to it.
+  - **Weight:** in kg or lb, with its course and your BMI. The app points out if your weight falls by more than 5 % within months.
+- **Copies readings from photos and unusual lists.** If the app cannot read a file with readings from home, your language model can try, also with a photo of a handwritten list. You compare every reading with the original before it is saved. If you upload such a photo or PDF as a report, the app asks and offers the right import.
 - **Sorts out names.** The same test has many names. The language model suggests which unknown names belong together, and ranges that look wrong are pointed out. You decide.
 - **Counts every sample once.** The app points out values that were saved twice, also if two reports give different dates for the same sample. Overlapping blood pressure exports are recognised as well. Deleting a report keeps the values that another report contains too.
 - **Prepares the appointment.** A short report for your doctor with the main points first, in German or English, to print or save as PDF. You decide what is in it, such as charts of your readings from home or ideas from the Holistic Analysis.
 - **Shows where you stand.** A body map and a status for each of 14 health areas, with the reason for it. Missing data is never shown as “fine”. You choose the units in which you see your values.
 - **Finds what needs clearing up.** Values outside their range, trends, combinations of values, and findings that need a follow-up, sorted by urgency. If your doctor has explained a value, mark it as clarified, and the alert goes away until a new result is unusual too.
 - **Explains.** What a marker is and what your results mean, in plain words. For many results outside their range, also what they can lead to and what you might notice, with the source. An assistant answers questions and names the values and findings behind each answer. If you tell it that a value was wrong or that your doctor has explained it, it offers the change, and you decide with a button.
-- **Connects the dots.** The assistant looks at your results, findings, blood pressure and profile together and names possible causes, with what fits, what does not, and what would clarify it. The Holistic Analysis does the same for everything at once and shows what it found on one page. A button at every risk and at the analysis opens a conversation about exactly that. These are ideas for the talk with your doctor, not diagnoses, and they can be wrong. The app does the maths, from your BMI to other formulas.
+- **Connects the dots.** The assistant looks at your results, findings, readings from home and profile together and names possible causes, with what fits, what does not, and what would clarify it. The Holistic Analysis does the same for everything at once and shows what it found on one page. A button at every risk and at the analysis opens a conversation about exactly that. These are ideas for the talk with your doctor, not diagnoses, and they can be wrong. The app does the maths, from your BMI to other formulas.
 - **Keeps people apart.** Every household member has an account and decides who may see or edit their results.
 
-Statuses and urgencies are always set by fixed rules, never by the language model. All results can be entered and corrected by hand, and exported to Excel.
+Statuses and urgencies are always set by fixed rules, never by the language model. All results can be entered and corrected by hand, and exported to Excel, together with your readings from home.
 
 ![The review: the offer to let the AI answer on top, the report on the left, a question about a missing decimal point on the right](docs/images/review.webp)
 
 <p align="center"><img src="docs/images/phone.webp" width="720" alt="Overview, trend and risks on a phone, in the light theme"></p>
+
+![The trend of the weight from home, with the newest reading and the BMI](docs/images/weight.webp)
 
 All people and results in these pictures are invented.
 
@@ -76,7 +79,7 @@ docker compose pull
 docker compose up -d
 ```
 
-`latest` in `compose.yaml` is always the newest release. To stay on one version, write its number instead, for example `2.7.0`. All versions are on the [page of the image](https://github.com/MaKla89/blutbild-buddy/pkgs/container/blutbild-buddy).
+`latest` in `compose.yaml` is always the newest release. To stay on one version, write its number instead, for example `2.8.0`. All versions are on the [page of the image](https://github.com/MaKla89/blutbild-buddy/pkgs/container/blutbild-buddy).
 
 If you built the image yourself before, run `git pull` once in the same folder and then the two commands above. Your data and your `.env` file stay.
 

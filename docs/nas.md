@@ -11,12 +11,12 @@ There is a ready-made image for a NAS with an Intel or AMD processor, such as th
 
 ## 2. Create the project
 
-In Container Manager, choose *Project*, *Create*, the folder `docker/blutbild-buddy`, and paste this text. Replace the two numbers in `user` by yours, and `2.7.0` by the number of the [newest release](https://github.com/MaKla89/blutbild-buddy/releases/latest), without the `v`.
+In Container Manager, choose *Project*, *Create*, the folder `docker/blutbild-buddy`, and paste this text. Replace the two numbers in `user` by yours, and `2.8.0` by the number of the [newest release](https://github.com/MaKla89/blutbild-buddy/releases/latest), without the `v`.
 
 ```yaml
 services:
   blutbild-buddy:
-    image: ghcr.io/makla89/blutbild-buddy:2.7.0
+    image: ghcr.io/makla89/blutbild-buddy:2.8.0
     container_name: blutbild-buddy
     restart: unless-stopped
     user: "1026:100"
