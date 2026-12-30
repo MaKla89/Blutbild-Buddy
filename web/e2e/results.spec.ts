@@ -1,8 +1,15 @@
 import { execFileSync } from 'node:child_process'
-import { devices, expect, type Route } from '@playwright/test'
+import { devices, expect, type Page, type Route } from '@playwright/test'
 import { addPerson, checkPage, demo, pagesOf, PASSWORD, setUp, signIn, test } from './server'
 
 const SHOTS = process.env.SHOTS
+
+/** Leaving the page before the file has arrived would stop the upload. */
+async function uploadReport(page: Page, file: { name: string; mimeType: string; buffer: Buffer }) {
+  const sent = page.waitForResponse((one) => one.request().method() === 'POST' && /\/reports(\?|$)/.test(one.url()))
+  await page.getByTestId('upload').setInputFiles(file)
+  expect((await sent).ok()).toBe(true)
+}
 
 demo('from the review to the overview', async ({ open }) => {
   const page = await open()
@@ -931,7 +938,7 @@ for (const [name, options] of [
     const german = name.includes('German')
     const say = (en: string, de: string) => (german ? de : en)
     const picture = await page.screenshot({ clip: { x: 0, y: 0, width: 150, height: 540 } })
-    await page.getByTestId('upload').setInputFiles({ name: 'letter.png', mimeType: 'image/png', buffer: picture })
+    await uploadReport(page, { name: 'letter.png', mimeType: 'image/png', buffer: picture })
     await page.goto(`${base}/reports`)
     await page.getByRole('button', { name: say('Start AI review of all', 'KI-Prüfung für alle starten') }).click()
     await expect(page.getByText(say('entries count without your confirmation', 'Einträge zählen ohne deine Bestätigung'))).toHaveCount(2)
@@ -1000,7 +1007,7 @@ demo('one answer for the same name, and one list for all findings', async ({ ope
   const base = await signIn(page)
   // Any narrow picture: the pretend model copies a letter.
   const picture = await page.screenshot({ clip: { x: 0, y: 0, width: 200, height: 700 } })
-  await page.getByTestId('upload').setInputFiles({ name: 'letter.png', mimeType: 'image/png', buffer: picture })
+  await uploadReport(page, { name: 'letter.png', mimeType: 'image/png', buffer: picture })
   await page.goto(`${base}/reports`)
   await page.getByRole('link', { name: /^Review.*11 March 2024/ }).click()
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('3 questions are left')
@@ -1029,7 +1036,7 @@ demo('the AI answers the review, and a person has the last word', async ({ open 
   const page = await open()
   const base = await signIn(page)
   const picture = await page.screenshot({ clip: { x: 0, y: 0, width: 200, height: 700 } })
-  await page.getByTestId('upload').setInputFiles({ name: 'letter.png', mimeType: 'image/png', buffer: picture })
+  await uploadReport(page, { name: 'letter.png', mimeType: 'image/png', buffer: picture })
   await page.goto(`${base}/reports`)
   await expect(page.getByRole('heading', { name: 'Let the AI review 5 questions in 2 reports' })).toBeVisible()
   await checkPage(page)
@@ -1105,7 +1112,7 @@ demo('two samples of one day in one report', async ({ open }) => {
   const base = await signIn(page)
   // Any wide picture: the pretend model copies a sheet with two columns of the same day.
   const picture = await page.screenshot({ clip: { x: 0, y: 0, width: 900, height: 500 } })
-  await page.getByTestId('upload').setInputFiles({ name: 'sheet.png', mimeType: 'image/png', buffer: picture })
+  await uploadReport(page, { name: 'sheet.png', mimeType: 'image/png', buffer: picture })
   await page.goto(`${base}/reports`)
   await page.getByRole('link', { name: /^Review.*9 June 2026/ }).click()
   // One question about the times, and none about each value.
@@ -1148,7 +1155,7 @@ demo('a column with earlier results and no date', async ({ open }) => {
   const base = await signIn(page)
   // A square picture: the pretend model copies new results beside a column "Vorwert".
   const picture = await page.screenshot({ clip: { x: 0, y: 0, width: 600, height: 600 } })
-  await page.getByTestId('upload').setInputFiles({ name: 'beside.png', mimeType: 'image/png', buffer: picture })
+  await uploadReport(page, { name: 'beside.png', mimeType: 'image/png', buffer: picture })
   await page.goto(`${base}/reports`)
   await page.getByRole('link', { name: /^Review.*11 May 2026/ }).click()
   // One question for the column, and none about each value.
@@ -1180,7 +1187,7 @@ demo('two samples that were read with the same values', async ({ open }) => {
   const base = await signIn(page)
   // A very wide picture: the pretend model writes the first sample down twice.
   const picture = await page.screenshot({ clip: { x: 0, y: 0, width: 1200, height: 300 } })
-  await page.getByTestId('upload').setInputFiles({ name: 'sheet.png', mimeType: 'image/png', buffer: picture })
+  await uploadReport(page, { name: 'sheet.png', mimeType: 'image/png', buffer: picture })
   await page.goto(`${base}/reports`)
   await page.getByRole('link', { name: /^Review.*9 June 2026/ }).click()
   await expect(page.getByRole('heading', { name: 'Two samples with the same values' })).toBeVisible()
@@ -1216,7 +1223,7 @@ demo('one sample in two reports with different dates', async ({ open }) => {
   // Any upright picture: the pretend model always copies the same page.
   const upload = async (height: number) => {
     const picture = await page.screenshot({ clip: { x: 0, y: 0, width: 400, height } })
-    await page.getByTestId('upload').setInputFiles({ name: `page-${height}.png`, mimeType: 'image/png', buffer: picture })
+    await uploadReport(page, { name: `page-${height}.png`, mimeType: 'image/png', buffer: picture })
     await page.goto(`${base}/reports`)
     await page.getByRole('link', { name: /^Review.*2 May 2024/ }).click()
   }
@@ -1261,7 +1268,7 @@ demo('a sample with a date that cannot be right', async ({ open }) => {
     headers: { 'x-blutbild-buddy': '1' }, data: { birth_date: '2026-07-01' },
   })).ok()).toBe(true)
   await page.reload()
-  await page.getByTestId('upload').setInputFiles({ name: 'sheet.png', mimeType: 'image/png', buffer: picture })
+  await uploadReport(page, { name: 'sheet.png', mimeType: 'image/png', buffer: picture })
   await page.goto(`${base}/reports`)
   await page.getByRole('link', { name: /^Review.*sheet/ }).click()
   await expect(page.getByText('The date of at least one sample is in the future or before the date of birth.')).toBeVisible()
@@ -1690,7 +1697,7 @@ demo('a value from the wrong row of a PDF', async ({ open }) => {
     'import sys', 'from blutbild_buddy import samples', 'page = samples.pdf(samples.BLOOD)',
     'page = page.replace(b"(23) Tj", b"(xx) Tj").replace(b"(17) Tj", b"(23) Tj").replace(b"(xx) Tj", b"(17) Tj")',
     'sys.stdout.buffer.write(page)'].join('\n')])
-  await page.getByTestId('upload').setInputFiles({ name: 'rows.pdf', mimeType: 'application/pdf', buffer: pdf })
+  await uploadReport(page, { name: 'rows.pdf', mimeType: 'application/pdf', buffer: pdf })
   await page.goto(`${base}/reports`)
   await page.getByRole('link', { name: /^Review.*2 May 2024/ }).click()
   await page.getByRole('button', { name: 'Yes, it belongs to Alex Sample' }).click()
