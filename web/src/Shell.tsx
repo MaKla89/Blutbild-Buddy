@@ -31,7 +31,7 @@ export function age(birthDate: string | null, today = new Date()): number | null
   return today.getFullYear() - year - (before ? 1 : 0)
 }
 
-export function withAge(person: Person) {
+function withAge(person: Person) {
   const years = age(person.birth_date)
   return years === null ? person.name : `${person.name}, ${years}`
 }

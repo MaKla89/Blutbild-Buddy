@@ -13,7 +13,8 @@ from sqlalchemy import select
 
 from blutbild_buddy.assess import ADULT, Profile, Risk, months_before, range_for
 from blutbild_buddy.knowledge.lookup import Knowledge
-from blutbild_buddy.pressure import Average, charts, simple
+from blutbild_buddy.knowledge.model import Marker
+from blutbild_buddy.pressure import Average, charts, simple, value_point
 
 CONTEXTS = ("fasting", "before_meal", "after_meal", "bedtime", "random")
 MONTHS = 6
@@ -36,6 +37,12 @@ class Reading:
 
 def marker_id(context: str) -> str:
     return f"glucose_home_{context}"
+
+
+def possible(knowledge: Knowledge, marker: Marker, value: float, unit: str) -> bool:
+    """A broad check of what was typed or imported, not a medical range."""
+    in_mg_dl = knowledge.convert(marker, value, unit, "mg/dl")
+    return in_mg_dl is not None and 0 < in_mg_dl <= 2000
 
 
 def readings(db, person) -> list[Reading]:
@@ -96,12 +103,6 @@ def averages(rows: list[Reading], knowledge: Knowledge, today: date) -> list[Ave
     return found
 
 
-def _point(group: list[Reading]) -> dict:
-    values = [one.value for one in group]
-    return {"average": round(sum(values) / len(values), 2),
-            "most": round(max(values), 2), "least": round(min(values), 2)}
-
-
 def courses(rows: list[Reading], knowledge: Knowledge, profile: Profile, personal: dict,
             today: date, chosen: dict[str, str] | None = None) -> list[dict]:
     """What the charts need, for every context on its own: fasting and after a meal differ.
@@ -135,7 +136,8 @@ def courses(rows: list[Reading], knowledge: Knowledge, profile: Profile, persona
             "last": group[-1].day,
             "target": {"low": used.low, "high": used.high} if used else None,
             "limits": {"low": act.get("below"), "high": act.get("above")},
-            "charts": charts(course, _point), "simple": simple(course, _point)})
+            "charts": charts(course, value_point),
+            "simple": simple(course, value_point)})
     return found
 
 

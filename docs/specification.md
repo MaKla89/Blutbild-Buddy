@@ -533,7 +533,7 @@ A page to print or save as PDF, made by the browser from what the app already kn
 - **It is short at first.** Ticked are the points that the rules flag, known conditions and medication, and blood pressure with pulse. Blood glucose and weight with BMI at home are only ticked if the rules currently flag something about them. Not ticked are values within the range, other findings in words, all charts, the table, values that are too old, and ideas. Every part can be ticked. The choice is not saved.
 - “Values within the range” also holds the values that the app does not judge.
 - Values outside the printed range of a marker that the app does not know are always in the report.
-- The last lines name the parts with saved data that are left out, so that a short report does not look complete: blood glucose, weight, other findings, values within the range and values that are not judged. They do not name conditions or blood pressure, because those are only missing if the person took them out, and nothing about a point that was left out.
+- The last lines name the parts with saved data that are left out, so that a short report does not look complete: blood glucose, weight, other findings, values within the range and values that are not judged. They do not name conditions or blood pressure, because those are only missing if the person took them out, and nothing about a point that was left out. If a point about the weight was left out, the weight beside the name is missing as well.
 - Sections and single points can be left out. A point that is left out appears nowhere in the report.
 - **Values that are too old** are a choice of their own, not ticked at first. They stand in their own part and never among the main points. Without them, no part of the report shows them, and its last lines say that some were left out.
 - **Charts** of the blood pressure, blood glucose and weight at home are not ticked at first and can be added one by one. They show the last twelve months before the newest reading with one average per month, or per week if there are only about three months. Every day counts the same in the blood pressure. Below each chart stand the lowest and the highest single reading, because an average hides them. Blood glucose has one chart per context, with the same scale for the same unit. Weight has one chart in the unit that the account prefers, or else in the one of its newest reading.
@@ -554,7 +554,7 @@ Series with several readings a day are no lab results. They have their own table
 - Nothing is saved before a person has seen the preview. Readings that are saved already are left out, also if one of the files has no pulse or no time. A missing pulse or time is added, but not the time of a clock that was set differently. Two different pulses are two readings, and so are one in the morning and one in the evening, and the order of the rows in a file makes no difference.
 - If at least three readings, and at least half of the new ones around the saved days, equal saved ones except for the same number of full hours, the clock was probably set differently. They are left out unless the person decides otherwise.
 - A whole import can be removed again. Readings that another import contains as well stay. A single reading that was deleted is not imported again unless the person asks for it. Then it belongs to both files.
-- If day and month cannot be told apart in the whole file, the app asks.
+- If day and month cannot be told apart in the whole file, the app asks. This goes for dates with slashes and with hyphens, because American apps write both. One clear date decides for all of them.
 
 **Averages**
 
@@ -596,7 +596,7 @@ Home meter readings are not laboratory results. They have their own tables, impo
 - A person can enter one reading with a day, an optional time, a note, a value and unit, and one of these contexts: `fasting`, `before_meal`, `after_meal`, `bedtime` or `random`.
 - CSV and Excel (.xlsx) imports use fixed rules for known headings. If one column names glucose, columns that are only called “Value” are not used, and neither are columns for insulin, carbohydrates, alerts or averages. The unit can stand in its own column, behind the value or in the heading, and the time beside the date. For unknown headings, the language model can identify the columns from the headings and a few rows; a person sees the result and can change every column before confirming. Nothing is saved during the preview, and the model reads no numbers in this step. If that is not enough, a person can let it copy the readings, see *Readings copied by the language model*.
 - “Upload report” recognizes these tables and opens this import, see *Blood pressure and pulse*.
-- If day and month cannot be told apart in the whole file, the app asks. One clear date decides for all of them. The preview always shows exactly what would be saved with the chosen options.
+- If day and month cannot be told apart in the whole file, the app asks, as for blood pressure. The preview always shows exactly what would be saved with the chosen options.
 - An imported reading is recognised again only when day, time, context, value and unit agree. Equal values at different times remain different readings. A row that stands twice in one file with the same time is saved once; without a time, both can be real and are saved. A shared import keeps one reading while another file still contains it. A deleted reading is not imported again unless the person asks for it.
 - For each context, the average covers the last six calendar months. The unit that the account has chosen counts, or else the one of the newest reading; a checked knowledge-package conversion makes `mg/dl` and `mmol/l` comparable. With one reading, its value is used directly. Readings outside this period stay saved but do not enter the average.
 - Home-meter and laboratory plasma ranges are not interchangeable. The knowledge package therefore has no universal normal range for these context markers. Checked limits can still trigger “Act soon”: below 70 mg/dl (American Diabetes Association) and above 20 mmol/l. The upper one is the limit of laboratories (Campbell and Horvath 2012), used here for meters as well. A personal target from a doctor can be set for each context. Status and urgency always come from fixed rules, never from the language model.
@@ -625,7 +625,7 @@ For blood pressure with pulse, blood glucose and weight from home. The fixed rul
 - What could not be confirmed, or what the model calls unsure, is not ticked and is not saved unless the person ticks or corrects it. Every reading can be corrected or left out.
 - If dates have no year, the app asks for it and does not guess.
 - Saving is the confirmation by a person, so these readings carry no “AI” mark and do not appear under *Review AI values*.
-- The work goes on if the person leaves the page, and the readings wait on the import page, for 30 days at most. Only the account that asked sees them. Files and pictures are deleted when the readings are saved or discarded, or when the task fails or is stopped. They are no part of a backup.
+- The work goes on if the person leaves the page, and the readings wait on the import page, for 30 days at most. Only the account that asked sees them. Files and pictures are deleted when the readings are saved or discarded, when the task fails or is stopped, or when that account loses its access before the work is done. They are no part of a backup.
 
 ## Home weight
 
@@ -783,7 +783,7 @@ The app remembers what the server can do and uses only that.
 - Answers are received piece by piece. A task is stopped only if nothing arrives for ten minutes, not because it takes long overall. The time can be changed.
 - Loading a model for several minutes counts as waiting, not as an error.
 - If the computer is off, tasks show “Waiting for the language model” and continue by themselves later. This does not use up their attempts, and all other parts of the app keep working.
-- The app looks for the model only while tasks are waiting, first every minute, later every 15 minutes. “Try now” checks at once.
+- The app looks for the model only while tasks are waiting, first every minute, later every 15 minutes. “Try now” checks at once. If the program answers but fails more than ten times in a row, the task ends with an error.
 - Stopping a task also closes the request, so that the graphics card is free again.
 - One request runs at a time, so other programs can use the model too.
 

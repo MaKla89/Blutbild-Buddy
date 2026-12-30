@@ -253,7 +253,13 @@ function useDays(days: string[], step: Points['step'], space: number, bars = day
     setPicked((now) => Math.min(times.length - 1, Math.max(0, (now ?? times.length - 1) + by)))
   const place = picked === null ? 0 : x(times[picked]!)
   return {
-    times, x, right, end, width, picked, labels, name,
+    times, x, right, end, picked,
+    /** Below a chart of this height. */
+    dates: (height: number) => labels.map((index) => (
+      <text key={index} x={Math.min(Math.max(x(times[index]!), 36), width - 36)} y={height - 8} textAnchor="middle" fontSize="13" fill="var(--f2)">
+        {name(index)}
+      </text>
+    )),
     bar: Math.max(1, Math.min(6, (gap ?? 12) / 2)),
     dots: (gap ?? 12) >= 11,
     frame: {
@@ -285,7 +291,7 @@ export function PressureChart(props: { chart: Points; upper: number | null; lowe
   const { t, date } = useWords()
   const { points: all, step } = props.chart
   const { upper, lower } = props
-  const { times, x, right, end, width, picked, labels, name, bar, dots, frame, keys, tip } = useDays(all.map((one) => one.day), step, 104)
+  const { times, x, right, end, picked, dates, bar, dots, frame, keys, tip } = useDays(all.map((one) => one.day), step, 104)
 
   const height = 280
   const [top, bottom] = [14, height - 34]
@@ -355,11 +361,7 @@ export function PressureChart(props: { chart: Points; upper: number | null; lowe
         <text x={x(end) + 10} y={y(last.systolic) + apart + 4} fontSize="13" fill="var(--fg)">
           {t.pressure.lower} <tspan fontWeight="600">{last.diastolic}</tspan>
         </text>
-        {labels.map((index) => (
-          <text key={index} x={Math.min(Math.max(x(times[index]!), 36), width - 36)} y={height - 8} textAnchor="middle" fontSize="13" fill="var(--f2)">
-            {name(index)}
-          </text>
-        ))}
+        {dates(height)}
       </svg>
       {beats.length > 1 && (
         <svg width="100%" height={low} aria-hidden="true" className="mt-2 block">
@@ -412,7 +414,7 @@ export function GlucoseChart(props: {
     ...all.map((one) => ({ day: one.day, average: one, lab: null })),
     ...lab.map((one) => ({ day: one.day, average: null, lab: one })),
   ].sort((a, b) => a.day.localeCompare(b.day))
-  const { times, x, right, width, picked, labels, name, bar, dots, frame, keys, tip } = useDays(stops.map((one) => one.day), step, 60, all.map((one) => one.day))
+  const { x, right, picked, dates, bar, dots, frame, keys, tip } = useDays(stops.map((one) => one.day), step, 60, all.map((one) => one.day))
   const at = (one: { day: string }) => x(Date.parse(one.day))
   const show = (value: number) => number(Number(value.toPrecision(3)))
   const [top, height] = [14, 260]
@@ -486,11 +488,7 @@ export function GlucoseChart(props: {
           <path key={one.id} data-lab="" d={DIAMOND} transform={`translate(${at(one)} ${y(one.value)})`} fill="var(--bg)" stroke="var(--ac)" strokeWidth={nearLab.includes(one) ? 3 : 2} />
         ))}
         <text x={at(last) + 10} y={y(last.average) + 4} fontSize="13" fontWeight="600" fill="var(--fg)" stroke="var(--bg)" strokeWidth="3" paintOrder="stroke">{show(last.average)}</text>
-        {labels.map((index) => (
-          <text key={index} x={Math.min(Math.max(x(times[index]!), 36), width - 36)} y={height - 8} textAnchor="middle" fontSize="13" fill="var(--f2)">
-            {name(index)}
-          </text>
-        ))}
+        {dates(height)}
       </svg>
       <div role="status" {...tip}>
         {active && (
@@ -515,7 +513,7 @@ export function GlucoseChart(props: {
 export function WeightChart(props: { chart: WeightCourseChart; unit: string }) {
   const { t, date, number } = useWords()
   const { points: all, step } = props.chart
-  const { times, x, width, picked, labels, name, bar, dots, frame, keys, tip } = useDays(all.map((one) => one.day), step, 60)
+  const { times, x, picked, dates, bar, dots, frame, keys, tip } = useDays(all.map((one) => one.day), step, 60)
   const show = (value: number) => number(Number(value.toPrecision(4)))
   const [top, height] = [14, 260]
   const bottom = height - 34
@@ -545,11 +543,7 @@ export function WeightChart(props: { chart: WeightCourseChart; unit: string }) {
           <circle key={one.day} cx={x(times[index]!)} cy={y(one.average)} r={one === active ? 5 : 4} fill="var(--fg)" stroke="var(--bg)" strokeWidth="2" />
         ))}
         <text x={x(times.at(-1)!) + 10} y={y(last.average) + 4} fontSize="13" fontWeight="600" fill="var(--fg)" stroke="var(--bg)" strokeWidth="3" paintOrder="stroke">{show(last.average)} {props.unit}</text>
-        {labels.map((index) => (
-          <text key={index} x={Math.min(Math.max(x(times[index]!), 36), width - 36)} y={height - 8} textAnchor="middle" fontSize="13" fill="var(--f2)">
-            {name(index)}
-          </text>
-        ))}
+        {dates(height)}
       </svg>
       <div role="status" {...tip}>
         {active && (

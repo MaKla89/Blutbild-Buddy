@@ -37,7 +37,7 @@ export function PersonScreens() {
   )
 }
 
-export function Waiting(props: { children: ReactNode }) {
+function Waiting(props: { children: ReactNode }) {
   const { t } = useWords()
   return (
     <Suspense fallback={<p className="text-quiet">{t.common.loading}</p>}>{props.children}</Suspense>

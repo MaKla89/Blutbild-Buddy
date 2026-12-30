@@ -165,6 +165,20 @@ export function Notice(props: { children: ReactNode; className?: string }) {
   )
 }
 
+/** A page of a file. It scrolls in its frame, and can be enlarged. */
+export function PagePicture(props: { source: string; label: string; alt: string }) {
+  const { t } = useWords()
+  const [large, setLarge] = useState(false)
+  return (
+    <>
+      <div tabIndex={0} role="region" aria-label={props.label} className="max-h-[45dvh] overflow-auto rounded bg-white outline-offset-2 focus-visible:outline-2 focus-visible:outline-accent lg:max-h-[78dvh]">
+        <img src={props.source} alt={props.alt} className={`block h-auto ${large ? 'w-[200%] max-w-none' : 'w-full'}`} />
+      </div>
+      <Button look="link" aria-pressed={large} onClick={() => setLarge(!large)}>{large ? t.review.smaller : t.review.larger}</Button>
+    </>
+  )
+}
+
 /** Runs one request at a time and keeps its error. */
 export function useAction() {
   const { problem } = useWords()

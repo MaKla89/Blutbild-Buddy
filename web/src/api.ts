@@ -394,7 +394,7 @@ export type Reading = Pressure & {
 }
 export type ColumnRole =
   | '' | 'date' | 'time' | 'systolic' | 'diastolic' | 'both' | 'pulse' | 'irregular' | 'note'
-/** How an imported file was understood. Shared by blood pressure and blood glucose. */
+/** How an imported file was understood. The same for every kind of reading from home. */
 export type ImportPreview<Role extends string> = {
   /** null: the heading is unknown. */
   columns: (Role | null)[]
@@ -482,7 +482,8 @@ export type GlucoseAverage = {
 type Bounds = { low: number | null; high: number | null }
 /** A laboratory value beside the readings, in their unit. It is in no average. */
 export type GlucoseLab = { id: string; day: string; time: string | null; value: number }
-export type GlucosePoint = { day: string; readings: number; average: number; most: number; least: number }
+/** The average of a day, a week or a month, with the lowest and highest reading behind it. */
+export type ValuePoint = { day: string; readings: number; average: number; most: number; least: number }
 /** One context over time, in the chosen unit or in the one of its newest reading. */
 export type GlucoseCourse = {
   context: GlucoseContext
@@ -493,9 +494,9 @@ export type GlucoseCourse = {
   target: Bounds | null
   /** Beyond these a single reading is a risk. */
   limits: Bounds
-  charts: Partial<Record<'quarter' | 'year' | 'all', { step: PressureChart['step']; points: GlucosePoint[]; lab: GlucoseLab[] }>>
+  charts: Partial<Record<'quarter' | 'year' | 'all', { step: PressureChart['step']; points: ValuePoint[]; lab: GlucoseLab[] }>>
   /** As for the blood pressure. */
-  simple: { step: PressureChart['step']; points: GlucosePoint[] } | null
+  simple: { step: PressureChart['step']; points: ValuePoint[] } | null
 }
 export type GlucoseSummary = {
   count: number
@@ -535,10 +536,9 @@ export type WeightReading = {
   note: string
   file_id: string | null
 }
-export type WeightPoint = { day: string; readings: number; average: number; most: number; least: number }
 export type WeightCourseChart = {
   step: PressureChart['step']
-  points: WeightPoint[]
+  points: ValuePoint[]
 }
 export type WeightSummary = {
   count: number

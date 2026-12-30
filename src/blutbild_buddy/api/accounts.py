@@ -7,7 +7,7 @@ from pydantic import BaseModel
 from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
-from blutbild_buddy import activity, tasks
+from blutbild_buddy import activity, home_files, tasks
 from blutbild_buddy.access import Admin, Db
 from blutbild_buddy.api.session import Name, new_link
 from blutbild_buddy.models import Account, Activity, Link, Person, SignIn, now
@@ -102,7 +102,7 @@ class BlockIn(BaseModel):
 
 
 @router.put("/accounts/{account_id}/blocked")
-def set_blocked(account_id: str, body: BlockIn, me: Admin, db: Db):
+def set_blocked(account_id: str, body: BlockIn, me: Admin, request: Request, db: Db):
     account = _other(db, me, account_id)
     account.blocked_at = now() if body.blocked else None
     if body.blocked:
@@ -113,6 +113,7 @@ def set_blocked(account_id: str, body: BlockIn, me: Admin, db: Db):
     activity.record(db, "blocked" if body.blocked else "unblocked",
                     actor=me.account.name, target=account.name)
     db.commit()
+    home_files.tidy(db, request.app.state.database.folder)
     return {"ok": True}
 
 
@@ -130,7 +131,7 @@ def reset_password(account_id: str, me: Admin, db: Db):
 
 
 @router.delete("/accounts/{account_id}")
-def delete_account(account_id: str, me: Admin, db: Db):
+def delete_account(account_id: str, me: Admin, request: Request, db: Db):
     account = _other(db, me, account_id)
     if db.scalar(select(Person.id).where(Person.owner_id == account.id).limit(1)):
         raise Problem(400, "owns_people")
@@ -140,6 +141,7 @@ def delete_account(account_id: str, me: Admin, db: Db):
     _keep_one_admin(db)
     activity.record(db, "account_deleted", actor=me.account.name, target=name)
     db.commit()
+    home_files.tidy(db, request.app.state.database.folder)
     return {"ok": True}
 
 

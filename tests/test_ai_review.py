@@ -442,6 +442,26 @@ def test_accepting_all_suggestions_counts_at_once_after_an_ai_review(owner, base
 
 
 @pytest.mark.usefixtures("no_text")
+def test_finishing_the_review_ends_the_ai_review(owner, base, home, model):
+    page, first = unsure_page()
+    model.otherwise = model.truth = first
+    report = upload(owner, base, page)
+    home.work()
+    ok(owner.post(f"{base}/reports/{report}/ai_review"))
+    home.work()
+    assert get(owner, base, report)["live"]
+    # An answer that is only saved now, when the review is finished
+    with home.app.state.database.write() as db:
+        for entry in db.scalars(select(Entry).where(Entry.report_id == report)):
+            if entry.questions and entry.decision is None:
+                entry.decision = "use"
+        db.commit()
+    ok(owner.post(f"{base}/reports/{report}/import"))
+    found = get(owner, base, report)
+    assert (found["state"], found["live"]) == ("done", False)
+
+
+@pytest.mark.usefixtures("no_text")
 def test_the_undo_also_takes_back_accepted_suggestions(owner, base, home, model):
     page, first = unsure_page()
     model.otherwise = first

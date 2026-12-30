@@ -316,9 +316,8 @@ def settle_name(db: Session, person: Person, entry: Entry, before: str | None,
     the other reports that are not imported yet. `before` is the marker that was suggested.
     Everything else that is unclear about those values stays a question."""
     printed = entry.printed.get("name", "")
-    if entry.kind != "value" or entry.decision != "use" or not _asks_for_name(entry) or by_ai(
-            entry) or (
-            names.is_generic(printed)):
+    if (entry.kind != "value" or entry.decision != "use" or not _asks_for_name(entry)
+            or by_ai(entry) or names.is_generic(printed)):
         return 0
     marker, name = entry.content["marker_id"], entry.content["name"]
     if extract.asks_fasting(knowledge, marker, printed):
@@ -939,15 +938,14 @@ def import_report(db: Session, person: Person, report: Report, knowledge: Knowle
         raise Problem(409, "questions_open")
     head, count = dict(report.printed or {}), 0
     moved = head.pop("moved_from", None)
+    head.pop("ai", None)
     report.printed = head
     for entry in entries:
         unseen = accepted(entry)
         count += _save(db, person, report, entry, knowledge, by, moved, unseen)
+        # The person has finished the review, so everything is confirmed that was not just accepted.
         if entry.ai and not unseen:
             entry.ai = entry.ai | {"confirmed": True}
-    # The person has finished the review, so everything is confirmed that was not just accepted.
-    head.pop("ai", None)
-    report.printed = head
     report.state, report.imported_at, report.imported_by = "done", now(), by
     db.flush()
     return count

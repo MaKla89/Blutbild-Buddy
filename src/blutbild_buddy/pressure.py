@@ -258,6 +258,13 @@ def _point(group: list) -> dict:
     return found
 
 
+def value_point(group: list) -> dict:
+    """The same for readings with one value, such as blood glucose and weight."""
+    values = [one.value for one in group]
+    return {"average": round(sum(values) / len(values), 2),
+            "most": round(max(values), 2), "least": round(min(values), 2)}
+
+
 def charts(readings: list, point=_point) -> dict[str, dict]:
     """Points for the last 3 months, 12 months and everything, as far as there is more to see.
 

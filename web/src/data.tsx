@@ -224,7 +224,7 @@ export type Knowledge = {
   pattern: (id: string | null) => string
 }
 
-export function useKnowledge(catalog: Catalog | null): Knowledge | null {
+function useKnowledge(catalog: Catalog | null): Knowledge | null {
   const { language } = useWords()
   return useMemo(() => {
     if (!catalog) return null

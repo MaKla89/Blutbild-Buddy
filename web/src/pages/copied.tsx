@@ -4,7 +4,7 @@ import { get, type Copied, type CopiedRow, type ImportPreview, isActive, post, r
 import { cameFrom, type TableKind, usePerson, useTasks } from '../data'
 import { reason, useWords } from '../i18n'
 import {
-  Button, FormDialog, Message, Notice, SelectField, TextField, useAction,
+  Button, FormDialog, Message, Notice, PagePicture, SelectField, TextField, useAction,
 } from '../ui'
 
 export type Table = { rows: string[][] }
@@ -157,6 +157,7 @@ export function CopyPart(props: {
 /** Every row beside the photo, or with the line that it comes from. */
 export function CopiedRows(props: { copy: Copy; seen: ImportPreview<string>; busy: boolean }) {
   const { t } = useWords()
+  const { base } = usePerson()
   const { copy, seen, busy } = props
   const [editing, setEditing] = useState<number | null>(null)
   const [shown, setShown] = useState(SHOWN)
@@ -199,7 +200,9 @@ export function CopiedRows(props: { copy: Copy; seen: ImportPreview<string>; bus
       )}
       {found.pages > 0 ? Array.from({ length: found.pages }, (_one, place) => place + 1).map((page) => (
         <div key={page} className="mt-3 flex flex-wrap items-start gap-x-7 gap-y-3">
-          <Picture id={copy.open!.id} page={page} pages={found.pages} />
+          <div className="min-w-0 flex-[1_1_min(360px,100%)] lg:sticky lg:top-14">
+            <PagePicture source={`/api${base}/tables/copy/${copy.open!.id}/pages/${page}`} label={t.review.pageOf(page, found.pages)} alt={t.copied.picture} />
+          </div>
           {list(rows.flatMap((one, index) => (one.page === page ? [index] : [])))}
         </div>
       )) : <div className="mt-2">{list(order.slice(0, shown))}</div>}
@@ -287,24 +290,6 @@ function Year(props: { value: string; busy: boolean; onPick: (year: string) => v
         if (/^(19|20)\d\d$/.test(event.target.value)) props.onPick(event.target.value)
       }}
     />
-  )
-}
-
-function Picture(props: { id: string; page: number; pages: number }) {
-  const { t } = useWords()
-  const { base } = usePerson()
-  const [large, setLarge] = useState(false)
-  return (
-    <div className="min-w-0 flex-[1_1_min(360px,100%)] lg:sticky lg:top-14">
-      <div tabIndex={0} role="region" aria-label={t.review.pageOf(props.page, props.pages)} className="max-h-[45dvh] overflow-auto rounded bg-white outline-offset-2 focus-visible:outline-2 focus-visible:outline-accent lg:max-h-[78dvh]">
-        <img
-          src={`/api${base}/tables/copy/${props.id}/pages/${props.page}`}
-          alt={t.copied.picture}
-          className={`block h-auto ${large ? 'w-[200%] max-w-none' : 'w-full'}`}
-        />
-      </div>
-      <Button look="link" aria-pressed={large} onClick={() => setLarge(!large)}>{large ? t.review.smaller : t.review.larger}</Button>
-    </div>
   )
 }
 

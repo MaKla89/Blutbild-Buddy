@@ -216,6 +216,8 @@ class Worker:
 
     def _clean_up(self) -> None:
         """Only after a crash, for example without memory, is something still running."""
+        from blutbild_buddy import home_files
+
         with self.database.write() as db:
             for task in db.scalars(select(Task).where(or_(
                     Task.state == "running", Task.stop.is_(True) & Task.state.in_(ACTIVE)))):
@@ -228,6 +230,7 @@ class Worker:
                 else:
                     task.state = "waiting"
             db.commit()
+            home_files.tidy(db, self.database.folder)
 
     def close(self) -> None:
         """Afterwards nothing here uses the database any more."""

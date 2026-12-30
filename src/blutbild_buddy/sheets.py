@@ -2,7 +2,7 @@
 
 It runs in its own short process, because files from outside can be broken or huge.
 Every cell becomes text, and dates become "2026-03-05", so that the rules in
-pressure_file.py and glucose_file.py see the same for every kind of file.
+pressure_file.py and value_tables.py see the same for every kind of file.
 
     python -m blutbild_buddy.sheets < file > table.json
 
@@ -35,7 +35,7 @@ class SheetProblem(Exception):
 
 @dataclass
 class Found:
-    """What a file contains, and how pressure_file.py or glucose_file.py understood it."""
+    """What a file contains, and how pressure_file.py or value_tables.py understood it."""
 
     layout: object  # which column holds what
     rows: list[list[str]]

@@ -84,8 +84,10 @@ class Run:
             raise Later
 
     def progress(self, done: int, total: int | None = None, **payload) -> None:
-        self.payload |= payload
-        self.payload.pop("tried", None)  # the model answers again
+        """`payload`: what the model has answered since, to go on from there after a break."""
+        if payload:
+            self.payload |= payload
+            self.payload.pop("tried", None)
         with self.database.write() as db:
             values = {"done": done, "payload": self.payload}
             if total is not None:
@@ -182,15 +184,14 @@ class TaskWorker:
 
     def _wait_for_model(self, run: Run, code: str) -> None:
         """Does not use up an attempt. Tasks that need no model yet go on."""
+        tried = run.payload.get("tried", 0) + 1
+        if code in ("busy", "interrupted") and tried > QUICK_TRIES:
+            # The program is there but fails each time. Waiting does not help.
+            self._finish(run, "failed", "model_trouble")
+            return
         with self.database.write() as db:
             task = db.get(Task, run.task_id)
             if task is None:
-                return
-            tried = run.payload.get("tried", 0) + 1
-            if code in ("busy", "interrupted") and tried > QUICK_TRIES:
-                # The program is there but fails each time. Waiting does not help.
-                tasks.finish(db, task, "failed", "model_trouble")
-                db.commit()
                 return
             minutes = 1 if tried <= QUICK_TRIES else 15
             task.state, task.error = "no_model", code

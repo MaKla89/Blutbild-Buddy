@@ -13,7 +13,8 @@ from sqlalchemy import select
 
 from blutbild_buddy.assess import ADULT, Profile, Risk, months_before
 from blutbild_buddy.knowledge.lookup import Knowledge
-from blutbild_buddy.pressure import charts, simple
+from blutbild_buddy.knowledge.model import Marker
+from blutbild_buddy.pressure import charts, simple, value_point
 
 MARKER = "weight"
 BMI = "bmi"
@@ -47,9 +48,14 @@ def readings(db, person) -> list[Reading]:
     return [Reading(*row) for row in rows]
 
 
-def marker(knowledge: Knowledge):
+def marker(knowledge: Knowledge) -> Marker | None:
     """The weight marker of the package, if this package has one."""
     return knowledge.markers.get(MARKER)
+
+
+def possible(knowledge: Knowledge, known: Marker, value: float, unit: str) -> bool:
+    kg = knowledge.convert(known, value, unit, "kg")
+    return kg is not None and MIN_KG <= kg <= MAX_KG
 
 
 def in_unit(knowledge: Knowledge, one: Reading, unit: str) -> float | None:
@@ -82,12 +88,6 @@ def course(rows: list[Reading], knowledge: Knowledge, unit: str | None = None) -
     return found
 
 
-def _point(group: list[Reading]) -> dict:
-    values = [one.value for one in group]
-    return {"average": round(sum(values) / len(values), 2),
-            "most": round(max(values), 2), "least": round(min(values), 2)}
-
-
 def months(rows: list[Reading], knowledge: Knowledge, unit: str | None = None) -> list[dict]:
     """One average for each month of the last twelve with readings, for the language model."""
     known = course(rows, knowledge, unit)
@@ -104,12 +104,12 @@ def months(rows: list[Reading], knowledge: Knowledge, unit: str | None = None) -
 
 
 def charts_of(rows: list[Reading]) -> dict:
-    return charts(rows, _point)
+    return charts(rows, value_point)
 
 
 def simple_of(rows: list[Reading]) -> dict | None:
     """The last twelve months in few points, for the report on paper."""
-    return simple(rows, _point)
+    return simple(rows, value_point)
 
 
 def current_kg(knowledge: Knowledge, person, rows: list[Reading]) -> tuple[float, bool] | None:

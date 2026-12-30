@@ -96,6 +96,17 @@ def test_day_and_month_can_be_unclear():
     assert read(table, month_first=True).readings[0].day == date(2026, 3, 4)
 
 
+def test_hyphens_can_be_the_american_order_as_well():
+    table = b"Date,Sys,Dia\n03-04-2026,130,80\n"
+    assert read(table).order == "either"
+    assert read(table).readings[0].day == date(2026, 4, 3)
+    found = read(table + b"03-15-2026,131,81\n")
+    assert (found.order, found.problems) == ("month", [])
+    assert [one.day for one in found.readings] == [date(2026, 3, 4), date(2026, 3, 15)]
+    # Without headings, the column is found as well.
+    assert read(b"03-15-2026,131,81\n03-16-2026,128,79\n").readings[0].day == date(2026, 3, 15)
+
+
 def test_excel_with_morning_and_evening_side_by_side():
     head = ["Datum", "RR sys", "dia", "Puls", "RR sys", "dia", "Puls"]
     january = [["Mein Blutdruck"], [None, "morgens", None, None, "abends"], head,
@@ -166,12 +177,12 @@ def test_files_that_cannot_be_read(content, code):
 
 def test_nothing_is_imported_twice():
     first = read(OMRON).readings
-    assert pressure_file.only_new(first, first) == []
-    assert pressure_file.only_new([*first, *first], []) == first
+    assert pressure_file.compare(first, first).fresh == []
+    assert pressure_file.compare([*first, *first], []).fresh == first
     # Without a time, two equal readings on one day are two readings.
     plain = [Reading(TODAY, None, 120, 80)] * 2
-    assert pressure_file.only_new(plain, []) == plain
-    assert pressure_file.only_new(plain, plain[:1]) == plain[:1]
+    assert pressure_file.compare(plain, []).fresh == plain
+    assert pressure_file.compare(plain, plain[:1]).fresh == plain[:1]
 
 
 # Averages
