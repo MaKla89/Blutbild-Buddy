@@ -155,7 +155,7 @@ function Points() {
       </div>
       {selected && (
         <div className="mt-6 flex flex-wrap items-start gap-x-12 gap-y-8 max-lg:mt-4">
-          <div data-list className={`min-w-0 flex-[1_1_360px] lg:sticky lg:top-4 lg:max-h-[calc(100dvh-2rem)] lg:overflow-y-auto ${list}`}>
+          <div data-list className={`min-w-0 flex-[1_1_360px] lg:max-w-[560px] lg:sticky lg:top-4 lg:max-h-[calc(100dvh-2rem)] lg:overflow-y-auto ${list}`}>
             {([...URGENCIES, 'clarified'] as const).map((group) => {
               const mine = group === 'clarified' ? settled : risks.filter((one) => one.urgency === group)
               if (!mine.length) return null
@@ -218,7 +218,7 @@ function Detail(props: { risk: Risk }) {
   const [clarifying, setClarifying] = useState<Result[] | null>(null)
   const path = `${base}/risks/${encodeURIComponent(risk.key)}/discussed`
   return (
-    <>
+    <div className="@container">
       <h2 className="text-2xl leading-tight font-semibold tracking-tight">{title(risk)}</h2>
       <p className="mt-1 flex items-center gap-1.5 text-quiet">
         <StateIcon state={settled ? 'clarified' : URGENCY_STATE[risk.urgency]} size={18} />
@@ -230,6 +230,8 @@ function Detail(props: { risk: Risk }) {
           <p className="mt-1">{t.risks.emergency}</p>
         </Notice>
       )}
+      <div className="grid items-start gap-x-10 *:min-w-0 @min-[60rem]:grid-cols-2">
+      <div>
       <h3 className="mt-4 font-semibold">{t.risks.why}</h3>
       <p className="max-w-[64ch]">{rule(risk)}</p>
       {!settled && !risk.urgency_known && <p className="mt-2 max-w-[64ch] text-quiet">{t.risks.unknownUrgency(list(risk.without_limit.map((id) => knowledge.marker(id))))}</p>}
@@ -238,8 +240,10 @@ function Detail(props: { risk: Risk }) {
         <ModelText kind="risk" textKey={risk.key} name={title(risk)} saved={text('risk', risk.key)} />
       </div>
       <TalkButton about="risk" textKey={risk.key} className="mt-3" />
+      </div>
 
-      <h3 className="mt-5 border-b border-line pb-1 font-semibold">{t.risks.basedOn}</h3>
+      <div>
+      <h3 className="mt-5 border-b border-line pb-1 font-semibold @min-[60rem]:mt-4">{t.risks.basedOn}</h3>
       {finding && <FindingCard finding={finding} />}
       <ul>
         {[...risk.results].reverse().map((id) => {
@@ -339,6 +343,8 @@ function Detail(props: { risk: Risk }) {
         </section>
       )}
       <Message text={marking || clarifying ? null : error} />
+      </div>
+      </div>
       {clarifying && <ClarifyDialog discussed={risk.discussed} results={clarifying} onClose={() => setClarifying(null)} />}
       {marking && (
         <MarkDialog
@@ -350,7 +356,7 @@ function Detail(props: { risk: Risk }) {
           }}
         />
       )}
-    </>
+    </div>
   )
 }
 

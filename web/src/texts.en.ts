@@ -256,7 +256,8 @@ export const en = {
     strange: (names: string) => `Outside the range, but the app does not know these names and leaves them out of the status: ${names}.`,
     allMarkers: (count: number) => `Show all ${count} markers`,
     openTrend: 'Trend and explanation',
-    openFindings: 'All findings',
+    allFindings: (count: number) => `Show all ${count} findings`,
+    openFindings: 'Open the findings',
   },
   texts: {
     by: (date: string) => `Written by the language model on ${date}. It can be wrong.`,

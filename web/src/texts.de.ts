@@ -259,7 +259,8 @@ export const de: Texts = {
     strange: (names) => `Außerhalb des Normbereichs, aber die App kennt diese Namen nicht und lässt sie beim Status weg: ${names}.`,
     allMarkers: (count) => `Alle ${count} Marker zeigen`,
     openTrend: 'Verlauf und Erklärung',
-    openFindings: 'Alle Befunde',
+    allFindings: (count) => `Alle ${count} Befunde zeigen`,
+    openFindings: 'Befunde öffnen',
   },
   texts: {
     by: (date) => `Vom Sprachmodell geschrieben am ${date}. Es kann sich irren.`,

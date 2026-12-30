@@ -4,7 +4,7 @@ import { usePerson } from '../data'
 import { useWords } from '../i18n'
 import { SelectField, TextField } from '../ui'
 import { Dot, useValues } from '../values'
-import { type Again, type Changed, Files, ReadingForm, SingleReadings, TableImport } from './imports'
+import { type Again, type Changed, Files, FormAndImport, ReadingForm, SingleReadings, TableImport } from './imports'
 import { Check } from './model'
 import { pair, TrendLine, usePressure, usePressureNow } from './readings'
 
@@ -25,9 +25,10 @@ export function PressurePage() {
       {data.count === 0
         ? <p className="mt-1 max-w-[68ch] text-quiet">{canEdit ? t.pressure.empty : t.pressure.emptyView}</p>
         : <Now data={data} />}
-      {canEdit && <NewReading onChange={adding} />}
-      {canEdit && <Import empty={data.count === 0} onChange={adding} />}
-      {data.files.length > 0 && <Files page="readings" files={data.files} onChange={changed} />}
+      <FormAndImport form={canEdit && <NewReading onChange={adding} />}>
+        {canEdit && <Import empty={data.count === 0} onChange={adding} />}
+        {data.files.length > 0 && <Files page="readings" files={data.files} onChange={changed} />}
+      </FormAndImport>
       {data.count > 0 && (
           <SingleReadings<Reading>
             key={[added, ...data.files.map((one) => one.id)].join()}

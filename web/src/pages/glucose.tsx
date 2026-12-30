@@ -7,7 +7,7 @@ import { useWords } from '../i18n'
 import { useSignedIn } from '../session'
 import { SelectField } from '../ui'
 import { Dot, useValues } from '../values'
-import { type Changed, Files, Manual, SingleReadings, TableImport } from './imports'
+import { type Changed, Files, FormAndImport, Manual, SingleReadings, TableImport } from './imports'
 import { TrendLine, useGlucose } from './readings'
 
 const CONTEXTS: GlucoseContext[] = ['fasting', 'before_meal', 'after_meal', 'bedtime', 'random']
@@ -29,9 +29,10 @@ export function GlucosePage() {
         {data.count === 0 ? canEdit ? t.glucose.empty : t.glucose.emptyView : t.glucose.count(data.count)}
       </p>
       {data.count > 0 && <Now data={data} />}
-      {canEdit && <NewReading unit={data.courses[0]?.unit} onChange={adding} />}
-      {canEdit && <Import empty={data.count === 0} onChange={adding} />}
-      {data.files.length > 0 && <Files page="glucose" files={data.files} onChange={changed} />}
+      <FormAndImport form={canEdit && <NewReading unit={data.courses[0]?.unit} onChange={adding} />}>
+        {canEdit && <Import empty={data.count === 0} onChange={adding} />}
+        {data.files.length > 0 && <Files page="glucose" files={data.files} onChange={changed} />}
+      </FormAndImport>
       {data.count > 0 && (
         <SingleReadings<GlucoseReading>
           key={[added, ...data.files.map((one) => one.id)].join()}
