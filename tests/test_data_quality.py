@@ -632,6 +632,8 @@ def test_the_upgrade_keeps_everything_and_drops_double_readings(tmp_path):
         assert new.execute("SELECT * FROM reading_sources ORDER BY 1, 2").fetchall() == [
             (1, "g"), (1, "h"), (3, "h")]
         assert new.execute("SELECT id, value FROM results").fetchall() == [("r", 4.0)]
+        index, = new.execute("SELECT sql FROM sqlite_master WHERE name = 'uq_readings_once'")
+        assert "UNIQUE" in index[0] and "time IS NOT NULL" in index[0]
         assert new.execute("PRAGMA foreign_key_check").fetchall() == []
     new.close()
 

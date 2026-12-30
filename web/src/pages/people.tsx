@@ -1,8 +1,8 @@
 import { useState } from 'react'
-import { Link, Navigate, useNavigate, useParams } from 'react-router'
+import { Link, Navigate, useParams } from 'react-router'
 import { patch, type Person, post, remove, type Sex } from '../api'
 import { type Language, useWords } from '../i18n'
-import { useSignedIn } from '../session'
+import { lastPerson, useSignedIn } from '../session'
 import {
   Button, Field, FormDialog, Message, Notice, onSubmit, Row, Section, SelectField, TextField,
   useAction,
@@ -118,10 +118,12 @@ function WeightProfileLink(props: { person?: Person }) {
 
 export function PeoplePage() {
   const { t } = useWords()
-  const { people } = useSignedIn()
+  const { me, people } = useSignedIn()
   const { personId } = useParams()
   const person = people.find((one) => one.id === personId)
-  if (personId && !person) return <Navigate replace to="/settings/people" />
+  // Without one in the address, the person whose results were open.
+  const last = people.find((one) => one.id === lastPerson.get(me.id)) ?? people[0]
+  if (!person && last) return <Navigate replace to={`/settings/people/${last.id}`} />
   return (
     <>
       <SettingsTitle title={t.settings.people} intro={t.people.intro} />
@@ -336,13 +338,12 @@ function Transfer(props: { person: Person }) {
 function Delete(props: { person: Person }) {
   const { t } = useWords()
   const { reload } = useSignedIn()
-  const navigate = useNavigate()
   const [open, setOpen] = useState(false)
   const [name, setName] = useState('')
   const { busy, error, setError, run } = useAction()
   async function send() {
     if (!(await run(() => post(`/people/${props.person.id}/delete`, { name })))) return
-    navigate('/settings/people')
+    // The page then shows somebody else.
     await reload()
   }
   return (
@@ -363,12 +364,11 @@ function Delete(props: { person: Person }) {
 function Leave(props: { person: Person }) {
   const { t } = useWords()
   const { reload } = useSignedIn()
-  const navigate = useNavigate()
   const [open, setOpen] = useState(false)
   const { busy, error, run } = useAction()
   async function send() {
     if (!(await run(() => post(`/people/${props.person.id}/leave`)))) return
-    navigate('/settings/people')
+    // The page then shows somebody else.
     await reload()
   }
   return (

@@ -4,8 +4,9 @@ import { type GlucoseReason, isIncomplete, put, remove, type Result, type Risk, 
 import type { AreaId } from '../BodyMap'
 import { usePerson } from '../data'
 import { useWords } from '../i18n'
+import { SCROLL } from '../scroll'
 import { ModelText, TalkButton } from '../texts'
-import { Button, FormDialog, LinkButton, Message, Notice, PageTitle, SubTabs, TextField, useAction } from '../ui'
+import { Button, FormDialog, LinkButton, Message, Notice, PageTitle, SubTabs, TextField, useAction, useWide } from '../ui'
 import { Dot, homePage, isHomeGlucose, StateIcon, trendPage, URGENCY_STATE, useValues } from '../values'
 import { FindingCard } from './finding-card'
 import { Holistic } from './holistic'
@@ -125,6 +126,8 @@ function Points() {
   const { risks, settled } = everything
   const open = [...risks, ...settled].find((one) => one.key === rest)
   const selected = open ?? risks[0] ?? settled[0]
+  // On a phone nothing is open at first, so nothing may look chosen.
+  const shows = useWide() || open !== undefined
   const act = risks.filter((one) => one.urgency === 'act').length
   const review = reports.filter(isIncomplete).length
   const list = open ? 'max-lg:hidden' : ''
@@ -149,7 +152,7 @@ function Points() {
       </div>
       {selected && (
         <div className="mt-6 flex flex-wrap items-start gap-x-12 gap-y-8 max-lg:mt-4">
-          <div className={`min-w-0 flex-[1_1_360px] ${list}`}>
+          <div data-list className={`min-w-0 flex-[1_1_360px] lg:sticky lg:top-4 lg:max-h-[calc(100dvh-2rem)] lg:overflow-y-auto ${list}`}>
             {([...URGENCIES, 'clarified'] as const).map((group) => {
               const mine = group === 'clarified' ? settled : risks.filter((one) => one.urgency === group)
               if (!mine.length) return null
@@ -164,8 +167,9 @@ function Points() {
                       <li key={one.key}>
                         <Link
                           to={to(`risks/${encodeURIComponent(one.key)}`)}
-                          aria-current={one === selected ? 'true' : undefined}
-                          className={`flex min-h-14 items-start gap-3 border-b border-line px-3 py-2.5 hover:bg-surface ${one === selected ? 'bg-surface' : ''}`}
+                          state={SCROLL.beside}
+                          aria-current={shows && one === selected ? 'true' : undefined}
+                          className={`flex min-h-14 items-start gap-3 border-b border-line px-3 py-2.5 hover:bg-surface ${shows && one === selected ? 'bg-surface' : ''}`}
                         >
                           <span className="pt-0.5">
                             <StateIcon state={group === 'clarified' ? 'clarified' : URGENCY_STATE[group]} />
@@ -187,8 +191,8 @@ function Points() {
             })}
             <p className="text-[13px] text-quiet">{t.risks.fixedRules}</p>
           </div>
-          <section aria-label={t.risks.selected} className={`min-w-0 flex-[1_1_min(420px,100%)] ${open ? '' : 'max-lg:hidden'}`}>
-            <LinkButton to={to('risks')} className="lg:hidden">{t.risks.back}</LinkButton>
+          <section aria-label={t.risks.selected} data-entry className={`min-w-0 flex-[1_1_min(420px,100%)] ${open ? '' : 'max-lg:hidden'}`}>
+            <LinkButton to={to('risks')} state={SCROLL.back} className="lg:hidden">{t.risks.back}</LinkButton>
             <Detail key={selected.key} risk={selected} />
           </section>
         </div>

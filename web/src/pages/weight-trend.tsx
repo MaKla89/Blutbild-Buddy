@@ -2,14 +2,14 @@ import type { WeightSummary } from '../api'
 import { WeightChart } from '../chart'
 import { usePerson } from '../data'
 import { useWords } from '../i18n'
-import { LinkButton, Section } from '../ui'
-import { Figure, useTime, useWeight, ValueTable } from './readings'
+import { Section } from '../ui'
+import { Figure, ToReadings, useTime, useWeight, ValueTable } from './readings'
 import { UnitChoice } from './unit-choice'
 
 /** Newest weight, BMI and course. The single readings are under the results. */
 export function WeightTrend() {
   const { t, problem, date, number } = useWords()
-  const { canEdit, to } = usePerson()
+  const { canEdit } = usePerson()
   const { data, error } = useWeight()
   if (!data) return <p className="mt-6 text-quiet">{error ? problem(error) : t.common.loading}</p>
   const { newest, bmi } = data
@@ -17,14 +17,15 @@ export function WeightTrend() {
     return (
       <div className="mt-5">
         <h2 className="text-[17px] font-semibold">{t.weight.name}</h2>
-        <p className="mt-1 max-w-[68ch] text-quiet">{canEdit ? t.weight.empty : t.weight.emptyView}</p>
+        <p className="mt-1 max-w-[68ch] text-quiet">{canEdit ? t.trends.noReadings : t.weight.emptyView}</p>
         {data.fallback_kg !== null && <p className="mt-2 max-w-[68ch]">{t.weight.profileFallback(number(data.fallback_kg))}</p>}
-        {canEdit && <LinkButton to={to('results/weight')}>{t.trends.readings}</LinkButton>}
+        {canEdit && <ToReadings page="results/weight" first />}
       </div>
     )
   return (
-    <div className="mt-5">
-      <div className="flex flex-wrap items-end gap-x-12 gap-y-4">
+    <div className="mt-2">
+      <ToReadings page="results/weight" />
+      <div className="mt-2 flex flex-wrap items-end gap-x-12 gap-y-4">
         <Figure name={t.weight.name} value={number(newest.value)} unit={newest.unit} text={date(newest.day)} />
         {bmi && (
           <Figure
@@ -35,7 +36,6 @@ export function WeightTrend() {
         <UnitChoice marker="weight" />
       </div>
       <Course data={data} />
-      <LinkButton to={to('results/weight')}>{t.trends.readings}</LinkButton>
     </div>
   )
 }

@@ -196,7 +196,7 @@ def day_order(rows: list[list[str]], found: Layout) -> str | None:
         for index, role in enumerate(found.roles) if role == "date" and index < len(row))
 
 
-def _possible(systolic: int, diastolic: int, pulse: int | None) -> bool:
+def possible(systolic: int, diastolic: int, pulse: int | None) -> bool:
     return (50 <= systolic <= 300 and 25 <= diastolic <= 200 and systolic > diastolic
             and (pulse is None or 25 <= pulse <= 250))
 
@@ -269,7 +269,7 @@ def _rows(rows, found: Layout, month_first: bool, today: date, earliest: date | 
                 refuse(number, row, "future")
             elif earliest and last < earliest:
                 refuse(number, row, "early")
-            elif not _possible(systolic, diastolic, pulse):
+            elif not possible(systolic, diastolic, pulse):
                 refuse(number, row, "odd")
             else:
                 index = group.get("both", group.get("systolic"))

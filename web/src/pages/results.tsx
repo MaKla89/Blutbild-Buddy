@@ -4,6 +4,7 @@ import type { Result } from '../api'
 import type { AreaId } from '../BodyMap'
 import { usePerson } from '../data'
 import { useWords } from '../i18n'
+import { SCROLL } from '../scroll'
 import { Button, LinkButton, Notice, PageTitle, SubTabs } from '../ui'
 import { AiMark, isOff, markerPage, rowKey, series, statusSign, useValues } from '../values'
 import { AiList } from './ai-list'
@@ -25,6 +26,8 @@ export function Results() {
   const [search] = useSearchParams()
   const check = useCheck()
   const review = reports.filter((one) => one.state === 'review').length
+  // Only these two show what comes from reports.
+  const fromReports = view === '' || view === 'findings'
   const open = Boolean(id || search.get('value') || search.get('add'))
   // Trends used to be a part of this page.
   if (view === 'trends') return <Navigate replace to={to(id ? markerPage(rest.slice('trends/'.length)) : 'trends')} />
@@ -44,13 +47,13 @@ export function Results() {
             count: one === 'check' ? check.open.length : 0,
           }))}
         />
-        {review > 0 && (
+        {fromReports && review > 0 && (
           <Notice className="mt-4 flex flex-wrap items-center justify-between gap-x-6">
             <p>{t.results.review(review)}</p>
             <LinkButton to={to('reports')}>{t.results.toReview}</LinkButton>
           </Notice>
         )}
-        <AiToReview className="mt-4" />
+        {fromReports && <AiToReview className="mt-4" />}
       </div>
       {view === 'pressure' ? <PressurePage />
         : view === 'glucose' ? <GlucosePage />
@@ -126,7 +129,7 @@ function AllValues(props: { asked: Set<string> }) {
   const last = useRef<string | null>(null)
   const close = () => {
     last.current = chosen?.id ?? null
-    setSearch({}, { replace: true, preventScrollReset: true })
+    setSearch({}, { replace: true, state: SCROLL.back })
   }
   useEffect(() => {
     // The keyboard goes on where it was.
@@ -135,8 +138,7 @@ function AllValues(props: { asked: Set<string> }) {
   }, [open])
   const pick = (id: string) => {
     if (id === chosen?.id) return close()
-    setSearch({ value: id }, { replace: open, preventScrollReset: true })
-    if (!matchMedia('(min-width: 64rem)').matches) scrollTo(0, 0)
+    setSearch({ value: id }, { replace: open, state: SCROLL.beside })
   }
   const areas = [...new Set(rows.map((row) => row.area))]
 
@@ -148,7 +150,7 @@ function AllValues(props: { asked: Set<string> }) {
         if (event.key === 'Escape' && open && !(event.target as HTMLElement).matches('input, select, textarea')) close()
       }}
     >
-      <div className={`min-w-0 flex-[999_1_min(620px,100%)] ${open ? 'max-lg:hidden' : ''}`}>
+      <div data-list className={`min-w-0 flex-[999_1_min(620px,100%)] ${open ? 'max-lg:hidden' : ''}`}>
         <div className="flex flex-wrap items-center gap-2.5">
           <input
             type="search"
@@ -178,8 +180,8 @@ function AllValues(props: { asked: Set<string> }) {
               {t.results.excel}
             </a>
           )}
-          {canEdit && (
-            <Button onClick={() => { setSearch({ add: '1' }, { replace: open }); scrollTo(0, 0) }}>{t.results.add}</Button>
+          {canEdit && !adding && (
+            <Button onClick={() => setSearch({ add: '1' }, { replace: open, state: SCROLL.beside })}>{t.results.add}</Button>
           )}
         </div>
         <div role="group" aria-label={t.results.show} className="mt-2.5 flex flex-wrap gap-2">
@@ -204,7 +206,7 @@ function AllValues(props: { asked: Set<string> }) {
             tabIndex={0}
             role="region"
             aria-label={t.results.table}
-            className="relative mt-3.5 max-h-[75dvh] overflow-auto outline-offset-2 focus-visible:outline-2 focus-visible:outline-accent"
+            className="relative mt-3.5 overflow-auto lg:max-h-[calc(100dvh-2rem)] outline-offset-2 focus-visible:outline-2 focus-visible:outline-accent"
           >
             <table className="w-full border-separate border-spacing-0">
               <thead>
@@ -272,12 +274,12 @@ function AllValues(props: { asked: Set<string> }) {
         {results.length > 0 && <p className="mt-3.5 text-[13px] text-quiet">{t.results.legend} {rows.some(fits.ai) && t.review.ai.legend}</p>}
       </div>
       {open && (
-        <section aria-label={t.results.selected} className="min-w-0 flex-[1_1_340px]">
+        <section aria-label={t.results.selected} data-entry className="min-w-0 flex-[1_1_340px]">
           <Button look="link" className="lg:hidden" onClick={close}>{t.results.back}</Button>
           <div className="flex justify-end max-lg:hidden">
             <Button onClick={close}>{t.common.close}<span aria-hidden="true" className="ml-2">✕</span></Button>
           </div>
-          {adding ? <AddResult key="new" onDone={close} /> : <CorrectResult key={chosen!.id} result={chosen!} onClose={close} />}
+          {adding ? <AddResult key="new" /> : <CorrectResult key={chosen!.id} result={chosen!} onClose={close} />}
         </section>
       )}
     </div>

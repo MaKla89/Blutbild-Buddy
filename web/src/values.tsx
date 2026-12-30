@@ -91,6 +91,7 @@ export function useValues() {
   function value(one: Result): string {
     if (one.kind === 'number' && one.value !== null) {
       // The digits of the report say nothing about a converted number.
+      if (one.average && isHomeGlucose(one.marker_id)) return number(Number(one.value.toPrecision(3)))
       if (one.original) return `${one.sign ? `${one.sign} ` : ''}${number(one.value)}`
       const places = decimals(one.text)
       // 1.234 in German is more than one thousand, not three decimals.

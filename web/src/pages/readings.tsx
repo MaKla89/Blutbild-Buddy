@@ -60,6 +60,18 @@ export function TrendLine(props: { page: string; children: ReactNode }) {
   )
 }
 
+/** The way from a trend to its single readings, at the same place on every page.
+ *  `first`: there are none yet. */
+export function ToReadings(props: { page: string; first?: boolean }) {
+  const { t } = useWords()
+  const { to } = usePerson()
+  return (
+    <LinkButton look={props.first ? 'normal' : 'link'} className={props.first ? 'mt-3' : ''} to={to(props.page)}>
+      {props.first ? t.trends.start : t.trends.readings}
+    </LinkButton>
+  )
+}
+
 /** Says that something was saved, with the way to its trend. */
 export function Saved(props: { text: string | null; page: string }) {
   const { t } = useWords()

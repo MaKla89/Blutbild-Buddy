@@ -362,7 +362,9 @@ class BloodPressure(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     person_id: Mapped[str] = _person_id()
-    file_id: Mapped[str] = mapped_column(ForeignKey("reading_files.id", ondelete="CASCADE"))
+    # Manual entries have no file. Imported readings can occur in several files.
+    file_id: Mapped[str | None] = mapped_column(
+        ForeignKey("reading_files.id", ondelete="CASCADE"))
     day: Mapped[date]
     time: Mapped[str | None] = mapped_column(String(5))  # 07:30, as the device showed it
     part: Mapped[str] = mapped_column(String(7), default="")  # morning, evening, without a time

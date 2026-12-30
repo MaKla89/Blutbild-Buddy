@@ -6,8 +6,9 @@ import { canDraw } from '../chart'
 import { usePerson, useTasks } from '../data'
 import { useWords } from '../i18n'
 import { useSignedIn } from '../session'
+import { SCROLL } from '../scroll'
 import { BatchState, useWriting } from '../texts'
-import { Button, LinkButton, Message, PageTitle, SelectField, SubTabs } from '../ui'
+import { Button, Choices, LinkButton, Message, PageTitle, SubTabs, useWide } from '../ui'
 import { Dot, homePage, isOff, markerPage, series, useValues } from '../values'
 import { GlucoseTrend } from './glucose-trend'
 import { MarkerTexts, useExplanations } from './marker-texts'
@@ -68,10 +69,12 @@ function LabTrends(props: { marker?: string }) {
 
   const line = props.marker ? lines.get(props.marker) : undefined
   const open = line !== undefined
+  // On a phone nothing is open at first, so nothing may look chosen.
+  const shows = useWide() || open
   const first = known.find(([, one]) => isOff(one.at(-1)!.status)) ?? known[0] ?? others[0]
   const [marker, shown] = line ? [props.marker!, line] : (first ?? ['', []])
 
-  // The buttons above write the texts for blood pressure and blood glucose as well.
+  // The buttons below write the texts for blood pressure and blood glucose as well.
   const ids = [...series(everything.results).keys()].filter((id) => knowledge.markers.has(id))
   const saved = new Map(last.map((one) => [one.key, one]))
   const noExplanation = ids.filter((id) => !saved.has(id))
@@ -98,7 +101,42 @@ function LabTrends(props: { marker?: string }) {
   const hide = open ? 'max-lg:hidden' : ''
   return (
     <>
-      <div className={`mt-4.5 flex flex-wrap gap-3 ${hide}`}>
+      <div className="mt-6 flex flex-wrap items-start gap-x-12 gap-y-7 max-lg:mt-4">
+        <div data-list className={`min-w-0 flex-[1_1_280px] lg:sticky lg:top-4 ${hide}`}>
+          <input type="search" aria-label={t.results.search} placeholder={t.results.search} value={query} onChange={(event) => setQuery(event.target.value)} className="field" />
+          <div tabIndex={0} role="region" aria-label={t.trends.markers} className="mt-3 overflow-y-auto outline-offset-2 focus-visible:outline-2 focus-visible:outline-accent lg:max-h-[calc(100dvh-6rem)]">
+            {groups.map((group) => (
+              <section key={group.area} className="mb-3.5">
+                <h2 className="border-b border-line px-3 pb-1.5 text-[13px] font-medium text-quiet">
+                  {t.areas[group.area as AreaId] ?? knowledge.area(group.area)}
+                </h2>
+                {group.items.map((one) => (
+                  <Link
+                    key={one.id}
+                    to={to(markerPage(one.id))}
+                    state={SCROLL.beside}
+                    aria-current={shows && one.id === marker ? 'true' : undefined}
+                    className={`flex min-h-11 items-center gap-2.5 border-b border-line px-3 py-1 hover:bg-surface ${shows && one.id === marker ? 'bg-surface font-semibold' : ''}`}
+                  >
+                    {/* A long status goes below the name instead of squeezing it. */}
+                    <span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2.5">
+                      <span className="min-w-0 flex-[1_1_104px] break-words">{one.name}</span>
+                      <span className="text-[13px] font-normal text-quiet">{one.last.status === 'unknown' ? t.values.status.unknown : values.status(one.last)}</span>
+                    </span>
+                    <Dot one={one.last} />
+                  </Link>
+                ))}
+              </section>
+            ))}
+            {!groups.length && <p>{t.results.noMatch}</p>}
+          </div>
+        </div>
+        <section aria-label={t.trends.selected} data-entry className={`min-w-0 flex-[999_1_min(560px,100%)] ${open ? '' : 'max-lg:hidden'}`}>
+          <LinkButton to={to('trends')} state={SCROLL.back} className="lg:hidden">{t.trends.back}</LinkButton>
+          <MarkerDetail key={marker} marker={marker} line={shown} />
+        </section>
+      </div>
+      <div className={`mt-9 flex flex-wrap gap-3 ${hide}`}>
         <Batch
           title={t.trends.explanations}
           state={t.trends.explained(ids.length - noExplanation.length, ids.length, oldExplanation.length)}
@@ -120,40 +158,6 @@ function LabTrends(props: { marker?: string }) {
         {batch && <BatchState batch={batch} className="flex-[1_1_100%]" />}
         {!writing.model && <p className="flex-[1_1_100%] text-[13px] text-quiet">{t.texts.noModel}</p>}
         <Message text={writing.error} />
-      </div>
-      <div className="mt-6 flex flex-wrap items-start gap-x-12 gap-y-7 max-lg:mt-4">
-        <div className={`min-w-0 flex-[1_1_280px] ${hide}`}>
-          <input type="search" aria-label={t.results.search} placeholder={t.results.search} value={query} onChange={(event) => setQuery(event.target.value)} className="field" />
-          <div tabIndex={0} role="region" aria-label={t.trends.markers} className="mt-3 overflow-y-auto outline-offset-2 focus-visible:outline-2 focus-visible:outline-accent lg:max-h-[80dvh]">
-            {groups.map((group) => (
-              <section key={group.area} className="mb-3.5">
-                <h2 className="border-b border-line px-3 pb-1.5 text-[13px] font-medium text-quiet">
-                  {t.areas[group.area as AreaId] ?? knowledge.area(group.area)}
-                </h2>
-                {group.items.map((one) => (
-                  <Link
-                    key={one.id}
-                    to={to(markerPage(one.id))}
-                    aria-current={one.id === marker ? 'true' : undefined}
-                    className={`flex min-h-11 items-center gap-2.5 border-b border-line px-3 py-1 hover:bg-surface ${one.id === marker ? 'bg-surface font-semibold' : ''}`}
-                  >
-                    {/* A long status goes below the name instead of squeezing it. */}
-                    <span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2.5">
-                      <span className="min-w-0 flex-[1_1_104px] break-words">{one.name}</span>
-                      <span className="text-[13px] font-normal text-quiet">{one.last.status === 'unknown' ? t.values.status.unknown : values.status(one.last)}</span>
-                    </span>
-                    <Dot one={one.last} />
-                  </Link>
-                ))}
-              </section>
-            ))}
-            {!groups.length && <p>{t.results.noMatch}</p>}
-          </div>
-        </div>
-        <section aria-label={t.trends.selected} className={`min-w-0 flex-[999_1_min(560px,100%)] ${open ? '' : 'max-lg:hidden'}`}>
-          <LinkButton to={to('trends')} className="lg:hidden">{t.trends.back}</LinkButton>
-          <MarkerDetail key={marker} marker={marker} line={shown} />
-        </section>
       </div>
     </>
   )
@@ -203,13 +207,11 @@ function MarkerDetail(props: { marker: string; line: Result[] }) {
     <>
       <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-2.5">
         <p className="text-quiet">{known && (t.areas[known.area as AreaId] ?? knowledge.area(known.area))}</p>
-        <div className="flex flex-wrap items-end gap-x-4 gap-y-2.5">
-          {known && <UnitChoice marker={marker} />}
-          {recent.length < line.length && recent.length > 1 && (
-            <SelectField className="w-[210px]" label={t.trends.time} value={time} onPick={setTime} options={[['all', t.trends.all], ['two', t.trends.two]]} />
-          )}
-        </div>
+        {known && <UnitChoice marker={marker} />}
       </div>
+      {recent.length < line.length && recent.length > 1 && (
+        <div className="mt-2.5"><Choices label={t.trends.time} value={time} onPick={setTime} options={[['two', t.trends.two], ['all', t.trends.all]]} /></div>
+      )}
       <Courses line={shown} height={230} />
       <details className="mt-2" open={!canDraw(shown)}>
         <summary className="min-h-11 cursor-pointer content-center font-medium text-accent">{t.trends.table(shown.length)}</summary>
