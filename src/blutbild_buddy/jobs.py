@@ -476,7 +476,8 @@ def test_model(run: Run) -> dict:
             db.get(Task, run.task_id).outcome = {"steps": steps}
             db.commit()
 
-    outcome = modeltest.test(client, areas, report)
+    outcome = modeltest.test(client, areas, report, model.effort and (
+        lambda: run.client_for(model, model.text_model or model.model, effort=model.effort)))
     with run.database.write() as db:
         now = settings.load_model(db)
         if (now.url, now.model) == (model.url, model.model):

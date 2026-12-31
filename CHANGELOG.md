@@ -3,6 +3,12 @@
 All notable changes to Blutbild-Buddy are documented here.
 This project adheres to [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- **Choose how much the language model thinks** before it writes texts and answers of the assistant, under Settings, Language model. The app offers exactly the levels that the server names for your model. Basalt, LM Studio (0.4.8 or newer) and Unsloth Studio name them, Strata only for some models. For all others you see the usual levels. If you choose nothing, everything stays as it is: the program decides.
+
 ## [v2.10.1] — 2026-12-31
 
 *Texts about blood sugar no longer become outdated overnight, and the chosen row of a list is easier to see.*

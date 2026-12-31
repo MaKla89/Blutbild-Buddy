@@ -9,7 +9,7 @@ from pathlib import Path
 from tempfile import NamedTemporaryFile
 from urllib.parse import urlsplit
 
-from blutbild_buddy import extract, llm, samples
+from blutbild_buddy import efforts, extract, llm, samples
 
 STEPS = ("reach", "sign_in", "model", "answer", "image", "structure", "page")
 
@@ -31,8 +31,12 @@ def _reason(url: str, error: llm.ModelError) -> str:
     return error.code
 
 
-def test(client: llm.Client, areas: list[str], report: Callable[[list[dict]], None]) -> dict:
-    """The steps up to the first one that fails."""
+def test(client: llm.Client, areas: list[str], report: Callable[[list[dict]], None],
+         writer: Callable[[], llm.Client] | None = None) -> dict:
+    """The steps up to the first one that fails.
+
+    `writer`: makes the client for texts, if a level of thinking was chosen for them.
+    """
     done: list[dict] = []
 
     def step(name: str, call) -> bool:
@@ -99,8 +103,22 @@ def test(client: llm.Client, areas: list[str], report: Callable[[list[dict]], No
             return {"note": "some_wrong", "right": found["values"], "total": found["total"]}
         return {"right": found["values"], "total": found["total"]}
 
+    def level():
+        writing = writer()
+        try:
+            writing.chat("Answer with one word.", "Which organ pumps blood?", max_tokens=500,
+                         thinking=writing.effort != efforts.NONE)
+        except llm.ModelError as error:
+            if error.code not in ("answer_cut", "answer_empty"):  # it only thought for long
+                raise
+        if not writing.takes_effort:
+            raise llm.ModelError("level_refused")
+
     calls = (reach, sign_in, model, short, image, structure, full)
     all_ok = all(step(name, call) for name, call in zip(STEPS, calls, strict=True))
+    if all_ok and writer and not step("level", level):
+        # Without the level, the app works all the same.
+        all_ok = done[-1]["error"] == "level_refused"
     return {"steps": done, "ok": all_ok, "answers": client.answers}
 
 

@@ -7,6 +7,7 @@ from test_results import add
 
 from blutbild_buddy import assistant, llm, numbers, tasks
 from blutbild_buddy.settings import decrypt, load_model, save_model
+from blutbild_buddy.worker import Run, TaskWorker
 
 
 @pytest.fixture
@@ -572,7 +573,8 @@ def test_settings_and_key(family, home, model):
     model.key = "invented-key"
     refused(admin.get("/api/admin/model/list"), 502, "model_list")
     ok(settings_of(admin, url=model.url.removesuffix("/v1"), key="invented-key"))
-    assert ok(admin.get("/api/admin/model/list")) == ["sample-model", "second-model"]
+    assert [one["id"] for one in ok(admin.get("/api/admin/model/list"))] == [
+        "sample-model", "second-model"]
     found = ok(admin.get("/api/admin/model"))
     assert found["has_key"] and "invented-key" not in str(found) and not found["cloud"]
     ok(settings_of(admin, url=model.url, read_twice=True))
@@ -646,6 +648,49 @@ def test_the_test_finds_the_context_length(family, home, model):
     assert tested()["context_found"] == 40960
     model.close()  # a computer that is off says nothing about it
     assert tested()["context_found"] == 40960
+
+
+def test_the_levels_of_the_model_and_the_chosen_one(family, home, model):
+    admin = family["admin"]
+    model.models = [
+        {"id": "sample-model", "reasoning": {
+            "supported_efforts": ["xhigh", "low", "none"], "default_effort": "xhigh"}},
+        "second-model"]
+    ok(settings_of(admin, url=model.url, effort="low"))
+    assert ok(admin.get("/api/admin/model/list")) == [
+        {"id": "sample-model", "efforts": ["xhigh", "low", "none"], "default_effort": "xhigh"},
+        {"id": "second-model", "efforts": None, "default_effort": ""}]
+    assert ok(admin.get("/api/admin/model"))["effort"] == "low"
+    refused(settings_of(admin, url=model.url, effort="a lot"), 422, "invalid")
+    with home.app.state.database.read() as db:
+        assert load_model(db).effort == "low"
+    run = Run(TaskWorker(home.app.state.database), "")
+    # Only for texts. A page is copied, not thought about.
+    assert (run.client(writing=True).effort, run.client().effort) == ("low", "")
+
+
+def test_the_test_says_if_the_level_is_refused(family, home, model):
+    from fake_model import Cut, copied
+
+    from blutbild_buddy import samples
+
+    admin = family["admin"]
+
+    def tested(text_model="", last="Heart.", **settings) -> tuple:
+        ok(settings_of(admin, url=model.url, text_model=text_model, **settings))
+        model.answers = ["Heart.", "4,3 mmol/l", copied(samples.SHORT), copied(samples.BLOOD), last]
+        ok(admin.post("/api/admin/model/test"))
+        home.work()
+        found = ok(admin.get("/api/admin/model"))
+        step = found["test"]["outcome"]["steps"][-1]
+        return step["step"], step.get("error"), found["tested"]
+
+    assert tested() == ("page", None, True)  # nothing was chosen
+    assert tested(effort="high") == ("level", None, True)
+    assert tested(effort="high", last=Cut("")) == ("level", None, True)
+    model.refuse = ("reasoning_effort",)
+    assert tested(effort="high") == ("level", "level_refused", True)
+    assert tested("missing", effort="high") == ("level", "model_unknown", False)
 
 
 def test_comparison(family, home, model):

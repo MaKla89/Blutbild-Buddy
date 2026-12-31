@@ -8,7 +8,7 @@ from pydantic import BaseModel, Field, StringConstraints
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from blutbild_buddy import activity, llm, settings, tasks
+from blutbild_buddy import activity, efforts, llm, settings, tasks
 from blutbild_buddy.access import Admin, Db
 from blutbild_buddy.models import Account, Task
 from blutbild_buddy.problems import Problem
@@ -29,7 +29,7 @@ def get_model(me: Admin, db: Db):
     return {
         "program": now.program, "url": now.url, "has_key": bool(now.key), "model": now.model,
         "text_model": now.text_model, "context": now.context,
-        "context_found": now.context_found,
+        "context_found": now.context_found, "effort": now.effort,
         "silence_minutes": now.silence_minutes,
         "read_twice": now.read_twice, "tested": now.tested, "answers": now.answers,
         "cloud": settings.is_cloud(now.url), "cloud_confirmed": now.cloud_confirmed,
@@ -49,6 +49,7 @@ class ModelIn(BaseModel):
     model: Short = ""
     text_model: Short = ""
     context: Literal[0] | Annotated[int, Field(ge=2048, le=10_000_000)] = 0
+    effort: Literal["", *efforts.HIGHEST_FIRST] = ""
     silence_minutes: Annotated[int, Field(ge=1, le=120)] = 10
     read_twice: bool = False
     cloud_confirmed: bool = False
@@ -83,7 +84,7 @@ def save_model(body: ModelIn, me: Admin, request: Request, db: Db):
 
 @router.get("/model/list")
 def list_models(me: Admin, request: Request, db: Db):
-    """What the saved server offers."""
+    """What the saved server offers. `efforts` is None if it does not say them."""
     now = settings.load_model(db)
     db.rollback()  # the server may take some seconds
     if not now.url or (settings.is_cloud(now.url) and not now.cloud_confirmed):
@@ -91,9 +92,12 @@ def list_models(me: Admin, request: Request, db: Db):
     client = llm.Client(now.url, settings.decrypt(request.app.state.database.folder, now.key),
                         silence=10)
     try:
-        return client.models()
+        names = client.models()
+        said = client.efforts()
     except llm.ModelError as error:
         raise Problem(502, "model_list", reason=error.code) from error
+    return [{"id": name, "efforts": said[name].levels if name in said else None,
+             "default_effort": said[name].default if name in said else ""} for name in names]
 
 
 def _start(db: Session, request: Request, me, kind: str, payload: dict, total=None) -> dict:

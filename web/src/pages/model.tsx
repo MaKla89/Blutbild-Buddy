@@ -18,7 +18,7 @@ const PORTS: Record<Program, string> = {
 const PROGRAMS = Object.keys(PORTS) as Program[]
 
 type Step = {
-  step: 'reach' | 'sign_in' | 'model' | 'answer' | 'image' | 'structure' | 'page'
+  step: 'reach' | 'sign_in' | 'model' | 'answer' | 'image' | 'structure' | 'page' | 'level'
   state: 'running' | 'ok' | 'failed'
   error?: string
   note?: string
@@ -36,6 +36,15 @@ type Score = {
   error: string | null
   seconds: number
 }
+type Level = 'max' | 'xhigh' | 'high' | 'medium' | 'low' | 'minimal' | 'on' | 'none'
+/** For servers that do not say which levels a model has. */
+const USUAL_LEVELS: Level[] = ['xhigh', 'high', 'medium', 'low', 'none']
+type Offered = {
+  id: string
+  /** Highest first. Null: the server does not say it. */
+  efforts: Level[] | null
+  default_effort: Level | ''
+}
 type Settings = {
   program: Program
   url: string
@@ -45,6 +54,8 @@ type Settings = {
   context: number
   /** What the program itself said in the last test. 0: nothing. */
   context_found: number
+  /** How much the model thinks before a text. Empty: the program decides. */
+  effort: Level | ''
   silence_minutes: number
   read_twice: boolean
   tested: boolean
@@ -99,16 +110,28 @@ function ModelForm(props: {
   const [twice, setTwice] = useState(now.read_twice)
   const [cloud, setCloud] = useState(now.cloud)
   const [askCloud, setAskCloud] = useState(now.cloud)
-  const [offered, setOffered] = useState<string[] | null>(null)
+  const [effort, setEffort] = useState(now.effort)
+  const [offered, setOffered] = useState<Offered[] | null>(null)
+  /** Like `offered`, but asked for without a click, only for the levels. */
+  const [listed, setListed] = useState<Offered[] | null>(null)
   const [saved, setSaved] = useState(false)
   const { busy, error, setError, run } = useAction()
   const local = /^(https?:\/\/)?(localhost|127\.)/.test(url.trim())
 
   const minutes = Number(silence) || 10
   const unsaved = program !== now.program || url.trim() !== now.url || model.trim() !== now.model ||
-    textModel.trim() !== now.text_model || Number(context) !== now.context || minutes !== now.silence_minutes || twice !== now.read_twice ||
+    textModel.trim() !== now.text_model || Number(context) !== now.context || effort !== now.effort || minutes !== now.silence_minutes || twice !== now.read_twice ||
     key !== '' || dropKey
   useEffect(() => onUnsaved(unsaved), [onUnsaved, unsaved])
+
+  useEffect(() => {
+    setListed(null)
+    if (!now.url) return
+    let current = true
+    // Without an answer, the usual levels are offered.
+    get<Offered[]>('/admin/model/list').then((found) => { if (current) setListed(found) }, () => { if (current) setListed([]) })
+    return () => { current = false }
+  }, [now.url])
 
   /** The confirmation and the list of models only count for the address they were given for. */
   const type = (address: string) => {
@@ -121,7 +144,7 @@ function ModelForm(props: {
   const save = async () => {
     try {
       await put('/admin/model', {
-        program, url, model, text_model: textModel, context: Number(context), silence_minutes: minutes,
+        program, url, model, text_model: textModel, context: Number(context), effort, silence_minutes: minutes,
         read_twice: twice, cloud_confirmed: cloud, key: dropKey ? '' : key || null,
       })
     } catch (caught) {
@@ -142,9 +165,9 @@ function ModelForm(props: {
   const list = () =>
     run(async () => {
       await save()
-      const found = await get<string[]>('/admin/model/list')
+      const found = await get<Offered[]>('/admin/model/list')
       setOffered(found)
-      if (!model && found[0]) setModel(found[0])
+      if (!model && found[0]) setModel(found[0].id)
     })
   return (
     <form onSubmit={onSubmit(send)} className="grid gap-4" onChange={() => { setSaved(false); setError(null) }}>
@@ -164,18 +187,22 @@ function ModelForm(props: {
         <TextField label={t.model.model} help={t.model.modelHelp} list="models" autoComplete="off" spellCheck={false} maxLength={200} value={model} onChange={(event) => setModel(event.target.value)} />
         <TextField label={t.model.textModel} help={t.model.textModelHelp} list="models" autoComplete="off" spellCheck={false} maxLength={200} value={textModel} onChange={(event) => setTextModel(event.target.value)} />
       </div>
-      <datalist id="models">{offered?.map((one) => <option key={one} value={one} />)}</datalist>
+      <datalist id="models">{offered?.map((one) => <option key={one.id} value={one.id} />)}</datalist>
       <div>
         <Button onClick={list} disabled={busy || !url.trim()}>{t.model.list}</Button>
         {offered && (
           <div className="mt-2 flex flex-wrap items-center gap-2">
             <span className="text-[13px] text-quiet">{t.model.offered(offered.length)}</span>
-            {offered.slice(0, 30).map((one) => (
+            {offered.slice(0, 30).map(({ id: one }) => (
               <button key={one} type="button" aria-pressed={one === model} onClick={() => setModel(one)} className={`min-h-11 rounded-full border px-3.5 break-all ${one === model ? 'border-text bg-surface font-semibold' : 'border-line'}`}>{one}</button>
             ))}
           </div>
         )}
       </div>
+      <LevelField
+        effort={effort} onPick={setEffort}
+        offered={url.trim() === now.url ? offered ?? listed : []} model={textModel.trim() || model.trim()}
+      />
       <TextField className="sm:max-w-[480px]" label={t.model.context} help={t.model.contextHelp} placeholder={t.model.contextUnknown} type="number" min={2048} max={10000000} value={context} onChange={(event) => setContext(event.target.value)} />
       {!context && now.context_found > 0 && <p className="-mt-2 text-[13px] text-quiet">{t.model.contextFound(number(now.context_found))}</p>}
       {(Number(context) || now.context_found) < ENOUGH_CONTEXT && <Notice className="sm:max-w-[640px]">{t.model.contextSmall}</Notice>}
@@ -193,6 +220,34 @@ function ModelForm(props: {
       <Message good text={saved ? t.common.saved : null} />
       <div><Button type="submit" look="primary" disabled={busy}>{t.common.save}</Button></div>
     </form>
+  )
+}
+
+/** Exactly the levels of the model that writes, if the server says them. */
+function LevelField(props: {
+  effort: Level | ''
+  onPick: (effort: Level | '') => void
+  /** Null: not known yet. */
+  offered: Offered[] | null
+  model: string
+}) {
+  const { t } = useWords()
+  const { effort, offered } = props
+  const found = offered?.find((one) => one.id === props.model)
+  const said = found?.efforts
+  const levels = said ? (said.length > 1 ? said : []) : USUAL_LEVELS
+  const options: [Level | '', string][] = [
+    ['', t.model.levelDefault(found?.default_effort ? t.model.levels[found.default_effort] : '')],
+    ...levels.map((one): [Level, string] => [one, t.model.levels[one]]),
+  ]
+  // A saved level never disappears by itself, for example after another model was chosen.
+  if (effort && !levels.includes(effort)) options.push([effort, t.model.levelMissing(t.model.levels[effort])])
+  return (
+    <div className="grid gap-2">
+      <SelectField className="sm:max-w-[480px]" label={t.model.level} help={t.model.levelHelp} value={effort} onPick={props.onPick} options={options} />
+      {offered && props.model && !said && <p className="text-[13px] text-quiet">{t.model.levelsUnknown}</p>}
+      {said && !levels.length && <p className="text-[13px] text-quiet">{t.model.levelsNone}</p>}
+    </div>
   )
 }
 

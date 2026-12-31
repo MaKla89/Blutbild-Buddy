@@ -4,16 +4,9 @@ import threading
 import time
 
 import pytest
-from fake_model import Cut, FakeModel
+from fake_model import Cut
 
 from blutbild_buddy import llm, settings
-
-
-@pytest.fixture
-def server():
-    model = FakeModel()
-    yield model
-    model.close()
 
 
 def client(server, **more):

@@ -329,7 +329,11 @@ class DemoModel(FakeModel):
         super().__init__()
         self.pages: list[dict] = []
         self.photos = 0
-        self.models = ["demo-model", "demo-model-small"]
+        self.models = [
+            {"id": "demo-model", "reasoning": {
+                "supported_efforts": ["xhigh", "medium", "low", "none"],
+                "default_effort": "xhigh"}},
+            "demo-model-small"]
         self.otherwise = self.reply
         self.meanings = MEANINGS
 

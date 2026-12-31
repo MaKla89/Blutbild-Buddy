@@ -787,6 +787,7 @@ The typical setup is the app on the NAS and the model on a PC with a graphics ca
 | Read a test image with invented values | The model or the program cannot read images |
 | Give a structured answer | The program does not support the required format |
 | Read a full sample page | The page does not fit into the context size that is set |
+| Use the chosen thinking level, if there is one | The program refuses it. Everything else works all the same |
 
 The app remembers what the server can do and uses only that.
 
@@ -796,6 +797,8 @@ The app remembers what the server can do and uses only that.
 - For structured answers the app uses a JSON schema if possible, then plain JSON mode, then normal text. The answer is always checked by the app itself.
 - Images are sent inside the request. The model server never has to fetch anything from the NAS.
 - Thinking parts of an answer are recognized and never shown or saved. For reading pages, thinking is switched off if the model allows it. For texts and the assistant the model may think. If that leaves no room for the text, it is asked once more without thinking.
+- An admin can choose how much the model thinks before texts and answers of the assistant. The settings offer exactly the levels that the server says for this model: Basalt in its list of models (`reasoning`), Unsloth Studio there as well (`capabilities`), LM Studio in a list of its own (`/api/v1/models`, from version 0.4.8), and Strata only for some models, such as Hy4 (`/props`). If the server says nothing, a fixed list is offered: very high, high, medium, low and off. A note says so.
+- The level is sent as `reasoning_effort`. Without a choice nothing is sent, and the program decides. If a program refuses the level, the app asks without it, and the connection test says so. Some programs take a level that the model does not have as the nearest one or ignore it, which the app cannot notice. A saved level stays saved if the model no longer offers it, and is marked in the settings.
 - The context size belongs to the program of the model, and the app cannot change it. Some programs say it in their list of models (vLLM as `max_model_len`, llama.cpp as `context_length`), and the connection test remembers it. A number that an admin enters in the settings counts first. The app then asks for answers that fit.
 - The settings recommend 32768 tokens or more, because the assistant and the Holistic Analysis get all results and have to think about them. Reading reports works from 16384. A hint says so as long as the number is smaller or not known.
 - The assistant and the Holistic Analysis get up to half of the room for the facts, at most 600 results and 12 for each marker. If space is tight they get fewer old values, and are told how many are missing. If the number is not known, 32768 is assumed for this. Digits and signs count as one token each, because many models count like this.

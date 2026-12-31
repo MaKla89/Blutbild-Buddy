@@ -117,8 +117,9 @@ Then open Settings, Language model:
 1. Choose the program and enter the address of the PC, such as `http://192.168.1.20:8080`. Inside Docker, `localhost` is the container itself.
 2. Choose a model from the list and start the test. It says step by step what works and what to do if something does not.
 3. Look at the context length. The test finds it out by itself with vLLM and new versions of llama.cpp. For all other programs, enter the number that is set there, so that the app sends and asks for only as much as fits. 32768 or more is best for the assistant and the Holistic Analysis. Reading reports works from 16384. See [what the context length changes](#what-the-context-length-changes).
-4. If you have several models, compare them with the invented sample reports.
-5. If the model makes many reading errors, switch on “Read every page twice”. It takes twice as long, and differences become questions in the review.
+4. If you like, choose how much the model thinks before it writes texts and answers. The app offers the levels that the server names for this model. Basalt, LM Studio (0.4.8 or newer) and Unsloth Studio name them, Strata only for some models. Otherwise you see the usual levels. More thinking takes longer and needs more room.
+5. If you have several models, compare them with the invented sample reports.
+6. If the model makes many reading errors, switch on “Read every page twice”. It takes twice as long, and differences become questions in the review.
 
 A cloud service with the same interface works too. The app asks you to confirm this first, because reports with names and values then leave your home. It also asks for some VPN addresses, such as those of Tailscale.
 

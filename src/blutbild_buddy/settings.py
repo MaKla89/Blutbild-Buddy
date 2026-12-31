@@ -24,6 +24,7 @@ class ModelSettings:
     model: str = ""
     text_model: str = ""  # empty: the same model
     context: int = 0  # tokens that fit into the model, entered by an admin. 0: not known
+    effort: str = ""  # how much to think before a text. Empty: the program decides
     silence_minutes: int = 10
     read_twice: bool = False
     cloud_confirmed: bool = False

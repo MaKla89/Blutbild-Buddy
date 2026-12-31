@@ -688,6 +688,33 @@ demo('settings of the model: saved is shown, and a cloud has to be confirmed', a
   }
 })
 
+demo('the levels of thinking are those of the model', async ({ open }) => {
+  const page = await open()
+  await signIn(page)
+  await page.goto('/settings/model')
+  const level = page.getByLabel('Thinking level for texts and the assistant')
+  const usual = page.getByText('The app does not know which levels this model has.')
+  await expect(level.getByRole('option')).toHaveText(['As set in the program (Very high)', 'Very high', 'Medium', 'Low', 'Off'])
+  await expect(usual).toBeHidden()
+  await level.selectOption('Medium')
+  await expect(page.getByText('Something above is not saved yet.')).toBeVisible()
+  await page.getByRole('button', { name: 'Save', exact: true }).click()
+  await expect(page.getByText('Saved', { exact: true })).toBeVisible()
+  await page.reload()
+  await expect(level).toHaveValue('medium')
+  await checkPage(page)
+  // The model for texts counts. This one does not say its levels.
+  const texts = page.getByLabel(/^Other model for texts/)
+  await texts.fill('demo-model-small')
+  await expect(usual).toBeVisible()
+  await expect(level.getByRole('option')).toHaveText(['As set in the program', 'Very high', 'High', 'Medium', 'Low', 'Off'])
+  // A saved level stays, also if the model does not have it.
+  await level.selectOption('High')
+  await texts.fill('')
+  await expect(level).toHaveValue('high')
+  await expect(level.getByRole('option', { name: 'High (not offered by this model)' })).toBeAttached()
+})
+
 demo('units, single readings, own markers and conversations', async ({ open }) => {
   const page = await open()
   const base = await signIn(page)
