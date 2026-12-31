@@ -3,12 +3,29 @@
 All notable changes to Blutbild-Buddy are documented here.
 This project adheres to [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [v2.10.1] — 2026-12-31
+
+*Texts about blood sugar no longer become outdated overnight, and the chosen row of a list is easier to see.*
+
+### Please read before updating
+
+- **Averages of your blood sugar readings at home can change once, without new readings.** They now cover the six months before your newest reading instead of the six months before today, see below. If your newest reading is from today, nothing changes.
+- **Some texts can be marked as outdated one last time:** those about blood sugar, the overall summary and the Holistic Analysis.
+- The database stays as it is. If you come from a version before 2.10.0, please also read its notes below.
+- **On a NAS, change only the version number** in the YAML text. Everything else, such as your port, stays as it is.
+
+### Changed
+
+- **The chosen row of a list is easier to see.** It now has a small orange bar at its left edge, for example on the overview, under Trends and Risks, and in the settings. Until now only its background was slightly different, which was hard to see in the dark theme.
 
 ### Fixed
 
-- **Texts about blood sugar no longer become outdated overnight.** The averages of your blood sugar readings at home covered the six months before today. So the oldest readings dropped out from one day to the next, and texts about them, the overall summary and the Holistic Analysis were marked as outdated, although nothing was new. The six months now count back from your newest reading, as for blood pressure. After the update, these texts can be marked as outdated one last time.
+- **Texts about blood sugar no longer become outdated overnight.** The averages of your blood sugar readings at home covered the six months before today. So the oldest readings dropped out from one day to the next, and texts about them, the overall summary and the Holistic Analysis were marked as outdated, although nothing was new. The six months now count back from your newest reading, as for blood pressure.
 - If your newest blood sugar reading at home is more than six months old, its averages no longer disappear. They stay visible and count as outdated, like other old results.
+
+### Tests
+
+- 1,136 server tests and 84 tests in a real browser, 0 failures.
 
 ## [v2.10.0] — 2026-12-30
 
@@ -618,6 +635,7 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 
 The changes up to v1.0.0 are in the [changelog of version 1](https://github.com/MaKla89/Blutbild-Buddy/blob/v1.0.0/CHANGELOG.md).
 
+[v2.10.1]: https://github.com/MaKla89/Blutbild-Buddy/compare/v2.10.0...v2.10.1
 [v2.10.0]: https://github.com/MaKla89/Blutbild-Buddy/compare/v2.9.0...v2.10.0
 [v2.9.0]: https://github.com/MaKla89/Blutbild-Buddy/compare/v2.8.0...v2.9.0
 [v2.8.0]: https://github.com/MaKla89/Blutbild-Buddy/compare/v2.7.0...v2.8.0
