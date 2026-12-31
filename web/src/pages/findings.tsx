@@ -50,7 +50,7 @@ export function Findings(props: { id?: string }) {
                       to={to(`results/findings/${one.id}`)}
                       state={SCROLL.beside}
                       aria-current={shows && one === selected ? 'true' : undefined}
-                      className={`flex min-h-14 flex-wrap justify-between gap-x-5 border-b border-line px-3 py-2.5 hover:bg-surface ${shows && one === selected ? 'bg-surface' : ''}`}
+                      className={`flex min-h-14 flex-wrap justify-between gap-x-5 border-b border-line px-3 py-2.5 hover:bg-surface ${shows && one === selected ? 'chosen-row' : ''}`}
                     >
                       <span className="min-w-0 flex-[1_1_240px] break-words">
                         <strong className="font-semibold">{one.title}</strong> {one.ai && <AiMark />}
