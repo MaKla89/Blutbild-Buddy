@@ -35,6 +35,11 @@ demo('the chosen row of every list has a bar that nothing cuts off', async ({ op
   await page.getByRole('link', { name: '1 report to review' }).click()
   await expect(page).toHaveURL(/\/reports\/\w+$/)
   await expect.poll(() => chosen(page)).toEqual([BAR])
+  // The menu of the settings is such a list too.
+  for (const path of ['account', 'knowledge/markers/potassium']) {
+    await page.goto(`/settings/${path}`)
+    await expect.poll(() => chosen(page), path).toEqual([BAR])
+  }
 })
 
 demo('on a phone the bar fits beside the list, and only a chosen row has one', async ({ open }) => {

@@ -113,7 +113,7 @@ function Item(props: { to: string; children: ReactNode }) {
     <NavLink
       to={`/settings/${props.to}`}
       className={({ isActive }) =>
-        `flex min-h-11 items-center rounded-md px-3 hover:bg-surface ${isActive ? 'bg-surface font-semibold' : ''}`
+        `flex min-h-11 items-center rounded-md px-3 hover:bg-surface ${isActive ? 'chosen-row font-semibold' : ''}`
       }
     >
       {props.children}

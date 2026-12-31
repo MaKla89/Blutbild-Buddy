@@ -862,7 +862,7 @@ This table lists what each screen must do.
 
 - A new page starts at its top. Going back, with the browser or with a “Back to …” link, returns to the old place in the list.
 - If a list stands beside its details, the first entry is open and marked. On a phone nothing is open at first, so nothing is marked.
-- In every list where choosing a row shows its details, the chosen row has a grey background and an orange bar at its left edge.
+- In every list where choosing a row shows its details, also in the menu of the settings, the chosen row has a grey background and an orange bar at its left edge.
 - Buttons and links that delete something are red. On every page with readings from home, the form for one reading comes first, then the import, the files and the single readings. The link from a trend to its readings is always above the figures.
 - If a button that ends a task cannot be used yet, a sentence below it says why.
 - German and English. Dates and decimal commas follow the language.
