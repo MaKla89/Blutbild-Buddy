@@ -3,6 +3,9 @@ from datetime import date, timedelta
 import pytest
 from conftest import ok, refused
 
+from blutbild_buddy import texts
+from blutbild_buddy.models import Person
+
 
 def table(rows: list[str]) -> bytes:
     return ("Date,Time,Context,Value,Unit,Note\n" + "\n".join(rows) + "\n").encode()
@@ -45,6 +48,32 @@ def test_only_the_last_six_calendar_months_count(family):
     assert found["count"] == 2
     average = next(one for one in found["averages"] if one["marker_id"] == "glucose_home_fasting")
     assert average["value"] == 5 and average["readings"] == 1
+
+
+def test_averages_and_their_texts_do_not_change_with_the_date_alone(family, home):
+    """The six months count back from the newest reading, not from today."""
+    owner, base = family["owner"], f"/api/people/{family['person']}"
+    newest = date(2026, 11, 20)
+    for day, value in ((date(2026, 5, 19), "20"), (date(2026, 5, 20), "5"), (newest, "7")):
+        add(owner, base, day, value)
+    app = home.app.state
+    with app.database.read() as session:
+        person, knowledge = session.get(Person, family["person"]), app.knowledge.knowledge(session)
+
+        def on(day: date) -> dict:
+            about = texts.facts_of(session, person, knowledge, "en", day)
+            assert [(one.value, one.first) for one in about.results] == [(6, date(2026, 5, 20))]
+            return {key: texts.basis(about.about(*key)) for key in about.everything(texts.KINDS)}
+
+        first = on(newest)
+        assert {("interpretation", "glucose_home_fasting"), ("area", "sugar"), ("overall", ""),
+                ("holistic", "")} <= first.keys()
+        assert on(newest + timedelta(days=1)) == first
+        assert on(date(2027, 5, 5)) == first  # the day before the birthday
+        # After six months without a reading, the average stays, but is too old.
+        about = texts.facts_of(session, person, knowledge, "en", date(2027, 5, 21))
+        assert not about.assessment.current
+        assert [one.key for one in about.assessment.risks] == ["missing:sugar"]
 
 
 def test_import_preview_duplicate_and_shared_file_removal(family):
