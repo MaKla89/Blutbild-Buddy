@@ -3,11 +3,26 @@
 All notable changes to Blutbild-Buddy are documented here.
 This project adheres to [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [v2.11.0] — 2026-12-31
+
+*Choose how much your language model thinks before it writes.*
+
+### Please read before updating
+
+- **Nothing changes by itself.** As long as you choose no level, the program of your model decides, as before.
+- **If you choose a level, run “Test the connection” once afterwards.** It tries the level and says if your program refuses it. The levels were tested with a simulated server, not yet with the real programs.
+- The database stays as it is. If you come from a version before 2.10.1, please also read the notes of the versions in between below.
+- **On a NAS, change only the version number** in the YAML text. Everything else, such as your port, stays as it is.
 
 ### Added
 
-- **Choose how much the language model thinks** before it writes texts and answers of the assistant, under Settings, Language model. The app offers exactly the levels that the server names for your model. Basalt, LM Studio (0.4.8 or newer) and Unsloth Studio name them, Strata only for some models. For all others you see the usual levels. If you choose nothing, everything stays as it is: the program decides.
+- **Choose how much the language model thinks** before it writes texts and answers of the assistant, under Settings, Language model. More thinking can make answers better, but they take longer and need more room. Reports are still read without thinking, if the model allows it.
+- **The app offers exactly the levels that the server names for your model.** Basalt, LM Studio (0.4.8 or newer) and Unsloth Studio name them, Strata only for some models. For all others you see the usual levels, with a note.
+- **“Test the connection” also tries the chosen level.** If the program refuses it, the app still works and asks without it. Some programs silently ignore a level that the model does not have, or take the nearest one. The app cannot notice that.
+
+### Tests
+
+- 1,160 server tests and 85 tests in a real browser, 0 failures.
 
 ## [v2.10.1] — 2026-12-31
 
@@ -641,6 +656,7 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 
 The changes up to v1.0.0 are in the [changelog of version 1](https://github.com/MaKla89/Blutbild-Buddy/blob/v1.0.0/CHANGELOG.md).
 
+[v2.11.0]: https://github.com/MaKla89/Blutbild-Buddy/compare/v2.10.1...v2.11.0
 [v2.10.1]: https://github.com/MaKla89/Blutbild-Buddy/compare/v2.10.0...v2.10.1
 [v2.10.0]: https://github.com/MaKla89/Blutbild-Buddy/compare/v2.9.0...v2.10.0
 [v2.9.0]: https://github.com/MaKla89/Blutbild-Buddy/compare/v2.8.0...v2.9.0
