@@ -22,6 +22,7 @@
 | `src/blutbild_buddy/home_pages.py` | Notices if a file under “Reports” holds readings from home, so that a person can open the right import |
 | `src/blutbild_buddy/glucose_lab.py` | Laboratory glucose and HbA1c beside the readings from home, compared but never mixed |
 | `src/blutbild_buddy/units.py` | The unit that an account prefers. Only for showing, never for rules |
+| `src/blutbild_buddy/efforts.py` | Which levels of thinking a model has, as each program says it |
 | `src/blutbild_buddy/llm.py`, `texts.py`, `assistant.py`, `topic.py`, `suggest.py`, `holistic.py`, `calculate.py`, `tasks.py`, `worker.py` | Language model, texts, background tasks |
 | `src/blutbild_buddy/backup.py`, `maintenance.py` | Backups, and restoring one while the app is running |
 | `src/blutbild_buddy/models.py`, `migrations/` | Tables and their upgrades |

@@ -60,6 +60,7 @@ class FakeModel:
         self.most_pictures = 9
         self.keys: list[str | None] = []
         self.models = ["sample-model", "second-model"]
+        self.pages: dict[str, dict] = {}  # what else the program answers, by its address
         self.key = ""
         self.delay = 0.0  # between two pieces
         self.first_delay = 0.0
@@ -91,6 +92,8 @@ class FakeModel:
                     if self.path == "/v1/models":
                         self._json(200, {"data": [one if isinstance(one, dict) else {"id": one}
                                               for one in outer.models]})
+                    elif self.path in outer.pages:
+                        self._json(200, outer.pages[self.path])
                     else:
                         self._json(404, "not found")
 

@@ -111,6 +111,14 @@ def family(home, admin):
 
 
 @pytest.fixture
+def server():
+    """A language model without the app."""
+    model = FakeModel()
+    yield model
+    model.close()
+
+
+@pytest.fixture
 def model(home):
     """A language model that is switched on and set up."""
     model = FakeModel()
