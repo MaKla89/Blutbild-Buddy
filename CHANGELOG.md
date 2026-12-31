@@ -3,6 +3,13 @@
 All notable changes to Blutbild-Buddy are documented here.
 This project adheres to [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Fixed
+
+- **Texts about blood sugar no longer become outdated overnight.** The averages of your blood sugar readings at home covered the six months before today. So the oldest readings dropped out from one day to the next, and texts about them, the overall summary and the Holistic Analysis were marked as outdated, although nothing was new. The six months now count back from your newest reading, as for blood pressure. After the update, these texts can be marked as outdated one last time.
+- If your newest blood sugar reading at home is more than six months old, its averages no longer disappear. They stay visible and count as outdated, like other old results.
+
 ## [v2.10.0] — 2026-12-30
 
 *Silence the alert about your BMI once a doctor has explained it, and see much more at once on a large screen.*

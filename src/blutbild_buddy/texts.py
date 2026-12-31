@@ -273,7 +273,8 @@ class Facts:
         if not averages:
             return []
         lines = ["", "Home blood glucose, measured with a meter. "
-                 "Averages use the last six calendar months for each measurement context:"]
+                 "Averages use the six calendar months up to the newest reading, for each "
+                 "measurement context:"]
         lines += [f"- {self.marker_name(one.marker_id)}: {self.line(one)}" for one in averages]
         lines.append(f"- {len(self.glucose_readings)} single meter readings are kept separately.")
         return lines

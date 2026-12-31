@@ -70,16 +70,22 @@ def _in_one_unit(group: list[Reading], knowledge: Knowledge,
 
 
 def averages(rows: list[Reading], knowledge: Knowledge, today: date) -> list[Average]:
-    """One average per context, over the last six calendar months.
+    """One average per context, over the six calendar months up to the newest reading.
+
+    Counted from that reading and not from today, so that an average, and every text about it,
+    only changes with the readings. How old it is shows its date.
 
     The newest reading decides the display unit. A checked conversion makes values
     in mg/dl and mmol/l comparable. If there is only one reading, its value is used
     without rounding or weighting.
     """
-    start = months_before(today, MONTHS)
+    rows = [one for one in rows if one.day <= today]
+    if not rows:
+        return []
+    start = months_before(max(one.day for one in rows), MONTHS)
     groups = defaultdict(list)
     for one in rows:
-        if start <= one.day <= today:
+        if one.day >= start:
             groups[one.context].append(one)
     found = []
     for context in CONTEXTS:
