@@ -85,6 +85,21 @@
   font-size: 16px;
 }
 
+/* The chosen row of a list: a bar in the accent colour, just outside its left edge.
+   A list that scrolls by itself needs 8px of padding there, or it cuts the bar off. */
+@utility chosen-row {
+  position: relative;
+  background: var(--sf);
+  &::before {
+    content: '';
+    position: absolute;
+    inset: 2px auto 2px -8px;
+    width: 4px;
+    border-radius: 2px;
+    background: var(--ac);
+  }
+}
+
 /* The page of a report beside something else: large, but no higher than the window. */
 @utility whole-page {
   max-width: max(640px, calc((100dvh - 80px) * 0.72));

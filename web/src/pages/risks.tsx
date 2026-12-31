@@ -155,7 +155,7 @@ function Points() {
       </div>
       {selected && (
         <div className="mt-6 flex flex-wrap items-start gap-x-12 gap-y-8 max-lg:mt-4">
-          <div data-list className={`min-w-0 flex-[1_1_360px] lg:max-w-[560px] lg:sticky lg:top-4 lg:max-h-[calc(100dvh-2rem)] lg:overflow-y-auto ${list}`}>
+          <div data-list className={`min-w-0 flex-[1_1_360px] lg:-ml-2 lg:max-w-[568px] lg:pl-2 lg:sticky lg:top-4 lg:max-h-[calc(100dvh-2rem)] lg:overflow-y-auto ${list}`}>
             {([...URGENCIES, 'clarified'] as const).map((group) => {
               const mine = group === 'clarified' ? settled : risks.filter((one) => one.urgency === group)
               if (!mine.length) return null
@@ -172,7 +172,7 @@ function Points() {
                           to={to(`risks/${encodeURIComponent(one.key)}`)}
                           state={SCROLL.beside}
                           aria-current={shows && one === selected ? 'true' : undefined}
-                          className={`flex min-h-14 items-start gap-3 border-b border-line px-3 py-2.5 hover:bg-surface ${shows && one === selected ? 'bg-surface' : ''}`}
+                          className={`flex min-h-14 items-start gap-3 border-b border-line px-3 py-2.5 hover:bg-surface ${shows && one === selected ? 'chosen-row' : ''}`}
                         >
                           <span className="pt-0.5">
                             <StateIcon state={group === 'clarified' ? 'clarified' : URGENCY_STATE[group]} />

@@ -326,7 +326,7 @@ function Entries(props: { report: Detail; selected: string | null; onPick?: (id:
           return (
             <li key={one.id}>
               {onPick ? (
-                <button type="button" aria-pressed={one.id === selected} onClick={() => onPick(one.id)} className={`${line} hover:bg-surface ${one.id === selected ? 'bg-surface font-semibold' : ''}`}>
+                <button type="button" aria-pressed={one.id === selected} onClick={() => onPick(one.id)} className={`${line} hover:bg-surface ${one.id === selected ? 'chosen-row font-semibold' : ''}`}>
                   {content}
                 </button>
               ) : (

@@ -53,7 +53,7 @@ export function Assistant() {
             <ul>
               {list.map((one) => (
                 <li key={one.id}>
-                  <Link to={to(`assistant/${one.id}`)} aria-current={one.id === id ? 'page' : undefined} className={`block min-h-11 rounded-md px-3 py-2 break-words hover:bg-surface ${one.id === id ? 'bg-surface font-semibold' : ''}`}>
+                  <Link to={to(`assistant/${one.id}`)} aria-current={one.id === id ? 'page' : undefined} className={`block min-h-11 rounded-md px-3 py-2 break-words hover:bg-surface ${one.id === id ? 'chosen-row font-semibold' : ''}`}>
                     {one.title}
                     {one.about && topicOf(one.about) && <span className="block text-[13px] font-normal">{topicOf(one.about)!.name}</span>}
                     <span className="block text-[13px] font-normal text-quiet">{dateTime(one.updated_at)}</span>

@@ -104,7 +104,7 @@ function LabTrends(props: { marker?: string }) {
       <div className="mt-6 flex flex-wrap items-start gap-x-12 gap-y-7 max-lg:mt-4">
         <div data-list className={`min-w-0 flex-[1_1_280px] min-[110rem]:basis-[360px] lg:sticky lg:top-4 ${hide}`}>
           <input type="search" aria-label={t.results.search} placeholder={t.results.search} value={query} onChange={(event) => setQuery(event.target.value)} className="field" />
-          <div tabIndex={0} role="region" aria-label={t.trends.markers} className="mt-3 overflow-y-auto outline-offset-2 focus-visible:outline-2 focus-visible:outline-accent lg:max-h-[calc(100dvh-6rem)]">
+          <div tabIndex={0} role="region" aria-label={t.trends.markers} className="mt-3 -ml-2 overflow-y-auto pl-2 outline-offset-2 focus-visible:outline-2 focus-visible:outline-accent lg:max-h-[calc(100dvh-6rem)]">
             {groups.map((group) => (
               <section key={group.area} className="mb-3.5">
                 <h2 className="border-b border-line px-3 pb-1.5 text-[13px] font-medium text-quiet">
@@ -116,7 +116,7 @@ function LabTrends(props: { marker?: string }) {
                     to={to(markerPage(one.id))}
                     state={SCROLL.beside}
                     aria-current={shows && one.id === marker ? 'true' : undefined}
-                    className={`flex min-h-11 items-center gap-2.5 border-b border-line px-3 py-1 hover:bg-surface ${shows && one.id === marker ? 'bg-surface font-semibold' : ''}`}
+                    className={`flex min-h-11 items-center gap-2.5 border-b border-line px-3 py-1 hover:bg-surface ${shows && one.id === marker ? 'chosen-row font-semibold' : ''}`}
                   >
                     {/* A long status goes below the name instead of squeezing it. */}
                     <span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2.5">

@@ -77,7 +77,7 @@ function Averages(props: { data: GlucoseSummary; chosen: GlucoseCourse }) {
               replace
               state={SCROLL.stay}
               aria-current={chosen ? 'true' : undefined}
-              className={`flex min-h-12 flex-wrap items-center justify-between gap-x-5 border-b border-line px-3 py-1.5 hover:bg-surface ${chosen ? 'bg-surface' : ''}`}
+              className={`flex min-h-12 flex-wrap items-center justify-between gap-x-5 border-b border-line px-3 py-1.5 hover:bg-surface ${chosen ? 'chosen-row' : ''}`}
             >
               <span className="min-w-0 flex-[1_1_200px]">
                 <span className={chosen ? 'font-semibold' : ''}>{t.glucose.contexts[course.context]}</span>
