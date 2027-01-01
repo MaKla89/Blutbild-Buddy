@@ -4,18 +4,24 @@
 
 A private, self-hosted web app that turns lab and doctor’s reports into an understandable, long-term overview for a household. It works with a language model on your own computer.
 
-<img src="docs/images/clip.gif" width="100%" alt="A clip of 24 seconds: four laboratory reports become one line, the line lands in the overview, then the report for the doctor, and a house that stands for your own network">
+> [!CAUTION]
+> ## This app keeps your medical data in order. It does not give medical advice.
+>
+> Blutbild-Buddy is for information and for preparing the talk with your doctor. It does not make diagnoses, does not recommend treatments and does not replace a doctor.
+>
+> - **AI can make mistakes.** A language model reads values from your reports and writes explanations, summaries, possible connections and answers. All of this can be incomplete or wrong, even if it sounds certain.
+> - **Your original reports count.** Compare important values with them, also values that you or the AI have already checked.
+> - **Ask your doctor** before you change medication or treatment, and do not delay getting help because of something you read here. In an emergency, call your local emergency number (112 in Europe).
+> - **No doctor has checked the medical knowledge in this app.** An AI compared it with published sources.
+> - **This app was mostly vibe-coded.** An AI wrote most of the code, the tests and this text. A person said what to build and tried it out. There are many automatic tests, and the AI reviewed its own work several times, but that does not replace an independent check of the code or its security. See the [known risks](#good-to-know).
 
-> [!WARNING]
-> **This app was mostly vibe-coded.** An AI wrote most of the code, the tests and this text. A person said what to build and tried it out. There are many automatic tests, and the AI reviewed its own work several times, but that does not replace an independent check of the code, its security or its medical knowledge. Mistakes are possible, so compare important values with your original reports. Enjoy with the [known risks](#good-to-know).
+<img src="docs/images/clip.gif" width="100%" alt="A clip of 33 seconds: a language model reads four laboratory reports and a person checks them, the results become one line, the line lands in the overview, the assistant answers a question, then the report for the doctor, and a house that stands for your own network">
 
 ![The overview: a body map, the status of every health area, and the newest results of one area](docs/images/overview.webp)
 
 > **New in version 3.** Keep track of your medication, with a mark in every chart when something changed. All texts and the assistant now know everything that belongs to their topic, also your notes and what your doctor said. The tab “Results” is now called “Data”. The [changelog](CHANGELOG.md) lists everything and says what to do before updating.
 
 > **Coming from version 2?** Everything you have saved stays. **Coming from version 1?** Version 2 was written from scratch, and version 3 builds on it. Data of [version 1](https://github.com/MaKla89/Blutbild-Buddy/releases/tag/v1.0.0) cannot be taken over. The app is in use on a Synology DS720+, with real reports and Mistral 5 Nano as a local language model. Reports from other laboratories, other devices and other models can still cause surprises, so keep your original reports.
-
-> **Medical note.** The app helps you keep an overview of your own results. It does not make diagnoses and does not replace a doctor. Its medical knowledge was compared with published sources by an AI. No doctor has checked it.
 
 ## What it does
 
