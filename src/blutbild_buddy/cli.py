@@ -38,6 +38,9 @@ def serve(settings: Config, _args) -> int:
             app, host=settings.host, port=settings.port, log_level="warning",
             access_log=False,  # addresses contain IDs of people
             server_header=False, proxy_headers=False, timeout_graceful_shutdown=5,
+            # Longer than a reverse proxy keeps an idle connection, usually 60 seconds. Whoever
+            # closes first can cut off a request that is just being sent.
+            timeout_keep_alive=75,
             ws="none",
         ))
         with contextlib.suppress(KeyboardInterrupt):  # Ctrl+C, after everything was closed

@@ -574,7 +574,7 @@ def main() -> None:
         demo.fill()
         print(f"Open http://127.0.0.1:{args.port}, name: Admin, password: {PASSWORD}", flush=True)
         uvicorn.run(demo.app, host="127.0.0.1", port=args.port, log_level="warning",
-                    lifespan="off")
+                    lifespan="off", timeout_keep_alive=75)  # as in cli.py
         demo.close()
 
 

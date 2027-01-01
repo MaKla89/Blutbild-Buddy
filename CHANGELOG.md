@@ -48,6 +48,7 @@ The app does not check doses or interactions of medication.
 - **A very high blood pressure is not rated too low any more.** If one of several readings of a day had no time, a lower one could count as the later one, and the app said “Discuss at your next appointment” instead of “Act soon”.
 - **The same blood sugar or weight reading cannot be entered twice by mistake.** The app says that it is already saved. If you had deleted it, it comes back.
 - **The Excel file no longer rounds large numbers,** such as 150000 in a range, and the German one always uses a comma for decimals.
+- **Behind a reverse proxy, a click after a few seconds of rest could fail in rare cases,** because the app closed idle connections too early.
 - An area that only has results with names the app does not know now gets a summary.
 - The assistant can suggest to correct a result with a name that the app does not know.
 
