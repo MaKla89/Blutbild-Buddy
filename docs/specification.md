@@ -272,6 +272,7 @@ Weight is no longer edited in the person profile. The old profile value remains 
 
 **Corrections**
 
+- After an answer in the review, its buttons stay locked until the next question is there, so that a quick second click does not change the answer.
 - Every correction keeps the original reading and the report page, and can be undone.
 - The mark “AI” is part of this. If a person leaves out or corrects such a value, it loses the mark, and undoing the change brings the mark back. A value that somebody has confirmed since keeps no mark.
 - If somebody else changed the same result, finding or personal range since the page was opened, nothing is saved, and the app asks to reload the page. This goes for every field, also the date and the note.

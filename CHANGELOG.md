@@ -46,6 +46,7 @@ The app does not check doses or interactions of medication.
 
 - **Undoing a change brings the mark “AI” back.** Before, a value that only the AI had checked looked as if a person had confirmed it after you left it out or corrected it and then undid that.
 - **A very high blood pressure is not rated too low any more.** If one of several readings of a day had no time, a lower one could count as the later one, and the app said “Discuss at your next appointment” instead of “Act soon”.
+- **A quick second click in the review no longer changes the answer you just gave.** On a slow connection, the buttons of the old question worked for a moment until the next question appeared.
 - **The same blood sugar or weight reading cannot be entered twice by mistake.** The app says that it is already saved. If you had deleted it, it comes back.
 - **The Excel file no longer rounds large numbers,** such as 150000 in a range, and the German one always uses a comma for decimals.
 - **Behind a reverse proxy, a click after a few seconds of rest could fail in rare cases,** because the app closed idle connections too early.

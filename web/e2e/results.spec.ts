@@ -231,9 +231,16 @@ demo('confirmed but not imported', async ({ open }) => {
   await expect(page.getByText(/^Nothing stands out in the current values\. For a full picture, current values are missing for: /)).toBeVisible()
   await page.goto(`${base}/reports`)
   await page.getByRole('link', { name: 'Review now' }).click()
+  // On a slow connection, the next question takes a moment. Until then, a quick second click
+  // must not change the answer that was just given.
+  await page.route(/\/reports\/[^/]+$/, async (route) => {
+    await new Promise((done) => setTimeout(done, 700))
+    await route.continue()
+  })
   await page.getByRole('button', { name: 'Use the suggestion' }).click()
   await page.getByRole('button', { name: 'Don’t import' }).click()
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Ready to import')
+  await page.unroute(/\/reports\/[^/]+$/)
   await page.getByRole('link', { name: 'Overview', exact: true }).click()
   await page.getByRole('link', { name: '1 reviewed report is not imported yet' }).click()
   await expect(page.getByRole('button', { name: /^Import \d+ entries/ })).toBeEnabled()
