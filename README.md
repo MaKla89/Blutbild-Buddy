@@ -15,35 +15,55 @@ A private, self-hosted web app that turns lab and doctor’s reports into an und
 
 ## What it does
 
+### From a report to checked values
+
 - **Reads reports.** Upload a PDF or a photo. It can be in any language. A language model reads it, fixed rules look for reading errors, impossible dates and values that are very far outside of their range, and nothing counts before you, or the AI review you started, has checked it. If a report does not say whether glucose was measured fasting, the app asks, because the usual range only fits fasting glucose.
 - **AI review, if you want it.** For one report or for all, the language model can answer the review questions by looking at the page again, one question at a time. Only clear answers count. They stay marked with “AI” until you confirm them, one list shows all of them beside the original report, and you can undo everything. If you are in a hurry, you can also accept all suggestions of a report at once. That is not recommended, and those values carry the same mark.
 - **Checks saved values again.** The language model can read all finished reports once more, without knowing what is saved, and fixed rules compare both. You see values that differ, were missed or are not on the page, and decide about each one. Every change can be undone. A model can make the same mistake twice, so this finds many errors, but not all.
-- **Keeps your readings from home: blood pressure and pulse, blood glucose, and weight.** Enter single readings by hand, or import a CSV or Excel file. For blood pressure, the CSV or PDF export of an Omron device works as well. Each has its own chart, and all of them count for the risks, the texts and the assistant.
-  - **Blood pressure:** averages from the last days up to several years, also for the heart area.
-  - **Blood glucose:** with the situation of each measurement, such as fasting or after a meal. Your laboratory values stand beside the averages, and dangerously low or high readings stand out. The app also says if the readings do not fit your HbA1c, and which average usually belongs to it.
-  - **Weight:** in kg or lb, with its course and your BMI. The app points out if your weight falls by more than 5 % within months.
-- **Knows your medication.** Enter what you take or have taken often, with dose, since when and why. Every change and the end stay known, with a chart for each medication. All texts, the Holistic Analysis and the assistant take it into account. The app does not check doses or interactions.
-- **Copies readings from photos and unusual lists.** If the app cannot read a file with readings from home, your language model can try, also with a photo of a handwritten list. You compare every reading with the original before it is saved. If you upload such a photo or PDF as a report, the app asks and offers the right import.
 - **Sorts out names.** The same test has many names. The language model suggests which unknown names belong together, and ranges that look wrong are pointed out. You decide.
 - **Counts every sample once.** The app points out values that were saved twice, also if two reports give different dates for the same sample. Overlapping blood pressure exports are recognised as well. Deleting a report keeps the values that another report contains too.
-- **Prepares the appointment.** A short report for your doctor with the main points first, in German or English, to print or save as PDF. It starts with what the app flags, known conditions, current medication and blood pressure. You can add more, such as your own notes, charts of your readings from home or ideas from the Holistic Analysis.
-- **Shows where you stand.** A body map and a status for each of 14 health areas, with the reason for it. Missing data is never shown as “fine”. A list names your next steps, the most urgent first. You choose the units in which you see your values.
-- **Finds what needs clearing up.** Values outside their range, trends, combinations of values, and findings that need a follow-up, sorted by urgency. If your doctor has explained a value, mark it as clarified, and the alert goes away until a new result is unusual too. For your BMI, it stays away until the BMI or your weight goes up clearly.
-- **Explains.** What a marker is and what your results mean, in plain words. For many results outside their range, also what they can lead to and what you might notice, with the source. An assistant answers questions and names the values and findings behind each answer. If you tell it that a value was wrong or that your doctor has explained it, it offers the change, and you decide with a button.
-- **Connects the dots.** The assistant looks at your results, findings, readings from home and profile together and names possible causes, with what fits, what does not, and what would clarify it. The Holistic Analysis does the same for everything at once and shows what it found on one page. A button at every risk and at the analysis opens a conversation about exactly that. These are ideas for the talk with your doctor, not diagnoses, and they can be wrong. The app does the maths, from your BMI to other formulas.
-- **Keeps people apart.** Every household member has an account and decides who may see or edit their results.
-
-Statuses and urgencies are always set by fixed rules, never by the language model. All results can be entered and corrected by hand, and exported to Excel, together with your readings from home, your medication and your personal ranges.
 
 ![The review: the offer to let the AI answer on top, the report on the left, a question about a missing decimal point on the right](docs/images/review.webp)
 
 ![The check against the reports: a saved value that differs, what was read now, and the marked row of the report below](docs/images/differences.webp)
 
-<p align="center"><img src="docs/images/phone.webp" width="720" alt="Overview, trend and risks on a phone, in the light theme"></p>
+### Your readings from home and your medication
+
+- **Keeps your readings from home: blood pressure and pulse, blood glucose, and weight.** Enter single readings by hand, or import a CSV or Excel file. For blood pressure, the CSV or PDF export of an Omron device works as well. Each has its own chart, and all of them count for the risks, the texts and the assistant.
+  - **Blood pressure:** averages from the last days up to several years, also for the heart area.
+  - **Blood glucose:** with the situation of each measurement, such as fasting or after a meal. Your laboratory values stand beside the averages, and dangerously low or high readings stand out. The app also says if the readings do not fit your HbA1c, and which average usually belongs to it.
+  - **Weight:** in kg or lb, with its course and your BMI. The app points out if your weight falls by more than 5 % within months.
+- **Copies readings from photos and unusual lists.** If the app cannot read a file with readings from home, your language model can try, also with a photo of a handwritten list. You compare every reading with the original before it is saved. If you upload such a photo or PDF as a report, the app asks and offers the right import.
+- **Knows your medication.** Enter what you take or have taken often, with dose, since when and why. Every change and the end stay known, with a chart for each medication. All texts, the Holistic Analysis and the assistant take it into account. The app does not check doses or interactions.
 
 ![The trend of the weight from home, with the newest reading, the BMI, and marks where a medication changed](docs/images/weight.webp)
 
-All people and results in these pictures are invented.
+![The trends of the medication: what is taken now and what was stopped, with every change of the dose](docs/images/medication.webp)
+
+### See what matters
+
+- **Shows where you stand.** A body map and a status for each of 14 health areas, with the reason for it. Missing data is never shown as “fine”. A list names your next steps, the most urgent first. You choose the units in which you see your values.
+- **Finds what needs clearing up.** Values outside their range, trends, combinations of values, and findings that need a follow-up, sorted by urgency. If your doctor has explained a value, mark it as clarified, and the alert goes away until a new result is unusual too. For your BMI, it stays away until the BMI or your weight goes up clearly.
+
+<p align="center"><img src="docs/images/phone.webp" width="720" alt="Overview, trend and risks on a phone, in the light theme"></p>
+
+### Understand it, and prepare the appointment
+
+- **Explains.** What a marker is and what your results mean, in plain words. For many results outside their range, also what they can lead to and what you might notice, with the source. An assistant answers questions and names the values and findings behind each answer. If you tell it that a value was wrong or that your doctor has explained it, it offers the change, and you decide with a button.
+- **Connects the dots.** The assistant looks at your results, findings, readings from home and profile together and names possible causes, with what fits, what does not, and what would clarify it. The Holistic Analysis does the same for everything at once and shows what it found on one page. A button at every risk and at the analysis opens a conversation about exactly that. These are ideas for the talk with your doctor, not diagnoses, and they can be wrong. The app does the maths, from your BMI to other formulas.
+- **Prepares the appointment.** A short report for your doctor, in German or English, to print or save as PDF. At first it only holds what every practice asks for and what the app flags: known conditions, current medication, the main points with what you noted from a talk with a doctor, and blood pressure. You can add more, such as your other notes, charts of your readings from home or ideas from the Holistic Analysis.
+
+![The Holistic Analysis: the big picture, and possible connections with what fits, what speaks against them and what would clarify them](docs/images/holistic.webp)
+
+![The report for the doctor: the choice of what it contains on the left, and the page itself on the right](docs/images/doctor.webp)
+
+### For the whole household
+
+Every household member has an account and decides who may see or edit their results.
+
+Statuses and urgencies are always set by fixed rules, never by the language model. All results can be entered and corrected by hand, and exported to Excel, together with your readings from home, your medication and your personal ranges.
+
+All people and results in these pictures are invented. The texts of the language model in them are examples. Yours depend on your results and your model.
 
 ## Start with Docker
 
