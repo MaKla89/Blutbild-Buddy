@@ -12,12 +12,13 @@ import { AiToReview } from './ai-notice'
 import { DataCheck, useCheck } from './check'
 import { Findings } from './findings'
 import { GlucosePage } from './glucose'
+import { MedicationPage } from './medication'
 import { PressurePage } from './pressure'
 import { Compared, useRecheck } from './recheck'
 import { AddResult, CorrectResult } from './result-form'
 import { WeightPage } from './weight'
 
-const VIEWS = ['', 'pressure', 'glucose', 'weight', 'findings', 'check'] as const
+const VIEWS = ['', 'pressure', 'glucose', 'weight', 'medication', 'findings', 'check'] as const
 
 export function Results() {
   const { t } = useWords()
@@ -61,6 +62,7 @@ export function Results() {
       {view === 'pressure' ? <PressurePage />
         : view === 'glucose' ? <GlucosePage />
         : view === 'weight' ? <WeightPage />
+        : view === 'medication' ? <MedicationPage id={id} />
         : view === 'findings' ? <Findings id={id} />
         : view === 'check' ? <DataCheck check={check} compared={compared} />
         : <AllValues asked={new Set(check.open.flatMap((one) => one.results.slice(0, 1)))} />}

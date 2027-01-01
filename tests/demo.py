@@ -59,6 +59,20 @@ def blood(ldl, hdl, trig, hba1c, ferritin, crea, gpt, hb="14,9", tsh="1,82") -> 
     ]
 
 
+def dose(ago: int, amount: float, reason: str = "", unit: str = "mg", frequency: str = "daily",
+         precision: str = "day") -> dict:
+    return {"day": str(TODAY - timedelta(days=ago)), "amount": amount, "unit": unit,
+            "frequency": frequency, "reason": reason, "precision": precision}
+
+
+MEDICATION = [
+    ("Ramipril", "", [dose(420, 2.5, "Blutdruck zu hoch"),
+                      dose(150, 5, "Blutdruck war noch zu hoch")]),
+    ("Vitamin D3", "Colecalciferol", [dose(1000, 1000, "Mangel", "IU", precision="month")]),
+    ("Ibuprofen", "", [dose(900, 400, "Rückenschmerzen", frequency="needed", precision="year"),
+                       dose(240, 0, "Schmerzen sind weg")]),
+]
+
 REPORTS = [
     report("Blutbild Jahr 1", 1480, [*blood("121", "52", "118", "5,3", "168", "0,92", "24"),
                                      ("CRP", "1,2", "< 5,0", "mg/l")]),
@@ -499,6 +513,8 @@ class Demo:
             base = f"/people/{person['id']}"
             if name == "Alex Sample":
                 self.call("post", f"{base}/weight", day=str(TODAY), value="94", unit="kg")
+                for medication in MEDICATION:
+                    self.medication(base, *medication)
             if name != "Alex Sample":
                 self.upload(base, FRENCH, language="fr")
                 continue
@@ -524,6 +540,12 @@ class Demo:
                 self.wait()
             right = [("Kalium", ["4,4"], *OPEN.rows[0][2:]), *OPEN.rows[1:]]
             self.upload(base, OPEN, replace(OPEN, rows=right))
+
+    def medication(self, base: str, name: str, substance: str, steps: list[dict]) -> None:
+        one = self.call("post", f"{base}/medications", name=name, substance=substance,
+                        first=steps[0])
+        for step in steps[1:]:
+            self.call("post", f"{base}/medications/{one['id']}/steps", **step)
 
     def answer(self, path: str, item: dict) -> None:
         body = {"decision": "use", item["kind"]: item["content"]}

@@ -5,6 +5,7 @@ import type { AreaId } from '../BodyMap'
 import { canDraw } from '../chart'
 import { usePerson, useTasks } from '../data'
 import { useWords } from '../i18n'
+import { MedicationDuring } from '../medication'
 import { useSignedIn } from '../session'
 import { SCROLL } from '../scroll'
 import { BatchState, useWriting } from '../texts'
@@ -12,6 +13,7 @@ import { Button, Choices, LinkButton, Message, PageTitle, SubTabs, useWide } fro
 import { Dot, homePage, isOff, markerPage, series, useValues } from '../values'
 import { GlucoseTrend } from './glucose-trend'
 import { MarkerTexts, useExplanations } from './marker-texts'
+import { MedicationTrend } from './medication-trend'
 import { Courses } from './overview'
 import { PressureTrend } from './pressure-trend'
 import { useGlucose } from './readings'
@@ -19,7 +21,7 @@ import { Hba1cAndGlucose, UnitChoice } from './unit-choice'
 import { WeightTrend } from './weight-trend'
 import { NeededTexts } from './write-texts'
 
-const VIEWS = ['', 'pressure', 'glucose', 'weight'] as const
+const VIEWS = ['', 'pressure', 'glucose', 'weight', 'medication'] as const
 
 /** What the results say over time. The single values are under the results. */
 export function Trends() {
@@ -48,6 +50,7 @@ export function Trends() {
       {view === 'pressure' ? <PressureTrend />
         : view === 'glucose' ? <GlucoseTrend context={id} />
         : view === 'weight' ? <WeightTrend />
+        : view === 'medication' ? <MedicationTrend />
         : <LabTrends marker={marker} />}
     </>
   )
@@ -240,6 +243,7 @@ function MarkerDetail(props: { marker: string; line: Result[] }) {
           </tbody>
         </table>
       </details>
+      <MedicationDuring from={shown[0]!.date} />
       <LinkButton to={to(`results?value=${line.at(-1)!.id}`)}>{t.trends.correct}</LinkButton>
       {marker === 'hba1c' && <GlucoseOfHba1c line={line} />}
       </div>

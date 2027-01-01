@@ -2,6 +2,7 @@ import type { WeightSummary } from '../api'
 import { WeightChart } from '../chart'
 import { usePerson } from '../data'
 import { useWords } from '../i18n'
+import { MedicationDuring } from '../medication'
 import { Section } from '../ui'
 import { Figure, ToReadings, useTime, useWeight, ValueTable } from './readings'
 import { UnitChoice } from './unit-choice'
@@ -51,6 +52,7 @@ function Course(props: { data: WeightSummary }) {
       <WeightChart key={time} chart={chart} unit={data.unit} />
       <p className="mt-2 max-w-[72ch] text-[13px] text-quiet">{t.weight.steps[chart.step]}</p>
       <ValueTable chart={chart} unit={data.unit} show={(value) => number(Number(value.toPrecision(4)))} />
+      <MedicationDuring from={chart.points[0]!.day} />
     </Section>
   )
 }

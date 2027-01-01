@@ -89,7 +89,7 @@ export function ProfileForm(props: {
           )}
         </Field>
       </div>
-      <WeightProfileLink person={person} />
+      <ElsewhereLinks person={person} />
       <div className="mt-4 flex flex-wrap items-center gap-4">
         <Button type="submit" look="primary" disabled={busy}>
           {props.button}
@@ -101,14 +101,17 @@ export function ProfileForm(props: {
   )
 }
 
-function WeightProfileLink(props: { person?: Person }) {
+/** What belongs to the person, but changes over time and is entered under the results. */
+function ElsewhereLinks(props: { person?: Person }) {
   const { t, language } = useWords()
   const { person } = props
   return (
     <div className="mt-3 text-[13px] text-quiet">
-      {person ? (
-        <Link to={`/p/${person.id}/results/weight`} className="font-medium text-accent">{t.people.weightSeries}</Link>
-      ) : <span>{t.people.weightSeries}</span>}
+      {([['weight', t.people.weightSeries], ['medication', t.people.medicationSeries]] as const).map(([page, text]) => (
+        <p key={page} className="py-1">
+          {person ? <Link to={`/p/${person.id}/results/${page}`} className="font-medium text-accent">{text}</Link> : text}
+        </p>
+      ))}
       {person?.weight_kg != null && (
         <span className="mt-1 block">{t.people.weightFallback(showNumber(person.weight_kg, language))}</span>
       )}
@@ -216,7 +219,7 @@ function ReadOnlyProfile(props: { person: Person }) {
           </div>
         ))}
       </dl>
-      <WeightProfileLink person={person} />
+      <ElsewhereLinks person={person} />
     </>
   )
 }

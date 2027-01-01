@@ -6,6 +6,7 @@ from openpyxl import Workbook
 from openpyxl.cell import WriteOnlyCell
 from openpyxl.styles import Font
 
+from blutbild_buddy import medication
 from blutbild_buddy.assess import area_of
 from blutbild_buddy.knowledge import names
 from blutbild_buddy.records import result_value
@@ -19,7 +20,9 @@ HEAD = {
            ("Blood pressure", ("Date", "Time", "Upper (mmHg)", "Lower (mmHg)", "Pulse (/min)",
                                "Irregular heartbeat")),
            ("Home glucose", ("Date", "Time", "Context", "Value", "Unit", "Note")),
-           ("Weight", ("Date", "Time", "Value", "Unit", "Note"))),
+           ("Weight", ("Date", "Time", "Value", "Unit", "Note")),
+           ("Medication", ("Medication", "Active ingredient", "From", "Dose", "Unit", "How often",
+                           "Reason"))),
     "de": (("Ergebnisse", ("Datum", "Uhrzeit", "Marker", "Name im Bericht", "Bereich", "Ergebnis",
                            "Einheit",
                            "Normbereich", "Quelle des Normbereichs", "Status", "Verwendet",
@@ -30,7 +33,9 @@ HEAD = {
                           "Puls (/min)", "Unregelmäßiger Herzschlag")),
            ("Blutzucker zu Hause", ("Datum", "Uhrzeit", "Messsituation", "Wert", "Einheit",
                                      "Notiz")),
-           ("Gewicht", ("Datum", "Uhrzeit", "Wert", "Einheit", "Notiz"))),
+           ("Gewicht", ("Datum", "Uhrzeit", "Wert", "Einheit", "Notiz")),
+           ("Medikamente", ("Medikament", "Wirkstoff", "Ab", "Dosis", "Einheit", "Wie oft",
+                            "Grund"))),
 }
 WORDS = {
     "en": {"within": "within range", "above": "above range", "below": "below range",
@@ -40,7 +45,8 @@ WORDS = {
            True: "yes", False: "no", "morning": "morning", "evening": "evening", "": "",
            "fasting": "fasting", "before_meal": "before a meal", "after_meal": "after a meal",
            "bedtime": "at bedtime", "random": "at a random time",
-           "fasting_open": " – fasting?"},
+           "fasting_open": " – fasting?", "stopped": "not taken any more",
+           "no_dose": "not known"},
     "de": {"within": "im Normbereich", "above": "über dem Normbereich",
            "below": "unter dem Normbereich",
            "expected": "wie erwartet", "unexpected": "nicht wie erwartet",
@@ -50,7 +56,8 @@ WORDS = {
            "morning": "morgens", "evening": "abends", "": "",
            "fasting": "nüchtern", "before_meal": "vor einer Mahlzeit",
            "after_meal": "nach einer Mahlzeit", "bedtime": "zur Schlafenszeit",
-           "random": "zu beliebiger Zeit", "fasting_open": " – nüchtern?"},
+           "random": "zu beliebiger Zeit", "fasting_open": " – nüchtern?",
+           "stopped": "nicht mehr eingenommen", "no_dose": "nicht bekannt"},
 }
 
 
@@ -74,7 +81,7 @@ def range_text(used, knowledge, language: str) -> str:
 
 
 def workbook(knowledge, results, findings, assessment, language: str, readings=(),
-             glucose_readings=(), weight_readings=()) -> bytes:
+             glucose_readings=(), weight_readings=(), medications=()) -> bytes:
     words = WORDS[language]
     book = Workbook(write_only=True)
 
@@ -127,6 +134,18 @@ def workbook(knowledge, results, findings, assessment, language: str, readings=(
         page = sheet(4, (12, 12, 14, 14, 40))
         for one in weight_readings:
             page.append([one.day, one.time or "", one.value, one.unit, _text(one.note)])
+    if medications:
+        page = sheet(5, (30, 26, 16, 20, 14, 24, 40))
+        for one in medications:
+            for step in one.steps:
+                page.append([
+                    _text(one.name), _text(one.substance),
+                    step.day if step.precision == "day" else medication.when(step, language),
+                    words["stopped"] if step.stopped else
+                    words["no_dose"] if step.amount is None else step.amount,
+                    medication.unit_name(step.unit, step.amount, language) if step.unit else "",
+                    medication.frequency_name(step.frequency, language) if step.frequency else "",
+                    _text(step.reason)])
     stream = io.BytesIO()
     book.save(stream)
     return stream.getvalue()

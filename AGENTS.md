@@ -16,6 +16,7 @@
 | `src/blutbild_buddy/sheets.py`, `pressure_file.py`, `pressure.py` | Blood pressure: opening a table, its columns, averages and their rules |
 | `src/blutbild_buddy/glucose_file.py`, `glucose.py` | Blood glucose at home: columns of a table, averages and rules for single readings |
 | `src/blutbild_buddy/weight_file.py`, `weight.py` | Weight at home: columns of a table, course, BMI and its rules |
+| `src/blutbild_buddy/medication.py` | Medication: doses over time, and what the language model is told about them |
 | `src/blutbild_buddy/value_tables.py` | What the tables with blood glucose and weight have in common: dates, units, readings that are saved already |
 | `src/blutbild_buddy/llm_columns.py` | The language model names unknown columns, for all three home tables |
 | `src/blutbild_buddy/llm_readings.py`, `home_files.py` | The language model copies readings from home out of photos and unusual files, the checks for that, and the files meanwhile |

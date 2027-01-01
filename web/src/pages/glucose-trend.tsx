@@ -3,6 +3,7 @@ import type { GlucoseCourse, GlucoseSummary } from '../api'
 import { GlucoseChart, LabMark } from '../chart'
 import { usePerson } from '../data'
 import { useWords } from '../i18n'
+import { MedicationDuring } from '../medication'
 import { SCROLL } from '../scroll'
 import { LinkButton, Section } from '../ui'
 import { AiMark, Dot, markerPage, useValues } from '../values'
@@ -147,6 +148,7 @@ function Course(props: { course: GlucoseCourse }) {
           </table>
         )}
       </ValueTable>
+      <MedicationDuring from={chart.points[0]!.day} />
     </Section>
   )
 }

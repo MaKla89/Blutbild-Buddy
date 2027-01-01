@@ -557,3 +557,59 @@ export function WeightChart(props: { chart: WeightCourseChart; unit: string }) {
     </div>
   )
 }
+
+/** The doses of one medication as steps: higher means more. Every entry stands in the table below it. */
+export function MedicationChart(props: {
+  label: string
+  from: string
+  to: string
+  /** `when`: the name of the day, if it is not known exactly. */
+  steps: { id: number; day: string; level: number; known: boolean; text: string; when: string | null }[]
+}) {
+  const { month } = useWords()
+  const { box, width } = useWidth()
+  const [top, bottom, height] = [22, 66, 88]
+  const [start, end] = [Date.parse(props.from), Date.parse(props.to)]
+  const x = (day: string) =>
+    Math.max(0, Math.min(1, (Date.parse(day) - start) / Math.max(end - start, 86_400_000))) * (width - 2) + 1
+  const y = (level: number) => bottom - level * (bottom - top)
+  const parts = props.steps.map((one, index) => {
+    const following = props.steps[index + 1]
+    return { ...one, left: x(one.day), right: following ? x(following.day) : width - 1, inside: one.day >= props.from }
+  }).filter((one, index) => index === props.steps.length - 1 || one.right > 1)
+  // Dates from right to left, as long as there is room.
+  const dated = new Set<number>()
+  let edge = Infinity
+  for (const one of [...parts].reverse()) {
+    if (!one.inside || edge - one.left < 74) continue
+    dated.add(one.id)
+    edge = one.left
+  }
+  return (
+    <div ref={box} className="mt-1.5">
+      <svg width="100%" height={height} role="img" aria-label={props.label} className="block">
+        <line x1="0" x2={width} y1={bottom} y2={bottom} stroke="var(--ln)" />
+        {parts.map((one, index) => {
+          const level = y(one.level)
+          const before = parts[index - 1]
+          return (
+            <g key={one.id}>
+              {one.level > 0 && <rect x={one.left} y={level} width={Math.max(one.right - one.left, 1)} height={bottom - level} fill="var(--sf)" />}
+              {/* Without a known dose, the height says nothing. */}
+              <line x1={one.left} x2={Math.max(one.right, one.left + 1)} y1={level} y2={level} stroke="var(--fg)" strokeWidth="2" strokeDasharray={one.known ? undefined : '5 4'} />
+              {one.inside && <line x1={one.left} x2={one.left} y1={before ? y(before.level) : bottom} y2={level} stroke="var(--fg)" strokeWidth="2" />}
+              {one.text && one.right - one.left > one.text.length * 7.2 + 8 && (
+                <text x={one.left + 5} y={level - 6} fontSize="13" fill="var(--fg)">{one.text}</text>
+              )}
+              {dated.has(one.id) && (
+                <text x={Math.min(Math.max(one.left, 30), width - 32)} y={height - 5} textAnchor="middle" fontSize="13" fill="var(--f2)">
+                  {one.when ?? month(one.day)}
+                </text>
+              )}
+            </g>
+          )
+        })}
+      </svg>
+    </div>
+  )
+}

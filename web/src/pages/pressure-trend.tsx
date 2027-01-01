@@ -2,6 +2,7 @@ import type { PressureSummary } from '../api'
 import { PressureChart } from '../chart'
 import { usePerson } from '../data'
 import { useWords } from '../i18n'
+import { MedicationDuring } from '../medication'
 import { Section } from '../ui'
 import { Dot, useValues } from '../values'
 import { MarkerTexts } from './marker-texts'
@@ -110,6 +111,7 @@ function Figures(props: { data: PressureSummary }) {
           heads={[t.pressure.from[chart.step], t.pressure.average, t.pressure.pulse, t.pressure.readings]}
           rows={chart.points.map((one) => ({ day: one.day, cells: [pair(one), one.pulse ?? '–', one.readings] }))}
         />
+        <MedicationDuring from={chart.points[0]!.day} />
       </Section>
       </div>
     </>

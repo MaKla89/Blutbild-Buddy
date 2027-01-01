@@ -269,6 +269,22 @@ export type Suggestion =
       chosen?: string[]
     }
 export type PersonalRange = { marker_id: string; printed: string; unit: string | null; note: string }
+/** The dose from one day on, until the next step. */
+export type MedicationStep = {
+  id: number
+  /** The first possible one, if only the month or the year is known. */
+  day: string
+  precision: 'day' | 'month' | 'year'
+  /** 0: not taken any more. null: not known. */
+  amount: number | null
+  unit: string | null
+  frequency:
+    | 'daily' | 'twice' | 'three_times' | 'four_times' | 'alternate' | 'weekly' | 'two_weeks' | 'monthly'
+    | 'quarterly' | 'half_yearly' | 'needed' | null
+  reason: string
+}
+/** Its steps are in order, the oldest first. */
+export type Medication = { id: string; name: string; substance: string; steps: MedicationStep[] }
 export type Everything = {
   /** Ends with the averages of home readings. */
   results: Result[]
@@ -280,6 +296,8 @@ export type Everything = {
   weight_readings: number
   findings: Finding[]
   ranges: PersonalRange[]
+  /** What is taken now comes first. */
+  medications: Medication[]
   areas: Area[]
   /** The open ones. */
   risks: Risk[]

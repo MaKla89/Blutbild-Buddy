@@ -1,9 +1,10 @@
 import { Fragment, type ReactNode, useMemo, useState } from 'react'
-import { type Connection, type Finding, type GlucoseSummary, isIncomplete, type PressureSummary, type Result, type Risk, type SavedText, type TextSet, type Urgency, type WeightSummary } from '../api'
+import { type Connection, type Finding, type GlucoseSummary, isIncomplete, type Medication, type PressureSummary, type Result, type Risk, type SavedText, type TextSet, type Urgency, type WeightSummary } from '../api'
 import type { AreaId } from '../BodyMap'
 import { Cited, GeneralNote } from '../cited'
 import { NamesInLanguage, useLoad, usePerson } from '../data'
 import { InLanguage, type Language, useWords } from '../i18n'
+import { isStopped, isTaken, useMedicationWords } from '../medication'
 import { SCROLL } from '../scroll'
 import { age } from '../Shell'
 import { Button, Field, LinkButton, PageTitle, SelectField } from '../ui'
@@ -13,8 +14,8 @@ import { Check } from './model'
 import { pair } from './readings'
 import { isGlucoseRisk, isWeightRisk, today, useRiskWords } from './risks'
 
-const SECTIONS = ['profile', 'pressure', 'glucose', 'weight', 'findings', 'fine', 'table'] as const
-type Section = (typeof SECTIONS)[number] | 'pressureChart' | 'glucoseChart' | 'weightChart' | 'old'
+const SECTIONS = ['profile', 'medication', 'pressure', 'glucose', 'weight', 'findings', 'fine', 'table'] as const
+type Section = (typeof SECTIONS)[number] | 'pressureChart' | 'glucoseChart' | 'weightChart' | 'medicationOld' | 'old'
 const URGENCIES: Urgency[] = ['act', 'discuss', 'watch']
 const BEFORE = 3
 
@@ -54,7 +55,7 @@ export function DoctorReport() {
   const flagged = everything.risks.filter((one) => !isOld(one))
   // Short at first: what the rules flag, and what every practice asks for.
   const sections: Record<Section, boolean> = {
-    profile: true, pressure: true, findings: false, fine: false, table: false, old: false,
+    profile: true, medication: true, medicationOld: false, pressure: true, findings: false, fine: false, table: false, old: false,
     glucose: flagged.some((one) => isGlucoseRisk(one) || keysOf(one).some(isHomeGlucose)),
     weight: flagged.some(isWeightRisk),
     pressureChart: false, glucoseChart: false, weightChart: false,
@@ -74,11 +75,13 @@ export function DoctorReport() {
   const open = reports.filter(isIncomplete).length
   const d = t.doctor
   const possible = SECTIONS.filter((one) =>
-    one === 'profile' ? person.context !== '' : one === 'pressure' ? everything.readings > 0
+    one === 'profile' ? person.context !== '' : one === 'medication' ? everything.medications.length > 0
+    : one === 'pressure' ? everything.readings > 0
     : one === 'glucose' ? everything.glucose_readings > 0
     : one === 'weight' ? everything.weight_readings > 0 || person.weight_kg !== null
     : one === 'findings' ? everything.findings.length > 0 : true)
-  const charts: Partial<Record<Section, Section | false>> = {
+  const more: Partial<Record<Section, Section | false>> = {
+    medication: everything.medications.some((one) => !isTaken(one)) && 'medicationOld',
     pressure: !!pressure?.simple && 'pressureChart',
     glucose: !!glucose?.courses.some((one) => one.simple) && 'glucoseChart',
     weight: !!weight?.simple && 'weightChart',
@@ -133,7 +136,7 @@ export function DoctorReport() {
           <fieldset>
             <legend className="font-semibold">{d.options}</legend>
             {possible.map((one) => {
-              const chart = charts[one]
+              const chart = more[one]
               return (
                 <Fragment key={one}>
                   <Check
@@ -145,7 +148,7 @@ export function DoctorReport() {
                   {chart && sections[one] && (
                     <div className="pl-8">
                       <Check
-                        label={d[chart as 'pressureChart' | 'glucoseChart' | 'weightChart']}
+                        label={d[chart as 'pressureChart' | 'glucoseChart' | 'weightChart' | 'medicationOld']}
                         checked={sections[chart]}
                         onChange={(on) => choose(chart, on)}
                       />
@@ -276,7 +279,9 @@ function Sheet(props: SheetProps) {
   const hasGlucose = everything.glucose_readings > 0 &&
     !hidden.some((one) => isGlucoseRisk(one) || keysOf(one).some(isHomeGlucose))
   // Only parts that are not ticked at first. Who takes out another one has a reason, and points that were left out stay unnamed.
+  const earlier = everything.medications.filter((one) => !isTaken(one))
   const leftOut = [
+    sections.medication && earlier.length > 0 && !sections.medicationOld && d.left.medicationOld,
     hasGlucose && !sections.glucose && d.left.glucose,
     hasWeight && everything.weight_readings > 0 && !sections.weight && d.left.weight,
     findings.length > 0 && !sections.findings && d.left.findings,
@@ -306,6 +311,9 @@ function Sheet(props: SheetProps) {
 
       {sections.profile && person.context && (
         <Part title={d.context}><p className="whitespace-pre-line">{person.context}</p></Part>
+      )}
+      {sections.medication && everything.medications.length > 0 && (
+        <MedicationPart medications={everything.medications} earlier={sections.medicationOld} />
       )}
       {questions && <Part title={d.asked}><p className="whitespace-pre-line">{questions}</p></Part>}
 
@@ -570,6 +578,41 @@ function Ideas(props: { ideas: Idea[]; analysis: SavedText; written: Language })
       <div className="[&_p]:text-[0.920em]">
         <GeneralNote texts={props.ideas.flatMap(({ idea }) => [idea.explanation, idea.fits, idea.against, idea.clarify])} />
       </div>
+    </Part>
+  )
+}
+
+/** Each one with its dose, and how it came to it. */
+function MedicationPart(props: { medications: Medication[]; earlier: boolean }) {
+  const { t } = useWords()
+  const { when, dose } = useMedicationWords()
+  const m = t.medication
+  const now = props.medications.filter(isTaken)
+  const earlier = props.earlier ? props.medications.filter((one) => !isTaken(one)) : []
+  const line = (one: Medication) => {
+    const [last, ...before] = [...one.steps].reverse()
+    const reason = last!.reason && `; ${last!.reason}`
+    return (
+      <div key={one.id} className="grid gap-x-4 py-1.5 break-inside-avoid break-words @lg:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
+        <p><span className="font-medium">{one.name}</span>{one.substance && <span className="text-quiet"> ({one.substance})</span>}</p>
+        <div className="min-w-0">
+          <p>{isStopped(last!) ? m.until(when(last!)) : <><strong className="font-semibold">{dose(last!)}</strong>, {m.since(when(last!))}</>}{reason}</p>
+          {before.length > 0 && (
+            <p className="text-quiet">{t.doctor.before} {before.slice(0, BEFORE).map((step) => `${dose(step)} (${[m.from(when(step)), step.reason].filter(Boolean).join('; ')})`).join(', ')}</p>
+          )}
+        </div>
+      </div>
+    )
+  }
+  return (
+    <Part title={m.title} text={t.doctor.medicationNote}>
+      {now.length ? <Rows>{now.map(line)}</Rows> : <p>{t.doctor.medicationNone}</p>}
+      {earlier.length > 0 && (
+        <>
+          <h4 className="mt-4 mb-1 font-semibold break-after-avoid">{m.earlier}</h4>
+          <Rows>{earlier.map(line)}</Rows>
+        </>
+      )}
     </Part>
   )
 }

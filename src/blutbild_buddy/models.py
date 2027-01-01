@@ -491,6 +491,41 @@ class WeightSource(Base):
         ForeignKey("weight_files.id", ondelete="CASCADE"), primary_key=True)
 
 
+class Medication(Base):
+    """Something that a person takes or took. What was taken when stands in its steps."""
+
+    __tablename__ = "medications"
+    __table_args__ = (Index("ix_medications_person_id", "person_id"),)
+
+    id: Mapped[str] = mapped_column(String(16), primary_key=True, default=new_id)
+    person_id: Mapped[str] = _person_id()
+    name: Mapped[str] = mapped_column(String(100))
+    substance: Mapped[str] = mapped_column(String(100), default="")  # the active ingredient
+    created_at: Mapped[datetime] = mapped_column(default=now)
+
+
+class MedicationStep(Base):
+    """The dose from one day on, until the next step. The amount 0 ends the medication."""
+
+    __tablename__ = "medication_steps"
+    __table_args__ = (
+        UniqueConstraint("medication_id", "day", name="uq_medication_steps_day"),
+        CheckConstraint("precision IN ('day', 'month', 'year')",
+                        name="ck_medication_steps_precision"),
+        CheckConstraint("amount >= 0", name="ck_medication_steps_amount"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    medication_id: Mapped[str] = mapped_column(ForeignKey("medications.id", ondelete="CASCADE"))
+    # If only the month or the year is known, the first day of it.
+    day: Mapped[date]
+    precision: Mapped[str] = mapped_column(String(5), default="day")
+    amount: Mapped[float | None]  # None: not known
+    unit: Mapped[str | None] = mapped_column(String(20))
+    frequency: Mapped[str | None] = mapped_column(String(20))
+    reason: Mapped[str] = mapped_column(String(300), default="")
+
+
 class Change(Base):
     """What was changed by hand, so that it can be undone."""
 

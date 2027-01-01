@@ -3,6 +3,27 @@
 All notable changes to Blutbild-Buddy are documented here.
 This project adheres to [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Please read before updating
+
+- The database gets two new tables for medication. As always, the app saves a copy of the database before the upgrade. An older version cannot open the database afterwards.
+- **Nothing becomes outdated by the update.** As soon as you enter medication, all texts about this person count as outdated, because they did not know about it.
+- If your profile names medication, enter it in the new list and remove it from the profile. Until then the texts still use the profile.
+
+### Added
+
+- **Medication, with one trend for each.** Under Results, Medication, you enter what is taken: dose, how often, since when and why. You can change the dose, say that it is not taken any longer, or take it again, each time with a reason. If you only know the month or the year, that is enough. Trends, Medication shows the doses over time.
+- **All texts, the Holistic Analysis and the assistant know it.** They also learn between which results something was started, changed or stopped. Medication never changes a status or a warning.
+- **The charts of lab values, blood pressure, blood glucose and weight** have a list of the medication changes in that time.
+- **The report for your doctor and the Excel file contain it.**
+
+The app does not check doses or interactions.
+
+### Changed
+
+- “Known conditions and medication” in the profile is now “Known conditions and notes”. Its text stays as it is.
+
 ## [v2.11.0] — 2026-12-31
 
 *Choose how much your language model thinks before it writes.*
