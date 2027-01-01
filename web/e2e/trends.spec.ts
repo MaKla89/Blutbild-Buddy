@@ -40,7 +40,7 @@ demo('the menu on a phone: trends below, the assistant above, the theme in the s
   await expect(page).toHaveURL(/\/assistant$/)
   await page.getByRole('link', { name: 'Settings' }).click()
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'light')
-  await page.getByRole('button', { name: 'Switch between dark and light theme' }).click()
+  await page.getByRole('button', { name: 'Switch light/dark' }).click()
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
   await checkPage(page)
 })

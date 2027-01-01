@@ -26,6 +26,7 @@ export const en = {
     settings: 'Settings',
     skip: 'Skip to content',
     theme: 'Switch between dark and light theme',
+    themeShort: 'Switch light/dark',
     person: (name: string) => `Person: ${name}. Change person or sign out`,
     signedInAs: (name: string) => `Signed in as ${name}`,
     addPerson: 'Add person',
@@ -1916,6 +1917,7 @@ export const en = {
     designText: ['The look of this app is inspired by the web interface of ', ' by Jesús Gulfo, available under the MIT License. Blutbild-Buddy is a separate project and is not connected with Basalt.'],
     licences: 'Licences',
     licencesText: 'Blutbild-Buddy is available under the MIT License. It uses these open-source parts:',
+    parts: (count: number) => `Show all ${count} parts`,
     noText: 'The part comes without a licence text.',
     medical: 'Medical note',
     medicalText:

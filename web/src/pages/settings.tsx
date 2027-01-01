@@ -25,7 +25,7 @@ export function SettingsPages() {
   const open = pathname.replace(/\/$/, '') !== '/settings'
   return (
     <div className="flex flex-wrap items-start gap-x-14 gap-y-7">
-      <nav aria-label={t.nav.settings} className={`min-w-0 flex-[1_1_220px] ${open ? 'max-lg:hidden' : ''}`}>
+      <nav aria-label={t.nav.settings} className={`min-w-0 flex-[1_1_220px] lg:sticky lg:top-4 lg:-ml-2 lg:max-h-[calc(100dvh-2rem)] lg:overflow-y-auto lg:pl-2 ${open ? 'max-lg:hidden' : ''}`}>
         <p className="mb-4 px-3 text-xl font-semibold tracking-tight max-lg:sr-only">
           {t.settings.title}
         </p>
@@ -36,7 +36,7 @@ export function SettingsPages() {
           {/* A phone has no room for this in the bar at the top. */}
           <button type="button" onClick={flipTheme} className="flex min-h-11 w-full items-center gap-2.5 rounded-md px-3 text-left hover:bg-surface md:hidden">
             <ThemeIcon />
-            {t.nav.theme}
+            {t.nav.themeShort}
           </button>
         </Group>
         {me.is_admin && (
