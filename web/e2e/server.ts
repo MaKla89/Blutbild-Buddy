@@ -44,7 +44,12 @@ export const test = base.extend<{ server: Server; open: (options?: BrowserContex
       pages.push(page)
       return page
     })
-    for (const page of pages) await page.context().close()
+    for (const page of pages) {
+      // A request that a test still passes on when it ends is no mistake.
+      await page.unrouteAll({ behavior: 'ignoreErrors' })
+      await page.context().unrouteAll({ behavior: 'ignoreErrors' })
+      await page.context().close()
+    }
     expect(problems).toEqual([])
   },
 })
