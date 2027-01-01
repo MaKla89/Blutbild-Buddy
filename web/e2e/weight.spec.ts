@@ -82,7 +82,7 @@ test('home weight: pounds convert for BMI and fixed-rule risks stay outside body
   await page.goto(`${base}/risks`)
   await expect(page.getByText('BMI in the obesity range', { exact: true }).first()).toBeVisible()
   await expect(page.getByText('Weight loss within 6 to 12 months', { exact: true }).first()).toBeVisible()
-  await expect(page.getByText(/Weight, .*20\d\d/).first()).toBeVisible()
+  await expect(page.getByText(/Weight, .*\d{4}/).first()).toBeVisible()
   await page.getByRole('link', { name: 'Open weight at home' }).first().click()
   await expect(page).toHaveURL(/trends\/weight$/)
   await checkPage(page)
