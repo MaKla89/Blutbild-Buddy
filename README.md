@@ -7,9 +7,9 @@ A private, self-hosted web app that turns lab and doctor’s reports into an und
 
 ![The overview: a body map, the status of every health area, and the newest results of one area](docs/images/overview.webp)
 
-> **New in version 2.11.** Choose how much your language model thinks before it writes texts and answers of the assistant. The app offers the levels that your server names for the model. The [changelog](CHANGELOG.md) lists everything and says what to do before updating.
+> **New in version 3.** Keep track of your medication, with a mark in every chart when something changed. All texts and the assistant now know everything that belongs to their topic, also your notes and what your doctor said. The tab “Results” is now called “Data”. The [changelog](CHANGELOG.md) lists everything and says what to do before updating.
 
-> **Coming from version 1?** Version 2 was written from scratch. Data of [version 1](https://github.com/MaKla89/Blutbild-Buddy/releases/tag/v1.0.0) cannot be taken over. Version 2 is in use on a Synology DS720+, with real reports and Mistral 5 Nano as a local language model. Reports from other laboratories, other devices and other models can still cause surprises, so keep your original reports.
+> **Coming from version 2?** Everything you have saved stays. **Coming from version 1?** Version 2 was written from scratch, and version 3 builds on it. Data of [version 1](https://github.com/MaKla89/Blutbild-Buddy/releases/tag/v1.0.0) cannot be taken over. The app is in use on a Synology DS720+, with real reports and Mistral 5 Nano as a local language model. Reports from other laboratories, other devices and other models can still cause surprises, so keep your original reports.
 
 > **Medical note.** The app helps you keep an overview of your own results. It does not make diagnoses and does not replace a doctor. Its medical knowledge was compared with published sources by an AI. No doctor has checked it.
 
@@ -26,14 +26,14 @@ A private, self-hosted web app that turns lab and doctor’s reports into an und
 - **Copies readings from photos and unusual lists.** If the app cannot read a file with readings from home, your language model can try, also with a photo of a handwritten list. You compare every reading with the original before it is saved. If you upload such a photo or PDF as a report, the app asks and offers the right import.
 - **Sorts out names.** The same test has many names. The language model suggests which unknown names belong together, and ranges that look wrong are pointed out. You decide.
 - **Counts every sample once.** The app points out values that were saved twice, also if two reports give different dates for the same sample. Overlapping blood pressure exports are recognised as well. Deleting a report keeps the values that another report contains too.
-- **Prepares the appointment.** A short report for your doctor with the main points first, in German or English, to print or save as PDF. It starts with what the app flags, known conditions, current medication and blood pressure. You can add more, such as charts of your readings from home or ideas from the Holistic Analysis.
+- **Prepares the appointment.** A short report for your doctor with the main points first, in German or English, to print or save as PDF. It starts with what the app flags, known conditions, current medication and blood pressure. You can add more, such as your own notes, charts of your readings from home or ideas from the Holistic Analysis.
 - **Shows where you stand.** A body map and a status for each of 14 health areas, with the reason for it. Missing data is never shown as “fine”. A list names your next steps, the most urgent first. You choose the units in which you see your values.
 - **Finds what needs clearing up.** Values outside their range, trends, combinations of values, and findings that need a follow-up, sorted by urgency. If your doctor has explained a value, mark it as clarified, and the alert goes away until a new result is unusual too. For your BMI, it stays away until the BMI or your weight goes up clearly.
 - **Explains.** What a marker is and what your results mean, in plain words. For many results outside their range, also what they can lead to and what you might notice, with the source. An assistant answers questions and names the values and findings behind each answer. If you tell it that a value was wrong or that your doctor has explained it, it offers the change, and you decide with a button.
 - **Connects the dots.** The assistant looks at your results, findings, readings from home and profile together and names possible causes, with what fits, what does not, and what would clarify it. The Holistic Analysis does the same for everything at once and shows what it found on one page. A button at every risk and at the analysis opens a conversation about exactly that. These are ideas for the talk with your doctor, not diagnoses, and they can be wrong. The app does the maths, from your BMI to other formulas.
 - **Keeps people apart.** Every household member has an account and decides who may see or edit their results.
 
-Statuses and urgencies are always set by fixed rules, never by the language model. All results can be entered and corrected by hand, and exported to Excel, together with your readings from home and your medication.
+Statuses and urgencies are always set by fixed rules, never by the language model. All results can be entered and corrected by hand, and exported to Excel, together with your readings from home, your medication and your personal ranges.
 
 ![The review: the offer to let the AI answer on top, the report on the left, a question about a missing decimal point on the right](docs/images/review.webp)
 
@@ -41,7 +41,7 @@ Statuses and urgencies are always set by fixed rules, never by the language mode
 
 <p align="center"><img src="docs/images/phone.webp" width="720" alt="Overview, trend and risks on a phone, in the light theme"></p>
 
-![The trend of the weight from home, with the newest reading and the BMI](docs/images/weight.webp)
+![The trend of the weight from home, with the newest reading, the BMI, and marks where a medication changed](docs/images/weight.webp)
 
 All people and results in these pictures are invented.
 
@@ -83,7 +83,7 @@ docker compose pull
 docker compose up -d
 ```
 
-`latest` in `compose.yaml` is always the newest release. To stay on one version, write its number instead, for example `2.11.0`. All versions are on the [page of the image](https://github.com/MaKla89/blutbild-buddy/pkgs/container/blutbild-buddy).
+`latest` in `compose.yaml` is always the newest release. To stay on one version, write its number instead, for example `3.0.0`. All versions are on the [page of the image](https://github.com/MaKla89/blutbild-buddy/pkgs/container/blutbild-buddy).
 
 If you built the image yourself before, run `git pull` once in the same folder and then the two commands above. Your data and your `.env` file stay.
 

@@ -5,11 +5,17 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [v3.0.0] — 2027-01-01
+
+*Keep track of your medication, and every text now knows everything that you have saved.*
+
 ### Please read before updating
 
 - The database gets two new tables for medication. As always, the app saves a copy of the database before the upgrade. An older version cannot open the database afterwards.
-- **Nothing becomes outdated by the update.** As soon as you enter medication, all texts about this person count as outdated, because they did not know about it.
+- **Most texts count as outdated once after the update,** because the language model now gets more of your data, see below. Nothing is lost: the old texts stay readable, and one click updates all of them. This can keep your model busy for a while. The same happens when you enter medication.
+- **A very high blood pressure can be rated as more urgent than before** if there are several readings from that day and one of them has no time, see “Fixed”.
 - If your profile names medication, enter it in the new list and remove it from the profile. Until then the texts still use the profile.
+- **On a NAS, change only the version number** in the YAML text. Everything else, such as your port, stays as it is.
 
 ### Added
 
@@ -17,13 +23,37 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 - **All texts, the Holistic Analysis and the assistant know it.** They also learn between which results something was started, changed or stopped. Medication never changes a status or a warning.
 - **The charts of lab values, blood pressure, blood glucose and weight** mark when a medication was started, changed or stopped, with the details in a list below. You can hide the marks.
 - **The report for your doctor and the Excel file contain it.**
+- **Your notes in the report for your doctor.** If you noted what a doctor said about a point, the report now shows it. Your own notes on values and findings can be added with a tick. They are left out at first, because they may be private.
+- **More in the Excel file:** the laboratory and the report of each result, whether its date is the day of the sample or of the report, notes on blood pressure, and a sheet with your personal ranges.
+- Trends and risks show your notes on the values.
 
-The app does not check doses or interactions.
+The app does not check doses or interactions of medication.
 
 ### Changed
 
 - **The tab “Results” is now called “Data”,** because it is also the place where you enter and import values, readings from home and medication. Everything in it stays where it was, and old links and bookmarks keep working.
 - “Known conditions and medication” in the profile is now “Known conditions and notes”. Its text stays as it is.
+- **The texts, the Holistic Analysis and the assistant now get everything that belongs to their topic.** New for them are:
+  - results with a name that the app does not know, with the range from the report,
+  - your notes on values and on personal ranges,
+  - what you noted about a talk with your doctor,
+  - whether a date is only the day of the report,
+  - for a risk or a value, also the findings and related results of the same part of the body.
+- If there are more risks than a text has room for, the model is now told how many were left out.
+- Pages open faster for people with thousands of results, and the data check takes less than half as long.
+
+### Fixed
+
+- **Undoing a change brings the mark “AI” back.** Before, a value that only the AI had checked looked as if a person had confirmed it after you left it out or corrected it and then undid that.
+- **A very high blood pressure is not rated too low any more.** If one of several readings of a day had no time, a lower one could count as the later one, and the app said “Discuss at your next appointment” instead of “Act soon”.
+- **The same blood sugar or weight reading cannot be entered twice by mistake.** The app says that it is already saved. If you had deleted it, it comes back.
+- **The Excel file no longer rounds large numbers,** such as 150000 in a range, and the German one always uses a comma for decimals.
+- An area that only has results with names the app does not know now gets a summary.
+- The assistant can suggest to correct a result with a name that the app does not know.
+
+### Tests
+
+- 1,192 server tests and 88 tests in a real browser, 0 failures. They now also run on GitHub for every pull request.
 
 ## [v2.11.0] — 2026-12-31
 
