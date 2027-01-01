@@ -1459,8 +1459,8 @@ test('waiting uploads end when signing out', async ({ server, open }) => {
     { name, mimeType: 'image/png', buffer: Buffer.from(name) })))
   await expect.poll(() => sent.length).toBe(1)
   // Without loading the page again, as a click does.
-  await page.getByRole('link', { name: 'Settings' }).first().click()
-  await page.getByRole('button', { name: /^Sign out/ }).click()
+  await page.getByRole('button', { name: /^Person: Alex Sample/ }).click()
+  await page.getByRole('menuitem', { name: /^Sign out/ }).click()
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Sign in')
   await expect.poll(() => broken.filter((url) => url.includes('one.png')).length).toBe(1)
   await page.getByLabel('Name').fill('Admin')

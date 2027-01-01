@@ -108,7 +108,7 @@ export async function setUp(page: Page, code: string, name = 'Admin') {
 
 export async function addPerson(page: Page, name: string) {
   await page.goto('/welcome')
-  await page.getByLabel('Name').fill(name)
+  await page.getByRole('textbox', { name: 'Name' }).fill(name)
   await page.getByLabel(/Date of birth|Geburtsdatum/).fill('1974-05-06')
   await page.getByRole('button', { name: /^(Add person|Person hinzufügen)$/ }).click()
   await expect(page.getByRole('heading', { level: 1 })).toContainText(name)

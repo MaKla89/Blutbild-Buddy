@@ -846,8 +846,8 @@ This table lists what each screen must do.
 | Reports | Upload, progress, waiting reviews, files with readings from home and the way to their import, list of all reports, open the original file |
 | Review | Page beside questions, suggestion, correct as read, don’t import, skip for now, accept all suggestions |
 | Assistant | Conversations, choice of results, the risk or analysis that a conversation is about, answers with the results behind them and links to edit them, cards with suggested changes, deleting a conversation after a question |
-| Settings, everyone | Account, people and sharing (opens with the person whose results were open), about, sign out |
-| Settings, admins | Users, language model, medical knowledge, background tasks, backup, activity |
+| Settings, everyone | Account, people and sharing (opens with the person whose results were open), about |
+| Settings, admins | Below a line and a heading of their own: users, language model, medical knowledge, background tasks, backup, activity |
 
 “Results” holds single values: what was measured, entered, imported or corrected. “Trends” holds what follows from them over time. After a home reading is saved, a link leads to its trend. Old addresses below `results/trends` lead to the new ones.
 
@@ -876,6 +876,7 @@ This table lists what each screen must do.
 - Status always has an icon and a word, not only a colour. Orange is used only for controls.
 - Fully usable with a keyboard and a screen reader, following WCAG 2.2 level AA.
 - The person whose results are shown is always visible. Changing the person closes all details.
+- The menu with the persons at the top also adds a person and signs out, and says which account is signed in. An account without a person has this menu too, under its own name.
 
 ## Security, privacy and backup
 
