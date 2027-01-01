@@ -40,7 +40,7 @@ A private, self-hosted web app that turns lab and doctor’s reports into an und
   - **Blood glucose:** with the situation of each measurement, such as fasting or after a meal. Your laboratory values stand beside the averages, and dangerously low or high readings stand out. The app also says if the readings do not fit your HbA1c, and which average usually belongs to it.
   - **Weight:** in kg or lb, with its course and your BMI. The app points out if your weight falls by more than 5 % within months.
 - **Copies readings from photos and unusual lists.** If the app cannot read a file with readings from home, your language model can try, also with a photo of a handwritten list. You compare every reading with the original before it is saved. If you upload such a photo or PDF as a report, the app asks and offers the right import.
-- **Knows your medication.** Enter what you take or have taken often, with dose, since when and why. Every change and the end stay known, with a chart for each medication. All texts, the Holistic Analysis and the assistant take it into account. The app does not check doses or interactions.
+- **Knows your medication.** Enter what you take or have taken often, with dose, since when and why. Every change and the end stay known, with a chart for each medication, and the charts of your results and readings mark when something changed. All texts, the Holistic Analysis and the assistant take it into account. The app does not check doses or interactions.
 
 ![The trend of the weight from home, with the newest reading, the BMI, and marks where a medication changed](docs/images/weight.webp)
 
@@ -65,7 +65,7 @@ A private, self-hosted web app that turns lab and doctor’s reports into an und
 
 ### For the whole household
 
-Every household member has an account and decides who may see or edit their results.
+Every household member can have an account and decide who may see or edit their results. The app itself is in English and German.
 
 Statuses and urgencies are always set by fixed rules, never by the language model. All results can be entered and corrected by hand, and exported to Excel, together with your readings from home, your medication and your personal ranges.
 
@@ -96,6 +96,7 @@ By default only this computer can open the app. Settings go into a file named `.
 | `BLUTBILD_PORT` | `8421` | Port on this computer |
 | `BLUTBILD_DATA` | a Docker volume | Folder for all data, for example `./data` |
 | `PUID`, `PGID` | `1000` | User and group that own this folder |
+| `TZ` | `Europe/Berlin` | Your time zone |
 
 For a Synology NAS there is a [separate guide](docs/nas.md).
 
@@ -111,11 +112,9 @@ docker compose up -d
 
 `latest` in `compose.yaml` is always the newest release. To stay on one version, write its number instead, for example `3.0.0`. All versions are on the [page of the image](https://github.com/MaKla89/blutbild-buddy/pkgs/container/blutbild-buddy).
 
-If you built the image yourself before, run `git pull` once in the same folder and then the two commands above. Your data and your `.env` file stay.
-
 ## Start without Docker
 
-You need [uv](https://docs.astral.sh/uv/) and, until there is a finished package, Node.js 22.22 or newer.
+You need [uv](https://docs.astral.sh/uv/) and Node.js 22.22 or newer.
 
 ```bash
 uv tool install git+https://github.com/MaKla89/Blutbild-Buddy
@@ -126,6 +125,12 @@ blutbild-buddy serve
 ```
 
 The setup code appears in the terminal. `BLUTBILD_DATA`, `BLUTBILD_HOST` and `BLUTBILD_PORT` change the data folder, address and port. Everything else is set in the app.
+
+To update, stop the app, run this command and start the app again:
+
+```bash
+uv tool upgrade blutbild-buddy
+```
 
 ## Connect a language model
 
@@ -243,7 +248,7 @@ docker compose -f compose.build.yaml up -d --build
 
 This replaces a running Blutbild-Buddy from the same folder and uses its data. For invented data only, set `BLUTBILD_DATA` to another folder first. `docker compose -f compose.yaml up -d` goes back to the published image, but that one cannot open a database that your build has already upgraded.
 
-Publishing a release on GitHub builds the image for everyone, see [docker.yml](.github/workflows/docker.yml). The tag of the release, such as `v2.1.0`, becomes the version of the image.
+Publishing a release on GitHub builds the image for everyone, see [docker.yml](.github/workflows/docker.yml). The tag of the release, such as `v3.0.0`, becomes the version of the image.
 
 `npm run dev` in `web/` starts the interface with live updates beside a running server. The rules for changes are in [AGENTS.md](AGENTS.md). What the app does in detail is in the [specification](docs/specification.md).
 
