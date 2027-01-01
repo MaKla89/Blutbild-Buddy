@@ -13,7 +13,7 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 
-- **Medication, with one trend for each.** Under Results, Medication, you enter what is taken: dose, how often, since when and why. You can change the dose, say that it is not taken any longer, or take it again, each time with a reason. If you only know the month or the year, that is enough. Trends, Medication shows the doses over time.
+- **Medication, with one trend for each.** Under Data, Medication, you enter what is taken: dose, how often, since when and why. You can change the dose, say that it is not taken any longer, or take it again, each time with a reason. If you only know the month or the year, that is enough. Trends, Medication shows the doses over time.
 - **All texts, the Holistic Analysis and the assistant know it.** They also learn between which results something was started, changed or stopped. Medication never changes a status or a warning.
 - **The charts of lab values, blood pressure, blood glucose and weight** mark when a medication was started, changed or stopped, with the details in a list below. You can hide the marks.
 - **The report for your doctor and the Excel file contain it.**
@@ -22,6 +22,7 @@ The app does not check doses or interactions.
 
 ### Changed
 
+- **The tab “Results” is now called “Data”,** because it is also the place where you enter and import values, readings from home and medication. Everything in it stays where it was, and old links and bookmarks keep working.
 - “Known conditions and medication” in the profile is now “Known conditions and notes”. Its text stays as it is.
 
 ## [v2.11.0] — 2026-12-31

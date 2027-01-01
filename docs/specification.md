@@ -243,7 +243,7 @@ The app always keeps what the report printed. Everything else, such as a cleaned
 | Conversation | Account and person | Questions and answers |
 | Task | Account | Kind, progress, state, error |
 
-Weight is no longer edited in the person profile. The old profile value remains only as an explicitly undated fallback until the first home-weight reading exists; the app never invents a date for it. The profile links to Results → Weight.
+Weight is no longer edited in the person profile. The old profile value remains only as an explicitly undated fallback until the first home-weight reading exists; the app never invents a date for it. The profile links to Data → Weight.
 
 **Types of results**
 
@@ -368,7 +368,7 @@ A missing range is a note beside the value and not a question, because a person 
 - A mark goes away when a person confirms or changes the value, or finishes the review, except for suggestions that were accepted unchecked. Every answer can be taken back, and so can the whole AI review of a report. What a person confirmed or changed stays then.
 - An answer of the AI about a name counts for this report only. Names are remembered only if a person confirmed them.
 
-**One list of everything with the mark.** “Review AI values” under Results, also linked from Reports, lists every value and finding with the mark “AI”, which no person has confirmed, across all reports. Each one stands beside its row in the report, with the value marked, and a person confirms it, corrects it or leaves it out. Every answer is saved at once. The app only marks a row if the text of the PDF leaves no doubt about the place. For photos, scans and all other cases it shows the whole page. A finding that is left out is deleted, which can be undone, and does not come back when the review of its report goes on.
+**One list of everything with the mark.** “Review AI values” under Data, also linked from Reports, lists every value and finding with the mark “AI”, which no person has confirmed, across all reports. Each one stands beside its row in the report, with the value marked, and a person confirms it, corrects it or leaves it out. Every answer is saved at once. The app only marks a row if the text of the PDF leaves no doubt about the place. For photos, scans and all other cases it shows the whole page. A finding that is left out is deleted, which can be undone, and does not come back when the review of its report goes on.
 
 **After an update.** At its first start, a version with new rules looks at the reports that wait for a review and removes questions it would not ask any more. Answers stay.
 
@@ -660,7 +660,7 @@ Home scale readings are not laboratory results. They have their own tables, impo
 - An imported reading is recognised again only when day, time, value and unit agree. A shared import keeps one reading while another file still contains it. A deleted reading is not imported again unless the person asks for it. Single readings, imported files and their removal are shown separately from laboratory values.
 - The app calculates BMI from the newest weight-series reading and the profile height. Until the first series entry exists, the old profile value can be used only as a marked, undated fallback. BMI categories for adults come from checked WHO entries in the knowledge package; below 18 years no adult category is shown.
 - Fixed rules for adults create `discuss` risks, never `act` risks: BMI from 30 kg/m² on (WHO obesity), and weight loss of more than 5 % between a reading 6 to 12 months earlier and the newest reading, or since the highest reading of the last 6 months (MSD Manual, GLIM criteria). For the faster loss, the highest reading needs another one within 5 % of it, and the reading before the newest one has to show the loss as well, because one reading alone can be a mistake; with only two readings, both count. If both rules apply, only the faster loss is shown. The text allows for a loss that was intended. The loss wording is neutral because the reason for the loss is not known. A newest reading older than 12 months creates no risk. The BMI can be marked as clarified, see *Clarified with a doctor*. These risks use the area id `weight`, deliberately outside the body map, and weight readings are not added as laboratory results.
-- Trends → Weight shows the newest reading, the BMI, the choice of the unit, and a chart with averages for each day, week or month with the lowest and highest reading behind them, for 3 months, 12 months or all readings. Results → Weight has one line with the newest reading and the BMI, and holds the single readings, like the other home readings.
+- Trends → Weight shows the newest reading, the BMI, the choice of the unit, and a chart with averages for each day, week or month with the lowest and highest reading behind them, for 3 months, 12 months or all readings. Data → Weight has one line with the newest reading and the BMI, and holds the single readings, like the other home readings.
 - The assistant, the Holistic Analysis and the overall text get the average of each month of the last twelve and both risks, whatever area is chosen. A saved text does not become outdated because of a new weight alone, only if the category of the BMI or a point of the rules changes.
 - The doctor report has weight and BMI ticked at first only if one of these risks is open, with an optional paper chart. The Excel export has a separate `Weight` sheet.
 
@@ -672,7 +672,7 @@ What a person takes, or has taken often, is a course of its own for each medicat
 - The day can be known exactly, only as month and year, or only as the year. The app shows it as exactly as it was entered, and never makes up a day. The dose and how often can be “not known”.
 - Two entries of one medication cannot have the same date, and an end needs a dose before it. Dates in the future or before the birth are refused.
 - If somebody else changed an entry in the meantime, nothing is saved, as for results. Entries and medications can be removed after a question, which cannot be undone.
-- Results → Medication holds the list and the entries. Trends → Medication shows one chart for each medication, all with the same time axis: steps whose height is the dose. Doses in g, mg and µg are converted, and different intervals count by day. If doses cannot be compared, such as tablets and mg, all have the same height and the page says so.
+- Data → Medication holds the list and the entries. Trends → Medication shows one chart for each medication, all with the same time axis: steps whose height is the dose. Doses in g, mg and µg are converted, and different intervals count by day. If doses cannot be compared, such as tablets and mg, all have the same height and the page says so.
 - The trends of laboratory values, blood pressure, blood glucose and weight mark every start, change and end of a medication in the chart: a number above it, with the name and dose where there is room, and a fine line through the chart. If only the month or the year is known, a pale band takes the place of the line. Numbers that would stand on top of each other share one mark. The list below has the same numbers with dose and reason. It also names changes after the last point, which the chart has no place for.
 - All medication is marked in all of these charts, because the app does not know which one affects what. The marks can be hidden with a checkbox. The browser remembers that for all charts.
 - **All texts about a person know the medication**: interpretations, areas, risks, the overall summary, the Holistic Analysis and the assistant. For the results of a marker, fixed rules also work out between which results something was started, changed or stopped, because models are bad at comparing dates. If only the month or the year is known and a result falls into it, no order is claimed. The model is told that one thing after the other proves no connection.
@@ -855,22 +855,22 @@ This table lists what each screen must do.
 | Trends: Blood pressure | Average of 30 days, table from the last 7 days to everything, chart, explanations, interpretations, personal target, link to the single readings |
 | Trends: Blood glucose | Preferred unit, six-month averages per context, chart of the chosen context with laboratory values beside it, comparison with the HbA1c, explanation, interpretation, its personal target, link to the single readings |
 | Risks | List by urgency, then the clarified ones, detail with rule, meaning, consequences, symptoms, next step and links to the results |
-| Results: Medication | List of what is taken now and earlier, beside it the course of one medication with the forms to change the dose, stop, correct and delete |
+| Data: Medication | List of what is taken now and earlier, beside it the course of one medication with the forms to change the dose, stop, correct and delete |
 | Trends: Medication | A chart of the doses for each medication, on one time axis, with a table of the entries and their reasons |
-| Results: Lab values | Table by marker and date, search, filters, correction beside the table (closed with a button, Escape or the same value again), Excel export |
-| Results: Review AI values | Everything that no person has confirmed yet, by report and page, beside its row or the whole page, confirm, correct or leave out in the list, how many are left, link from the reports |
-| Results: Blood pressure | One line with the average of 30 days and a link to the trend, manual readings and import with preview, files and single readings with removal |
-| Results: Blood glucose | One line with the six-month averages and a link to the trend, manual readings and CSV/XLSX import with preview, files and single readings with removal |
-| Results: Weight | One line with the newest reading and the BMI and a link to the trend, manual readings and CSV/XLSX import with preview, files and single readings with removal |
-| Results: Findings | Quotes, area, follow-up, due date, add by hand |
-| Results: Data check | Check against the reports with its progress and the way to the differences, suggestions with preview, names the app does not know, recent changes with undo |
+| Data: Lab values | Table by marker and date, search, filters, correction beside the table (closed with a button, Escape or the same value again), Excel export |
+| Data: Review AI values | Everything that no person has confirmed yet, by report and page, beside its row or the whole page, confirm, correct or leave out in the list, how many are left, link from the reports |
+| Data: Blood pressure | One line with the average of 30 days and a link to the trend, manual readings and import with preview, files and single readings with removal |
+| Data: Blood glucose | One line with the six-month averages and a link to the trend, manual readings and CSV/XLSX import with preview, files and single readings with removal |
+| Data: Weight | One line with the newest reading and the BMI and a link to the trend, manual readings and CSV/XLSX import with preview, files and single readings with removal |
+| Data: Findings | Quotes, area, follow-up, due date, add by hand |
+| Data: Data check | Check against the reports with its progress and the way to the differences, suggestions with preview, names the app does not know, recent changes with undo |
 | Reports | Upload, progress, waiting reviews, files with readings from home and the way to their import, list of all reports, open the original file |
 | Review | Page beside questions, suggestion, correct as read, don’t import, skip for now, accept all suggestions |
 | Assistant | Conversations, choice of results, the risk or analysis that a conversation is about, answers with the results behind them and links to edit them, cards with suggested changes, deleting a conversation after a question |
 | Settings, everyone | Account, people and sharing (opens with the person whose results were open), about, sign out |
 | Settings, admins | Users, language model, medical knowledge, background tasks, backup, activity |
 
-“Results” holds single values: what was measured, entered, imported or corrected. “Trends” holds what follows from them over time. After a home reading is saved, a link leads to its trend. Old addresses below `results/trends` lead to the new ones.
+“Data” holds single values: what was measured, entered, imported or corrected. “Trends” holds what follows from them over time. After a home reading is saved, a link leads to its trend. Old addresses below `results/trends` lead to the new ones.
 
 “Next steps” on the overview lists only what is there: risks to clear up soon, reviewed reports that are not imported, reports to review, files with readings from home, differences from the reports, questions of the data check, values that only the AI has read, and last the other risks. With a single report, the entry leads right to it. People who may only look see the risks alone.
 
