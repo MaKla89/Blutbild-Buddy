@@ -136,6 +136,8 @@ uv tool upgrade blutbild-buddy
 
 The app needs a program that offers the common chat interface (`/v1/chat/completions`) and a model that can read images. It usually runs on a PC with a graphics card, not on the NAS. If the PC is off, tasks wait and continue later. Without a model, everything except reading and writing texts still works.
 
+For example, Mistral 5 Nano is in use with real reports. Other models that can read images can work too, but may make other mistakes. The app can compare them for you, see step 5.
+
 | Program | Usual port | What to switch on |
 | --- | --- | --- |
 | [Basalt](https://github.com/jesdga95/basalt) | 8080 | `--host 0.0.0.0`, `--api-key …`, `--vision dynamic` |
@@ -148,30 +150,12 @@ Then open Settings, Language model:
 
 1. Choose the program and enter the address of the PC, such as `http://192.168.1.20:8080`. Inside Docker, `localhost` is the container itself.
 2. Choose a model from the list and start the test. It says step by step what works and what to do if something does not.
-3. Look at the context length. The test finds it out by itself with vLLM and new versions of llama.cpp. For all other programs, enter the number that is set there, so that the app sends and asks for only as much as fits. 32768 or more is best for the assistant and the Holistic Analysis. Reading reports works from 16384. See [what the context length changes](#what-the-context-length-changes).
+3. <a name="what-the-context-length-changes"></a>Look at the context length. The test finds it out by itself with vLLM and new versions of llama.cpp. For all other programs, enter the number that is set there, so that the app sends and asks for only as much as fits. 32768 or more is best for the assistant and the Holistic Analysis. Reading reports works from 16384. A [separate page](docs/context-length.md) explains what this number changes.
 4. If you like, choose how much the model thinks before it writes texts and answers. The app offers the levels that the server names for this model. Basalt, LM Studio (0.4.8 or newer) and Unsloth Studio name them, Strata only for some models. Otherwise you see the usual levels. More thinking takes longer and needs more room.
 5. If you have several models, compare them with the invented sample reports.
 6. If the model makes many reading errors, switch on “Read every page twice”. It takes twice as long, and differences become questions in the review.
 
 A cloud service with the same interface works too. The app asks you to confirm this first, because reports with names and values then leave your home. It also asks for some VPN addresses, such as those of Tailscale.
-
-### What the context length changes
-
-The context length says how much text the model can handle at once, counted in tokens: the question with everything that the app sends along, and the answer. It is set in two places. The program that runs the model decides how much really fits. The number in the app, under Settings, Language model, only tells the app about it, and should be the same.
-
-For the Holistic Analysis and the assistant, the app keeps about half of it for thinking and the answer. The other half is for your results, findings and profile, and in the chat also for the conversation.
-
-| | With enough room | If it gets tight |
-| --- | --- | --- |
-| Holistic Analysis | Knows up to 600 results with their history | The oldest results are left out, so slow trends are harder to see. The newest result of each marker always stays |
-| Chat with the assistant | Also remembers the whole conversation | The oldest results are left out as well. Of the conversation, the oldest answers of the assistant go first, and your own oldest messages only after that. A note below the newest answer says so. Your last question and its answer always stay |
-| Reading reports | Works from 16384 | A page may not fit, and the app says so |
-
-- **If the app does not know the number,** it reckons with 32768 for your results, and only with 16384 for the conversation, so the assistant forgets sooner. If the program really has less, answers can fail, or some programs silently cut off the beginning.
-- **If the number in the app is too high,** the same can happen. **If it is too low,** the app sends less than would fit.
-- **More is not free.** A larger context needs more graphics memory and can make answers slower. If the model gets very slow or does not start, choose a smaller one.
-
-After a change in the program, run the connection test again, or change the number in the app too.
 
 ## Commands
 
