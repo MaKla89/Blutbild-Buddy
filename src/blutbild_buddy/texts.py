@@ -13,8 +13,8 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from blutbild_buddy import calculate, llm, medication, numbers, pressure, records, weight
-from blutbild_buddy.assess import Assessment, Seen, comparable, in_unit, matters
-from blutbild_buddy.knowledge.lookup import Knowledge
+from blutbild_buddy.assess import Assessment, Seen, area_of, comparable, in_unit, matters
+from blutbild_buddy.knowledge.lookup import Knowledge, name_key
 from blutbild_buddy.knowledge.model import Effect
 from blutbild_buddy.knowledge.names import fasting_open
 from blutbild_buddy.models import Person, WrittenText
@@ -24,6 +24,8 @@ UNDATED = " (from the profile, without a date)"
 VERSION = 1  # a new one makes all texts count as outdated
 KINDS = ("interpretation", "area", "risk", "overall", "holistic")
 MOST_VALUES = 12  # per marker, the newest ones
+MOST_RISKS = 15  # in the overall summary
+MOST_BESIDE = 8  # findings or results of the same area, beside what a text is about
 PERIOD = {"week": "Last {days} days with readings", "month": "Last 30 days",
           "quarter": "Last 3 months", "year": "Last 12 months", "all": "All readings"}
 
@@ -39,6 +41,10 @@ Rules:
 below. Never invent any.
 - The status of every result was decided by fixed rules. Do not contradict it.
 - If a doctor clarified a result, say so calmly. It is not an open problem any more.
+- If a point was discussed with a doctor, take into account what the doctor said. It stays open.
+- A note of the person on a result can explain it, such as an infection or sport before the sample.
+- The app does not know some tests. It has no rules for them, so nothing but the range printed in \
+the report says whether their results are usual.
 - You may use general medical knowledge to connect the facts: results that fit together, and \
 what is known about the person, such as age, BMI, illnesses, medication and habits.
 - A possible cause is an idea and never a diagnosis. Say what it could be, not what the person \
@@ -97,7 +103,7 @@ sentences). Say that this can happen, not that it will.
 - "symptoms": what the person may notice (1 to 2 sentences). If usually nothing is felt, say so, \
 and that the result still matters. Keep every sign that the background calls an emergency.
 - "next_step": what the person can do or ask at the next appointment (1 to 2 sentences). It must \
-fit the urgency that is given.
+fit the urgency that is given, and what a doctor has said about the point already.
 Take consequences and symptoms only from the background, in your own words. If the facts say that \
 there is none, or no reason for a warning, say so in one sentence instead.
 Answer with JSON only.""",
@@ -178,12 +184,18 @@ class Facts:
     glucose_readings: list = field(default_factory=list)
     weight_readings: list = field(default_factory=list)
     medications: list = field(default_factory=list)
+    discussed: dict = field(default_factory=dict)  # what a doctor said, by the key of the risk
     by_marker: dict = field(default_factory=dict)
+    # Results with a name that the medical knowledge does not contain. The sign in front of the
+    # name tells it from the ID of a marker.
+    by_name: dict = field(default_factory=dict)
 
     def __post_init__(self):
         for one in self.results:
             if one.used and one.marker_id in self.knowledge.markers:
                 self.by_marker.setdefault(one.marker_id, []).append(one)
+            elif one.used:
+                self.by_name.setdefault(f":{name_key(one.name)}", []).append(one)
 
     def name(self, thing) -> str:
         return getattr(thing.name, self.language)
@@ -216,8 +228,15 @@ class Facts:
             text = f"up to {high}"
         else:
             text = f"from {low}" if high is None else f"{low} to {high}"
-        return f"range {text}" + (", set by a doctor for this person"
-                                  if used.source == "personal" else "")
+        return f"range {text}"
+
+    def _personal(self, one) -> str:
+        """Whoever set a range for this person may have noted why."""
+        used, own = self.assessment.seen[one.id].used, self.ranges.get(one.marker_id)
+        if used is None or used.source != "personal":
+            return ""
+        return ", set by a doctor for this person" + (
+            f' ("{own.note}")' if own is not None and own.note else "")
 
     def line(self, one) -> str:
         judged = self.assessment.seen[one.id]
@@ -231,13 +250,28 @@ class Facts:
         if fasting_open(one):
             status += ", nobody has said whether the person was fasting"
         day = self.day(one.date) + (f", {one.time}" if one.time else "")
+        if one.date_source == "report":
+            day += " (day of the report, the sample can be older)"
         if isinstance(one, pressure.Average):
             day = f"average from {self.day(one.first)} to {day}"
         if one.clarified:
             said = one.clarified
             status += (f", clarified with a doctor on {self.day(date.fromisoformat(said['date']))}"
                        f' ("{said["note"]}")')
-        return f"{day}: {self.value(one)}, {self.range(one)}, {status}"
+        return f"{day}: {self.value(one)}, {self.range(one)}{self._personal(one)}, {status}" + (
+            f'. Note of the person: "{one.note}"' if one.note else "")
+
+    def other_name(self, key: str) -> str:
+        return f"{self.by_name[key][-1].name} (a test that the app does not know)"
+
+    def others(self, areas=None) -> list[str]:
+        """The names that the app does not know, those with the newest results first."""
+        found = [(line[-1].date, key) for key, line in self.by_name.items()
+                 if areas is None or area_of(self.knowledge, line[-1]) in areas]
+        return [key for _day, key in sorted(found, key=lambda one: one[0], reverse=True)]
+
+    def _is_off(self, one) -> bool:
+        return self.assessment.seen[one.id].status in ("above", "below", "unexpected")
 
     def marker(self, marker_id: str, most: int = MOST_VALUES) -> list[str]:
         line = self.by_marker.get(marker_id, [])
@@ -281,6 +315,20 @@ class Facts:
         return ["", f"Changes of the medication and the dates of {self.marker_name(marker_id)}. "
                 "That one came after the other does not prove a connection:", *lines
                 ] if lines else []
+
+    def medication_between(self, days) -> list[str]:
+        """The same for the results of all markers together. `days`: of the results shown."""
+        days, lines = sorted(set(days)), []
+        for one, step, before in medication.changes(self.medications) if days else ():
+            place = sum(day <= step.day for day in days)
+            if not place or place != sum(day <= step.until for day in days):
+                continue  # see above
+            when = f"After the newest results ({self.day(days[-1])})" if place == len(days) else (
+                f"Between the results of {self.day(days[place - 1])} and {self.day(days[place])}")
+            lines.append(f"- {when}: {medication.happened(one, step, before, self.language)}, "
+                         f"{medication.when(step, self.language)}")
+        return ["", "Changes of the medication between the results. That a result came after a "
+                "change does not prove a connection:", *lines] if lines else []
 
     def _difference(self, marker, line: list, unit: str = "") -> list[str]:
         lines = []
@@ -389,7 +437,8 @@ class Facts:
 
     def names(self) -> list[str]:
         """All names of markers, because some contain numbers."""
-        return marker_names(self.knowledge)
+        return [*marker_names(self.knowledge),
+                *(one.name for line in self.by_name.values() for one in line)]
 
     # What can follow. From the medical knowledge, not from the memory of the model.
 
@@ -493,10 +542,31 @@ class Facts:
             lines += ["", "Related markers, newest result:"]
             lines += [f"- {self.marker_name(one)}, "
                       f"{self.line(self.assessment.current[one].result)}" for one in related]
+        lines += self._findings_beside(self.knowledge.markers[marker_id].area)
         if marker_id not in self.assessment.current:
             lines += ["", "The newest result is older than recommended for this marker."]
         lines += self.background([marker_id])
         return "\n".join(lines)
+
+    def _findings_beside(self, area_id: str, without: str | None = None) -> list[str]:
+        found = [one for one in self.findings if one.area == area_id and one.id != without]
+        return ["", "Written findings about the same part of the body, newest first:",
+                *(self.finding(one) for one in found[:MOST_BESIDE])] if found else []
+
+    def _results_beside(self, risk) -> list[str]:
+        """Newest results that a doctor would look at together with this point."""
+        current = self.assessment.current
+        if risk.markers:
+            wanted = [name for one in risk.markers for name in self.knowledge.markers[one].related]
+        else:  # a finding: what stands out in its part of the body comes first
+            wanted = sorted((name for name in current
+                             if self.knowledge.markers[name].area == risk.area),
+                            key=lambda name: not self._is_off(current[name].result))
+        found = [one for one in dict.fromkeys(wanted)
+                 if one in current and one not in risk.markers][:MOST_BESIDE]
+        return ["", "Other results that belong to it, newest one each:",
+                *(f"- {self.marker_name(one)}, {self.line(current[one].result)}"
+                  for one in found)] if found else []
 
     def _area(self, status) -> list[str]:
         area = self.knowledge.areas[status.id]
@@ -518,11 +588,15 @@ class Facts:
         markers = [one for one in self.by_marker
                    if self.knowledge.markers[one].area == area_id]
         findings = [one for one in self.findings if one.area == area_id]
-        if not markers and not findings:
+        others = self.others({area_id})
+        if not markers and not findings and not others:
             return None
         lines = [*self.profile(), "Status:", *self._area(status)]
         for one in markers:
-            lines += ["", *self.marker(one, 4)]
+            lines += ["", *self.marker(one, 4), *self.medication_around(one, 4)]
+        for key in others:
+            lines += ["", f"{self.other_name(key)}:",
+                      *(f"- {self.line(one)}" for one in self.by_name[key][-4:])]
         lines += self.pressure(markers)
         if findings:
             lines += ["", "Written findings:", *(self.finding(one) for one in findings)]
@@ -553,17 +627,32 @@ class Facts:
             " There is no checked limit, so the urgency cannot be judged for certain.")
 
     def said_about(self, risk) -> list[str]:
-        """Whether a doctor has clarified it. Of a BMI, the note stands here, and not with a
-        result."""
+        """Whether a doctor has clarified or discussed it. Of a BMI, the note stands here, and not
+        with a result."""
         said, settled = risk.clarified, risk in self.assessment.settled
         if said is None:
             return ["A doctor has clarified it, so nothing is open for these results."
-                    ] if settled else []
+                    ] if settled else self.talked_about(risk)
         day = self.day(date.fromisoformat(said["date"]))
         if settled:
             return [f'A doctor has clarified it on {day} ("{said["note"]}"), so it is not open.']
         return [f'A doctor clarified it on {day} ("{said["note"]}"), but this does not count any '
-                "more, because the BMI has changed clearly since. It is open again."]
+                "more, because the BMI has changed clearly since. It is open again.",
+                *self.talked_about(risk)]
+
+    def talked_about(self, risk) -> list[str]:
+        said = self.discussed.get(risk.key)
+        return [f"The person has discussed it with a doctor on {self.day(said['date'])}" + (
+            f': "{said["note"]}"' if said["note"] else ".")] if said else []
+
+    def points(self, risks: list, most: int) -> list[str]:
+        """The most urgent ones, with what a doctor said about them."""
+        lines = ["- " + " ".join([self.risk_line(one), *self.talked_about(one)])
+                 for one in risks[:most]]
+        if len(risks) > most:
+            lines.append(f"- {len(risks) - most} more points, which are less urgent, are not "
+                         "listed here")
+        return lines
 
     def clarified_bmi(self) -> list[str]:
         return [f"- {self.marker_name(name)}: {line}" for risk in self.assessment.settled
@@ -583,21 +672,21 @@ class Facts:
         if risk.area == weight.AREA:
             lines += self.weight()
         lines += [self.finding(one) for one in self.findings if one.id == risk.finding]
+        lines += self._results_beside(risk) + self._findings_beside(risk.area, risk.finding)
         lines += self.background(risk.markers) if risk.markers else [
             "", "There is no background about consequences and symptoms for this finding. Name "
             "none that it does not name itself, and say that a doctor can judge it."]
         return "\n".join(lines)
 
     def overall(self, _key: str = "") -> str | None:
-        if not (self.by_marker or self.findings or self.readings or self.glucose_readings
-                or self.weight_readings):
+        if not self._anything():
             return None
         lines = [*self.profile(), "Areas:"]
         for one in self.assessment.areas:
             if one.reason != "nothing":
                 lines += [f"- {text}" for text in self._area(one)]
         lines += ["", "Points found by the rules, most urgent first:"]
-        lines += [f"- {self.risk_line(one)}" for one in self.assessment.risks[:15]] or ["- none"]
+        lines += self.points(self.assessment.risks, MOST_RISKS) or ["- none"]
         if self.assessment.settled:
             lines += ["", "Clarified with a doctor, not open any more:"]
             lines += [f"- {self.marker_name(name)}, "
@@ -608,11 +697,16 @@ class Facts:
         open_ = [one for one in self.findings if one.follow_up != "none"]
         if open_:
             lines += ["", "Open written findings:", *(self.finding(one) for one in open_)]
-        shown = {name for risk in self.assessment.risks[:15] for name in risk.markers}
+        shown = {name for risk in self.assessment.risks[:MOST_RISKS] for name in risk.markers}
         current = [seen.result for name, seen in self.assessment.current.items() if name in shown]
         if current:
             lines += ["", "Newest results behind these points:"]
             lines += [f"- {self.marker_name(one.marker_id)}, {self.line(one)}" for one in current]
+        outside = [(key, line[-1]) for key in self.others()
+                   for line in [self.by_name[key]] if self._is_off(line[-1])][:MOST_BESIDE]
+        if outside:
+            lines += ["", "Outside the range printed in the report. The app has no rules for them:"]
+            lines += [f"- {self.other_name(key)}, {self.line(one)}" for key, one in outside]
         lines += self.glucose()
         lines += self.weight()
         lines += self.pressure()
@@ -622,7 +716,14 @@ class Facts:
         """Everything that the assistant knows. Written in holistic.py."""
         from blutbild_buddy import assistant  # needs this module itself
 
-        return assistant.facts(self, [])[0] if self.by_marker or self.findings else None
+        return assistant.facts(self, [])[0] if self._results_or_findings() else None
+
+    def _results_or_findings(self) -> bool:
+        return bool(self.by_marker or self.by_name or self.findings)
+
+    def _anything(self) -> bool:
+        return self._results_or_findings() or bool(
+            self.readings or self.glucose_readings or self.weight_readings)
 
     def about(self, kind: str, key: str) -> str | None:
         return getattr(self, kind)(key)
@@ -632,12 +733,12 @@ class Facts:
         keys = {
             "interpretation": lambda: list(self.by_marker),
             "area": lambda: [one.id for one in self.assessment.areas
-                             if one.results or any(f.area == one.id for f in self.findings)],
+                             if one.results or self.others({one.id})
+                             or any(f.area == one.id for f in self.findings)],
             "risk": lambda: [one.key for one in (*self.assessment.risks,
                                                  *self.assessment.settled)],
-            "overall": lambda: [""] if self.by_marker or self.findings or self.readings
-                               or self.glucose_readings or self.weight_readings else [],
-            "holistic": lambda: [""] if self.by_marker or self.findings else [],
+            "overall": lambda: [""] if self._anything() else [],
+            "holistic": lambda: [""] if self._results_or_findings() else [],
         }
         return [(kind, key) for kind in KINDS if kind in kinds for key in keys[kind]()]
 
@@ -651,9 +752,12 @@ def facts_of(db: Session, person: Person, knowledge: Knowledge, language: str,
              today: date | None = None) -> Facts:
     today = today or date.today()
     found = records.assessment(db, person, knowledge, today)
+    said = records.discussed(db, person, [*found.assessment.risks, *found.assessment.settled],
+                             found.results)
     return Facts(knowledge, person, found.assessment, found.results, found.findings, found.ranges,
                  language, today, found.readings, found.limits, found.glucose_readings,
-                 weight_readings=found.weight_readings, medications=found.medications)
+                 weight_readings=found.weight_readings, medications=found.medications,
+                 discussed=said)
 
 
 def marker_facts(knowledge: Knowledge, marker_id: str, language: str) -> str:

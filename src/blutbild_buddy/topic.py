@@ -9,7 +9,7 @@ from dataclasses import dataclass
 
 from sqlalchemy.orm import Session
 
-from blutbild_buddy import assistant, holistic, records, texts
+from blutbild_buddy import assistant, holistic, texts
 from blutbild_buddy.assess import Risk
 from blutbild_buddy.texts import Facts
 
@@ -64,13 +64,11 @@ class Topic:
     about: Facts
     saved: dict
     risk: Risk | None = None  # `None` as well if the rules do not find it any more
-    discussed: dict | None = None
 
     @classmethod
-    def load(cls, db: Session, about: Facts, saved: dict) -> "Topic":
+    def load(cls, about: Facts, saved: dict) -> "Topic":
         risk = _risk(about, saved["key"]) if saved["kind"] == "risk" else None
-        return cls(about, saved, risk, risk and records.discussed(
-            db, about.person, [risk], about.results).get(risk.key))
+        return cls(about, saved, risk)
 
     @property
     def markers(self) -> list[str]:
@@ -91,10 +89,8 @@ class Topic:
         if behind:
             lines.append(f"Behind it: {', '.join(behind)}")
         lines += about.said_about(risk)
-        if self.discussed:
-            note = self.discussed["note"]
-            lines.append("The person has discussed it with a doctor on "
-                         f"{about.day(self.discussed['date'])}" + (f': "{note}"' if note else "."))
+        for one in risk.markers:
+            lines += about.medication_around(one, assistant.KEPT)
         if risk.markers:
             lines += about.background(risk.markers)
         return POINT + "\n".join(lines)

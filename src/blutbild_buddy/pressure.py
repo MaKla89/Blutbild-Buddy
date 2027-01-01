@@ -223,8 +223,9 @@ def risks(knowledge: Knowledge, profile: Profile, readings: list, used: dict,
     age = profile.age(today)
     very = [one for one in late if any(getattr(one, name) > value for name, value in act.items())]
     if very and (age is None or age >= ADULT):  # the limits come from sources about adults
-        # One reading alone can be a mistake, or have calmed down afterwards.
-        again = len(very) > 1 or very[-1] is late[-1]
+        # One reading alone can be a mistake, or have calmed down afterwards. That must be certain.
+        later = late[next(place for place, one in enumerate(late) if one is very[-1]) + 1:]
+        again = len(very) > 1 or not any(_surely_later(one, very[-1]) for one in later)
         found.append(Risk(
             "pressure:very_high", "readings", "act" if again else "discuss", area,
             "very_high" if again else "very_high_once", ["systolic", "diastolic"],
@@ -241,6 +242,13 @@ def risks(knowledge: Knowledge, profile: Profile, readings: list, used: dict,
                                       "diastolic": week.average["diastolic"],
                                       "day": week.last.isoformat(), "count": week.days}))
     return found
+
+
+def _surely_later(one, before) -> bool:
+    """Within a day, nobody knows the order of a reading without a time, unless both say whether
+    it was in the morning or in the evening."""
+    return one.day > before.day or bool(one.time and before.time) or (
+        (before.part, one.part) == ("morning", "evening") and not (one.time or before.time))
 
 
 @dataclass

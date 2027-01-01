@@ -7,7 +7,7 @@ from datetime import date, datetime
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from blutbild_buddy import glucose, medication, pressure, reading, weight
+from blutbild_buddy import glucose, medication, numbers, pressure, reading, weight
 from blutbild_buddy.assess import Assessment, Profile, assess, in_unit, judge
 from blutbild_buddy.knowledge.lookup import Knowledge
 from blutbild_buddy.models import (
@@ -27,8 +27,9 @@ __all__ = ("judge", "reading")  # used through this module by the addresses
 FIELDS = {
     "result": ("report_id", "page", "marker_id", "name", "date", "time", "date_source", "kind",
                "sign", "value", "word", "titer", "unit", "low", "high", "expected", "highest_titer",
-               "printed", "note", "used", "corrected", "clarified"),
-    "finding": ("report_id", "page", "date", "title", "quote", "area", "follow_up", "due", "note"),
+               "printed", "note", "used", "corrected", "clarified", "ai"),
+    "finding": ("report_id", "page", "date", "title", "quote", "area", "follow_up", "due", "note",
+                "ai"),
     "range": ("low", "high", "unit", "expected", "highest_titer", "printed", "note"),
 }
 TABLES = {"result": Result, "finding": Finding, "range": PersonalRange}
@@ -162,7 +163,7 @@ def write(db: Session, person: Person, kind: str, item_id: str | None, values: d
             setattr(row, name, value)
     db.flush()
     after = snapshot(kind, row) if values is not None else None
-    if before != after:
+    if _without_mark(before) != _without_mark(after):
         key = row.marker_id if kind == "range" else row.id
         db.add(Change(person_id=person.id, kind=kind, item_id=key, before=before, after=after,
                       by=by))
@@ -170,9 +171,15 @@ def write(db: Session, person: Person, kind: str, item_id: str | None, values: d
     return row
 
 
+def _without_mark(values: dict | None) -> dict | None:
+    """Without "only read by the AI". That a person agrees with a value does not change it."""
+    return values and {name: value for name, value in values.items() if name != "ai"}
+
+
 def change_result(db: Session, person: Person, knowledge: Knowledge, result_id: str, change: dict,
-                  by: str) -> None:
-    """Change one thing in a saved result. Everything else is read again from the text."""
+                  by: str, seen: bool = False) -> None:
+    """Change one thing in a saved result. Everything else is read again from the text.
+    `seen`: a person has compared it with the report, so it is no longer only read by the AI."""
     row = get(db, person, "result", result_id)
     fields = change
     if "used" not in change:
@@ -181,7 +188,7 @@ def change_result(db: Session, person: Person, knowledge: Knowledge, result_id: 
                 "time": row.time, "date_source": row.date_source, "note": row.note}
         fields = result_fields(knowledge, text | change, row.printed.get("name"), strict=False)
         fields["corrected"] = row.corrected or "value" in change
-    write(db, person, "result", row.id, fields, by)
+    write(db, person, "result", row.id, fields | ({"ai": None} if seen else {}), by)
 
 
 def undo(db: Session, person: Person, change_id: int, by: str) -> None:
@@ -194,11 +201,17 @@ def undo(db: Session, person: Person, change_id: int, by: str) -> None:
     if after is not None and now is not None:
         # Changes from older versions of the app do not know every field.
         after = {name: after.get(name) for name in now}
-    if change.undone or now != after:
+    if change.undone or _without_mark(now) != _without_mark(after):
         # Something newer was changed since. That has to be undone first.
         raise Problem(409, "undo_too_late")
-    write(db, person, change.kind, change.item_id,
-          None if change.before is None else _restore(change.before), by)
+    before = None if change.before is None else _restore(change.before)
+    if before and after and before.get("ai") == after.get("ai"):
+        before.pop("ai", None)  # this change did not confirm it. Somebody may have since
+    row = write(db, person, change.kind, change.item_id, before, by)
+    if before and before.get("ai"):  # nobody has confirmed it any more
+        for entry in db.scalars(select(Entry).where(Entry.item_id == row.id)):
+            entry.ai = entry.ai and {name: value for name, value in entry.ai.items()
+                                     if name != "confirmed"}
     last = db.scalar(select(Change).where(Change.person_id == person.id)
                      .order_by(Change.id.desc()).limit(1))
     # An undone change and the one that undid it both leave the list.
@@ -251,7 +264,8 @@ def readings(db: Session, person: Person) -> list[pressure.Reading]:
     """All readings of blood pressure, oldest first."""
     one = BloodPressure
     return [pressure.Reading(*row) for row in db.execute(
-        select(one.day, one.time, one.systolic, one.diastolic, one.pulse, one.part, one.irregular)
+        select(one.day, one.time, one.systolic, one.diastolic, one.pulse, one.part, one.irregular,
+               one.note)
         .where(one.person_id == person.id, one.removed.is_(False))
         .order_by(one.day, one.time.is_(None), one.time, one.part.desc(), one.id))]
 
@@ -315,7 +329,7 @@ def discussed(db: Session, person: Person, risks: list, results: list) -> dict[s
 
 def result_value(one, knowledge, language: str):
     if one.kind == "number":
-        return f"{one.sign} {one.value:g}" if one.sign else one.value
+        return f"{one.sign} {numbers.written(one.value, language)}" if one.sign else one.value
     if one.kind == "titer":
         return f"{one.sign or ''}1:{one.titer}"
     if one.word in knowledge.words:

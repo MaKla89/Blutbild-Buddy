@@ -397,7 +397,7 @@ export const en = {
     languages: { en: 'English', de: 'German' },
     sections: {
       profile: 'Known conditions and notes', medication: 'Medication', pressure: 'Blood pressure and pulse at home',
-      glucose: 'Home blood glucose averages', weight: 'Weight and BMI at home', findings: 'Other findings in words', fine: 'Values within the range', table: 'Table of all newest values',
+      glucose: 'Home blood glucose averages', weight: 'Weight and BMI at home', findings: 'Other findings in words', notes: 'Your notes on values and findings', fine: 'Values within the range', table: 'Table of all newest values',
     },
     tableHelp: 'Adds one or more pages.',
     fineHelp: 'Also the values that the app does not judge, such as glucose that was not fasting.',
@@ -461,7 +461,7 @@ export const en = {
     leftOut: (parts: string) => `Saved, but left out here: ${parts}.`,
     left: {
       glucose: 'blood glucose at home', weight: 'weight with BMI at home', findings: 'other findings',
-      medicationOld: 'earlier medication',
+      medicationOld: 'earlier medication', notes: 'own notes on values and findings',
       fine: 'values within the range', unknown: 'values that are not judged',
     },
     oldOut: 'Some values that were not measured for a long time are left out.',
@@ -480,6 +480,8 @@ export const en = {
     clarified: 'Already clarified with a doctor',
     clarifiedOn: (date: string) => `Clarified with a doctor on ${date}, noted by the patient:`,
     discussed: (date: string) => `already discussed on ${date}`,
+    discussedNote: (note: string) => `Noted by the patient about this talk: ${note}`,
+    ownNote: (note: string) => `Note of the patient: ${note}`,
     before: 'Before:',
     ranges: { personal: 'personal target', local: 'usual range', default: 'usual range' },
     pressure: 'Blood pressure and pulse, measured at home',

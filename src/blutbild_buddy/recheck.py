@@ -404,10 +404,11 @@ def accept(db: Session, person: Person, report: Report, check: Check, item: dict
     for name in item["results"]:
         change = {"date": date.fromisoformat(item["day"]), "date_source": "sample"} if (
             item["kind"] == "day") else item["read"]
-        records.change_result(db, person, knowledge, name, change, by)
-        result = db.get(Result, name)
-        if item["kind"] != "day":
-            review.confirm_saved(db, result)
+        result, seen = db.get(Result, name), item["kind"] != "day"
+        was_ai = result.ai
+        records.change_result(db, person, knowledge, name, change, by, seen)
+        if seen:
+            review.confirm_saved(db, result, was_ai)
             _keep(check, value_key(name, texts_of(result.printed)))
 
 

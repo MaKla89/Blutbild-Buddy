@@ -234,7 +234,7 @@ function MarkerDetail(props: { marker: string; line: Result[] }) {
             {[...shown].reverse().map((one) => (
               <tr key={one.id} className="border-b border-line align-top">
                 <td className="py-2 pr-3">{values.when(one)}</td>
-                <td className="py-2 pr-3 tabular-nums">{values.withUnit(one)}{one.original && <span className="block text-[13px] text-quiet">{t.units.was(values.printed(one)!)}</span>}{one.estimate && <span className="block text-[13px] text-quiet sm:hidden">{t.glucose.hba1c.column}: {estimate(one)}</span>}</td>
+                <td className="py-2 pr-3 tabular-nums">{values.withUnit(one)}{one.original && <span className="block text-[13px] text-quiet">{t.units.was(values.printed(one)!)}</span>}{one.estimate && <span className="block text-[13px] text-quiet sm:hidden">{t.glucose.hba1c.column}: {estimate(one)}</span>}{one.note && <span className="block max-w-[40ch] text-[13px] break-words text-quiet">{one.note}</span>}</td>
                 {/* On a phone there is no room for a fifth column. */}
                 {estimated && <td className="py-2 pr-3 tabular-nums max-sm:hidden">{estimate(one) ?? '–'}</td>}
                 <td className="py-2 pr-3">{values.range(one.range)}</td>

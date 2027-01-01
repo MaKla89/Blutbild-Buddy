@@ -400,7 +400,7 @@ export const de: Texts = {
     languages: { en: 'Englisch', de: 'Deutsch' },
     sections: {
       profile: 'Bekannte Erkrankungen und Notizen', medication: 'Medikamente', pressure: 'Blutdruck und Puls zu Hause',
-      glucose: 'Durchschnitte des Blutzuckers zu Hause', weight: 'Gewicht und BMI zu Hause', findings: 'Weitere Befunde in Worten', fine: 'Werte im Normbereich', table: 'Tabelle aller neuesten Werte',
+      glucose: 'Durchschnitte des Blutzuckers zu Hause', weight: 'Gewicht und BMI zu Hause', findings: 'Weitere Befunde in Worten', notes: 'Deine Notizen zu Werten und Befunden', fine: 'Werte im Normbereich', table: 'Tabelle aller neuesten Werte',
     },
     tableHelp: 'Ergibt eine oder mehrere Seiten zusätzlich.',
     fineHelp: 'Auch die Werte, die die App nicht bewertet, zum Beispiel Glukose, die nicht nüchtern gemessen wurde.',
@@ -463,7 +463,7 @@ export const de: Texts = {
     leftOut: (parts) => `Gespeichert, aber hier weggelassen: ${parts}.`,
     left: {
       glucose: 'Blutzucker zu Hause', weight: 'Gewicht mit BMI zu Hause', findings: 'weitere Befunde',
-      medicationOld: 'frühere Medikamente',
+      medicationOld: 'frühere Medikamente', notes: 'eigene Notizen zu Werten und Befunden',
       fine: 'Werte im Normbereich', unknown: 'nicht bewertete Werte',
     },
     oldOut: 'Einige Werte, die seit Langem nicht gemessen wurden, sind weggelassen.',
@@ -482,6 +482,8 @@ export const de: Texts = {
     clarified: 'Bereits ärztlich geklärt',
     clarifiedOn: (date) => `Ärztlich geklärt am ${date}, laut eigener Angabe:`,
     discussed: (date) => `bereits besprochen am ${date}`,
+    discussedNote: (note) => `Zum Gespräch laut eigener Angabe: ${note}`,
+    ownNote: (note) => `Eigene Notiz: ${note}`,
     before: 'Davor:',
     ranges: { personal: 'persönlicher Zielbereich', local: 'üblicher Normbereich', default: 'üblicher Normbereich' },
     pressure: 'Blutdruck und Puls, zu Hause gemessen',

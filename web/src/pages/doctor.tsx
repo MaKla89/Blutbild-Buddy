@@ -14,7 +14,7 @@ import { Check } from './model'
 import { pair } from './readings'
 import { isGlucoseRisk, isWeightRisk, today, useRiskWords } from './risks'
 
-const SECTIONS = ['profile', 'medication', 'pressure', 'glucose', 'weight', 'findings', 'fine', 'table'] as const
+const SECTIONS = ['profile', 'medication', 'pressure', 'glucose', 'weight', 'findings', 'notes', 'fine', 'table'] as const
 type Section = (typeof SECTIONS)[number] | 'pressureChart' | 'glucoseChart' | 'weightChart' | 'medicationOld' | 'old'
 const URGENCIES: Urgency[] = ['act', 'discuss', 'watch']
 const BEFORE = 3
@@ -49,13 +49,14 @@ export function DoctorReport() {
   const { t, language: own } = useWords()
   const { everything, reports, person, base, text, to } = usePerson()
   const { title } = useRiskWords()
-  const { keysOf } = useKeys()
+  const { lines, keysOf } = useKeys()
+  const newest = [...lines.values()].map((line) => line.at(-1)!)
   const [language, setLanguage] = useState<Language>(own)
   const [chosen, setChosen] = useState<Partial<Record<Section, boolean>>>({})
   const flagged = everything.risks.filter((one) => !isOld(one))
   // Short at first: what the rules flag, and what every practice asks for.
   const sections: Record<Section, boolean> = {
-    profile: true, medication: true, medicationOld: false, pressure: true, findings: false, fine: false, table: false, old: false,
+    profile: true, medication: true, medicationOld: false, pressure: true, findings: false, notes: false, fine: false, table: false, old: false,
     glucose: flagged.some((one) => isGlucoseRisk(one) || keysOf(one).some(isHomeGlucose)),
     weight: flagged.some(isWeightRisk),
     pressureChart: false, glucoseChart: false, weightChart: false,
@@ -79,7 +80,8 @@ export function DoctorReport() {
     : one === 'pressure' ? everything.readings > 0
     : one === 'glucose' ? everything.glucose_readings > 0
     : one === 'weight' ? everything.weight_readings > 0 || person.weight_kg !== null
-    : one === 'findings' ? everything.findings.length > 0 : true)
+    : one === 'findings' ? everything.findings.length > 0
+    : one === 'notes' ? [...everything.findings, ...newest].some((one) => one.note) : true)
   const more: Partial<Record<Section, Section | false>> = {
     medication: everything.medications.some((one) => !isTaken(one)) && 'medicationOld',
     pressure: !!pressure?.simple && 'pressureChart',
@@ -285,6 +287,7 @@ function Sheet(props: SheetProps) {
     hasGlucose && !sections.glucose && d.left.glucose,
     hasWeight && everything.weight_readings > 0 && !sections.weight && d.left.weight,
     findings.length > 0 && !sections.findings && d.left.findings,
+    [...current.map(({ one }) => one), ...everything.findings.filter((one) => !hidden.some((risk) => risk.finding === one.id))].some((one) => one.note) && !sections.notes && d.left.notes,
     fine.length > 0 && !sections.fine && !sections.table && d.left.fine,
     unknown.length > 0 && !sections.fine && !sections.table && d.left.unknown,
   ].filter((one) => one !== false)
@@ -331,7 +334,7 @@ function Sheet(props: SheetProps) {
                   {d.urgency[urgency]}
                   <span className="font-normal text-quiet">({mine.length})</span>
                 </h4>
-                <ul>{mine.map(({ risk, keys, known }) => <Point key={risk.key} risk={risk} known={known} lines={keys.map((key) => lines.get(key)!)} />)}</ul>
+                <ul>{mine.map(({ risk, keys, known }) => <Point key={risk.key} risk={risk} known={known} notes={sections.notes} lines={keys.map((key) => lines.get(key)!)} />)}</ul>
               </section>
             )
           })}
@@ -340,7 +343,7 @@ function Sheet(props: SheetProps) {
 
       {(clarified.length > 0 || bmi.length > 0) && (
         <Part title={d.clarified}>
-          <div className="grid gap-2.5">{bmi.map((one) => <ClarifiedBmi key={one.key} risk={one} />)}{clarified.map(({ key }) => byUnit(lines.get(key)!).map((part, index) => <Values key={`${key} ${index}`} line={part} short={false} />))}</div>
+          <div className="grid gap-2.5">{bmi.map((one) => <ClarifiedBmi key={one.key} risk={one} />)}{clarified.map(({ key }) => byUnit(lines.get(key)!).map((part, index) => <Values key={`${key} ${index}`} line={part} short={false} notes={sections.notes} />))}</div>
         </Part>
       )}
 
@@ -355,6 +358,7 @@ function Sheet(props: SheetProps) {
               <li key={key}>
                 {values.name(one)} <strong className="font-semibold">{values.withUnit(one)}</strong> {statusSign(one.status)}{' '}
                 <span className="text-quiet">({values.range(one.range)}; {values.when(one)})</span>
+                {sections.notes && <NoteLine note={one.note} />}
               </li>
             ))}
           </ul>
@@ -363,7 +367,7 @@ function Sheet(props: SheetProps) {
 
       {sections.findings && findings.length > 0 && (
         <Part title={d.findings}>
-          <ul className="grid gap-1">{findings.map((one) => <FindingLine key={one.id} finding={one} />)}</ul>
+          <ul className="grid gap-1">{findings.map((one) => <FindingLine key={one.id} finding={one} notes={sections.notes} />)}</ul>
         </Part>
       )}
 
@@ -449,7 +453,13 @@ function useWhy() {
   }
 }
 
-function Point(props: { risk: Risk; lines: Result[][]; known: Set<string> }) {
+/** What the person noted about a value or a finding, if they want to take it along. */
+function NoteLine(props: { note: string }) {
+  const { t } = useWords()
+  return props.note ? <span className="block whitespace-pre-line text-quiet">{t.doctor.ownNote(props.note)}</span> : null
+}
+
+function Point(props: { risk: Risk; lines: Result[][]; known: Set<string>; notes: boolean }) {
   const { t, date } = useWords()
   const { everything } = usePerson()
   const { title } = useRiskWords()
@@ -465,11 +475,12 @@ function Point(props: { risk: Risk; lines: Result[][]; known: Set<string> }) {
           {risk.discussed && `; ${t.doctor.discussed(date(risk.discussed.date))}`}
         </span>
       </p>
-      {finding && <p className="mt-1"><q>{finding.quote || finding.title}</q> {finding.ai && `(${t.review.ai.sign}) `}<span className="text-quiet">({date(finding.date)})</span></p>}
+      {risk.discussed?.note && <p className="mt-0.5 whitespace-pre-line">{t.doctor.discussedNote(risk.discussed.note)}</p>}
+      {finding && <p className="mt-1"><q>{finding.quote || finding.title}</q> {finding.ai && `(${t.review.ai.sign}) `}<span className="text-quiet">({date(finding.date)})</span>{props.notes && <NoteLine note={finding.note} />}</p>}
       {lines.length > 0 && (
         <div className="mt-1.5 grid gap-1.5">
           {lines.flatMap((line) => byUnit(line).map((part, index) => (
-            <Values key={`${rowKey(line[0]!)} ${index}`} line={part} short={props.known.has(rowKey(line[0]!))} />
+            <Values key={`${rowKey(line[0]!)} ${index}`} line={part} short={props.known.has(rowKey(line[0]!))} notes={props.notes} />
           )))}
         </div>
       )}
@@ -478,7 +489,7 @@ function Point(props: { risk: Risk; lines: Result[][]; known: Set<string> }) {
 }
 
 /** The newest value, its range and day, and the ones before it. All stand below each other in columns. */
-function Values(props: { line: Result[]; short: boolean }) {
+function Values(props: { line: Result[]; short: boolean; notes: boolean }) {
   const { t, date, day, month } = useWords()
   const values = useValues()
   const { line } = props
@@ -509,6 +520,7 @@ function Values(props: { line: Result[]; short: boolean }) {
           })}</>}
         </p>
       </div>
+      {props.notes && !props.short && <NoteLine note={one.note} />}
       {one.clarified && !props.short && (
         <p className="mt-0.5">{t.doctor.clarifiedOn(date(one.clarified.date))} {one.clarified.note}</p>
       )}
@@ -528,12 +540,13 @@ function ClarifiedBmi(props: { risk: Risk }) {
   )
 }
 
-function FindingLine(props: { finding: Finding }) {
+function FindingLine(props: { finding: Finding; notes: boolean }) {
   const { t, date } = useWords()
   const { finding } = props
   return (
     <li className="break-inside-avoid break-words">
       {finding.title} {finding.ai && `(${t.review.ai.sign}) `}<span className="text-quiet">({date(finding.date)})</span>
+      {props.notes && <NoteLine note={finding.note} />}
     </li>
   )
 }

@@ -113,9 +113,9 @@ The DS720+ has an [Intel Celeron J4125 with four cores and 2 GB of memory](https
 | Processor load while nobody uses it | Below 1% of one core |
 | Processor use for background work | One core at most, at low priority |
 | Unpacked Docker image | 300 MB |
-| Opening a screen, with 20,000 stored results | Below 1 second |
+| Opening a screen, with 20,000 stored results, of which up to 5,000 of one person | Below 1 second |
 
-The app runs on a DS720+, but these numbers have not been measured there yet.
+The app runs on a DS720+, but these numbers have not been measured there yet. On a normal computer, the results of a person with 5,000 results open in about half a second, and with 20,000 of one person in about 1.5 seconds.
 
 **How the app stays small**
 
@@ -273,6 +273,7 @@ Weight is no longer edited in the person profile. The old profile value remains 
 **Corrections**
 
 - Every correction keeps the original reading and the report page, and can be undone.
+- The mark “AI” is part of this. If a person leaves out or corrects such a value, it loses the mark, and undoing the change brings the mark back. A value that somebody has confirmed since keeps no mark.
 - If somebody else changed the same result, finding or personal range since the page was opened, nothing is saved, and the app asks to reload the page. This goes for every field, also the date and the note.
 - “Don’t use this value” removes a result from charts, status, risks and texts, but not from the report.
 - Corrections and review decisions survive when a report is read again.
@@ -551,7 +552,9 @@ A page to print or save as PDF, made by the browser from what the app already kn
 - **It is short at first.** Ticked are the points that the rules flag, known conditions, current medication, and blood pressure with pulse. Blood glucose and weight with BMI at home are only ticked if the rules currently flag something about them. Not ticked are values within the range, other findings in words, all charts, the table, values that are too old, medication that is not taken any more, and ideas. Every part can be ticked. The choice is not saved.
 - “Values within the range” also holds the values that the app does not judge.
 - Values outside the printed range of a marker that the app does not know are always in the report.
-- The last lines name the parts with saved data that are left out, so that a short report does not look complete: blood glucose, weight, other findings, values within the range and values that are not judged. They do not name conditions or blood pressure, because those are only missing if the person took them out, and nothing about a point that was left out. If a point about the weight was left out, the weight beside the name is missing as well.
+- The last lines name the parts with saved data that are left out, so that a short report does not look complete: blood glucose, weight, other findings, own notes, values within the range and values that are not judged. They do not name conditions or blood pressure, because those are only missing if the person took them out, and nothing about a point that was left out. If a point about the weight was left out, the weight beside the name is missing as well.
+- If a point was discussed with a doctor, the day and what was noted about it stand below the point.
+- **The person’s own notes** on values and findings are a choice of their own, not ticked at first, because they can be private. They stand below the value, marked as a note of the patient. Without them, the last lines say that some were left out.
 - Sections and single points can be left out. A point that is left out appears nowhere in the report.
 - **Values that are too old** are a choice of their own, not ticked at first. They stand in their own part and never among the main points. Without them, no part of the report shows them, and its last lines say that some were left out.
 - **Charts** of the blood pressure, blood glucose and weight at home are not ticked at first and can be added one by one. They show the last twelve months before the newest reading with one average per month, or per week if there are only about three months. Every day counts the same in the blood pressure. Below each chart stand the lowest and the highest single reading, because an average hides them. Blood glucose has one chart per context, with the same scale for the same unit. Weight has one chart in the unit that the account prefers, or else in the one of its newest reading.
@@ -603,7 +606,7 @@ The chart shows the averages for each day, week or month. Two bars behind them s
 | Case | Urgency |
 | --- | --- |
 | Beyond 180/120 in the last 30 days, several times or in the newest reading | Act soon |
-| Beyond 180/120 once, later readings lower | Discuss at your next appointment |
+| Beyond 180/120 once, later readings lower. If the order of the readings of a day is not known, because one has no time, the very high one counts as the newest | Discuss at your next appointment |
 | Average of 30 days from 150/95 on | Discuss at your next appointment |
 | Average of 30 days above the limit, two times in a row | Discuss at your next appointment |
 | Average of 30 days above the limit, or only the last days above it | Keep an eye on |
@@ -637,6 +640,7 @@ Home meter readings are not laboratory results. They have their own tables, impo
 - The readings of the three months before the newest HbA1c are compared with it. The table of the American Diabetes Association (Standards of Care 2026, from 507 adults) says which average glucose belongs to an HbA1c, and in which range 95 % of people are. Between two rows the app interpolates. If the average of the readings is outside this range, a hint names possible reasons. It is no risk and changes no status. The app says why there is no comparison if there are readings from fewer than 10 days, if more than 75 % of them were taken only before meals or only after them, or if the HbA1c is outside 5 to 12 %. These two limits for the readings are rules of this app, not of a source. There is no comparison for children.
 - The page of the HbA1c shows this average with its range as an estimate, also without readings from home, in the unit for blood glucose. The table of its values has it for each of them. It is no result, and enters no status, risk or text.
 - Single readings, imported files and their removal are shown separately from laboratory values. The Excel export has a separate home-glucose sheet.
+- A single reading that is already saved with the same day, time, value, unit and situation is not saved again. If it was deleted before, it comes back. Readings without a time are always saved, because two equal ones can be real. The same counts for a single weight.
 
 ## Readings copied by the language model
 
@@ -692,10 +696,10 @@ The language model reads reports and writes explanations. It never decides a sta
 | Check against the reports | Image of one page, then one question about each row that differs | The rows as in the first reading, compared with the saved values by rules | No |
 | AI review | Image of one page, an enlarged part of it if possible, and one question about it | One detail, then compared with the first reading by rules | No |
 | Explanation of a marker | Entry in the knowledge package | What the marker is, in general | With everyone |
-| Interpretation of a marker | This person’s results, related markers, profile, medication, consequences and symptoms from the knowledge package | What the results mean, and why it matters if they stay like this | No |
-| Summary of an area | Results, findings and status of the area | Short text | No |
-| Overall summary | Status, risks and area summaries | Short text for the overview | No |
-| Risk text | One risk with its results, consequences and symptoms from the knowledge package | Meaning, why it matters, what one might notice, what to do | No |
+| Interpretation of a marker | This person’s results, related markers, written findings of the area, profile, medication, consequences and symptoms from the knowledge package | What the results mean, and why it matters if they stay like this | No |
+| Summary of an area | Results, findings and status of the area, also results with names that the app does not know, and changes of the medication between the results | Short text | No |
+| Overall summary | Status, risks, and the newest results outside their printed range that have a name the app does not know | Short text for the overview | No |
+| Risk text | One risk with its results, the newest results of related markers, findings of the same area, what was discussed with a doctor, consequences and symptoms from the knowledge package | Meaning, why it matters, what one might notice, what to do | No |
 | Holistic Analysis | Everything that the assistant knows | The big picture, up to five possible connections, and what is missing | No |
 | Assistant | Question, the conversation so far, selected results and written findings, profile, medication, blood pressure, points found by the rules, ideas of the Holistic Analysis, the risk or analysis where the conversation began | Answer with the results and findings behind it, calculations, and possible causes as ideas | No |
 
@@ -712,6 +716,10 @@ The language model reads reports and writes explanations. It never decides a sta
 - Fixed rules decide whether there is something to warn about: a result outside its range in the direction that matters, a trend towards a limit, or high single readings of blood pressure. For all other results the model is told to name no dangers and no symptoms. For a trend that is still within the range, it is told so.
 - Except for the marked general knowledge of the assistant, see below, every number in a text must match a result, range or calculated value that the model was given, with its sign. The sign of a change in percent does not matter. Small whole numbers in normal language, such as “two of 3 values”, are fine. Doses, such as “2 tablets”, are not, unless they were given. If not, the text is written again, and after a second failure it is not shown.
 - Only active results are used that a person or an AI review has checked.
+- What people noted goes along everywhere: the note of a result or finding, the note of a personal range, and when a point was discussed with a doctor and what was said. The model is told that these are words of the person, not results.
+- If only the day of a report is known and not the day of the sample, the model is told so at the value.
+- If a text has no room for all points of the rules, the most urgent ones stand there, and the model is told how many are left out.
+- Results with a name that the app does not know have no explanation, no background and no risk. The model gets them with their printed range, and is told that nothing else says whether they are usual.
 - A shared explanation is created without any personal data.
 - Text inside a report is treated as content, never as an instruction to the model. The model has no access to files, the network or other people’s data.
 
@@ -929,7 +937,7 @@ The app sends nothing to the internet by itself. The only outgoing connection is
 
 - Deleting a person removes results, files, texts and all conversations about them. The app asks for the name first and says that older backups still contain the data.
 - Deleting a report removes its file, results and findings, and also what the history of changes says about them.
-- All results, findings, blood pressure readings, home glucose readings and home weight readings can be saved as an Excel file.
+- All results, findings, blood pressure readings, home glucose readings, home weight readings, medication and personal ranges can be saved as an Excel file, with all notes. For each result it also says from which report and laboratory it is, and whether its date is the day of the sample or of the report. Numbers keep all their digits.
 
 ## Licences and credits
 
