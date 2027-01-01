@@ -11,6 +11,7 @@ import base64
 import io
 import json
 import re
+import socket
 import tempfile
 import time
 from dataclasses import replace
@@ -567,14 +568,19 @@ def main() -> None:
     import uvicorn
 
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--port", type=int, default=8501)
+    parser.add_argument("--port", type=int, default=8501, help="0 takes a free one")
     args = parser.parse_args()
-    with tempfile.TemporaryDirectory(prefix="blutbild-demo-") as place:
+    with tempfile.TemporaryDirectory(prefix="blutbild-demo-") as place, socket.socket() as door:
+        # Filling takes a while. Nobody else may take the port in the meantime.
+        door.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        door.bind(("127.0.0.1", args.port))
+        port = door.getsockname()[1]
         demo = Demo(Folder(Path(place)))
         demo.fill()
-        print(f"Open http://127.0.0.1:{args.port}, name: Admin, password: {PASSWORD}", flush=True)
-        uvicorn.run(demo.app, host="127.0.0.1", port=args.port, log_level="warning",
-                    lifespan="off", timeout_keep_alive=75)  # as in cli.py
+        print(f"Open http://127.0.0.1:{port}, name: Admin, password: {PASSWORD}", flush=True)
+        uvicorn.Server(uvicorn.Config(
+            demo.app, log_level="warning", lifespan="off",
+            timeout_keep_alive=75)).run(sockets=[door])  # as in cli.py
         demo.close()
 
 

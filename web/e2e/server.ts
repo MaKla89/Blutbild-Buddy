@@ -1,4 +1,4 @@
-import { spawn } from 'node:child_process'
+import { type ChildProcess, spawn } from 'node:child_process'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
@@ -16,6 +16,22 @@ const freePort = () =>
     })
   })
 
+/** Waits until the app answers. If it does not, the error names what the app printed. */
+async function started(process: ChildProcess, seconds: number, find: (output: string) => string | undefined) {
+  let output = ''
+  process.stdout!.on('data', (part) => (output += part))
+  process.stderr!.on('data', (part) => (output += part))
+  const end = Date.now() + seconds * 1000
+  while (Date.now() < end && process.exitCode === null) {
+    const url = find(output)
+    if (url && await fetch(`${url}/api/health`).then((one) => one.ok, () => false)) return { url, output }
+    await new Promise((done) => setTimeout(done, 100))
+  }
+  const state = process.exitCode === null ? `is not ready after ${seconds} seconds` : `ended with ${process.exitCode}`
+  process.kill('SIGKILL')
+  throw new Error(`The app ${state}. It printed:\n${output}`)
+}
+
 type Server = { url: string; code: string }
 
 export const test = base.extend<{ server: Server; open: (options?: BrowserContextOptions) => Promise<Page> }>({
@@ -23,13 +39,7 @@ export const test = base.extend<{ server: Server; open: (options?: BrowserContex
     const data = mkdtempSync(join(tmpdir(), 'blutbild-e2e-'))
     const port = await freePort()
     const process = spawn('../.venv/bin/blutbild-buddy', ['--data', data, 'serve', '--port', `${port}`])
-    let output = ''
-    process.stdout.on('data', (part) => (output += part))
-    process.stderr.on('data', (part) => (output += part))
-    const url = `http://127.0.0.1:${port}`
-    await expect
-      .poll(() => fetch(`${url}/api/health`).then((one) => one.ok, () => false), { timeout: 20_000 })
-      .toBe(true)
+    const { url, output } = await started(process, 20, () => `http://127.0.0.1:${port}`)
     const code = output.match(/\b\w{4}-\w{4}-\w{4}\b/)?.[0] ?? ''
     await use({ url, code })
     process.kill()
@@ -57,12 +67,9 @@ export const test = base.extend<{ server: Server; open: (options?: BrowserContex
 /** The app with invented results and a pretend language model, see tests/demo.py. */
 export const demo = test.extend({
   server: async ({}, use) => {
-    const port = await freePort()
-    const process = spawn('../.venv/bin/python', ['../tests/demo.py', '--port', `${port}`])
-    const url = `http://127.0.0.1:${port}`
-    await expect
-      .poll(() => fetch(`${url}/api/health`).then((one) => one.ok, () => false), { timeout: 50_000 })
-      .toBe(true)
+    // It takes a while to fill. So it chooses its port itself and keeps it from the beginning.
+    const process = spawn('../.venv/bin/python', ['../tests/demo.py', '--port', '0'])
+    const { url } = await started(process, 50, (output) => output.match(/http:\/\/127\.0\.0\.1:\d+/)?.[0])
     await use({ url, code: '' })
     process.kill('SIGINT')
   },
