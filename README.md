@@ -7,7 +7,7 @@ A private, self-hosted web app that turns lab and doctor’s reports into an und
 
 ![The overview: a body map, the status of every health area, and the newest results of one area](docs/images/overview.webp)
 
-> **New in version 2.10.** If your doctor has explained your BMI, mark it as clarified, and the alert about it stays quiet until your BMI or your weight goes up clearly. On a large screen, the app now shows much more at once: the overview is one balanced page, and charts stand beside their explanations. Version 2.10.1 stops texts about blood sugar from becoming outdated overnight. The [changelog](CHANGELOG.md) lists everything and says what to do before updating.
+> **New in version 2.11.** Choose how much your language model thinks before it writes texts and answers of the assistant. The app offers the levels that your server names for the model. The [changelog](CHANGELOG.md) lists everything and says what to do before updating.
 
 > **Coming from version 1?** Version 2 was written from scratch. Data of [version 1](https://github.com/MaKla89/Blutbild-Buddy/releases/tag/v1.0.0) cannot be taken over. Version 2 is in use on a Synology DS720+, with real reports and Mistral 5 Nano as a local language model. Reports from other laboratories, other devices and other models can still cause surprises, so keep your original reports.
 
@@ -82,7 +82,7 @@ docker compose pull
 docker compose up -d
 ```
 
-`latest` in `compose.yaml` is always the newest release. To stay on one version, write its number instead, for example `2.10.1`. All versions are on the [page of the image](https://github.com/MaKla89/blutbild-buddy/pkgs/container/blutbild-buddy).
+`latest` in `compose.yaml` is always the newest release. To stay on one version, write its number instead, for example `2.11.0`. All versions are on the [page of the image](https://github.com/MaKla89/blutbild-buddy/pkgs/container/blutbild-buddy).
 
 If you built the image yourself before, run `git pull` once in the same folder and then the two commands above. Your data and your `.env` file stay.
 
