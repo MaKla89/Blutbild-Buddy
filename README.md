@@ -1,6 +1,10 @@
+![Blutbild-Buddy: your lab results, finally in one place](docs/images/banner.webp)
+
 # Blutbild-Buddy
 
 A private, self-hosted web app that turns lab and doctor’s reports into an understandable, long-term overview for a household. It works with a language model on your own computer.
+
+<img src="docs/images/clip.gif" width="100%" alt="A clip of 24 seconds: four laboratory reports become one line, the line lands in the overview, then the report for the doctor, and a house that stands for your own network">
 
 > [!WARNING]
 > **This app was mostly vibe-coded.** An AI wrote most of the code, the tests and this text. A person said what to build and tried it out. There are many automatic tests, and the AI reviewed its own work several times, but that does not replace an independent check of the code, its security or its medical knowledge. Mistakes are possible, so compare important values with your original reports. Enjoy with the [known risks](#good-to-know).
