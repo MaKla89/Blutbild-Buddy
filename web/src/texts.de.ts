@@ -28,7 +28,9 @@ export const de: Texts = {
     settings: 'Einstellungen',
     skip: 'Zum Inhalt springen',
     theme: 'Zwischen dunkel und hell wechseln',
-    person: (name) => `Person: ${name}. Person wechseln`,
+    themeShort: 'Hell/dunkel umschalten',
+    person: (name) => `Person: ${name}. Person wechseln oder abmelden`,
+    signedInAs: (name) => `Angemeldet als ${name}`,
     addPerson: 'Person hinzufügen',
     age: (years) => `${years}`,
     sharedBy: (name) => `Geteilt von ${name}`,
@@ -1994,6 +1996,7 @@ export const de: Texts = {
     designText: ['Das Aussehen dieser App ist von der Weboberfläche von ', ' von Jesús Gulfo inspiriert, verfügbar unter der MIT-Lizenz. Blutbild-Buddy ist ein eigenes Projekt und nicht mit Basalt verbunden.'],
     licences: 'Lizenzen',
     licencesText: 'Blutbild-Buddy steht unter der MIT-Lizenz. Es verwendet diese Open-Source-Komponenten:',
+    parts: (count) => `Alle ${count} Komponenten zeigen`,
     noText: 'Der Teil enthält keinen Lizenztext.',
     medical: 'Medizinischer Hinweis',
     medicalText:

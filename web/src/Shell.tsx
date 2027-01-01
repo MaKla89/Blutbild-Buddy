@@ -6,7 +6,7 @@ import { useUploads } from './data'
 import { useWords } from './i18n'
 import { lastPerson, useSignedIn } from './session'
 import { applyTheme, currentTheme } from './theme'
-import { Button, Notice } from './ui'
+import { Button, Message, Notice, useAction } from './ui'
 
 const SCREENS = ['overview', 'trends', 'risks', 'results', 'reports', 'assistant'] as const
 /** A phone has room for five at the bottom. The assistant is in the bar at the top there. */
@@ -56,7 +56,8 @@ function useCurrentPerson(): Person | undefined {
 
 export function Shell(props: { children: ReactNode }) {
   const { t, dateTime } = useWords()
-  const { me, reload } = useSignedIn()
+  const { me, reload, signedOut } = useSignedIn()
+  const leaving = useAction()
   const flipTheme = useFlipTheme()
   const person = useCurrentPerson()
   const wide = WIDE.test(useLocation().pathname)
@@ -118,7 +119,11 @@ export function Shell(props: { children: ReactNode }) {
           >
             <ThemeIcon />
           </button>
-          {person && <PersonPicker person={person} />}
+          <PersonMenu
+            person={person}
+            leaving={leaving.busy}
+            signOut={() => leaving.run(async () => { await post('/sign-out'); signedOut() })}
+          />
           {person && person.role !== 'view' && <UploadButton person={person} />}
         </div>
       </div>
@@ -130,6 +135,8 @@ export function Shell(props: { children: ReactNode }) {
         // isolate: the fixed headings of a table stay below the navigation, menus and dialogs.
         className={`isolate mx-auto ${wide ? 'max-w-[2240px]' : 'max-w-[1296px]'} px-[clamp(16px,2.4vw,32px)] pt-7 pb-8 outline-none max-md:pb-28 print:max-w-none print:p-0`}
       >
+        {/* Not in the menu: that is closed by then, and only entries may be in it. */}
+        {leaving.error && <div className="mb-6 print:hidden"><Message text={leaving.error} /></div>}
         {me.reset_notice_at && (
           <Notice className="mb-6 flex flex-wrap items-center gap-x-6 print:hidden">
             <p className="flex-[1_1_320px]">{t.notice.reset(dateTime(me.reset_notice_at))}</p>
@@ -260,9 +267,10 @@ function TopLink(props: { to: string; name: string }) {
   )
 }
 
-function PersonPicker(props: { person: Person }) {
+/** Changes the person, and signs out. Without a person it is there as well, named after the account. */
+function PersonMenu(props: { person?: Person; leaving: boolean; signOut: () => void }) {
   const { t } = useWords()
-  const { people } = useSignedIn()
+  const { me, people } = useSignedIn()
   const navigate = useNavigate()
   const { pathname } = useLocation()
   const screen = pathname.match(/^\/p\/[^/]+\/(\w+)/)?.[1] ?? 'overview'
@@ -271,10 +279,10 @@ function PersonPicker(props: { person: Person }) {
   return (
     <Menu.Root>
       <Menu.Trigger
-        aria-label={t.nav.person(withAge(props.person))}
+        aria-label={props.person ? t.nav.person(withAge(props.person)) : t.nav.signedInAs(me.name)}
         className="flex min-h-11 min-w-0 items-center gap-2 rounded-md border border-line px-3.5"
       >
-        <span className="truncate">{withAge(props.person)}</span>
+        <span className="truncate">{props.person ? withAge(props.person) : me.name}</span>
         <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true" className="shrink-0">
           <path d="M1.500 3 5 6.500 8.500 3" fill="none" stroke="currentColor" strokeWidth="1.600" strokeLinecap="round" strokeLinejoin="round" />
         </svg>
@@ -283,7 +291,7 @@ function PersonPicker(props: { person: Person }) {
         <Menu.Positioner align="end" sideOffset={6} className="z-10">
           <Menu.Popup className="max-h-[70dvh] w-[min(320px,calc(100vw-32px))] overflow-y-auto rounded-lg border border-line bg-bg p-1.5 shadow-xl outline-none">
             <Menu.RadioGroup
-              value={props.person.id}
+              value={props.person?.id ?? ''}
               onValueChange={(id: string) => navigate(`/p/${id}/${screen}`)}
             >
               {people.map((one) => (
@@ -302,9 +310,16 @@ function PersonPicker(props: { person: Person }) {
                 </Menu.RadioItem>
               ))}
             </Menu.RadioGroup>
-            <Menu.Separator className="my-1.5 h-px bg-line" />
+            {people.length > 0 && <Menu.Separator className="my-1.5 h-px bg-line" />}
             <Menu.Item className={`${item} text-accent`} onClick={() => navigate('/welcome')}>
               {t.nav.addPerson}
+            </Menu.Item>
+            <Menu.Separator className="my-1.5 h-px bg-line" />
+            <Menu.Item className={item} disabled={props.leaving} onClick={props.signOut}>
+              <span className="min-w-0 flex-1 break-words">
+                {t.account.signOut}
+                <span className="block text-[13px] text-quiet">{t.nav.signedInAs(me.name)}</span>
+              </span>
             </Menu.Item>
           </Menu.Popup>
         </Menu.Positioner>

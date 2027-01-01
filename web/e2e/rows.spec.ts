@@ -42,6 +42,29 @@ demo('the chosen row of every list has a bar that nothing cuts off', async ({ op
   }
 })
 
+demo('the menu of the settings stays in view, and the list of licences is folded', async ({ open }) => {
+  // Lower than the menu, so that the menu has to scroll by itself.
+  const page = await open({ viewport: { width: 1280, height: 420 } })
+  await signIn(page)
+  await page.goto('/settings/knowledge')
+  await expect(page.getByRole('heading', { name: /^Markers/ })).toBeVisible()
+  await page.mouse.move(900, 300)
+  await page.mouse.wheel(0, 5000)
+  await expect.poll(() => page.evaluate(() => scrollY)).toBeGreaterThan(3000)
+  const menu = page.getByRole('navigation', { name: 'Settings' })
+  await expect(menu.getByRole('link', { name: 'Account' })).toBeInViewport()
+  await menu.getByRole('link', { name: 'Activity' }).scrollIntoViewIfNeeded()
+  await expect(menu.getByRole('link', { name: 'Activity' })).toBeInViewport()
+  expect(await page.evaluate(() => scrollY)).toBeGreaterThan(3000)
+  await page.goto('/settings/about')
+  const all = page.getByText(/^Show all \d+ parts$/)
+  const part = page.getByText(/^react-dom /)
+  await expect(all).toBeVisible()
+  await expect(part).toBeHidden()
+  await all.click()
+  await expect(part).toBeVisible()
+})
+
 demo('on a phone the bar fits beside the list, and only a chosen row has one', async ({ open }) => {
   const { defaultBrowserType: _, ...phone } = devices['iPhone SE']
   const page = await open(phone)

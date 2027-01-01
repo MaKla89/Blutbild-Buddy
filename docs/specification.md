@@ -867,8 +867,8 @@ This table lists what each screen must do.
 | Reports | Upload, progress, waiting reviews, files with readings from home and the way to their import, list of all reports, open the original file |
 | Review | Page beside questions, suggestion, correct as read, don’t import, skip for now, accept all suggestions |
 | Assistant | Conversations, choice of results, the risk or analysis that a conversation is about, answers with the results behind them and links to edit them, cards with suggested changes, deleting a conversation after a question |
-| Settings, everyone | Account, people and sharing (opens with the person whose results were open), about, sign out |
-| Settings, admins | Users, language model, medical knowledge, background tasks, backup, activity |
+| Settings, everyone | Account, people and sharing (opens with the person whose results were open), about |
+| Settings, admins | Below a line and a heading of their own: users, language model, medical knowledge, background tasks, backup, activity |
 
 “Data” holds single values: what was measured, entered, imported or corrected. “Trends” holds what follows from them over time. After a home reading is saved, a link leads to its trend. Old addresses below `results/trends` lead to the new ones.
 
@@ -886,7 +886,7 @@ This table lists what each screen must do.
 
 - A new page starts at its top. Going back, with the browser or with a “Back to …” link, returns to the old place in the list.
 - If a list stands beside its details, the first entry is open and marked. On a phone nothing is open at first, so nothing is marked.
-- In every list where choosing a row shows its details, also in the menu of the settings, the chosen row has a grey background and an orange bar at its left edge.
+- In every list where choosing a row shows its details, also in the menu of the settings, the chosen row has a grey background and an orange bar at its left edge. On a large screen the menu of the settings stays in view while the page scrolls.
 - Buttons and links that delete something are red. On every page with readings from home, the form for one reading comes first, then the import, the files and the single readings. The link from a trend to its readings is always above the figures.
 - If a button that ends a task cannot be used yet, a sentence below it says why.
 - German and English. Dates and decimal commas follow the language.
@@ -897,6 +897,7 @@ This table lists what each screen must do.
 - Status always has an icon and a word, not only a colour. Orange is used only for controls.
 - Fully usable with a keyboard and a screen reader, following WCAG 2.2 level AA.
 - The person whose results are shown is always visible. Changing the person closes all details.
+- The menu with the persons at the top also adds a person and signs out, and says which account is signed in. An account without a person has this menu too, under its own name.
 
 ## Security, privacy and backup
 
@@ -932,7 +933,7 @@ The app sends nothing to the internet by itself. The only outgoing connection is
 
 ## Licences and credits
 
-All parts allow free commercial use. Their licences and texts are listed in the app under Settings, About.
+All parts allow free commercial use. Their licences and texts are listed in the app under Settings, About, in a list that is folded at first.
 
 - No part under GPL, LGPL or AGPL may be added. A test fails if the licence of a new part is not on the allowed list.
 - Blutbild-Buddy itself is under the MIT License.

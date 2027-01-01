@@ -40,23 +40,28 @@ export function AboutPage() {
       <Section title={t.about.licences}>
         <p className="mb-2 max-w-[64ch]">{t.about.licencesText}</p>
         <Message text={error} />
-        <ul>
-          {parts.map((part) => (
-            <li key={`${part.name} ${part.version}`} className="border-b border-line">
-              <details>
-                <summary className="flex min-h-11 cursor-pointer flex-wrap items-center justify-between gap-x-4 py-1.5">
-                  <span>
-                    {part.name} <span className="text-quiet">{part.version}</span>
-                  </span>
-                  <span className="text-[13px] text-quiet">{part.licence}</span>
-                </summary>
-                <pre className="max-h-80 overflow-auto pb-4 text-[13px] whitespace-pre-wrap text-quiet" tabIndex={0}>
-                  {part.text || t.about.noText}
-                </pre>
-              </details>
-            </li>
-          ))}
-        </ul>
+        {parts.length > 0 && (
+          <details>
+            <summary className="min-h-11 cursor-pointer content-center font-medium text-accent">{t.about.parts(parts.length)}</summary>
+            <ul>
+              {parts.map((part) => (
+                <li key={`${part.name} ${part.version}`} className="border-b border-line">
+                  <details>
+                    <summary className="flex min-h-11 cursor-pointer flex-wrap items-center justify-between gap-x-4 py-1.5">
+                      <span>
+                        {part.name} <span className="text-quiet">{part.version}</span>
+                      </span>
+                      <span className="text-[13px] text-quiet">{part.licence}</span>
+                    </summary>
+                    <pre className="max-h-80 overflow-auto pb-4 text-[13px] whitespace-pre-wrap text-quiet" tabIndex={0}>
+                      {part.text || t.about.noText}
+                    </pre>
+                  </details>
+                </li>
+              ))}
+            </ul>
+          </details>
+        )}
       </Section>
     </>
   )

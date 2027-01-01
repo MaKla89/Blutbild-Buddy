@@ -112,7 +112,16 @@ test('account: password, devices, language, theme, sign out', async ({ server, o
   await other.reload()
   await expect(other.getByRole('heading', { level: 1 })).toHaveText('Sign in')
 
-  await page.getByRole('button', { name: /^Sign out/ }).click()
+  // Without a person, the menu at the top has the name of the account. A failure is not lost with the menu.
+  const signOut = async () => {
+    await page.getByRole('button', { name: 'Signed in as Admin' }).click()
+    await page.getByRole('menuitem', { name: /^Sign out/ }).click()
+  }
+  await page.route('**/api/sign-out', (route) => route.abort())
+  await signOut()
+  await expect(page.getByRole('alert').filter({ hasText: /./ })).toBeVisible()
+  await page.unroute('**/api/sign-out')
+  await signOut()
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Sign in')
 })
 
@@ -229,6 +238,9 @@ for (const [name, options] of [
     await shoot('setup')
     await setUp(page, server.code, 'Administratorin mit langem Namen')
     await shoot('welcome')
+    await page.getByRole('button', { name: /^(Signed in as|Angemeldet als)/ }).click()
+    await expect(page.getByRole('menu')).toBeVisible()
+    await shoot('account-menu')
     await addPerson(page, 'Alexandra-Marie Sample-Musterfrau')
     const base = new URL(page.url()).pathname.replace(/\/overview$/, '')
     for (const screen of ['overview', 'risks', 'results', 'reports', 'assistant']) {
