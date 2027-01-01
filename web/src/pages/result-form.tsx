@@ -199,7 +199,9 @@ export function TimeField(props: { value: string | null; onChange: (time: string
 export function useSave() {
   const { busy, error, run } = useAction()
   const [doubts, setDoubts] = useState<Doubt[]>([])
-  const save = async (send: (confirmed: boolean) => Promise<unknown>, confirmed = false) => {
+  // `then`: loads what comes next. Until it is there, the buttons stay locked, so that a quick
+  // second click does not change the answer that was just saved.
+  const save = async (send: (confirmed: boolean) => Promise<unknown>, confirmed = false, then?: () => Promise<unknown>) => {
     let asked: Doubt[] = []
     const done = await run(async () => {
       try {
@@ -207,7 +209,9 @@ export function useSave() {
       } catch (caught) {
         if (!(caught instanceof Refusal) || caught.code !== 'please_confirm') throw caught
         asked = caught.details.doubts ?? []
+        return
       }
+      await then?.()
     })
     setDoubts(asked)
     return done && asked.length === 0

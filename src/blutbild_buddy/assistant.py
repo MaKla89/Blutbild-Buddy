@@ -9,7 +9,7 @@ import re
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from blutbild_buddy import calculate, llm, numbers, records, suggest, texts, weight
+from blutbild_buddy import calculate, llm, numbers, pressure, records, suggest, texts, weight
 from blutbild_buddy.assess import in_unit
 from blutbild_buddy.texts import AREA, BASE, LANGUAGE, Facts
 
@@ -70,6 +70,7 @@ the formula, and convert them in it if not.
 FACTS
 """
 FINDING = "finding:"  # before its id, to tell it from a result
+MOST_RISKS = 20
 MOST_RESULTS = 600
 LESS_RESULTS = (250, 120, 60, 0)  # one after the other, until they fit. 0: one for each marker
 KEPT = 6  # results of each marker that a conversation is about, however little room there is
@@ -109,23 +110,30 @@ def facts(about: Facts, areas: list[str], most: int = MOST_RESULTS,
              if one.area in ids or one.area == weight.AREA]  # belongs to the person, not an area
     if risks:
         lines += ["", "Points found by the rules:"]
-        lines += [f"- {about.risk_line(one)}" for one in risks[:20]]
+        lines += about.points(risks, MOST_RISKS)
     if explained := about.clarified_bmi():
         lines += ["", "Clarified with a doctor, not open any more:", *explained]
     markers = [one for one in about.by_marker if about.knowledge.markers[one].area in ids]
     # Few values per marker are better than some markers without any.
-    each = max(1, min(12, most // max(1, len(markers))))
+    others = about.others(ids)
+    each = max(1, min(12, most // max(1, len(markers) + len(others))))
     lines += ["", "Results, oldest first:"]
-    for marker_id in markers:
-        line = about.by_marker[marker_id]
+    days = []
+    for marker_id in [*markers, *others]:
+        line = about.by_marker.get(marker_id) or about.by_name[marker_id]
         shown = max(each, KEPT) if marker_id in keep else each
         left = len(line) - shown
-        lines.append(f"{about.marker_name(marker_id)}:" + (
+        name = about.marker_name(marker_id) if marker_id in about.by_marker else (
+            about.other_name(marker_id))
+        lines.append(f"{name}:" + (
             f" ({left} older results are not shown)" if left > 0 else ""))
         for one in line[-shown:]:
             name = f"R{len(refs) + 1}"
             refs[name] = one.id
             lines.append(f"- [{name}] {about.line(one)}")
+            if not isinstance(one, pressure.Average):
+                days.append(one.date)
+    lines += about.medication_between(days)
     lines += _common(about, refs)
     lines += about.weight()
     lines += about.pressure([*markers, *(name for one in risks for name in one.markers)])

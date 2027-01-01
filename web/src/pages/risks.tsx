@@ -257,6 +257,7 @@ function Detail(props: { risk: Risk }) {
                   <Dot one={one} />
                   {values.status(one)}, {values.range(one.range)}, {values.when(one)}
                 </span>
+                {one.note && <span className="block max-w-[64ch] text-[13px] break-words text-quiet">{t.values.note}: {one.note}</span>}
               </span>
               {one.marker_id && (
                 <LinkButton

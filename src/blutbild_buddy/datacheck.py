@@ -234,10 +234,12 @@ def _value(knowledge, marker, one, unit) -> float | None:
 
 def _jumps(knowledge, marker_id: str, line: list) -> list[Suggestion]:
     found, marker = [], knowledge.markers[marker_id]
+    in_units = {unit: [(other.date, _value(knowledge, marker, other, unit)) for other in line]
+                for unit in {one.unit for one in line}}
     for one in line:
-        others = [value for other in line if other.date != one.date
-                  and (value := _value(knowledge, marker, other, one.unit))]
-        far = [other for other in others if one.value and not 1 / 8 < one.value / other < 8]
+        its_day, its_value = one.date, one.value  # asked thousands of times below
+        others = [value for day, value in in_units[one.unit] if value and day != its_day]
+        far = [other for other in others if its_value and not 1 / 8 < its_value / other < 8]
         if len(others) < 2 or len(far) * 2 <= len(others):
             continue  # with two values nobody knows which one is wrong
         fields = {"kind": one.kind, "value": one.value, "sign": one.sign, "unit": one.unit,

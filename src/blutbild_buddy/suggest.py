@@ -219,7 +219,7 @@ def _corrected(text: str, one, message: str, about: Facts) -> str:
         raise _Fault("the person did not write this number as the right one. Ask for it, without "
                      "this line")
     value = min(values)
-    marker = about.knowledge.markers[one.marker_id]
+    marker = about.knowledge.markers.get(one.marker_id)  # None: the app does not know this test
     for rest in (match[2], *numbers.after(message, value)):
         unit = re.match(r"\s*([^\s,;!?()]+)", rest)
         found = unit and reading.unit_of(unit[1].rstrip("."), about.knowledge, marker)

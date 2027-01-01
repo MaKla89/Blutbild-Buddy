@@ -469,9 +469,10 @@ def take_back(db: Session, person: Person, entry: Entry, knowledge: Knowledge, b
         entry.content, entry.edited = entry.ai["before"], False
 
 
-def confirm_saved(db: Session, saved: Result | Finding) -> None:
-    """A person has confirmed or changed it among the results."""
-    if saved.ai:
+def confirm_saved(db: Session, saved: Result | Finding, was_ai: bool | None = False) -> None:
+    """A person has confirmed or changed it among the results. `was_ai`: only the AI had read it,
+    and the change has taken the mark away, so that undoing the change brings it back."""
+    if saved.ai or was_ai:
         saved.ai = None
         for entry in db.scalars(select(Entry).where(Entry.item_id == saved.id)):
             entry.ai = (entry.ai or {"state": "fine"}) | {"confirmed": True}
@@ -887,7 +888,7 @@ def hand_over(db: Session, person: Person, knowledge: Knowledge, gone: list, by:
 
 def copy_of(row, kind: str) -> SimpleNamespace:
     """What `hand_over` needs of a row that is about to be deleted."""
-    return SimpleNamespace(**{name: getattr(row, name) for name in (*records.FIELDS[kind], "ai")})
+    return SimpleNamespace(**{name: getattr(row, name) for name in records.FIELDS[kind]})
 
 
 def _already_there(questions: list[dict]) -> bool:
@@ -963,8 +964,7 @@ def _save(db: Session, person: Person, report: Report, entry: Entry, knowledge: 
         count += 1
     if entry.decision == "skip":
         if saved is not None and kind == "result":
-            records.write(db, person, kind, saved.id, {"used": False}, by)
-            saved.ai = None
+            records.write(db, person, kind, saved.id, {"used": False, "ai": None}, by)
         elif saved is not None:
             # A finding has no "not used". It is deleted, which can be undone.
             records.write(db, person, kind, saved.id, None, by)
@@ -981,7 +981,7 @@ def _save(db: Session, person: Person, report: Report, entry: Entry, knowledge: 
         entry.item_id = saved.id
         return count + 1
     if any(one["code"] in REPLACES for one in entry.questions):
-        records.write(db, person, kind, saved.id, fields, by)
+        records.write(db, person, kind, saved.id, fields | ({} if ai else {"ai": None}), by)
         # Done. Another import must not replace what is changed later.
         entry.questions = [one for one in entry.questions if one["code"] not in REPLACES]
         count += 1

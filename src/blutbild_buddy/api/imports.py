@@ -243,9 +243,20 @@ def add_value(db: Session, person: Person, knowledge: Knowledge, kind: value_tab
         raise Problem(422, "invalid", fields=["unit"])
     if not kind.possible(knowledge, marker, parsed.value, unit):
         raise Problem(422, "odd", fields=["value"])
-    row = tables.reading(person_id=person.id, day=body.day, time=body.time, value=parsed.value,
-                         unit=unit, note=body.note, **more)
-    db.add(row)
+    typed = tables.reading(day=body.day, time=body.time, value=parsed.value, unit=unit, **more)
+    # Without a time, two equal readings of one day can both be real. The ones that count first.
+    _fresh, known = value_tables.compare([typed], sorted(
+        db.scalars(select(tables.reading).where(
+            tables.reading.person_id == person.id, tables.reading.day == body.day)),
+        key=lambda one: one.removed)) if body.time else ((), ())
+    row = known[0][1] if known else typed
+    if known and not row.removed:
+        raise Problem(409, "reading_known")
+    if known:  # it was deleted before, and a person wants it back
+        row.removed, row.note = False, body.note
+    else:
+        row.person_id, row.note = person.id, body.note
+        db.add(row)
     db.commit()
     return row
 

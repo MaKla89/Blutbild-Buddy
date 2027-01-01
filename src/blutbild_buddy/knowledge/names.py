@@ -7,6 +7,7 @@ testosterone, and "Borrelien-Antikörper (IgG)" is not immunoglobulin G.
 
 import re
 import unicodedata
+from functools import lru_cache
 
 
 def _words(text: str) -> set[str]:
@@ -146,6 +147,7 @@ def says_nothing(text: str) -> bool:
     return all(one in CLASSES or one.isdigit() for one in left) and not re.search(r"\d,\d", text)
 
 
+@lru_cache(4096)  # asked for every result, and there are only a few hundred names
 def is_antibody(name: str) -> bool:
     """An antibody against something, and not the amount of a whole class or subclass."""
     left = set(_without_noise(_tokens(name)))
@@ -190,6 +192,7 @@ _AFTER_FOOD = re.compile(
 _NOBODY_KNOWS = re.compile(r"\bohne angabe\b|\bnot stated\b")
 
 
+@lru_cache(4096)
 def says_fasting(name: str) -> bool | None:
     """Whether a name of blood glucose says that the person had not eaten, or that they had.
     `None`: it says neither."""

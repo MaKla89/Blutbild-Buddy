@@ -435,7 +435,7 @@ def answer_question(run: Run) -> dict:
             .order_by(Message.id)))
         about = texts.facts_of(db, person, run.store.knowledge(db), run.payload["language"])
         areas = conversation.areas
-        began = conversation.topic and topic.Topic.load(db, about, conversation.topic)
+        began = conversation.topic and topic.Topic.load(about, conversation.topic)
         # Its ideas come from all areas and from what was saved at that time.
         # Whoever asks about the analysis itself gets all of it.
         whole = began and began.saved["kind"] == "holistic"

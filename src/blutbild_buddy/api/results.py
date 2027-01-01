@@ -8,6 +8,7 @@ from typing import Annotated, Literal
 from fastapi import APIRouter, Request, Response
 from fastapi.encoders import jsonable_encoder
 from pydantic import AfterValidator, BaseModel, Field, StringConstraints
+from pydantic_core import to_json
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -51,7 +52,7 @@ def result_out(knowledge, one: Result, judged: Judged) -> dict:
         "date_source": one.date_source, "kind": one.kind, "sign": one.sign, "value": one.value,
         "word": one.word, "titer": one.titer, "unit": one.unit, "text": one.printed["value"],
         "used": one.used, "corrected": one.corrected, "ai": bool(one.ai),
-        "clarified": one.clarified, "fasting_open": names.fasting_open(one),
+        "clarified": one.clarified, "note": one.note, "fasting_open": names.fasting_open(one),
         "report_id": one.report_id,
         "average": {"first": one.first, "days": one.days, "readings": one.readings,
                     "period": one.average_period}
@@ -112,7 +113,8 @@ def list_results(access: Viewer, request: Request, db: Db):
         return units.show(knowledge, chosen, one.marker_id, out) | (
             {"estimate": estimate} if estimate else {})
 
-    return {
+    # Written at once, because looking at every field again takes as long as everything above.
+    return Response(to_json({
         "results": [shown(one) for one in results],
         "readings": len(everything.readings),
         "glucose_readings": len(everything.glucose_readings),
@@ -123,7 +125,7 @@ def list_results(access: Viewer, request: Request, db: Db):
         "areas": [asdict(one) for one in found.areas],
         "risks": [risk_out(one) for one in found.risks],
         "settled": [risk_out(one) for one in found.settled],
-    }
+    }), media_type="application/json")
 
 
 @router.get("/unconfirmed")
@@ -258,7 +260,7 @@ def get_result(result_id: str, access: Viewer, request: Request, db: Db):
         Change.person_id == access.person.id, Change.kind == "result", Change.item_id == one.id,
         Change.undone.is_(False)).order_by(Change.id.desc()))
     return result_out(knowledge, one, judged) | {
-        "printed": one.printed, "note": one.note, "page": one.page,
+        "printed": one.printed, "page": one.page,
         "first": next((change.before["printed"] for change in reversed(list(changes))
                        if change.before), None),
         "report": {"id": report.id, "file_name": report.file_name} if report else None,
@@ -282,9 +284,10 @@ def correct_result(result_id: str, body: ResultChange, access: Editor, request: 
             "marker_id", "name", "date", "time", "kind", "sign", "value", "word", "titer",
             "unit")):
         ask_first(db, access.person, knowledge, body, one.id)  # not for a new note
-    records.write(db, access.person, "result", one.id, fields | {"corrected": True},
+    was_ai = one.ai
+    records.write(db, access.person, "result", one.id, fields | {"corrected": True, "ai": None},
                   access.me.account.name)
-    review.confirm_saved(db, one)
+    review.confirm_saved(db, one, was_ai)
     db.commit()
     return {"ok": True}
 
@@ -299,9 +302,10 @@ def use_result(result_id: str, body: UsedIn, access: Editor, db: Db):
     one = records.get(db, access.person, "result", result_id)
     # What was noted before stays. If there is no room, the reason is cut.
     more = {"note": "; ".join(filter(None, (one.note, body.reason)))[:500]} if body.reason else {}
-    records.write(db, access.person, "result", result_id, {"used": body.used} | more,
+    was_ai = one.ai
+    records.write(db, access.person, "result", result_id, {"used": body.used, "ai": None} | more,
                   access.me.account.name)
-    review.confirm_saved(db, one)
+    review.confirm_saved(db, one, was_ai)
     db.commit()
     return {"ok": True}
 
@@ -451,8 +455,10 @@ def change_finding(finding_id: str, body: FindingChange, access: Editor, request
                "date", "title", "quote", "area", "follow_up", "due", "note")
     records.check_day(access.person, body.date)
     fields = finding_fields(request.app.state.knowledge.knowledge(db), body)
-    records.write(db, access.person, "finding", finding_id, fields, access.me.account.name)
-    review.confirm_saved(db, one)
+    was_ai = one.ai
+    records.write(db, access.person, "finding", finding_id, fields | {"ai": None},
+                  access.me.account.name)
+    review.confirm_saved(db, one, was_ai)
     db.commit()
     return finding_out(one)
 
@@ -501,7 +507,9 @@ def export(access: Viewer, request: Request, db: Db, language: Literal["de", "en
     found = records.assessment(db, access.person, knowledge, date.today())
     content = excel.workbook(knowledge, found.printed, found.findings, found.assessment, language,
                              found.readings, found.glucose_readings, found.weight_readings,
-                             found.medications)
+                             found.medications, list(found.ranges.values()), {
+                                 one.id: (one.lab, one.file_name) for one in db.scalars(
+                                     select(Report).where(Report.person_id == access.person.id))})
     return Response(
         content, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         headers={"Content-Disposition":

@@ -683,7 +683,7 @@ function Meanings(props: { report: Detail; path: string; onPick: (id: string) =>
         className="mt-3.5"
         disabled={busy}
         onClick={async () => {
-          if (await run(() => post(`${props.path}/meanings`, { entries: open.map((one) => one.id) }))) await props.onDone()
+          await run(async () => { await post(`${props.path}/meanings`, { entries: open.map((one) => one.id) }); await props.onDone() })
         }}
       >
         {t.review.meanings.confirm(open.length)}
@@ -742,7 +742,7 @@ function Findings(props: { entries: Entry[]; path: string; onPick: (id: string) 
             look="primary"
             disabled={busy}
             onClick={async () => {
-              if (await run(() => post(`${props.path}/findings`, { use, skip: without }))) await props.onDone()
+              await run(async () => { await post(`${props.path}/findings`, { use, skip: without }); await props.onDone() })
             }}
           >
             {t.review.findings.confirm(use.length, open.length)}
@@ -818,12 +818,12 @@ function Head(props: { byAi: boolean; accepted: boolean; report: Detail; path: s
   const dayOf = (one: { id: string }) => days[one.id] ?? undated.find((each) => each.id === one.id)?.date ?? ''
   const same = doubts.filter((one) => one.code === 'same_sample')
   const [dateToo, setDateToo] = useState(false)
-  const answerSame = async (one: Question, isSame: boolean) => {
-    if (await run(() => put(`${props.path}/same_sample`, { report: one.report, day: one.day, other_day: one.other_day, same: isSame })))
-      await props.onDone()
-  }
+  const answerSame = (one: Question, isSame: boolean) => run(async () => {
+    await put(`${props.path}/same_sample`, { report: one.report, day: one.day, other_day: one.other_day, same: isSame })
+    await props.onDone()
+  })
   const send = async (confirmed: boolean) => {
-    const done = await save(async (sure) => {
+    await save(async (sure) => {
       await correctTwins(sure)
       await put(props.path, {
         date: day, date_source: source, lab, confirmed: true, no_results: references,
@@ -834,10 +834,10 @@ function Head(props: { byAi: boolean; accepted: boolean; report: Detail; path: s
           ...undated.flatMap((one) => (dayOf(one) && !references.includes(one.id) ? [{ id: one.id, was: null, date: dayOf(one) }] : [])),
         ],
       })
-    }, confirmed)
-    if (!done) return
-    setChanging(false)
-    await props.onDone()
+    }, confirmed, async () => {
+      setChanging(false)
+      await props.onDone()
+    })
   }
   const wrongPerson = doubts.some((one) => !['date_order', 'text_differs', 'same_values', 'same_day', 'column_role', 'blood_kind', 'day_odd', 'column_day', 'same_sample'].includes(one.code))
   const compare = !wrongPerson && doubts.some((one) => one.code === 'text_differs')
@@ -1093,9 +1093,10 @@ function EntryPanel(props: { onConfirmed: () => Promise<void>; entry: Entry; rep
   const decide = async (decision: Entry['decision'], now = content, confirmed = false) => {
     const body = { decision, [entry.kind]: decision === 'use' ? now : null }
     setSent(now)
-    if (!(await save((sure) => put(path, { ...body, confirmed: sure }), confirmed))) return
-    setChanging(false)
-    await (!decision ? props.onKept() : ai ? props.onConfirmed() : props.onDone())
+    await save((sure) => put(path, { ...body, confirmed: sure }), confirmed, async () => {
+      setChanging(false)
+      await (!decision ? props.onKept() : ai ? props.onConfirmed() : props.onDone())
+    })
   }
   const isValue = entry.kind === 'value'
   const ai = answeredByAi(entry)
@@ -1192,7 +1193,7 @@ function EntryPanel(props: { onConfirmed: () => Promise<void>; entry: Entry; rep
             )}
             {entry.decision !== 'skip' && <Button disabled={busy} onClick={() => decide('skip')}>{t.review.dont}</Button>}
             {entry.by_hand && !entry.item_id && (
-              <Button look="danger" disabled={busy} onClick={async () => { if (await run(() => remove(path))) await props.onDone() }}>{t.common.remove}</Button>
+              <Button look="danger" disabled={busy} onClick={() => run(async () => { await remove(path); await props.onDone() })}>{t.common.remove}</Button>
             )}
           </div>
           {!report.date && <p className="text-[13px] text-quiet">{t.review.dateFirst}</p>}
@@ -1212,12 +1213,12 @@ function NewEntry(props: { kind: 'value' | 'finding'; page: number; path: string
   const isValue = props.kind === 'value'
   const send = async (confirmed: boolean) => {
     setSaved(false)
-    const ok = await save((sure) => post(`${props.path}/entries`, { page: props.page, [props.kind]: isValue ? value : finding, confirmed: sure }), confirmed)
-    if (!ok) return
-    setValue(empty)
-    setFinding({ ...finding, title: '', quote: '' })
-    setSaved(true)
-    await props.onDone()
+    await save((sure) => post(`${props.path}/entries`, { page: props.page, [props.kind]: isValue ? value : finding, confirmed: sure }), confirmed, async () => {
+      setValue(empty)
+      setFinding({ ...finding, title: '', quote: '' })
+      setSaved(true)
+      await props.onDone()
+    })
   }
   return (
     <>

@@ -231,9 +231,16 @@ demo('confirmed but not imported', async ({ open }) => {
   await expect(page.getByText(/^Nothing stands out in the current values\. For a full picture, current values are missing for: /)).toBeVisible()
   await page.goto(`${base}/reports`)
   await page.getByRole('link', { name: 'Review now' }).click()
+  // On a slow connection, the next question takes a moment. Until then, a quick second click
+  // must not change the answer that was just given.
+  await page.route(/\/reports\/[^/]+$/, async (route) => {
+    await new Promise((done) => setTimeout(done, 700))
+    await route.continue()
+  })
   await page.getByRole('button', { name: 'Use the suggestion' }).click()
   await page.getByRole('button', { name: 'Don’t import' }).click()
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Ready to import')
+  await page.unroute(/\/reports\/[^/]+$/)
   await page.getByRole('link', { name: 'Overview', exact: true }).click()
   await page.getByRole('link', { name: '1 reviewed report is not imported yet' }).click()
   await expect(page.getByRole('button', { name: /^Import \d+ entries/ })).toBeEnabled()
@@ -1690,15 +1697,15 @@ for (const [name, options] of [
 demo('a value that the doctor has explained', async ({ open }) => {
   const page = await open()
   const base = await signIn(page)
-  const add = (value: string, ago: number) => page.evaluate(async ([path, text, days]) => {
+  const add = (value: string, ago: number, note = '') => page.evaluate(async ([path, text, days, note]) => {
     const date = new Date(Date.now() - Number(days) * 864e5).toLocaleDateString('sv')
     const answer = await fetch(`/api${path}/results`.replace('/p/', '/people/'), {
       method: 'POST', headers: { 'X-Blutbild-Buddy': '1', 'Content-Type': 'application/json' },
-      body: JSON.stringify({ marker_id: 'ck', value: text, unit: 'U/l', range: '< 190', date, confirmed: true }),
+      body: JSON.stringify({ marker_id: 'ck', value: text, unit: 'U/l', range: '< 190', date, note, confirmed: true }),
     })
     if (!answer.ok) throw new Error(await answer.text())
-  }, [base, value, ago] as const)
-  await add('1240', 9)
+  }, [base, value, ago, note] as const)
+  await add('1240', 9, 'Sore muscles that week')
   await page.goto(`${base}/risks`)
   await page.getByRole('link', { name: /^Creatine kinase \(CK\) above the range/ }).click()
   await expect(page.getByText('Contact your doctor today.')).toBeVisible()
@@ -1706,6 +1713,18 @@ demo('a value that the doctor has explained', async ({ open }) => {
   await page.getByLabel('Note').fill('Weight training the day before, troponin normal')
   await page.getByRole('button', { name: 'Save' }).click()
   await expect(page.getByText('Contact your doctor today.')).toBeVisible()
+  await expect(page.getByText('Note: Sore muscles that week')).toBeVisible()
+
+  // The report for the doctor has what was discussed. Own notes are only in it if ticked.
+  await page.goto(`${base}/doctor`)
+  const paper = page.getByRole('article', { name: 'Preview of the report' })
+  await expect(paper).toContainText('Weight training the day before, troponin normal')
+  await expect(paper).not.toContainText('Sore muscles')
+  await expect(page.getByLabel('Your notes on values and findings')).not.toBeChecked()
+  await page.getByLabel('Your notes on values and findings').check()
+  await expect(paper).toContainText('Note of the patient: Sore muscles that week')
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/doctor-notes.png`, fullPage: true })
+  await page.goto(`${base}/risks/outside:ck`)
 
   // The note need not be typed again. For such a value a doctor must really know it.
   await page.getByRole('button', { name: 'Mark as clarified' }).click()

@@ -69,6 +69,8 @@ uv run ruff check .
 cd web && npm run build && npm test
 ```
 
+GitHub runs all of them for every pull request, see `.github/workflows/tests.yml`.
+
 To look around with invented people and a pretend language model, for example for pictures:
 
 ```bash
