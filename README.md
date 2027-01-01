@@ -4,18 +4,20 @@
 
 A private, self-hosted web app that turns lab and doctor’s reports into an understandable, long-term overview for a household. It works with a language model on your own computer.
 
-<img src="docs/images/clip.gif" width="100%" alt="A clip of 24 seconds: four laboratory reports become one line, the line lands in the overview, then the report for the doctor, and a house that stands for your own network">
+> [!CAUTION]
+> ## This app keeps your medical data in order. It does not give medical advice.
+>
+> Blutbild-Buddy is for information and for preparing the talk with your doctor. It does not make diagnoses, does not recommend treatments and does not replace a doctor.
+>
+> - **AI can make mistakes.** A language model reads values from your reports and writes explanations, summaries, possible connections and answers. All of this can be incomplete or wrong, even if it sounds certain.
+> - **Your original reports count.** Compare important values with them, also values that you or the AI have already checked.
+> - **Ask your doctor** before you change medication or treatment, and do not delay getting help because of something you read here. In an emergency, call your local emergency number (112 in Europe).
+> - **No doctor has checked the medical knowledge in this app.** An AI compared it with published sources.
+> - **This app was mostly vibe-coded.** An AI wrote most of the code, the tests and this text. A person said what to build and tried it out. There are many automatic tests, and the AI reviewed its own work several times, but that does not replace an independent check of the code or its security. See the [known risks](#good-to-know).
 
-> [!WARNING]
-> **This app was mostly vibe-coded.** An AI wrote most of the code, the tests and this text. A person said what to build and tried it out. There are many automatic tests, and the AI reviewed its own work several times, but that does not replace an independent check of the code, its security or its medical knowledge. Mistakes are possible, so compare important values with your original reports. Enjoy with the [known risks](#good-to-know).
+<img src="docs/images/clip.gif" width="100%" alt="A clip of 33 seconds: a language model reads four laboratory reports and a person checks them, the results become one line, the line lands in the overview, the assistant answers a question, then the report for the doctor, and a house that stands for your own network">
 
 ![The overview: a body map, the status of every health area, and the newest results of one area](docs/images/overview.webp)
-
-> **New in version 3.** Keep track of your medication, with a mark in every chart when something changed. All texts and the assistant now know everything that belongs to their topic, also your notes and what your doctor said. The tab “Results” is now called “Data”. The [changelog](CHANGELOG.md) lists everything and says what to do before updating.
-
-> **Coming from version 2?** Everything you have saved stays. **Coming from version 1?** Version 2 was written from scratch, and version 3 builds on it. Data of [version 1](https://github.com/MaKla89/Blutbild-Buddy/releases/tag/v1.0.0) cannot be taken over. The app is in use on a Synology DS720+, with real reports and Mistral 5 Nano as a local language model. Reports from other laboratories, other devices and other models can still cause surprises, so keep your original reports.
-
-> **Medical note.** The app helps you keep an overview of your own results. It does not make diagnoses and does not replace a doctor. Its medical knowledge was compared with published sources by an AI. No doctor has checked it.
 
 ## What it does
 
@@ -38,7 +40,7 @@ A private, self-hosted web app that turns lab and doctor’s reports into an und
   - **Blood glucose:** with the situation of each measurement, such as fasting or after a meal. Your laboratory values stand beside the averages, and dangerously low or high readings stand out. The app also says if the readings do not fit your HbA1c, and which average usually belongs to it.
   - **Weight:** in kg or lb, with its course and your BMI. The app points out if your weight falls by more than 5 % within months.
 - **Copies readings from photos and unusual lists.** If the app cannot read a file with readings from home, your language model can try, also with a photo of a handwritten list. You compare every reading with the original before it is saved. If you upload such a photo or PDF as a report, the app asks and offers the right import.
-- **Knows your medication.** Enter what you take or have taken often, with dose, since when and why. Every change and the end stay known, with a chart for each medication. All texts, the Holistic Analysis and the assistant take it into account. The app does not check doses or interactions.
+- **Knows your medication.** Enter what you take or have taken often, with dose, since when and why. Every change and the end stay known, with a chart for each medication, and the charts of your results and readings mark when something changed. All texts, the Holistic Analysis and the assistant take it into account. The app does not check doses or interactions.
 
 ![The trend of the weight from home, with the newest reading, the BMI, and marks where a medication changed](docs/images/weight.webp)
 
@@ -63,7 +65,7 @@ A private, self-hosted web app that turns lab and doctor’s reports into an und
 
 ### For the whole household
 
-Every household member has an account and decides who may see or edit their results.
+Every household member can have an account and decide who may see or edit their results. The app itself is in English and German.
 
 Statuses and urgencies are always set by fixed rules, never by the language model. All results can be entered and corrected by hand, and exported to Excel, together with your readings from home, your medication and your personal ranges.
 
@@ -94,6 +96,7 @@ By default only this computer can open the app. Settings go into a file named `.
 | `BLUTBILD_PORT` | `8421` | Port on this computer |
 | `BLUTBILD_DATA` | a Docker volume | Folder for all data, for example `./data` |
 | `PUID`, `PGID` | `1000` | User and group that own this folder |
+| `TZ` | `Europe/Berlin` | Your time zone |
 
 For a Synology NAS there is a [separate guide](docs/nas.md).
 
@@ -109,11 +112,9 @@ docker compose up -d
 
 `latest` in `compose.yaml` is always the newest release. To stay on one version, write its number instead, for example `3.0.0`. All versions are on the [page of the image](https://github.com/MaKla89/blutbild-buddy/pkgs/container/blutbild-buddy).
 
-If you built the image yourself before, run `git pull` once in the same folder and then the two commands above. Your data and your `.env` file stay.
-
 ## Start without Docker
 
-You need [uv](https://docs.astral.sh/uv/) and, until there is a finished package, Node.js 22.22 or newer.
+You need [uv](https://docs.astral.sh/uv/) and Node.js 22.22 or newer.
 
 ```bash
 uv tool install git+https://github.com/MaKla89/Blutbild-Buddy
@@ -125,9 +126,17 @@ blutbild-buddy serve
 
 The setup code appears in the terminal. `BLUTBILD_DATA`, `BLUTBILD_HOST` and `BLUTBILD_PORT` change the data folder, address and port. Everything else is set in the app.
 
+To update, stop the app, run this command and start the app again:
+
+```bash
+uv tool upgrade blutbild-buddy
+```
+
 ## Connect a language model
 
 The app needs a program that offers the common chat interface (`/v1/chat/completions`) and a model that can read images. It usually runs on a PC with a graphics card, not on the NAS. If the PC is off, tasks wait and continue later. Without a model, everything except reading and writing texts still works.
+
+For example, Mistral 5 Nano is in use with real reports. Other models that can read images can work too, but may make other mistakes. The app can compare them for you, see step 5.
 
 | Program | Usual port | What to switch on |
 | --- | --- | --- |
@@ -141,30 +150,12 @@ Then open Settings, Language model:
 
 1. Choose the program and enter the address of the PC, such as `http://192.168.1.20:8080`. Inside Docker, `localhost` is the container itself.
 2. Choose a model from the list and start the test. It says step by step what works and what to do if something does not.
-3. Look at the context length. The test finds it out by itself with vLLM and new versions of llama.cpp. For all other programs, enter the number that is set there, so that the app sends and asks for only as much as fits. 32768 or more is best for the assistant and the Holistic Analysis. Reading reports works from 16384. See [what the context length changes](#what-the-context-length-changes).
+3. <a name="what-the-context-length-changes"></a>Look at the context length. The test finds it out by itself with vLLM and new versions of llama.cpp. For all other programs, enter the number that is set there, so that the app sends and asks for only as much as fits. 32768 or more is best for the assistant and the Holistic Analysis. Reading reports works from 16384. A [separate page](docs/context-length.md) explains what this number changes.
 4. If you like, choose how much the model thinks before it writes texts and answers. The app offers the levels that the server names for this model. Basalt, LM Studio (0.4.8 or newer) and Unsloth Studio name them, Strata only for some models. Otherwise you see the usual levels. More thinking takes longer and needs more room.
 5. If you have several models, compare them with the invented sample reports.
 6. If the model makes many reading errors, switch on “Read every page twice”. It takes twice as long, and differences become questions in the review.
 
 A cloud service with the same interface works too. The app asks you to confirm this first, because reports with names and values then leave your home. It also asks for some VPN addresses, such as those of Tailscale.
-
-### What the context length changes
-
-The context length says how much text the model can handle at once, counted in tokens: the question with everything that the app sends along, and the answer. It is set in two places. The program that runs the model decides how much really fits. The number in the app, under Settings, Language model, only tells the app about it, and should be the same.
-
-For the Holistic Analysis and the assistant, the app keeps about half of it for thinking and the answer. The other half is for your results, findings and profile, and in the chat also for the conversation.
-
-| | With enough room | If it gets tight |
-| --- | --- | --- |
-| Holistic Analysis | Knows up to 600 results with their history | The oldest results are left out, so slow trends are harder to see. The newest result of each marker always stays |
-| Chat with the assistant | Also remembers the whole conversation | The oldest results are left out as well. Of the conversation, the oldest answers of the assistant go first, and your own oldest messages only after that. A note below the newest answer says so. Your last question and its answer always stay |
-| Reading reports | Works from 16384 | A page may not fit, and the app says so |
-
-- **If the app does not know the number,** it reckons with 32768 for your results, and only with 16384 for the conversation, so the assistant forgets sooner. If the program really has less, answers can fail, or some programs silently cut off the beginning.
-- **If the number in the app is too high,** the same can happen. **If it is too low,** the app sends less than would fit.
-- **More is not free.** A larger context needs more graphics memory and can make answers slower. If the model gets very slow or does not start, choose a smaller one.
-
-After a change in the program, run the connection test again, or change the number in the app too.
 
 ## Commands
 
@@ -241,7 +232,7 @@ docker compose -f compose.build.yaml up -d --build
 
 This replaces a running Blutbild-Buddy from the same folder and uses its data. For invented data only, set `BLUTBILD_DATA` to another folder first. `docker compose -f compose.yaml up -d` goes back to the published image, but that one cannot open a database that your build has already upgraded.
 
-Publishing a release on GitHub builds the image for everyone, see [docker.yml](.github/workflows/docker.yml). The tag of the release, such as `v2.1.0`, becomes the version of the image.
+Publishing a release on GitHub builds the image for everyone, see [docker.yml](.github/workflows/docker.yml). The tag of the release, such as `v3.0.0`, becomes the version of the image.
 
 `npm run dev` in `web/` starts the interface with live updates beside a running server. The rules for changes are in [AGENTS.md](AGENTS.md). What the app does in detail is in the [specification](docs/specification.md).
 
