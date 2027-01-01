@@ -998,6 +998,8 @@ export const en = {
     used: 'Your medication is part of the facts for all texts about you. It never changes a status or a warning, because fixed rules decide those.',
     noCheck: 'The app does not check doses or interactions. Change your medication only together with your doctor.',
     during: (count: number) => `${count === 1 ? '1 change' : `${count} changes`} of medication in this time`,
+    inChart: 'Mark changes of medication in the chart',
+    afterChart: 'After the last point in the chart',
   },
   pressure: {
     name: 'Blood pressure',

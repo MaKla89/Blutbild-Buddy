@@ -33,7 +33,79 @@ function useWidth() {
   return { box, width }
 }
 
-export function TrendChart(props: { line: Result[]; name: string; height?: number }) {
+/** First and last day of the chart of each unit. */
+export const drawnDays = (parts: Result[][]): Span[] =>
+  parts.filter(canDraw).map((part) => {
+    const all = points(part)
+    return [all[0]!.one.date, all.at(-1)!.one.date]
+  })
+
+/** A change of medication, to be marked in the chart of something else. `until`: if only the month or the
+ *  year is known, the first day after it. */
+export interface Change { number: number; from: string; until: string | null; text: string }
+export type Span = [first: string, last: string]
+
+/** Before its first and after its last point, and with only one day, a chart has no place for a change. */
+export const inChart = (one: Pick<Change, 'from' | 'until'>, [first, last]: Span) =>
+  first !== last && one.from <= last && (one.until ? one.until > first : one.from >= first)
+
+/** A row of numbers above a chart, and a line or a band through it for each change. The same numbers stand
+ *  in the list below the chart, so screen readers do not need these. */
+function changeMarks(changes: Change[] | undefined, [start, end]: [number, number], x: (time: number) => number, width: number) {
+  const span = [start, end].map((one) => new Date(one).toISOString().slice(0, 10)) as Span
+  const place = (day: string) => x(Math.min(Math.max(Date.parse(day), start), end))
+  const found = (changes ?? []).filter((one) => inChart(one, span))
+    .map((one) => ({ ...one, left: place(one.from), right: one.until ? place(one.until) : null }))
+  if (!found.length) return { row: null, height: 0, lines: () => null }
+
+  // Numbers that would stand on top of each other share one mark.
+  const groups: { all: typeof found; name: string; center: number; half: number }[] = []
+  for (const one of found) {
+    const last = groups.at(-1)
+    const joined = last && one.left - 9 < last.center + last.half + 2
+    const all = joined ? [...last.all, one] : [one]
+    const name = all.length > 1 ? `${all[0]!.number}–${one.number}` : String(one.number)
+    if (joined) groups.pop()
+    groups.push({ all, name, center: (all[0]!.left + one.left) / 2, half: Math.max(9, name.length * 3.6 + 5) })
+  }
+  const height = 24
+  return {
+    height,
+    row: (
+      <svg width="100%" height={height} aria-hidden="true" data-changes="" className="block">
+        {groups.map(({ all, name, center, half }, index) => {
+          const next = groups[index + 1]
+          const room = (next ? next.center - next.half : width) - center - half - 12
+          const { text } = all[0]!
+          return (
+            <g key={name}>
+              <rect x={center - half} y="1" width={half * 2} height="18" rx="9" fill="var(--bg)" stroke="var(--f2)" />
+              <text x={center} y="14.5" textAnchor="middle" fontSize="12" fontWeight="600" fill="var(--fg)">{name}</text>
+              {all.length === 1 && text.length * 7 < room && (
+                <text x={center + half + 5} y="14.5" fontSize="13" fill="var(--f2)">{text}</text>
+              )}
+            </g>
+          )
+        })}
+      </svg>
+    ),
+    lines: (bottom: number) => (
+      <g>
+        {found.map((one) => one.right === null
+          ? <line key={one.number} x1={one.left} x2={one.left} y1="0" y2={bottom} stroke="var(--f2)" strokeDasharray="2 3" />
+          : (
+            // Pale, with an edge at the top, so that nobody takes it for the range of a value.
+            <g key={one.number} fill="var(--f2)">
+              <rect x={one.left} y="0" width={Math.max(one.right - one.left, 2)} height={bottom} fillOpacity="0.05" />
+              <rect x={one.left} y="0" width={Math.max(one.right - one.left, 2)} height="2" fillOpacity="0.6" />
+            </g>
+          ))}
+      </g>
+    ),
+  }
+}
+
+export function TrendChart(props: { line: Result[]; name: string; height?: number; changes?: Change[] }) {
   const { t, month, date, number } = useWords()
   const values = useValues()
   const { box, width } = useWidth()
@@ -56,6 +128,7 @@ export function TrendChart(props: { line: Result[]; name: string; height?: numbe
   const [start, end] = [all[0]!.time, all.at(-1)!.time]
   const x = (time: number) =>
     start === end ? (left + right) / 2 : left + ((time - start) / (end - start)) * (right - left)
+  const marks = changeMarks(props.changes, [start, end], x, width)
 
   // Dates from right to left, as long as there is room.
   const dated = new Set<number>()
@@ -80,6 +153,7 @@ export function TrendChart(props: { line: Result[]; name: string; height?: numbe
 
   return (
     <div ref={box} className="relative">
+      {marks.row}
       <svg
         width="100%"
         height={height}
@@ -111,6 +185,7 @@ export function TrendChart(props: { line: Result[]; name: string; height?: numbe
             fill="var(--sf)"
           />
         )}
+        {marks.lines(height - 28)}
         {[[high, -7, t.chart.limit], [low, 17, t.chart.minimum]].map(([bound, shift, text]) =>
           typeof bound === 'number' && typeof shift === 'number' && typeof text === 'function' ? (
             <g key={shift}>
@@ -183,6 +258,7 @@ export function TrendChart(props: { line: Result[]; name: string; height?: numbe
         style={
           active
             ? {
+                top: marks.height,
                 left: Math.min(Math.max(x(active.time) - 110, 0), Math.max(width - 220, 0)),
                 transform: `translateY(${y(active.value) > height / 2 ? 0 : height - 100}px)`,
               }
@@ -227,7 +303,7 @@ export function Spark(props: { line: Result[] }) {
 
 /** A course over days, weeks or months: where its points are, and which one is picked.
  *  `bars` are the days of the averages if there are other points as well. */
-function useDays(days: string[], step: Points['step'], space: number, bars = days) {
+function useDays(days: string[], step: Points['step'], space: number, changes: Change[] | undefined, bars = days) {
   const { day, month } = useWords()
   const { box, width } = useWidth()
   const [picked, setPicked] = useState<number | null>(null)
@@ -252,8 +328,9 @@ function useDays(days: string[], step: Points['step'], space: number, bars = day
   const go = (by: number) =>
     setPicked((now) => Math.min(times.length - 1, Math.max(0, (now ?? times.length - 1) + by)))
   const place = picked === null ? 0 : x(times[picked]!)
+  const marks = changeMarks(changes, [start, end], x, width)
   return {
-    times, x, right, end, picked,
+    times, x, right, end, picked, marks,
     /** Below a chart of this height. */
     dates: (height: number) => labels.map((index) => (
       <text key={index} x={Math.min(Math.max(x(times[index]!), 36), width - 36)} y={height - 8} textAnchor="middle" fontSize="13" fill="var(--f2)">
@@ -281,17 +358,17 @@ function useDays(days: string[], step: Points['step'], space: number, bars = day
     },
     tip: picked === null ? { className: 'sr-only' } : {
       className: 'pointer-events-none absolute top-0 w-max max-w-[230px] rounded-md border border-line bg-bg px-3 py-2 text-[13px] shadow-lg',
-      style: { left: place > width / 2 ? Math.max(place - 210, 0) : Math.min(place + 14, Math.max(width - 210, 0)) },
+      style: { top: marks.height, left: place > width / 2 ? Math.max(place - 210, 0) : Math.min(place + 14, Math.max(width - 210, 0)) },
     },
   }
 }
 
 /** Upper and lower blood pressure on one scale, and the pulse below on its own. */
-export function PressureChart(props: { chart: Points; upper: number | null; lower: number | null }) {
+export function PressureChart(props: { chart: Points; upper: number | null; lower: number | null; changes?: Change[] }) {
   const { t, date } = useWords()
   const { points: all, step } = props.chart
   const { upper, lower } = props
-  const { times, x, right, end, picked, dates, bar, dots, frame, keys, tip } = useDays(all.map((one) => one.day), step, 104)
+  const { times, x, right, end, picked, marks, dates, bar, dots, frame, keys, tip } = useDays(all.map((one) => one.day), step, 104, props.changes)
 
   const height = 280
   const [top, bottom] = [14, height - 34]
@@ -315,6 +392,7 @@ export function PressureChart(props: { chart: Points; upper: number | null; lowe
 
   return (
     <div {...frame}>
+      {marks.row}
       <svg
         width="100%"
         height={height}
@@ -324,6 +402,7 @@ export function PressureChart(props: { chart: Points; upper: number | null; lowe
         className="block rounded-md outline-offset-4 focus-visible:outline-2 focus-visible:outline-accent"
         {...keys}
       >
+        {marks.lines(bottom)}
         {all.map((one, index) => {
           const [upperLeast, upperMost] = one.systolic_range
           const [lowerLeast, lowerMost] = one.diastolic_range
@@ -365,6 +444,7 @@ export function PressureChart(props: { chart: Points; upper: number | null; lowe
       </svg>
       {beats.length > 1 && (
         <svg width="100%" height={low} aria-hidden="true" className="mt-2 block">
+          {marks.lines(low)}
           {active && <line x1={place} x2={place} y1="0" y2={low} stroke="var(--edge)" />}
           <polyline points={beats.map((one) => `${x(one.time)},${beat(one.value)}`).join(' ')} fill="none" stroke="var(--f2)" strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" />
           <circle cx={x(beats.at(-1)!.time)} cy={beat(beats.at(-1)!.value)} r="4" fill="var(--f2)" stroke="var(--bg)" strokeWidth="2" />
@@ -405,6 +485,7 @@ export const LabMark = () => (
 export function GlucoseChart(props: {
   course: GlucoseCourse
   chart: NonNullable<GlucoseCourse['charts']['all']>
+  changes?: Change[]
 }) {
   const { t, date, number } = useWords()
   const { points: all, step, lab } = props.chart
@@ -414,7 +495,7 @@ export function GlucoseChart(props: {
     ...all.map((one) => ({ day: one.day, average: one, lab: null })),
     ...lab.map((one) => ({ day: one.day, average: null, lab: one })),
   ].sort((a, b) => a.day.localeCompare(b.day))
-  const { x, right, picked, dates, bar, dots, frame, keys, tip } = useDays(stops.map((one) => one.day), step, 60, all.map((one) => one.day))
+  const { x, right, picked, marks, dates, bar, dots, frame, keys, tip } = useDays(stops.map((one) => one.day), step, 60, props.changes, all.map((one) => one.day))
   const at = (one: { day: string }) => x(Date.parse(one.day))
   const show = (value: number) => number(Number(value.toPrecision(3)))
   const [top, height] = [14, 260]
@@ -445,6 +526,7 @@ export function GlucoseChart(props: {
 
   return (
     <div {...frame}>
+      {marks.row}
       <svg
         width="100%"
         height={height}
@@ -463,6 +545,7 @@ export function GlucoseChart(props: {
             fill="var(--sf)"
           />
         )}
+        {marks.lines(bottom)}
         {all.map((one) => (
           <line key={one.day} x1={at(one)} x2={at(one)} y1={y(one.most)} y2={y(one.least)} stroke="var(--ln)" strokeWidth={bar} strokeLinecap={bar > 3 ? 'round' : undefined} />
         ))}
@@ -510,10 +593,10 @@ export function GlucoseChart(props: {
 }
 
 /** Weight over time, in the unit of the newest reading. There is no medical status colour. */
-export function WeightChart(props: { chart: WeightCourseChart; unit: string }) {
+export function WeightChart(props: { chart: WeightCourseChart; unit: string; changes?: Change[] }) {
   const { t, date, number } = useWords()
   const { points: all, step } = props.chart
-  const { times, x, picked, dates, bar, dots, frame, keys, tip } = useDays(all.map((one) => one.day), step, 60)
+  const { times, x, picked, marks, dates, bar, dots, frame, keys, tip } = useDays(all.map((one) => one.day), step, 60, props.changes)
   const show = (value: number) => number(Number(value.toPrecision(4)))
   const [top, height] = [14, 260]
   const bottom = height - 34
@@ -525,6 +608,7 @@ export function WeightChart(props: { chart: WeightCourseChart; unit: string }) {
   const last = all.at(-1)!
   return (
     <div {...frame}>
+      {marks.row}
       <svg
         width="100%"
         height={height}
@@ -534,6 +618,7 @@ export function WeightChart(props: { chart: WeightCourseChart; unit: string }) {
         className="block rounded-md outline-offset-4 focus-visible:outline-2 focus-visible:outline-accent"
         {...keys}
       >
+        {marks.lines(bottom)}
         {all.map((one, index) => (
           <line key={one.day} x1={x(times[index]!)} x2={x(times[index]!)} y1={y(one.most)} y2={y(one.least)} stroke="var(--ln)" strokeWidth={bar} strokeLinecap={bar > 3 ? 'round' : undefined} />
         ))}

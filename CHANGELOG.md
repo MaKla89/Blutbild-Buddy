@@ -15,7 +15,7 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 
 - **Medication, with one trend for each.** Under Results, Medication, you enter what is taken: dose, how often, since when and why. You can change the dose, say that it is not taken any longer, or take it again, each time with a reason. If you only know the month or the year, that is enough. Trends, Medication shows the doses over time.
 - **All texts, the Holistic Analysis and the assistant know it.** They also learn between which results something was started, changed or stopped. Medication never changes a status or a warning.
-- **The charts of lab values, blood pressure, blood glucose and weight** have a list of the medication changes in that time.
+- **The charts of lab values, blood pressure, blood glucose and weight** mark when a medication was started, changed or stopped, with the details in a list below. You can hide the marks.
 - **The report for your doctor and the Excel file contain it.**
 
 The app does not check doses or interactions.

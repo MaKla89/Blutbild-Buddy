@@ -2,15 +2,15 @@ import { type ComponentProps, useMemo, useState } from 'react'
 import { Link, Navigate, useParams } from 'react-router'
 import { isActive, type Result } from '../api'
 import type { AreaId } from '../BodyMap'
-import { canDraw } from '../chart'
+import { canDraw, drawnDays } from '../chart'
 import { usePerson, useTasks } from '../data'
 import { useWords } from '../i18n'
-import { MedicationDuring } from '../medication'
+import { useMedicationDuring } from '../medication'
 import { useSignedIn } from '../session'
 import { SCROLL } from '../scroll'
 import { BatchState, useWriting } from '../texts'
 import { Button, Choices, LinkButton, Message, PageTitle, SubTabs, useWide } from '../ui'
-import { Dot, homePage, isOff, markerPage, series, useValues } from '../values'
+import { byUnit, Dot, homePage, isOff, markerPage, series, useValues } from '../values'
 import { GlucoseTrend } from './glucose-trend'
 import { MarkerTexts, useExplanations } from './marker-texts'
 import { MedicationTrend } from './medication-trend'
@@ -204,6 +204,7 @@ function MarkerDetail(props: { marker: string; line: Result[] }) {
   since.setFullYear(since.getFullYear() - 2)
   const recent = line.filter((one) => one.date >= since.toISOString().slice(0, 10))
   const shown = time === 'two' && recent.length ? recent : line
+  const medication = useMedicationDuring(shown[0]!.date, drawnDays(byUnit(shown)))
   const estimate = (one: Result) => one.estimate && `≈ ${number(Number(one.estimate.average.toPrecision(3)))} ${one.estimate.unit}`
   const estimated = shown.some((one) => one.estimate)
   return (
@@ -218,7 +219,7 @@ function MarkerDetail(props: { marker: string; line: Result[] }) {
       {recent.length < line.length && recent.length > 1 && (
         <div className="mt-2.5"><Choices label={t.trends.time} value={time} onPick={setTime} options={[['two', t.trends.two], ['all', t.trends.all]]} /></div>
       )}
-      <Courses line={shown} height={230} />
+      <Courses line={shown} height={230} changes={medication.changes} />
       <details className="mt-2" open={!canDraw(shown)}>
         <summary className="min-h-11 cursor-pointer content-center font-medium text-accent">{t.trends.table(shown.length)}</summary>
         <table className="w-full text-left">
@@ -243,7 +244,7 @@ function MarkerDetail(props: { marker: string; line: Result[] }) {
           </tbody>
         </table>
       </details>
-      <MedicationDuring from={shown[0]!.date} />
+      {medication.list}
       <LinkButton to={to(`results?value=${line.at(-1)!.id}`)}>{t.trends.correct}</LinkButton>
       {marker === 'hba1c' && <GlucoseOfHba1c line={line} />}
       </div>

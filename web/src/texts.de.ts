@@ -999,6 +999,8 @@ export const de: Texts = {
     used: 'Deine Medikamente fließen in alle Texte über dich ein. Eine Bewertung oder Warnung ändern sie nie, denn die stammen von festen Regeln.',
     noCheck: 'Die App prüft weder Dosis noch Wechselwirkungen. Ändere deine Medikamente nur in ärztlicher Absprache.',
     during: (count) => `${count === 1 ? '1 Änderung' : `${count} Änderungen`} bei Medikamenten in dieser Zeit`,
+    inChart: 'Änderungen bei Medikamenten im Diagramm markieren',
+    afterChart: 'Nach dem letzten Punkt im Diagramm',
   },
   pressure: {
     name: 'Blutdruck',

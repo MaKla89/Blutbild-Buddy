@@ -89,8 +89,26 @@ test('medication stands below other trends and in the report for the doctor', as
     await page.request.post(`${api}/weight`, { headers, data: { day, value: '80', unit: 'kg' } })
 
   await page.goto(`${base}/trends/weight`)
-  await page.getByText('1 change of medication in this time').click()
+  await expect(page.getByText('1 change of medication in this time')).toBeVisible()
   await expect(page.getByText('1 tablet, once a day → 20 mg, once a day')).toBeVisible()
+  const marks = page.locator('svg[data-changes]')
+  await expect(marks).toContainText('1')
+  await checkPage(page)
+  // Who does not want the marks hides them in all charts, also the next time.
+  await page.getByLabel('Mark changes of medication in the chart').uncheck()
+  await expect(marks).toHaveCount(0)
+  await page.reload()
+  await expect(page.getByText('1 tablet, once a day → 20 mg, once a day')).toBeVisible()
+  await expect(marks).toHaveCount(0)
+  await page.getByLabel('Mark changes of medication in the chart').check()
+  await expect(marks).toBeVisible()
+
+  // Changes on neighbouring days share a mark. One after the newest reading has no place in the chart.
+  await add('Short-time', { day: '2025-03-02', amount: 1, unit: 'tablet' }, { day: '2025-03-03', amount: 0 })
+  await add('Later', { day: '2025-11-01', precision: 'month', amount: 1, unit: 'tablet' })
+  await page.reload()
+  await expect(marks).toContainText('1–3')
+  await expect(page.getByText('After the last point in the chart')).toHaveCount(1)
   await checkPage(page)
 
   await page.goto(`${base}/trends/medication`)
