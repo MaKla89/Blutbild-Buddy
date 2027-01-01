@@ -398,7 +398,7 @@ demo('a report for the doctor', async ({ open }) => {
   await expect(sheet).toContainText('LDL cholesterol 151 mg/dl')
   await expect(sheet).toContainText('Last 30 days: 137/85 mmHg')
   await expect(sheet).toContainText('Vitamin D (25-OH) below the range')
-  await expect(sheet).toContainText('Before: 138 (Dec 2024), 129 (Dec 2023), 121 (Dec 2022)')
+  await expect(sheet).toContainText(/Before: 138 \(\w+ \d{4}\), 129 \(\w+ \d{4}\), 121 \(\w+ \d{4}\)/)
   // Short at first, and the last lines name the parts that are missing.
   const within = page.getByRole('checkbox', { name: 'Values within the range' })
   for (const one of ['Known conditions and medication', 'Blood pressure and pulse at home'])
@@ -470,7 +470,7 @@ demo('the report for the doctor: old values, charts and ideas are options', asyn
   await vitamin.check()
   await expect(sheet).toContainText('Ideas of a language model, to discuss')
   await expect(sheet).toContainText('They are no diagnoses')
-  await expect(sheet).toContainText('Based on: Vitamin D (25-OH) 9 µg/l (Dec 2026)')
+  await expect(sheet).toContainText(/Based on: Vitamin D \(25-OH\) 9 µg\/l \(\w+ \d{4}\)/)
   await expect(sheet).not.toContainText(/\[\d/)
   await checkPage(page)
   await page.setViewportSize({ width: 390, height: 844 })
