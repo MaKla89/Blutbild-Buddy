@@ -50,6 +50,9 @@ fine. DISCUSSED: they only talked about it.
 - If the person means several results, name all that fit in one line. They choose the right ones.
 - Say in your answer that they can accept the suggestion below it. Never say that something was \
 changed. Use [U1] and [P1] only in these lines.
+- Medication cannot be suggested. If the person says that they take something new, take another \
+dose or stopped it, and the facts do not have it, say that they can enter it under Results, \
+Medication.
 """
 
 _LINE = re.compile(r"^[ \t>*`•–-]*CHANGE\b[ \t:]*(.*)$", re.MULTILINE)

@@ -29,6 +29,8 @@ GLUCOSE_READING = {"day": "2026-01-02", "time": "07:00", "context": "fasting",
 WEIGHT_TABLE = b"Date,Weight (kg)\n2026-01-03,80\n"
 WEIGHT_READING = {"day": "2026-01-02", "time": "07:00", "value": "80", "unit": "kg"}
 
+MEDICATION = {"day": "2026-01-02", "amount": 5, "unit": "mg", "frequency": "daily"}
+
 # Valid bodies, so that a refusal is never just a wrong input.
 EXAMPLES = {
     ("PATCH", "/api/people/{person_id}"): {"context": "changed"},
@@ -84,6 +86,12 @@ EXAMPLES = {
     ("POST", "/api/people/{person_id}/readings/one"): {
         "day": "2026-01-02", "systolic": 128, "diastolic": 82},
     ("POST", "/api/people/{person_id}/weight"): WEIGHT_READING,
+    ("POST", "/api/people/{person_id}/medications"): {"name": "Invented", "first": MEDICATION},
+    ("PUT", "/api/people/{person_id}/medications/{medication_id}"): {"name": "Changed"},
+    ("POST", "/api/people/{person_id}/medications/{medication_id}/steps"):
+        MEDICATION | {"day": "2026-01-03"},
+    ("PUT", "/api/people/{person_id}/medications/{medication_id}/steps/{step_id}"):
+        MEDICATION | {"amount": 10},
 }
 
 
@@ -180,7 +188,11 @@ def things(family):
     ok(owner.post(f"{base}/weight", json=WEIGHT_READING))
     weight_rows = ok(owner.get(f"{base}/weight/list"))["readings"]
     weight_reading = next(one["id"] for one in weight_rows if one["file_id"] is None)
-    return {"result_id": result["id"], "finding_id": finding["id"], "change_id": change,
+    medication = ok(owner.post(f"{base}/medications", json={
+        "name": "Invented", "first": MEDICATION}))["id"]
+    step = ok(owner.get(f"{base}/results"))["medications"][0]["steps"][0]["id"]
+    return {"medication_id": medication, "step_id": step,
+            "result_id": result["id"], "finding_id": finding["id"], "change_id": change,
             "report_id": report, "file_id": readings, "reading_id": str(reading),
             "glucose_file_id": glucose_file, "glucose_reading_id": glucose_reading,
             "weight_file_id": weight_file, "weight_reading_id": weight_reading}

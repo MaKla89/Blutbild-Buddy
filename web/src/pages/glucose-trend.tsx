@@ -3,6 +3,7 @@ import type { GlucoseCourse, GlucoseSummary } from '../api'
 import { GlucoseChart, LabMark } from '../chart'
 import { usePerson } from '../data'
 import { useWords } from '../i18n'
+import { useMedicationDuring } from '../medication'
 import { SCROLL } from '../scroll'
 import { LinkButton, Section } from '../ui'
 import { AiMark, Dot, markerPage, useValues } from '../values'
@@ -106,6 +107,8 @@ function Course(props: { course: GlucoseCourse }) {
   const { course } = props
   const { time, chart: found, choice } = useTime(course.charts)
   const chart = found!
+  const days = [...chart.points, ...chart.lab].map((one) => one.day).sort()
+  const medication = useMedicationDuring(days[0]!, [[days[0]!, days.at(-1)!]])
   const { low, high } = course.limits
   const marker = course.context === 'fasting' ? 'glucose_fasting' : 'glucose'
   const saved = (id: string) => everything.results.find((one) => one.id === id)
@@ -116,7 +119,7 @@ function Course(props: { course: GlucoseCourse }) {
   return (
     <Section title={t.glucose.chart(t.glucose.contexts[course.context])}>
       {choice}
-      <GlucoseChart key={time} course={course} chart={chart} />
+      <GlucoseChart key={time} course={course} chart={chart} changes={medication.changes} />
       <p className="mt-2 text-[13px] text-quiet">{t.glucose.steps[chart.step]} {beyond && t.glucose.beyond}</p>
       {chart.lab.length > 0 && <p className="mt-1 text-[13px] text-quiet"><LabMark /> {t.glucose.lab.legend[marker]}</p>}
       {open && <p className="mt-1 text-[13px] text-quiet">{t.glucose.lab.fastingOpen} <LinkButton to={to('results/check')}>{t.glucose.lab.toCheck}</LinkButton></p>}
@@ -147,6 +150,7 @@ function Course(props: { course: GlucoseCourse }) {
           </table>
         )}
       </ValueTable>
+      {medication.list}
     </Section>
   )
 }

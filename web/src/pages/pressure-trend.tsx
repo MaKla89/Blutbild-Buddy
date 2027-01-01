@@ -2,6 +2,7 @@ import type { PressureSummary } from '../api'
 import { PressureChart } from '../chart'
 import { usePerson } from '../data'
 import { useWords } from '../i18n'
+import { useMedicationDuring } from '../medication'
 import { Section } from '../ui'
 import { Dot, useValues } from '../values'
 import { MarkerTexts } from './marker-texts'
@@ -40,6 +41,8 @@ function Figures(props: { data: PressureSummary }) {
   const { data } = props
   const { time, chart: found, choice } = useTime(data.charts)
   const chart = found!
+  const [first, last] = [chart.points[0]!.day, chart.points.at(-1)!.day]
+  const medication = useMedicationDuring(first, [[first, last]])
   const [upper, lower] = [data.limits.systolic?.high ?? null, data.limits.diastolic?.high ?? null]
   const { main, judged, pulse } = usePressureNow(data)
   return (
@@ -100,7 +103,7 @@ function Figures(props: { data: PressureSummary }) {
 
       <Section title={t.pressure.chart}>
         {choice}
-        <PressureChart key={time} chart={chart} upper={upper} lower={lower} />
+        <PressureChart key={time} chart={chart} upper={upper} lower={lower} changes={medication.changes} />
         <p className="mt-2 text-[13px] text-quiet">
           {t.pressure.steps[chart.step]}
           {chart.points.some((one) => one.diastolic_range[1] >= one.systolic_range[0]) && ` ${t.pressure.overlap}`}
@@ -110,6 +113,7 @@ function Figures(props: { data: PressureSummary }) {
           heads={[t.pressure.from[chart.step], t.pressure.average, t.pressure.pulse, t.pressure.readings]}
           rows={chart.points.map((one) => ({ day: one.day, cells: [pair(one), one.pulse ?? '–', one.readings] }))}
         />
+        {medication.list}
       </Section>
       </div>
     </>

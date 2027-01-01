@@ -2,6 +2,7 @@ import type { WeightSummary } from '../api'
 import { WeightChart } from '../chart'
 import { usePerson } from '../data'
 import { useWords } from '../i18n'
+import { useMedicationDuring } from '../medication'
 import { Section } from '../ui'
 import { Figure, ToReadings, useTime, useWeight, ValueTable } from './readings'
 import { UnitChoice } from './unit-choice'
@@ -44,13 +45,16 @@ function Course(props: { data: WeightSummary }) {
   const { t, number } = useWords()
   const { data } = props
   const { time, chart, choice } = useTime(data.charts)
+  const [first, last] = [chart?.points[0]?.day ?? '', chart?.points.at(-1)?.day ?? '']
+  const medication = useMedicationDuring(first, [[first, last]])
   if (!chart) return null
   return (
     <Section title={t.weight.chart}>
       {choice}
-      <WeightChart key={time} chart={chart} unit={data.unit} />
+      <WeightChart key={time} chart={chart} unit={data.unit} changes={medication.changes} />
       <p className="mt-2 max-w-[72ch] text-[13px] text-quiet">{t.weight.steps[chart.step]}</p>
       <ValueTable chart={chart} unit={data.unit} show={(value) => number(Number(value.toPrecision(4)))} />
+      {medication.list}
     </Section>
   )
 }

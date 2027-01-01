@@ -229,7 +229,8 @@ The app always keeps what the report printed. Everything else, such as a cleaned
 
 | Record | Belongs to | Holds |
 | --- | --- | --- |
-| Person | Owner | Name, date of birth, sex for reference ranges, height, conditions and medication |
+| Person | Owner | Name, date of birth, sex for reference ranges, height, known conditions and notes |
+| Medication | Person | Name, active ingredient, and its steps: from when on, dose, how often, reason |
 | Weight file | Person | Imported scale table and its source |
 | Weight reading | Person | Day, optional time, value, kg or lb, note and source file |
 | Report | Person | File, checksum, date, lab or practice, state |
@@ -547,7 +548,7 @@ Reports print the same test under different names. A name that no marker has is 
 A page to print or save as PDF, made by the browser from what the app already knows. The language model writes nothing for it. Only ideas from a saved Holistic Analysis can be added, see below.
 
 - Order: person, own questions, points by urgency with reason, values, range and the values before, results that were clarified with a doctor, blood pressure, home glucose, home weight and BMI, other findings, ideas of the language model on request, values that are too old on request, values within range as one row per area, and a table of all newest values on request.
-- **It is short at first.** Ticked are the points that the rules flag, known conditions and medication, and blood pressure with pulse. Blood glucose and weight with BMI at home are only ticked if the rules currently flag something about them. Not ticked are values within the range, other findings in words, all charts, the table, values that are too old, and ideas. Every part can be ticked. The choice is not saved.
+- **It is short at first.** Ticked are the points that the rules flag, known conditions, current medication, and blood pressure with pulse. Blood glucose and weight with BMI at home are only ticked if the rules currently flag something about them. Not ticked are values within the range, other findings in words, all charts, the table, values that are too old, medication that is not taken any more, and ideas. Every part can be ticked. The choice is not saved.
 - “Values within the range” also holds the values that the app does not judge.
 - Values outside the printed range of a marker that the app does not know are always in the report.
 - The last lines name the parts with saved data that are left out, so that a short report does not look complete: blood glucose, weight, other findings, values within the range and values that are not judged. They do not name conditions or blood pressure, because those are only missing if the person took them out, and nothing about a point that was left out. If a point about the weight was left out, the weight beside the name is missing as well.
@@ -663,6 +664,24 @@ Home scale readings are not laboratory results. They have their own tables, impo
 - The assistant, the Holistic Analysis and the overall text get the average of each month of the last twelve and both risks, whatever area is chosen. A saved text does not become outdated because of a new weight alone, only if the category of the BMI or a point of the rules changes.
 - The doctor report has weight and BMI ticked at first only if one of these risks is open, with an optional paper chart. The Excel export has a separate `Weight` sheet.
 
+## Medication
+
+What a person takes, or has taken often, is a course of its own for each medication. Only people enter it. The app does not read it from reports, and it checks neither doses nor interactions.
+
+- Each entry says from when on which dose is taken, how often, and optionally why. It counts until the next entry. An entry can be the end (“I don’t take this medication any longer”), which is saved as the dose 0. Afterwards the medication can be taken again.
+- The day can be known exactly, only as month and year, or only as the year. The app shows it as exactly as it was entered, and never makes up a day. The dose and how often can be “not known”.
+- Two entries of one medication cannot have the same date, and an end needs a dose before it. Dates in the future or before the birth are refused.
+- If somebody else changed an entry in the meantime, nothing is saved, as for results. Entries and medications can be removed after a question, which cannot be undone.
+- Results → Medication holds the list and the entries. Trends → Medication shows one chart for each medication, all with the same time axis: steps whose height is the dose. Doses in g, mg and µg are converted, and different intervals count by day. If doses cannot be compared, such as tablets and mg, all have the same height and the page says so.
+- The trends of laboratory values, blood pressure, blood glucose and weight mark every start, change and end of a medication in the chart: a number above it, with the name and dose where there is room, and a fine line through the chart. If only the month or the year is known, a pale band takes the place of the line. Numbers that would stand on top of each other share one mark. The list below has the same numbers with dose and reason. It also names changes after the last point, which the chart has no place for.
+- All medication is marked in all of these charts, because the app does not know which one affects what. The marks can be hidden with a checkbox. The browser remembers that for all charts.
+- **All texts about a person know the medication**: interpretations, areas, risks, the overall summary, the Holistic Analysis and the assistant. For the results of a marker, fixed rules also work out between which results something was started, changed or stopped, because models are bad at comparing dates. If only the month or the year is known and a result falls into it, no order is claimed. The model is told that one thing after the other proves no connection.
+- It changes no status, no urgency and no warning. Those come from fixed rules, which do not know the effects of medication.
+- A new or changed entry makes the texts about this person outdated. Time alone does not.
+- The assistant cannot enter medication. It says where a person can do that.
+- The free text in the profile stays for conditions and other notes. If it says something else about medication, the list counts.
+- The report for the doctor lists the current medication with its reasons and earlier doses, marked as entered by the person. What is not taken any more can be added. The Excel export has a separate `Medication` sheet.
+
 ## Language model
 
 The language model reads reports and writes explanations. It never decides a status, an urgency or a correction.
@@ -673,12 +692,12 @@ The language model reads reports and writes explanations. It never decides a sta
 | Check against the reports | Image of one page, then one question about each row that differs | The rows as in the first reading, compared with the saved values by rules | No |
 | AI review | Image of one page, an enlarged part of it if possible, and one question about it | One detail, then compared with the first reading by rules | No |
 | Explanation of a marker | Entry in the knowledge package | What the marker is, in general | With everyone |
-| Interpretation of a marker | This person’s results, related markers, profile, consequences and symptoms from the knowledge package | What the results mean, and why it matters if they stay like this | No |
+| Interpretation of a marker | This person’s results, related markers, profile, medication, consequences and symptoms from the knowledge package | What the results mean, and why it matters if they stay like this | No |
 | Summary of an area | Results, findings and status of the area | Short text | No |
 | Overall summary | Status, risks and area summaries | Short text for the overview | No |
 | Risk text | One risk with its results, consequences and symptoms from the knowledge package | Meaning, why it matters, what one might notice, what to do | No |
 | Holistic Analysis | Everything that the assistant knows | The big picture, up to five possible connections, and what is missing | No |
-| Assistant | Question, the conversation so far, selected results and written findings, profile, blood pressure, points found by the rules, ideas of the Holistic Analysis, the risk or analysis where the conversation began | Answer with the results and findings behind it, calculations, and possible causes as ideas | No |
+| Assistant | Question, the conversation so far, selected results and written findings, profile, medication, blood pressure, points found by the rules, ideas of the Holistic Analysis, the risk or analysis where the conversation began | Answer with the results and findings behind it, calculations, and possible causes as ideas | No |
 
 **Rules for all texts**
 
@@ -686,7 +705,7 @@ The language model reads reports and writes explanations. It never decides a sta
 - Where missing or outdated texts can be written together, a list that can be opened names each of them, says whether it is missing or outdated, and leads to it.
 - Every text shows its date and that it comes from the language model.
 - A text is marked as outdated when newer results exist, when a result behind it was corrected, or when the marker entry changed. Time alone only does this if it changes what the rules say or the age in years: a birthday, a follow-up that becomes due, results that become too old, or a very high or low reading at home that is more than 30 days ago.
-- Texts never contain a diagnosis or an instruction about medication. They may suggest talking to a doctor.
+- Texts never contain a diagnosis or an instruction about medication. They may suggest talking to a doctor, and may repeat a dose that the person has entered, but no other one.
 - The model may use general medical knowledge to connect the facts: results of several markers and areas, written findings, and what the profile says. A possible cause is worded as an idea to discuss with a doctor. In texts, at least two facts must point to it, and the text names them. An idea never changes a status or an urgency, and the model is told not to make a warning less important.
 - Risk texts and interpretations explain results and do not only repeat the value, range and status, which stand beside them.
 - Consequences and symptoms come from the knowledge package, not from the memory of the model. The text names their source, and that no doctor has checked them. If the package has nothing about a result, the model is told to name none and to say that a doctor can judge it.
@@ -698,7 +717,7 @@ The language model reads reports and writes explanations. It never decides a sta
 
 **What the assistant may do**
 
-- It knows the whole profile: age, sex, height, the newest weight-series reading (or the marked undated fallback), BMI, and the free text about conditions, medication and background. It also knows every written finding, with its quote, follow-up and note. If only one area is chosen, results, findings and points come from that area, and the profile stays complete.
+- It knows the whole profile: age, sex, height, the newest weight-series reading (or the marked undated fallback), BMI, the medication with its doses and changes, and the free text about conditions and background. It also knows every written finding, with its quote, follow-up and note. If only one area is chosen, results, findings and points come from that area, and the profile stays complete.
 - It uses the general medical knowledge of the model and looks at all of this together, also if nobody asked for a connection. It takes a position, says how sure it is, and what speaks against it. When asked about causes or connections, it names up to four possible explanations, also rarer ones. For each it says what fits, what does not fit or is missing, and which test would clarify it.
 - If the facts show no pattern, it is told to say so instead of making one up.
 - These ideas come from the memory of the model and are not checked. Below every conversation it says that they are ideas and not a diagnosis.
@@ -836,6 +855,8 @@ This table lists what each screen must do.
 | Trends: Blood pressure | Average of 30 days, table from the last 7 days to everything, chart, explanations, interpretations, personal target, link to the single readings |
 | Trends: Blood glucose | Preferred unit, six-month averages per context, chart of the chosen context with laboratory values beside it, comparison with the HbA1c, explanation, interpretation, its personal target, link to the single readings |
 | Risks | List by urgency, then the clarified ones, detail with rule, meaning, consequences, symptoms, next step and links to the results |
+| Results: Medication | List of what is taken now and earlier, beside it the course of one medication with the forms to change the dose, stop, correct and delete |
+| Trends: Medication | A chart of the doses for each medication, on one time axis, with a table of the entries and their reasons |
 | Results: Lab values | Table by marker and date, search, filters, correction beside the table (closed with a button, Escape or the same value again), Excel export |
 | Results: Review AI values | Everything that no person has confirmed yet, by report and page, beside its row or the whole page, confirm, correct or leave out in the list, how many are left, link from the reports |
 | Results: Blood pressure | One line with the average of 30 days and a link to the trend, manual readings and import with preview, files and single readings with removal |

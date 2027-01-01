@@ -11,7 +11,16 @@ from pydantic import AfterValidator, BaseModel, Field, StringConstraints
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from blutbild_buddy import extract, glucose_lab, pressure, records, review, units, weight
+from blutbild_buddy import (
+    extract,
+    glucose_lab,
+    medication,
+    pressure,
+    records,
+    review,
+    units,
+    weight,
+)
 from blutbild_buddy.access import Db, Editor, Viewer
 from blutbild_buddy.api.fields import Day, Note, Short, Time
 from blutbild_buddy.assess import Judged, Seen, area_of, comparable, in_order, in_unit
@@ -61,6 +70,16 @@ def range_out(one) -> dict:
             "note": one.note}
 
 
+def step_out(one) -> dict:
+    return {"id": one.id, "day": one.day, "precision": one.precision, "amount": one.amount,
+            "unit": one.unit, "frequency": one.frequency, "reason": one.reason}
+
+
+def medication_out(one: medication.Medication) -> dict:
+    return {"id": one.id, "name": one.name, "substance": one.substance,
+            "steps": [step_out(step) for step in one.steps]}
+
+
 @router.get("/results")
 def list_results(access: Viewer, request: Request, db: Db):
     """Everything for the overview, the risks and the results at once."""
@@ -100,6 +119,7 @@ def list_results(access: Viewer, request: Request, db: Db):
         "weight_readings": len(everything.weight_readings),
         "findings": [finding_out(one) for one in everything.findings],
         "ranges": [range_out(one) for one in everything.ranges.values()],
+        "medications": [medication_out(one) for one in everything.medications],
         "areas": [asdict(one) for one in found.areas],
         "risks": [risk_out(one) for one in found.risks],
         "settled": [risk_out(one) for one in found.settled],
@@ -480,7 +500,8 @@ def export(access: Viewer, request: Request, db: Db, language: Literal["de", "en
     knowledge = request.app.state.knowledge.knowledge(db)
     found = records.assessment(db, access.person, knowledge, date.today())
     content = excel.workbook(knowledge, found.printed, found.findings, found.assessment, language,
-                             found.readings, found.glucose_readings, found.weight_readings)
+                             found.readings, found.glucose_readings, found.weight_readings,
+                             found.medications)
     return Response(
         content, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         headers={"Content-Disposition":

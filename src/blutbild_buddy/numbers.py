@@ -32,6 +32,19 @@ _AMOUNT = re.compile(r"\d\s?(?:mg|µg|μg|mcg|ug|g|ml|iu|ie|i\.\s?e\.)(?!\w)"
                      r"(?!\s?/\s?(?:[dmµnf]?l|g|m?mol)\b)", re.IGNORECASE)
 
 
+_AMOUNTS = {"½": 0.5, "¼": 0.25, "¾": 0.75, "1/2": 0.5, "1/4": 0.25, "3/4": 0.75, "half": 0.5,
+            "halbe": 0.5, "one": 1, "eine": 1, "two": 2, "zwei": 2, "three": 3, "drei": 3,
+            "four": 4, "vier": 4, "five": 5, "fünf": 5, "six": 6, "sechs": 6}
+
+
+def _dose(text: str) -> set[tuple[float, str]]:
+    """What is taken, so that "1 tablet" is the same as "one tablet"."""
+    words = text.lower().split()
+    amounts = {_AMOUNTS[one] for one in words if one in _AMOUNTS}  # "eine halbe" is a half
+    what = "hub" if words[-1] == "hübe" else re.sub(r"[ns]$", "", words[-1])
+    return {(one, what) for one in ({min(amounts)} if amounts else _values(words[0]))}
+
+
 def dose_in(text: str, start_before: int) -> bool:
     """Whether a dose begins in the first part of the text."""
     return any(match.start() < start_before
@@ -80,8 +93,8 @@ def strange(text: str, given: str, names: Iterable[str] = ()) -> list[str]:
     found = [one for one in _DATE.findall(text) if reading.day(one) not in dates]
     text = _DATE.sub(" ", text)
     known = in_text(given)
-    doses = {" ".join(one.lower().split()) for one in _DOSE.findall(given)}
-    found += [one for one in _DOSE.findall(text) if " ".join(one.lower().split()) not in doses]
+    doses = {dose for one in _DOSE.findall(given) for dose in _dose(one)}
+    found += [one for one in _DOSE.findall(text) if not _dose(one) & doses]
     for match in _NUMBER.finditer(text):
         values, after = _values(match[0]), text[match.end():]
         if re.match(r"\s?%", after):

@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router'
 import type { Area, AreaState, Report, Result } from '../api'
 import { type AreaId, BodyMap } from '../BodyMap'
-import { canDraw, Spark, TrendChart } from '../chart'
+import { canDraw, type Change, Spark, TrendChart } from '../chart'
 import { usePerson } from '../data'
 import { useWords } from '../i18n'
 import { SCROLL } from '../scroll'
@@ -390,7 +390,7 @@ function AreaDetail(props: { area: Area }) {
 }
 
 /** The newest value and the chart, for every unit that cannot be converted into another. */
-export function Courses(props: { line: Result[]; height: number }) {
+export function Courses(props: { line: Result[]; height: number; changes?: Change[] }) {
   const { t } = useWords()
   const values = useValues()
   const parts = byUnit(props.line)
@@ -399,7 +399,7 @@ export function Courses(props: { line: Result[]; height: number }) {
       {parts.map((part, index) => (
         <div key={chartUnit(part.at(-1)!)} className={index ? 'mt-3 border-t border-line pt-4' : undefined}>
           <Current line={part} />
-          {canDraw(part) && <TrendChart line={part} name={values.name(part[0]!)} height={props.height} />}
+          {canDraw(part) && <TrendChart line={part} name={values.name(part[0]!)} height={props.height} changes={props.changes} />}
         </div>
       ))}
       {parts.length > 1 && <p className="mt-1.5 text-[13px] text-quiet">{t.chart.units}</p>}
