@@ -65,7 +65,7 @@ test('a household: invite, share, look at it, end access', async ({ server, open
   await admin.reload()
   await expect(admin.getByLabel('Height in cm')).toHaveValue('170.5')
   await expect(admin.getByLabel('Weight in kg')).toHaveCount(0)
-  await expect(admin.getByRole('link', { name: 'Weight is entered under Results → Weight.' })).toBeVisible()
+  await expect(admin.getByRole('link', { name: 'Weight is entered under Data → Weight.' })).toBeVisible()
 
   // Ended access takes effect in the open page.
   await robin.goto('/')
@@ -196,10 +196,10 @@ test('several people: each tab keeps its person', async ({ server, open }) => {
   const second = await page.context().newPage()
   await second.goto('/')
   await expect(second.getByRole('heading', { level: 1 })).toContainText('Robin Sample')
-  await second.getByRole('link', { name: 'Results' }).click()
+  await second.getByRole('link', { name: 'Data' }).click()
   await second.getByRole('button', { name: /^Person:/ }).click()
   await second.getByRole('menuitemradio', { name: /Alex Sample/ }).click()
-  await expect(second.getByRole('heading', { level: 1 })).toHaveText('Results')
+  await expect(second.getByRole('heading', { level: 1 })).toHaveText('Data')
   await expect(second.getByRole('button', { name: /^Person: Alex Sample/ })).toBeVisible()
   await page.reload()
   await expect(page.getByRole('heading', { level: 1 })).toContainText('Robin Sample')

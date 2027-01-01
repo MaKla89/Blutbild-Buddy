@@ -45,7 +45,7 @@ test('home weight: manual entry, confirmed import, BMI and doctor report', async
 
   await page.goto(`/settings/people/${id}`)
   await expect(page.getByLabel('Weight in kg')).toHaveCount(0)
-  await page.getByRole('link', { name: 'Weight is entered under Results → Weight.' }).click()
+  await page.getByRole('link', { name: 'Weight is entered under Data → Weight.' }).click()
   await expect(page).toHaveURL(/results\/weight$/)
 })
 

@@ -1046,7 +1046,7 @@ for (const [name, options] of [
       await expect(cards).toHaveCount(count - 1)
     }
     await expect(page.getByText(say('Everything is reviewed', 'Alles geprüft'))).toBeVisible()
-    await page.getByRole('link', { name: say('Back to the results', 'Zurück zu den Ergebnissen') }).last().click()
+    await page.getByRole('link', { name: say('Back to the data', 'Zurück zu den Daten') }).last().click()
     await expect(link).toBeHidden()
   })
 }

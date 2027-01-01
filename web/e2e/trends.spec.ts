@@ -33,7 +33,7 @@ demo('the menu on a phone: trends below, the assistant above, the theme in the s
   const page = await open({ ...phone, colorScheme: 'light' })
   await signIn(page)
   const menu = page.getByRole('navigation', { name: 'Main' })
-  await expect(menu.getByRole('link')).toHaveText(['Overview', 'Trends', 'Risks', 'Results', 'Reports'])
+  await expect(menu.getByRole('link')).toHaveText(['Overview', 'Trends', 'Risks', 'Data', 'Reports'])
   await menu.getByRole('link', { name: 'Trends' }).click()
   await expect(page.getByRole('heading', { level: 1, name: 'Trends' })).toBeVisible()
   await page.getByRole('banner').getByRole('link', { name: 'Assistant' }).click()
