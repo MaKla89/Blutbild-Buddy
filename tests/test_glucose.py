@@ -76,6 +76,28 @@ def test_averages_and_their_texts_do_not_change_with_the_date_alone(family, home
         assert [one.key for one in about.assessment.risks] == ["missing:sugar"]
 
 
+def test_an_equal_same_day_reading_does_not_outdate_texts(family, home):
+    owner, base = family["owner"], f"/api/people/{family['person']}"
+    day = date.today()
+
+    def bases():
+        with home.app.state.database.read() as session:
+            person = session.get(Person, family["person"])
+            knowledge = home.app.state.knowledge.knowledge(session)
+            about = texts.facts_of(session, person, knowledge, "en", day)
+            return {key: texts.basis(about.about(*key))
+                    for key in about.everything(texts.KINDS)}
+
+    add(owner, base, day, "5.5", time="07:00")
+    before = bases()
+    add(owner, base, day, "5.5", time="08:00")
+    assert bases() == before
+    found = ok(owner.get(f"{base}/glucose"))
+    assert found["count"] == 2
+    assert found["averages"][0]["readings"] == 2
+    assert found["averages"][0]["value"] == 5.5
+
+
 def test_import_preview_duplicate_and_shared_file_removal(family):
     owner, base = family["owner"], f"{family['person']}"
     base = f"/api/people/{base}"
