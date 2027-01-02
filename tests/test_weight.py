@@ -275,6 +275,22 @@ def test_a_new_weight_alone_does_not_make_texts_outdated(home, family):
     assert now() == obese
 
 
+def test_weight_loss_details_alone_do_not_make_texts_outdated(home, family):
+    from blutbild_buddy import texts
+
+    owner, base = family["owner"], f"/api/people/{family['person']}"
+    ok(owner.patch(base, json={"height_cm": 170}))
+    add(owner, base, date.today() - timedelta(days=240), "100")
+    add(owner, base, date.today(), "94")
+    before_about = facts(home, family["person"])[0]
+    assert "weight:loss" in {one.key for one in before_about.assessment.risks}
+    before = texts.basis(before_about.overall())
+    add(owner, base, date.today(), "93", time="08:00")
+    after_about = facts(home, family["person"])[0]
+    assert "weight:loss" in {one.key for one in after_about.assessment.risks}
+    assert texts.basis(after_about.overall()) == before
+
+
 def test_the_preferred_unit_is_only_for_showing(family):
     owner, base = family["owner"], f"/api/people/{family['person']}"
     add(owner, base, date.today() - timedelta(days=1), "82.4")

@@ -791,7 +791,9 @@ def _steady(facts: str) -> str:
     facts = re.sub(r"^Weight: .*\n?", "", facts, flags=re.MULTILINE)
     facts = re.sub(r"^BMI: \S+", "BMI:", facts, flags=re.MULTILINE)
     facts = re.sub(rf"\n{re.escape(WEIGHT_HEAD)}(\n- .*)*", "", facts)
-    return re.sub(rf"(?<={re.escape(REASON['obesity'])}) .*?(?= Urgency:)", "", facts)
+    for reason in ("obesity", "fast_loss", "loss"):
+        facts = re.sub(rf"(?<={re.escape(REASON[reason])}) .*?(?= Urgency:)", "", facts)
+    return facts
 
 
 def basis(facts: str) -> str:
