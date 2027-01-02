@@ -64,6 +64,27 @@ def test_signs_and_doses(text, given, wrong):
     assert numbers.strange(text, given) == wrong
 
 
+def test_numbers_in_marker_names_are_not_measurements():
+    assert numbers.strange("The result is 19.", "CA 19-9: 5 U/l", ["CA 19-9"]) == ["19"]
+    assert numbers.strange("CA 19-9 wurde nicht gemessen.", "CA 19-9: 5 U/l", ["CA 19-9"]) == []
+
+
+@pytest.mark.parametrize(("text", "given", "wrong"), [
+    ("The result is .7 mg/dl.", "The result is 0.5 mg/dl.", [".7"]),
+    ("The result is 0.7 mg/dl.", "The result is .7 mg/dl.", []),
+    ("The result is 1e3 mg/dl.", "The result is 5 mg/dl.", ["1e3"]),
+    ("The result is 1000 mg/dl.", "The result is 1e3 mg/dl.", []),
+])
+def test_additional_number_forms(text, given, wrong):
+    assert numbers.strange(text, given) == wrong
+
+
+@pytest.mark.parametrize("value", [1e-10, 2e-10, -1.2e-10])
+def test_tiny_numbers_are_not_written_as_zero(value):
+    assert float(numbers.written(value, "en")) == value
+    assert float(numbers.written(value, "de").replace(",", ".")) == value
+
+
 def write(client, base, *kinds, **more):
     return client.post(f"{base}/texts", json={"language": "de", "kinds": list(kinds), **more})
 

@@ -12,7 +12,8 @@ _DATE = re.compile(
     r"(?<!\d)(?:\d{1,2}[./-]\s?\d{1,2}[./-]\s?\d{2,4}|\d{4}-\d{1,2}-\d{1,2}"
     r"|\d{1,2}\.?\s+(?:" + _MONTHS + r")\.?\s+\d{4})(?!\d)", re.IGNORECASE)
 _NUMBER = re.compile(
-    r"(?<![\w.,])(?:(?<!\d\s)[-−–]|minus\s+)?\d[\d.,]*(?:[ \u00a0\u202f]\d{3}(?!\d))*",
+    r"(?<![\w.,])(?:(?<!\d\s)[-−–]|minus\s+)?"
+    r"(?:\d[\d.,]*|[.,]\d+)(?:[ \u00a0\u202f]\d{3}(?!\d))*(?:e[+-]?\d+)?",
     re.IGNORECASE)
 _UNIT = re.compile(r"\s?(?:%|°|[mµnpk]?(?:g|mol|l|u|iu|ie|eq)\b|/|10[³⁶^])", re.IGNORECASE)
 _AS_COUNT = re.compile(r"\s+[^\W\d]")
@@ -87,7 +88,9 @@ def strange(text: str, given: str, names: Iterable[str] = ()) -> list[str]:
     Numbers in names of markers, such as T3, are none.
     """
     for name in sorted((one for one in names if re.search(r"\d", one)), key=len, reverse=True):
-        text = re.sub(rf"(?<!\w){re.escape(name)}(?!\w)", " ", text, flags=re.IGNORECASE)
+        pattern = rf"(?<!\w){re.escape(name)}(?!\w)"
+        text = re.sub(pattern, " ", text, flags=re.IGNORECASE)
+        given = re.sub(pattern, " ", given, flags=re.IGNORECASE)
     dates = {reading.day(one) for one in _DATE.findall(given)}
     years = {float(one.year) for one in dates if one}
     found = [one for one in _DATE.findall(text) if reading.day(one) not in dates]
@@ -112,7 +115,12 @@ def strange(text: str, given: str, names: Iterable[str] = ()) -> list[str]:
 def written(value: float, language: str) -> str:
     text = f"{value:.6g}"
     if "e" in text:
-        text = f"{value:.0f}" if abs(value) > 1 else f"{value:.8f}".rstrip("0")
+        if abs(value) > 1:
+            text = f"{value:.0f}"
+        else:
+            text = f"{value:.8f}".rstrip("0").rstrip(".")
+            if value and not float(text or 0):
+                text = repr(value)  # never turn a tiny nonzero value into zero
     return text.replace(".", ",") if language == "de" else text
 
 
