@@ -320,8 +320,11 @@ def my_tasks(me: CurrentMe, db: Db):
 
 @router.post("/tasks/try")
 def try_now(me: CurrentMe, request: Request, db: Db):
-    """Look for the language model at once."""
-    tasks.try_now(db)
+    """Look for the language model at once, without retrying anybody else's work."""
+    people = db.scalars(select(Person.id).where(
+        (Person.owner_id == me.account.id) | Person.id.in_(
+            select(Share.person_id).where(Share.account_id == me.account.id)))).all()
+    tasks.try_now(db, me.account.id, people)
     db.commit()
     request.app.state.worker.wake()
     return {"ok": True}

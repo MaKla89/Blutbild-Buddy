@@ -311,7 +311,7 @@ def named_in(text: str) -> list[str]:
 
 def answer(client: llm.Client, about: Facts, areas: list[str], history: list[tuple[str, str]],
            question: str, may_edit: bool = False, decided: list[dict] = (),
-           ideas: str = "", topic: "Topic | None" = None,
+           ideas: str = "", topic: "Topic | None" = None, check=None,
            ) -> tuple[str, list[str], list[dict], dict | None]:
     """(text, results and findings behind it, suggested changes, what was forgotten).
 
@@ -319,7 +319,7 @@ def answer(client: llm.Client, about: Facts, areas: list[str], history: list[tup
 
     In the text, [1] means the first of the results. `decided`: see suggest.read.
     `ideas`: see holistic.for_chat. They are no facts, so their numbers may not be used.
-    `topic`: where the person began the conversation.
+    `topic`: where the person began the conversation. `check` runs before every model turn.
     """
     extra = suggest.offer(about, areas, {}).text() if may_edit else suggest.ONLY_LOOKING
     keep = topic.markers if topic else []
@@ -349,6 +349,8 @@ def answer(client: llm.Client, about: Facts, areas: list[str], history: list[tup
     if before and before[-1]["role"] == "user":  # that question got no answer
         asked = f"{before.pop()['content']}\n\n{question}"
     while True:
+        if check:
+            check()
         written = client.write(system, asked, history=before, temperature=TEMPERATURE,
                                long=True)
         wanted = [one for one in calculate.requests(written) if one not in done]

@@ -356,7 +356,8 @@ class Facts:
                  "Averages use the six calendar months up to the newest reading, for each "
                  "measurement context:"]
         lines += [f"- {self.marker_name(one.marker_id)}: {self.line(one)}" for one in averages]
-        lines.append(f"- {len(self.glucose_readings)} single meter readings are kept separately.")
+        # The raw count changes with every reading; the averages are the facts for the summary.
+        lines.append("- Single meter readings are kept separately.")
         return lines
 
     def weight(self) -> list[str]:
