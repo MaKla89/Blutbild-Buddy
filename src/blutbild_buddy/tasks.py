@@ -45,6 +45,9 @@ def add(db: Session, kind: str, account_id: str, person_id: str | None = None,
 
 def finish(db: Session, task: Task, state: str, error: str | None = None,
            outcome: dict | None = None) -> None:
+    # A stop requested while the last step was running wins over its result.
+    if task.stop or task.state == "stopped":
+        state, error, outcome = "stopped", "stopped", None
     if state == "failed" and task.kind == "texts":
         # The page shows the reason beside each of them.
         outcome = {"failed": [*task.payload.get("failed", ()),
@@ -92,9 +95,16 @@ def end_all(db: Session, account_id: str) -> None:
         finish(db, task, "stopped")
 
 
-def try_now(db: Session) -> None:
-    db.execute(update(Task).where(Task.state == "no_model")
-               .values(state="waiting", next_try_at=None))
+def try_now(db: Session, account_id: str | None = None, person_ids=()) -> None:
+    """Retry model tasks, optionally only those of one account and its visible people.
+
+    Without `account_id`, this is the administrator's global model-settings retry.
+    """
+    where = Task.state == "no_model"
+    if account_id is not None:
+        where &= Task.account_id == account_id
+        where &= or_(Task.person_id.is_(None), Task.person_id.in_(person_ids))
+    db.execute(update(Task).where(where).values(state="waiting", next_try_at=None))
 
 
 def out(task: Task, person_name: str | None = None) -> dict:
@@ -125,7 +135,11 @@ class Worker:
     def start(self) -> None:
         """At the start of the server: what was interrupted goes on."""
         with self.database.write() as db:
-            db.execute(update(Task).where(Task.state == "running").values(state="waiting"))
+            for task in db.scalars(select(Task).where(Task.state.in_(ACTIVE))):
+                if task.stop:
+                    finish(db, task, "stopped")
+                elif task.state == "running":
+                    task.state = "waiting"
             db.commit()
         self.wake()
 

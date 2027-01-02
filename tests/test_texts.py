@@ -297,6 +297,71 @@ def test_assistant(owner, base, family, home, model):
     assert ok(owner.get(f"{base}/conversations")) == []
 
 
+def test_a_stopped_question_does_not_save_its_answer(owner, base, home, model):
+    chat = ok(owner.post(f"{base}/conversations", json={"language": "de", "text": "LDL?"}))["id"]
+    path = f"{base}/conversations/{chat}"
+    task_id = ok(owner.get(path))["messages"][1]["task_id"]
+
+    def stop_and_answer(_body):
+        ok(owner.post(f"/api/tasks/{task_id}/stop"))
+        return "Diese Antwort darf nicht gespeichert werden."
+
+    model.otherwise = stop_and_answer
+    home.work()
+    answer = ok(owner.get(path))["messages"][1]
+    assert answer["text"] == ""
+    assert (answer["state"], answer["error"]) == ("stopped", "stopped")
+    assert len(model.requests) == 1
+
+
+def test_a_stopped_question_does_not_make_another_model_turn(owner, base, home, model):
+    chat = ok(owner.post(f"{base}/conversations", json={"language": "de", "text": "LDL?"}))["id"]
+    path = f"{base}/conversations/{chat}"
+    task_id = ok(owner.get(path))["messages"][1]["task_id"]
+
+    def stop_and_calculate(_body):
+        ok(owner.post(f"/api/tasks/{task_id}/stop"))
+        return "CALC x = [R1] / [R2]"
+
+    model.otherwise = stop_and_calculate
+    home.work()
+    assert len(model.requests) == 1
+    answer = ok(owner.get(path))["messages"][1]
+    assert answer["text"] == "" and answer["state"] == "stopped"
+
+
+def test_a_stopped_task_is_not_finished_as_done(home, owner, family):
+    account_id = ok(owner.get("/api/me"))["id"]
+    with home.app.state.database.write() as db:
+        task = tasks.add(db, "question", account_id, family["person"])
+        task.state, task.stop = "running", True
+        db.commit()
+        task_id = task.id
+    worker = TaskWorker(home.app.state.database)
+    run = Run(worker, task_id)
+    run.kind = "question"
+    worker._finish(run, "done", outcome={"written": 1})
+    with home.app.state.database.read() as db:
+        found = db.get(tasks.Task, task_id)
+        assert (found.state, found.error, found.outcome) == ("stopped", "stopped", None)
+        assert found.finished_at is not None
+
+
+def test_start_does_not_restart_a_stopped_task(home, owner, family):
+    account_id = ok(owner.get("/api/me"))["id"]
+    with home.app.state.database.write() as db:
+        stopped = tasks.add(db, "question", account_id, family["person"])
+        interrupted = tasks.add(db, "question", account_id, family["person"])
+        stopped.state, stopped.stop = "running", True
+        interrupted.state = "running"
+        db.commit()
+        stopped_id, interrupted_id = stopped.id, interrupted.id
+    tasks.Worker(home.app.state.database, enabled=False).start()
+    with home.app.state.database.read() as db:
+        assert db.get(tasks.Task, stopped_id).state == "stopped"
+        assert db.get(tasks.Task, interrupted_id).state == "waiting"
+
+
 def ask(client, base, home, text, **more):
     chat = ok(client.post(f"{base}/conversations", json={
         "language": "de", "text": text, **more}))["id"]
