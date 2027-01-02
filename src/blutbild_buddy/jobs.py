@@ -417,13 +417,16 @@ def _write_text(run: Run, kind: str, key: str, language: str) -> None:
         content = texts.write(client, kind, name, language, facts, texts.marker_names(knowledge))
     if sources:
         content["sources"] = sources
+    run.check_stop()
     with run.database.write() as db:
+        run.check_stop(db)
         if person_id is None or db.get(Person, person_id) is not None:
             texts.save(db, person_id, kind, key, language, content, facts, client.model)
             db.commit()
 
 
 def answer_question(run: Run) -> dict:
+    run.check_stop()
     with run.database.read() as db:
         message = db.get(Message, run.payload["message"])
         person = db.get(Person, run.person_id)
@@ -452,8 +455,10 @@ def answer_question(run: Run) -> dict:
         analysis.basis == texts.basis(everything)) else ""
     text, sources, suggestions, forgotten = assistant.answer(
         client, about, areas, [(one.role, one.text) for one in earlier], question.text,
-        may_edit, decided, ideas, began)
+        may_edit, decided, ideas, began, check=run.check)
+    run.check_stop()
     with run.database.write() as db:
+        run.check_stop(db)
         message = db.get(Message, run.payload["message"])
         if message is not None:
             message.text, message.sources = text, sources

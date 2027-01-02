@@ -45,6 +45,9 @@ def add(db: Session, kind: str, account_id: str, person_id: str | None = None,
 
 def finish(db: Session, task: Task, state: str, error: str | None = None,
            outcome: dict | None = None) -> None:
+    # A stop requested while the last step was running wins over its result.
+    if task.stop or task.state == "stopped":
+        state, error, outcome = "stopped", "stopped", None
     if state == "failed" and task.kind == "texts":
         # The page shows the reason beside each of them.
         outcome = {"failed": [*task.payload.get("failed", ()),
@@ -132,7 +135,11 @@ class Worker:
     def start(self) -> None:
         """At the start of the server: what was interrupted goes on."""
         with self.database.write() as db:
-            db.execute(update(Task).where(Task.state == "running").values(state="waiting"))
+            for task in db.scalars(select(Task).where(Task.state.in_(ACTIVE))):
+                if task.stop:
+                    finish(db, task, "stopped")
+                elif task.state == "running":
+                    task.state = "waiting"
             db.commit()
         self.wake()
 
