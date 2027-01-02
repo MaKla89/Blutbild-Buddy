@@ -7,6 +7,7 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- **A checked “Notable” limit no longer gets hidden by a containing laboratory printed or personal range.** The result, body-map area and risk list now use the same fixed-rule decision. Home-reading personal targets and unchecked limits keep their existing behavior.
 - **An equal home-glucose reading no longer makes the overall summary outdated just because the raw reading count changed.** The six-month averages and their expiry rules are unchanged. Overall summaries saved with the old numeric count may be marked outdated once; no readings or averages are changed.
 
 ## [v3.0.0] — 2027-01-01

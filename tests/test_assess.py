@@ -200,6 +200,22 @@ def test_checked_limits():
     assert of("esr", "27", "mm/h", "<20") == (True, False, False)
 
 
+@pytest.mark.parametrize("personal", [
+    None,
+    SimpleNamespace(low=3.5, high=7, unit="mmol/l", expected=None, highest_titer=None),
+])
+def test_checked_notable_limit_overrides_a_containing_range(personal):
+    one = result("potassium", "5.6", "mmol/l", "" if personal else "3.5-7")
+    found = look([one], personal={"potassium": personal} if personal else {})
+    judged = found.seen[one.id]
+    assert (judged.status, judged.notable, judged.act_soon) == ("above", True, False)
+    area_found = next(one for one in found.areas if one.id == "kidneys")
+    assert (area_found.status, area_found.reason) == ("notable", "notable")
+    risk = next(one for one in found.risks if one.key == "outside:potassium")
+    assert (risk.urgency, risk.reason, risk.urgency_known) == ("discuss", "notable", True)
+    assert len([one for one in found.risks if one.key == "outside:potassium"]) == 1
+
+
 def test_unchecked_ranges_and_limits_never_alarm():
     marker = KNOWLEDGE.markers["potassium"]
     plain = marker.model_copy(update={
@@ -209,6 +225,8 @@ def test_unchecked_ranges_and_limits_never_alarm():
     one = judge(Knowledge(package), result("potassium", "9", "mmol/l"), WOMAN)
     assert (one.status, one.notable, one.act_soon) == ("above", False, False)
     assert not one.used.checked
+    containing = judge(Knowledge(package), result("potassium", "5.6", "mmol/l", "3.5-7"), WOMAN)
+    assert (containing.status, containing.notable, containing.act_soon) == ("within", False, False)
 
 
 # Areas
