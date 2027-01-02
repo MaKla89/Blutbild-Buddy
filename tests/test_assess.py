@@ -216,6 +216,17 @@ def test_checked_notable_limit_overrides_a_containing_range(personal):
     assert len([one for one in found.risks if one.key == "outside:potassium"]) == 1
 
 
+def test_home_personal_target_does_not_change_current_result_by_notable_flag():
+    personal = SimpleNamespace(low=0, high=200, unit="mmHg", expected=None, highest_titer=None)
+    notable = result("systolic", "150", "mmHg", "", id="a")
+    plain = result("systolic", "99", "mmHg", "", id="b")
+    found = look([notable, plain], personal={"systolic": personal})
+    assert found.seen[notable.id].status == "within"
+    assert not found.seen[notable.id].notable
+    assert found.current["systolic"].result.id == plain.id
+    assert not found.risks
+
+
 def test_unchecked_ranges_and_limits_never_alarm():
     marker = KNOWLEDGE.markers["potassium"]
     plain = marker.model_copy(update={

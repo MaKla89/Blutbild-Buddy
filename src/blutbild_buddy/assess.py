@@ -228,8 +228,11 @@ def judge(knowledge: Knowledge, result, profile: Profile, personal=None) -> Judg
                 # Also if no range was printed: beyond this limit it is certain.
                 status, reason = (side, "") if status == "unknown" else (status, reason)
             limit = _limits(knowledge, marker, result, "notable", side)
+            home_target = (status == "within" and used and used.source in ("personal", "printed")
+                           and marker is not None and marker.material == "body")
             if limit and _beyond(result, limit[1], side):
-                notable = True
+                if not home_target:
+                    notable = True
                 # For laboratory results, a checked limit wins over a containing range.
                 # Home readings keep their personal targets, as their own rules require.
                 if status == "unknown" or (
