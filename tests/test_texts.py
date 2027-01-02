@@ -351,6 +351,48 @@ def test_a_stopped_text_does_not_make_a_rewrite_turn(owner, base, home, model):
     assert ("interpretation", "ldl_cholesterol") not in texts(owner, base)
 
 
+def test_deleting_conversation_stops_its_question(owner, base, model):
+    chat = ok(owner.post(f"{base}/conversations", json={"language": "de", "text": "LDL?"}))["id"]
+    path = f"{base}/conversations/{chat}"
+    task_id = ok(owner.get(path))["messages"][1]["task_id"]
+    ok(owner.delete(path))
+    task = ok(owner.get("/api/tasks"))["tasks"][0]
+    assert (task["id"], task["state"]) == (task_id, "stopped")
+
+
+def test_an_orphaned_question_cannot_use_a_reused_message_id(owner, base, family, home, model):
+    chat_a = ok(owner.post(f"{base}/conversations", json={"language": "de", "text": "A"}))["id"]
+    path_a = f"{base}/conversations/{chat_a}"
+    before = ok(owner.get(path_a))["messages"]
+    task_a = before[1]["task_id"]
+    ok(owner.delete(path_a))
+
+    stranger = family["stranger"]
+    person_b = ok(stranger.post("/api/people", json={"name": "Robin Sample"}))["id"]
+    base_b = f"/api/people/{person_b}"
+    chat_b = ok(stranger.post(f"{base_b}/conversations",
+                              json={"language": "de", "text": "B"}))["id"]
+    path_b = f"{base_b}/conversations/{chat_b}"
+    after = ok(stranger.get(path_b))["messages"]
+    assert [one["id"] for one in after] == [one["id"] for one in before]
+    task_b = after[1]["task_id"]
+    ok(stranger.post(f"/api/tasks/{task_b}/stop"))
+
+    # Simulate an orphan left by an older version, with its original payload.
+    with home.app.state.database.write() as db:
+        task = db.get(tasks.Task, task_a)
+        task.state, task.stop = "waiting", False
+        task.payload = {"message": before[1]["id"], "language": "de"}
+        task.error, task.outcome, task.finished_at = None, None, None
+        db.commit()
+
+    model.otherwise = "Diese Antwort gehoert nicht zu B."
+    home.work()
+    found = ok(stranger.get(path_b))["messages"][1]
+    assert found["text"] == "" and found["task_id"] == task_b
+    assert model.requests == []
+
+
 def test_a_stopped_task_is_not_finished_as_done(home, owner, family):
     account_id = ok(owner.get("/api/me"))["id"]
     with home.app.state.database.write() as db:

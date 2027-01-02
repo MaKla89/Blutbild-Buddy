@@ -206,6 +206,7 @@ Every person has exactly one owner. The owner can share the person with other ac
 - The server checks access on every request. Hiding a button is never the only protection.
 - Asking for something without access gives the same answer as asking for something that does not exist.
 - Conversations with the assistant belong to the account that wrote them. Even the person’s owner cannot read them.
+- Deleting a conversation stops its unanswered question tasks. An answer is saved only while the same task, message, conversation, account and person still belong together.
 - If sharing ends, access ends at once, including open pages and running tasks started by that account. Its list of tasks no longer shows anything about that person.
 - Retrying a model task only affects tasks of the calling account and people it can still access. Changing the model settings as an administrator retries all tasks.
 - If “edit” becomes “view”, tasks of that account that would change something are stopped. Questions to the assistant go on.
