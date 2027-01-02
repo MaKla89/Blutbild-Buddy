@@ -76,8 +76,8 @@ def averages(rows: list[Reading], knowledge: Knowledge, today: date) -> list[Ave
     only changes with the readings. How old it is shows its date.
 
     The newest reading decides the display unit. A checked conversion makes values
-    in mg/dl and mmol/l comparable. If there is only one reading, its value is used
-    without rounding or weighting.
+    in mg/dl and mmol/l comparable. If there is only one reading, or all readings are equal,
+    their common value is used without rounding or weighting.
     """
     rows = [one for one in rows if one.day <= today]
     if not rows:
@@ -99,7 +99,7 @@ def averages(rows: list[Reading], knowledge: Knowledge, today: date) -> list[Ave
         converted = _in_one_unit(group, knowledge)
         if converted is None:
             continue
-        value = converted[0] if len(converted) == 1 else round(
+        value = converted[0] if len(converted) == 1 or len(set(converted)) == 1 else round(
             sum(converted) / len(converted), 2)
         last = group[-1]
         found.append(Average(
