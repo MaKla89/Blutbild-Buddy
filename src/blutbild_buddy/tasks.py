@@ -92,9 +92,16 @@ def end_all(db: Session, account_id: str) -> None:
         finish(db, task, "stopped")
 
 
-def try_now(db: Session) -> None:
-    db.execute(update(Task).where(Task.state == "no_model")
-               .values(state="waiting", next_try_at=None))
+def try_now(db: Session, account_id: str | None = None, person_ids=()) -> None:
+    """Retry model tasks, optionally only those of one account and its visible people.
+
+    Without `account_id`, this is the administrator's global model-settings retry.
+    """
+    where = Task.state == "no_model"
+    if account_id is not None:
+        where &= Task.account_id == account_id
+        where &= or_(Task.person_id.is_(None), Task.person_id.in_(person_ids))
+    db.execute(update(Task).where(where).values(state="waiting", next_try_at=None))
 
 
 def out(task: Task, person_name: str | None = None) -> dict:

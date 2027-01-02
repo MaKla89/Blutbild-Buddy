@@ -10,7 +10,7 @@ import pytest
 from conftest import ok, refused
 from fastapi.routing import APIRoute
 
-from blutbild_buddy import access, samples
+from blutbild_buddy import access, samples, tasks
 
 PUBLIC = {
     ("GET", "/api/health"), ("GET", "/api/start"), ("POST", "/api/setup"),
@@ -286,3 +286,27 @@ def test_other_websites_cannot_trigger_changes(family, headers):
         f"/api/people/{family['person']}/delete", json={"name": "Alex Sample"}, headers=headers)
     refused(answer, 403, "wrong_origin")
     ok(family["owner"].get(f"/api/people/{family['person']}"))
+
+
+def test_retry_is_limited_to_the_callers_own_accessible_tasks(family, home):
+    owner, stranger = family["owner"], family["stranger"]
+    owner_id, stranger_id = (ok(one.get("/api/me"))["id"] for one in (owner, stranger))
+    with home.app.state.database.write() as db:
+        own = tasks.add(db, "texts", owner_id, family["person"])
+        other_global = tasks.add(db, "texts", stranger_id)
+        other_person = tasks.add(db, "texts", stranger_id, family["person"])
+        for one in (own, other_global, other_person):
+            one.state = "no_model"
+        db.commit()
+        ids = own.id, other_global.id, other_person.id
+
+    ok(stranger.post("/api/tasks/try"))
+    with home.app.state.database.read() as db:
+        assert [db.get(tasks.Task, one).state for one in ids] == ["no_model", "waiting", "no_model"]
+
+    with home.app.state.database.write() as db:
+        db.get(tasks.Task, ids[1]).state = "no_model"
+        db.commit()
+    ok(owner.post("/api/tasks/try"))
+    with home.app.state.database.read() as db:
+        assert [db.get(tasks.Task, one).state for one in ids] == ["waiting", "no_model", "no_model"]
