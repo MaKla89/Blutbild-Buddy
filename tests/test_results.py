@@ -228,6 +228,15 @@ def test_excel_keeps_high_precision_signed_values_and_ranges(owner, base):
     assert row[7] == "1.23456789 – 9.87654321"
 
 
+def test_excel_keeps_printed_range_when_assessment_uses_none(owner, base):
+    add(owner, base, "glucose", "100", "mg/dl", "70-140")
+    answer = owner.get(f"{base}/results.xlsx?language=en")
+    book = load_workbook(io.BytesIO(answer.content))
+    row = list(book["Results"].iter_rows(values_only=True))[1]
+    assert row[7] is None  # no range counts for non-fasting glucose
+    assert row[-1] == "70-140"  # the original report range is still exported
+
+
 def test_other_people_cannot_be_reached_through_an_id(family, owner, base):
     result = add(owner, base, "potassium", "4", "mmol/l")
     other = ok(owner.post("/api/people", json={"name": "Robin Sample"}))["id"]
