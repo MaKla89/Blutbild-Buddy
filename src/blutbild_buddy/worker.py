@@ -73,14 +73,29 @@ class Run:
         if self._client is not None:
             self._client.stop()
 
-    def check(self) -> None:
-        """Between two steps: stop, or let something more urgent go first."""
-        with self.database.read() as db:
-            stopped = db.scalar(select(Task.stop).where(Task.id == self.task_id))
-            urgent = db.scalar(select(Task.id).where(
-                Task.state == "waiting", Task.priority < self.priority).limit(1))
+    def check_stop(self, db=None) -> None:
+        """Stop without changing the normal priority of the queue.
+
+        A write transaction can pass its own session, so the stop flag is checked
+        in the same transaction as the write that follows it.
+        """
+        if db is None:
+            with self.database.read() as session:
+                self.check_stop(session)
+            return
+        stopped = db.scalar(select(Task.stop).where(Task.id == self.task_id))
         if stopped is not False or self.worker.ending.is_set():
             raise llm.Stopped
+
+    def check(self, db=None) -> None:
+        """Between two steps: stop, or let something more urgent go first."""
+        if db is None:
+            with self.database.read() as session:
+                self.check(session)
+            return
+        self.check_stop(db)
+        urgent = db.scalar(select(Task.id).where(
+            Task.state == "waiting", Task.priority < self.priority).limit(1))
         if urgent:
             raise Later
 
@@ -90,6 +105,7 @@ class Run:
             self.payload |= payload
             self.payload.pop("tried", None)
         with self.database.write() as db:
+            self.check_stop(db)
             values = {"done": done, "payload": self.payload}
             if total is not None:
                 values["total"] = total
@@ -115,9 +131,18 @@ class TaskWorker:
 
     def _one(self) -> bool:
         with self.database.write() as db:
-            task = db.scalar(select(Task).where(Task.state == "waiting").order_by(
-                Task.priority, Task.created_at, Task.id).limit(1))
+            # A stop can race with a task being queued. Never start that work.
+            stopped = list(db.scalars(select(Task).where(
+                Task.state.in_(("waiting", "no_model")), Task.stop.is_(True))))
+            for one in stopped:
+                tasks.finish(db, one, "stopped")
+            task = db.scalar(select(Task).where(
+                Task.state == "waiting", Task.stop.is_(False)).order_by(
+                    Task.priority, Task.created_at, Task.id).limit(1))
             if task is None:
+                if stopped:
+                    db.commit()
+                    return True
                 return False
             task.state, task.started_at = "running", task.started_at or now()
             run = Run(self, task.id)
@@ -167,6 +192,8 @@ class TaskWorker:
         with self.database.write() as db:
             task = db.get(Task, run.task_id)
             if task is not None:
+                if task.stop or task.state == "stopped":
+                    state, error, outcome = "stopped", "stopped", None
                 tasks.finish(db, task, state, error, outcome)
                 db.commit()
         if run.kind == home_files.KIND and state != "done":
@@ -174,7 +201,13 @@ class TaskWorker:
 
     def _put_back(self, run: Run) -> None:
         with self.database.write() as db:
-            db.execute(update(Task).where(Task.id == run.task_id).values(state="waiting"))
+            task = db.get(Task, run.task_id)
+            if task is None:
+                return
+            if task.stop or task.state == "stopped":
+                tasks.finish(db, task, "stopped")
+            elif task.state == "running":
+                task.state = "waiting"
             self._report_waits(db, run)
             db.commit()
 
@@ -193,6 +226,10 @@ class TaskWorker:
         with self.database.write() as db:
             task = db.get(Task, run.task_id)
             if task is None:
+                return
+            if task.stop or task.state == "stopped":
+                tasks.finish(db, task, "stopped")
+                db.commit()
                 return
             minutes = 1 if tried <= QUICK_TRIES else 15
             task.state, task.error = "no_model", code

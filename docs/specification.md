@@ -839,7 +839,7 @@ The app remembers what the server can do and uses only that.
 - Loading a model for several minutes counts as waiting, not as an error.
 - If the computer is off, tasks show “Waiting for the language model” and continue by themselves later. This does not use up their attempts, and all other parts of the app keep working.
 - The app looks for the model only while tasks are waiting, first every minute, later every 15 minutes. “Try now” checks at once. If the program answers but fails more than ten times in a row, the task ends with an error.
-- Stopping a task also closes the request, so that the graphics card is free again.
+- Stopping a task also closes the request, so that the graphics card is free again. A stopped task is never finished as `done`, even if its last model answer arrives at the same time. After a restart, a stopped running task stays stopped; only an interrupted task without a stop request goes on.
 - One request runs at a time, so other programs can use the model too.
 
 **Basalt**
