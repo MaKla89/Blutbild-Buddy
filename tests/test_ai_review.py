@@ -60,6 +60,39 @@ def unsure_page():
 
 
 @pytest.mark.usefixtures("no_text")
+def test_stopped_ai_review_does_not_apply(owner, base, home, model, monkeypatch):
+    from blutbild_buddy.worker import Run
+
+    page, first = unsure_page()
+    model.otherwise = first
+    report = upload(owner, base, page)
+    home.work()
+    before = get(owner, base, report)
+    before_results = results(owner, base)
+    model.truth = copied(page)
+    ok(owner.post(f"{base}/reports/{report}/ai_review"))
+    task = next(one for one in ok(owner.get("/api/tasks"))["tasks"]
+                if one["kind"] == "review" and one["state"] in ("waiting", "running", "no_model"))
+    total = len(questions(before))
+    original = Run.progress
+    calls = 0
+
+    def stop_after_last(self, *args, **kwargs):
+        nonlocal calls
+        original(self, *args, **kwargs)
+        calls += 1
+        if self.kind == "review" and calls == total + 1:
+            ok(owner.post(f"/api/tasks/{task['id']}/stop"))
+
+    monkeypatch.setattr(Run, "progress", stop_after_last)
+    home.work()
+    assert calls == total + 1
+    found = next(one for one in ok(owner.get("/api/tasks"))["tasks"] if one["id"] == task["id"])
+    assert (found["state"], found["error"]) == ("stopped", "stopped")
+    assert results(owner, base) == before_results
+
+
+@pytest.mark.usefixtures("no_text")
 def test_clear_answers_count_at_once_and_are_marked(owner, base, home, model):
     page, first = unsure_page()
     report, before = read(owner, base, home, model, page, first)

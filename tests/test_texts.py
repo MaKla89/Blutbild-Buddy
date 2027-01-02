@@ -708,6 +708,31 @@ def test_connection_test(family, home, model):
     assert (steps[-1]["step"], steps[-1]["error"]) == ("reach", "unreachable")
 
 
+def test_stopped_model_test_does_not_save_settings(family, home, model, monkeypatch):
+    from blutbild_buddy import jobs
+
+    admin = family["admin"]
+    account_id = ok(admin.get("/api/me"))["id"]
+    with home.app.state.database.write() as db:
+        task = tasks.add(db, "test", account_id)
+        task.state = "running"
+        db.commit()
+        task_id = task.id
+    run = Run(TaskWorker(home.app.state.database), task_id)
+
+    def test_and_stop(*_args, **_kwargs):
+        with run.database.write() as db:
+            db.get(tasks.Task, run.task_id).stop = True
+            db.commit()
+        return {"ok": True, "answers": "schema", "steps": []}
+
+    monkeypatch.setattr(jobs.modeltest, "test", test_and_stop)
+    with pytest.raises(llm.Stopped):
+        jobs.test_model(run)
+    with home.app.state.database.read() as db:
+        assert not load_model(db).tested
+
+
 def test_the_test_finds_the_context_length(family, home, model):
     admin = family["admin"]
 
