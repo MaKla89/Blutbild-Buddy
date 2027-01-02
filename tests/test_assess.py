@@ -7,9 +7,9 @@ import pytest
 
 from blutbild_buddy import records
 from blutbild_buddy.assess import Profile, area_of, assess, judge, months_before
-from blutbild_buddy.knowledge import store
+from blutbild_buddy.knowledge import checks, store
 from blutbild_buddy.knowledge.lookup import Knowledge
-from blutbild_buddy.knowledge.model import Review
+from blutbild_buddy.knowledge.model import Limit, Review
 
 TODAY = date(2026, 12, 1)
 WOMAN = Profile(date(1974, 5, 6), "female")
@@ -225,6 +225,50 @@ def test_home_personal_target_does_not_change_current_result_by_notable_flag():
     assert not found.seen[notable.id].notable
     assert found.current["systolic"].result.id == plain.id
     assert not found.risks
+
+
+def test_non_fasting_glucose_never_becomes_notable():
+    personal = SimpleNamespace(low=None, high=180, unit="mg/dl", expected=None, highest_titer=None)
+    one = result("glucose", "250", "mg/dl", "70-99")
+    found = look([one], personal={"glucose": personal})
+    judged = found.seen[one.id]
+    assert (judged.status, judged.notable, judged.act_soon) == ("above", False, False)
+    area_found = next(one for one in found.areas if one.id == "sugar")
+    assert area_found.status == "watch"
+    risk = next(one for one in found.risks if one.key == "outside:glucose")
+    assert (risk.urgency, risk.reason) == ("watch", "once")
+
+
+def test_urgency_is_known_only_on_the_final_side():
+    review = Review(state="checked", source="test", reviewer="source-check", date=date.today())
+    marker = next(one for one in store.shipped().markers if one.id == "testosterone_free")
+    plain = marker.model_copy(update={"limits": [
+        Limit(level="act_soon", side="above", value=100, unit="pg/ml", review=review),
+        Limit(level="notable", side="below", value=10, unit="pg/ml", review=review),
+    ]})
+    package = store.with_entry(store.shipped(), "markers", plain)
+    assert not checks.check(package)
+    one = result("testosterone_free", "5", "pg/ml", "")
+    found = look([one], knowledge=Knowledge(package))
+    assert found.seen[one.id].status == "below"
+    assert not found.seen[one.id].urgency_known
+    risk = next(one for one in found.risks if one.key == "outside:testosterone_free")
+    assert (risk.urgency_known, risk.without_limit) == (False, ["testosterone_free"])
+
+
+def test_grouped_blood_pressure_risk_keeps_unknown_urgency():
+    package = store.shipped()
+    diastolic = next(one for one in package.markers if one.id == "diastolic")
+    plain = diastolic.model_copy(update={"limits": [
+        one.model_copy(update={"review": one.review.model_copy(update={"state": "unchecked"})})
+        if one.level == "act_soon" else one for one in diastolic.limits
+    ]})
+    package = store.with_entry(package, "markers", plain)
+    assert not checks.check(package)
+    found = look([result("systolic", "160", "mmHg"), result("diastolic", "100", "mmHg")],
+                 knowledge=Knowledge(package))
+    risk = next(one for one in found.risks if one.key == "outside:systolic")
+    assert (risk.urgency_known, risk.without_limit) == (False, ["diastolic"])
 
 
 def test_unchecked_ranges_and_limits_never_alarm():

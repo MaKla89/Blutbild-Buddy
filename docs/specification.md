@@ -286,7 +286,7 @@ Weight is no longer edited in the person profile. The old profile value remains 
 **Glucose from the laboratory** is either fasting or not fasting. There is no third marker for “not stated”.
 
 - Fasting glucose has its usual range and limits.
-- Glucose that is not fasting has no range, because none is generally agreed. The range printed in the report does not count either, because laboratories often print the one for fasting. It is not judged, and never “Notable”. Only the limits for “Act soon” stay, below 2.5 and above 20 mmol/l. A personal range still counts.
+- Glucose that is not fasting has no range, because none is generally agreed. The range printed in the report does not count either, because laboratories often print the one for fasting. It is not judged, and never “Notable”. Only the limits for “Act soon” stay, below 2.5 and above 20 mmol/l. A personal range still counts for status, but never enables “Notable”.
 - If the report does not say which one it is, the review asks. An answer goes for one blood sample and is never remembered for the next one. A second copy of a value that was answered is not asked about.
 - Values that version 2.8 or older saved without this statement are not guessed. The data check asks once for each of them. Until then they are marked “fasting?”, are not judged except beyond the limits for “Act soon”, and are left out of the charts with readings from home.
 
@@ -511,7 +511,7 @@ Trends and clear changes are looked for in each unit on its own if units cannot 
 - A risk stays visible even if the language model has not written a text.
 - Several results with the same cause are grouped. Nothing is hidden because a maximum number is reached.
 - A risk is open until its rule no longer applies or the results behind it were clarified with a doctor. A user can also mark it as “discussed”, with a date and a note. That alone changes nothing.
-- **If a marker has no checked limit for “Act soon”, the risk says that the app cannot judge the urgency, and names the marker.** It must not say “not urgent”.
+- **If a marker has no checked limit for “Act soon”, the risk says that the app cannot judge the urgency, and names the marker.** It must not say “not urgent”. When risks are grouped, every marker without such a limit is named.
 - “No open risks” is only said if there are saved results. Without any, the page says that there is nothing to check yet.
 
 ### Clarified with a doctor

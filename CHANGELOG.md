@@ -7,6 +7,7 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- **Non-fasting glucose never becomes “Notable”, and grouped risks keep the urgency uncertainty of every marker behind them.**
 - **A stopped text or holistic-analysis task no longer starts another model turn for a rewrite.** The answer is still not saved after a stop.
 - **A home result within its personal target no longer changes which same-day result is current just because it crosses a checked Notable limit.** Laboratory results keep the checked-limit behavior.
 - **The Excel export no longer rounds high-precision signed values or reference ranges** to six significant digits. The shared formatting used in texts is unchanged.
