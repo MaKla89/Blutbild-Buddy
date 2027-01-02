@@ -82,6 +82,7 @@ def read_report(run: Run) -> dict:
              for number in range(1, count + 1)]
     meant = _meanings(run, client, pages, count)
     with run.database.write() as db:
+        run.check_stop(db)
         report = db.get(Report, run.report_id)
         if report is None:
             raise llm.Stopped
@@ -128,6 +129,7 @@ def _from_home(run: Run, client, count: int) -> list[str]:
     kinds = run.payload["home"]
     if kinds:
         with run.database.write() as db:
+            run.check_stop(db)
             report = db.get(Report, run.report_id)
             if report is None:
                 raise llm.Stopped
@@ -174,6 +176,7 @@ def review_report(run: Run) -> dict:
         answers[one.key] = aireview.ask(client, pictures, large, small, part, one)
         run.progress(sum(each.key in answers for each in questions), answers=answers)
     with run.database.write() as db:
+        run.check_stop(db)
         report = db.get(Report, run.report_id)
         account = db.get(Account, run.account_id)
         if report is None or account is None or report.state != "review":
@@ -309,6 +312,7 @@ def _check_report(run: Run, report_id: str, before: int, total: int) -> tuple[in
             pictures.second_look(page), part, one)}
         keep()
     with run.database.write() as db:
+        run.check_stop(db)
         report = _finished(db, report_id)
         if report.reading != reading or db.get(Check, report_id) is None:
             raise _Gone
@@ -479,12 +483,14 @@ def test_model(run: Run) -> dict:
 
     def report(steps: list[dict]) -> None:
         with run.database.write() as db:
+            run.check_stop(db)
             db.get(Task, run.task_id).outcome = {"steps": steps}
             db.commit()
 
     outcome = modeltest.test(client, areas, report, model.effort and (
         lambda: run.client_for(model, model.text_model or model.model, effort=model.effort)))
     with run.database.write() as db:
+        run.check_stop(db)
         now = settings.load_model(db)
         if (now.url, now.model) == (model.url, model.model):
             # Both models get the same settings, so the smaller one counts.
