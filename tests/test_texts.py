@@ -330,6 +330,27 @@ def test_a_stopped_question_does_not_make_another_model_turn(owner, base, home, 
     assert answer["text"] == "" and answer["state"] == "stopped"
 
 
+def test_a_stopped_text_does_not_make_a_rewrite_turn(owner, base, home, model):
+    calls = 0
+
+    def stop_and_bad(_body):
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            task = ok(owner.get("/api/tasks"))["tasks"][0]
+            ok(owner.post(f"/api/tasks/{task['id']}/stop"))
+            return "Dein LDL ist 999."
+        return "Dein LDL ist zu hoch."
+
+    model.otherwise = stop_and_bad
+    ok(write(owner, base, "interpretation", key="ldl_cholesterol"))
+    home.work()
+    assert len(model.requests) == 1
+    task = ok(owner.get("/api/tasks"))["tasks"][0]
+    assert (task["state"], task["error"]) == ("stopped", "stopped")
+    assert ("interpretation", "ldl_cholesterol") not in texts(owner, base)
+
+
 def test_a_stopped_task_is_not_finished_as_done(home, owner, family):
     account_id = ok(owner.get("/api/me"))["id"]
     with home.app.state.database.write() as db:

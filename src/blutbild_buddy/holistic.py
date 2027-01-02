@@ -72,13 +72,15 @@ SCHEMA = {
 }
 
 
-def write(client: llm.Client, about: Facts) -> dict:
+def write(client: llm.Client, about: Facts, check=None) -> dict:
     """The checked analysis. In its texts, [1] means the first of the results `behind` it."""
     known, refs = assistant.fitting(client, about, [], [SYSTEM, QUESTION])
     system = SYSTEM.replace("{language}", LANGUAGE[about.language]) + known
     names, history, question = about.names(), [], QUESTION
     kept: dict | None = None  # what is left without the ideas with a mistake
     for _attempt in range(2):
+        if check:
+            check()
         try:
             answer = client.write(system, question, SCHEMA, history,
                                   temperature=assistant.TEMPERATURE, long=True)

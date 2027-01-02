@@ -805,7 +805,7 @@ class NumbersWrong(llm.ModelError):
 
 
 def write(client: llm.Client, kind: str, name: str, language: str, facts: str,
-          names: list[str]) -> dict:
+          names: list[str], check=None) -> dict:
     """The checked text. Written again once if a number is not in the facts."""
     system = COMMON.replace("{language}", LANGUAGE[language])
     task = TASKS[kind].replace("{name}", name)
@@ -813,6 +813,8 @@ def write(client: llm.Client, kind: str, name: str, language: str, facts: str,
     question = f"{task}\n\nFACTS\n{facts}"
     history: list[dict] = []
     for attempt in range(2):
+        if check:
+            check()
         answer = client.write(system, question, RISK_SCHEMA if kind == "risk" else None,
                               history)
         try:

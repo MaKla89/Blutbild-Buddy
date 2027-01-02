@@ -412,9 +412,10 @@ def _write_text(run: Run, kind: str, key: str, language: str) -> None:
             name = getattr(names[key].name, language) if key in names else ""
     client = run.client(writing=True)
     if kind == "holistic":
-        content = holistic.write(client, about)
+        content = holistic.write(client, about, check=run.check)
     else:
-        content = texts.write(client, kind, name, language, facts, texts.marker_names(knowledge))
+        content = texts.write(client, kind, name, language, facts, texts.marker_names(knowledge),
+                              check=run.check)
     if sources:
         content["sources"] = sources
     run.check_stop()
