@@ -183,6 +183,9 @@ def test_numbers_of_ranges_keep_their_digits(home):
 
     assert shown(150000, 1234567) == "150000 – 1234567"
     assert shown(3.5, 5.125, "de") == "3,5 – 5,125"
+    assert shown(1.23456789, 9.87654321) == "1.23456789 – 9.87654321"
+    assert shown(0.123456789, None) == "≥ 0.123456789"
+    assert shown(0.123456789, None, "de") == "≥ 0,123456789"
 
 
 # What a person undoes comes back as it was

@@ -219,6 +219,15 @@ def test_excel(owner, base):
     assert crp[12] == "'=1+1"
 
 
+def test_excel_keeps_high_precision_signed_values_and_ranges(owner, base):
+    add(owner, base, "crp", "<0.123456789", "mg/l", "1.23456789-9.87654321")
+    answer = owner.get(f"{base}/results.xlsx?language=en")
+    book = load_workbook(io.BytesIO(answer.content))
+    row = list(book["Results"].iter_rows(values_only=True))[1]
+    assert row[5] == "< 0.123456789"
+    assert row[7] == "1.23456789 – 9.87654321"
+
+
 def test_other_people_cannot_be_reached_through_an_id(family, owner, base):
     result = add(owner, base, "potassium", "4", "mmol/l")
     other = ok(owner.post("/api/people", json={"name": "Robin Sample"}))["id"]

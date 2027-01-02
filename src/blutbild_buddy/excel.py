@@ -1,12 +1,13 @@
 """All results of one person as an Excel file."""
 
 import io
+from decimal import Decimal
 
 from openpyxl import Workbook
 from openpyxl.cell import WriteOnlyCell
 from openpyxl.styles import Font
 
-from blutbild_buddy import medication, numbers
+from blutbild_buddy import medication
 from blutbild_buddy.assess import area_of
 from blutbild_buddy.knowledge import names
 from blutbild_buddy.records import result_value
@@ -71,6 +72,24 @@ def _text(value) -> object:
     return "'" + value if isinstance(value, str) and value[:1] in {*"=+-@\t"} else value
 
 
+def _number(value: float, language: str) -> str:
+    """The stored float without the six-significant-digit rounding of prose."""
+    text = repr(float(value))
+    if "e" in text:
+        text = format(Decimal(text), "f")
+    if text.endswith(".0"):
+        text = text[:-2]
+    return text.replace(".", ",") if language == "de" else text
+
+
+def _result_value(one, knowledge, language: str):
+    # An unsigned number stays a numeric cell. A signed number is text, so it
+    # must not go through the formatter used in language-model facts.
+    if one.kind == "number" and one.sign:
+        return f"{one.sign} {_number(one.value, language)}"
+    return result_value(one, knowledge, language)
+
+
 def range_text(used, knowledge, language: str) -> str:
     if used is None:
         return ""
@@ -79,7 +98,7 @@ def range_text(used, knowledge, language: str) -> str:
                           else one for one in used.words)
     if used.titer:
         return f"≤ 1:{used.titer}"
-    low, high = (None if one is None else numbers.written(one, language)
+    low, high = (None if one is None else _number(one, language)
                  for one in (used.low, used.high))
     if low is None:
         return f"≤ {high}"
@@ -118,7 +137,7 @@ def workbook(knowledge, results, findings, assessment, language: str, readings=(
             one.date, one.time or "", (getattr(marker.name, language)
              + (words["fasting_open"] if names.fasting_open(one) else "")) if marker else one.name,
             one.printed.get("name", ""), area(area_of(knowledge, one)),
-            result_value(one, knowledge, language), one.unit or "",
+            _result_value(one, knowledge, language), one.unit or "",
             range_text(judged.used, knowledge, language),
             words[judged.used.source] if judged.used else "", words[judged.status],
             words[one.used], words[one.corrected], one.note, words[bool(one.ai)],

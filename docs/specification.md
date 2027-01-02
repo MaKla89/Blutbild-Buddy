@@ -942,7 +942,7 @@ The app sends nothing to the internet by itself. The only outgoing connection is
 
 - Deleting a person removes results, files, texts and all conversations about them. The app asks for the name first and says that older backups still contain the data.
 - Deleting a report removes its file, results and findings, and also what the history of changes says about them.
-- All results, findings, blood pressure readings, home glucose readings, home weight readings, medication and personal ranges can be saved as an Excel file, with all notes. For each result it also says from which report and laboratory it is, and whether its date is the day of the sample or of the report. Numbers keep all their digits.
+- All results, findings, blood pressure readings, home glucose readings, home weight readings, medication and personal ranges can be saved as an Excel file, with all notes. For each result it also says from which report and laboratory it is, and whether its date is the day of the sample or of the report. Numbers are not rounded to six significant digits: signed values and ranges use a round-trip-safe representation of the stored number, and ordinary numeric cells remain numeric.
 
 ## Licences and credits
 
