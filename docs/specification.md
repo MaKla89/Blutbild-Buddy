@@ -455,6 +455,8 @@ Fixed rules decide every status and every urgency. The numbers in this section a
 | Not as expected | Differs from the expected result in words, or is above the highest expected titer |
 | Not assessed | No usable range, an uncertain “<” value, or a marker that is not to be judged |
 
+- For laboratory results, a checked “Notable” limit takes precedence over a containing printed or personal range. Crossing it makes the result above or below, so the area and risk rules also react. For home readings, a personal target still counts first. An unchecked limit never has this effect.
+
 **Status of an area on the body map.** The first rule that applies decides:
 
 | Order | Status | Rule |
