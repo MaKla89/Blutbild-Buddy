@@ -5,6 +5,10 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- **A checked “Notable” limit no longer gets hidden by a containing laboratory printed or personal range.** The result, body-map area and risk list now use the same fixed-rule decision. Home-reading personal targets and unchecked limits keep their existing behavior.
+
 ## [v3.0.0] — 2027-01-01
 
 *Keep track of your medication, and every text now knows everything that you have saved.*
