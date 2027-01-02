@@ -221,35 +221,38 @@ def judge(knowledge: Knowledge, result, profile: Profile, personal=None) -> Judg
     if age is None or age >= ADULT:
         for side in ("above", "below"):
             limit = _limits(knowledge, marker, result, "act_soon", side)
-            if limit and status in (side, "unknown"):
-                known = True
             if limit and _beyond(result, limit[1], side):
-                act_soon = known = True
+                act_soon = True
                 # Also if no range was printed: beyond this limit it is certain.
                 status, reason = (side, "") if status == "unknown" else (status, reason)
-            limit = _limits(knowledge, marker, result, "notable", side)
-            home_target = (status == "within" and used and used.source in ("personal", "printed")
-                           and marker is not None and marker.material == "body")
-            if limit and _beyond(result, limit[1], side):
-                if not home_target:
-                    notable = True
-                # For laboratory results, a checked limit wins over a containing range.
-                # Home readings keep their personal targets, as their own rules require.
-                if status == "unknown" or (
-                        status == "within" and used and used.source in ("personal", "printed")
-                        and marker is not None and marker.material != "body"):
-                    status, reason = side, ""
-            elif limit is None and used and used.checked and status == side:
-                bound = used.high if side == "above" else used.low
-                margin = abs(bound) * knowledge.rules["notable_percent"] / 100
-                notable |= _beyond(result, bound + (margin if side == "above" else -margin), side)
-        if status in ("above", "below"):
-            known = known or _limits(knowledge, marker, result, "act_soon", status) is not None
+            if marker is None or marker.id != names.NOT_FASTING:
+                limit = _limits(knowledge, marker, result, "notable", side)
+                home_target = (status == "within" and used
+                               and used.source in ("personal", "printed")
+                               and marker is not None and marker.material == "body")
+                if limit and _beyond(result, limit[1], side):
+                    if not home_target:
+                        notable = True
+                    # For laboratory results, a checked limit wins over a containing range.
+                    # Home readings keep their personal targets, as their own rules require.
+                    if status == "unknown" or (
+                            status == "within" and used
+                            and used.source in ("personal", "printed")
+                            and marker is not None and marker.material != "body"):
+                        status, reason = side, ""
+                elif limit is None and used and used.checked and status == side:
+                    bound = used.high if side == "above" else used.low
+                    margin = abs(bound) * knowledge.rules["notable_percent"] / 100
+                    notable |= _beyond(
+                        result, bound + (margin if side == "above" else -margin), side)
     if act_soon and status == "within":
         # Better one alarm too many than none.
         status = "above" if any(
             limit and _beyond(result, limit[1], "above")
             for limit in [_limits(knowledge, marker, result, "act_soon", "above")]) else "below"
+    if (age is None or age >= ADULT) and status in ("above", "below"):
+        # Urgency is known only for a checked Act-soon limit on the final side.
+        known = _limits(knowledge, marker, result, "act_soon", status) is not None
     if status == "unknown":
         return Judged("unknown", reason or "no_range", used)
     harmless = marker is not None and not act_soon and marker.material != "body" and (
@@ -618,6 +621,9 @@ def _together(risks: list[Risk]) -> list[Risk]:
             upper.urgency, upper.reason = worse.urgency, worse.reason
             upper.markers += lower.markers
             upper.results += lower.results
+            upper.without_limit = list(dict.fromkeys(
+                [*upper.without_limit, *lower.without_limit]))
+            upper.urgency_known = upper.urgency_known and lower.urgency_known
             del found[lower.key]
     return list(found.values())
 
