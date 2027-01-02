@@ -65,6 +65,27 @@ def test_only_ideas_without_mistakes_are_shown(owner, base, home, model):  # noq
     assert "9,8" in again and "R2" not in again
 
 
+def test_a_stopped_analysis_does_not_make_a_rewrite_turn(owner, base, home, model):  # noqa: F811
+    calls = 0
+
+    def stop_and_bad(_body):
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            task = ok(owner.get("/api/tasks"))["tasks"][0]
+            ok(owner.post(f"/api/tasks/{task['id']}/stop"))
+            return analysis(idea(), summary="LDL ist 999.")
+        return analysis()
+
+    model.otherwise = stop_and_bad
+    ok(write(owner, base, "holistic", key=""))
+    home.work()
+    assert len(model.requests) == 1
+    task = ok(owner.get("/api/tasks"))["tasks"][0]
+    assert (task["state"], task["error"]) == ("stopped", "stopped")
+    assert saved(owner, base) is None
+
+
 def test_a_worse_second_attempt_keeps_the_first(owner, base, home, model):  # noqa: F811
     first = analysis(idea(), idea("Erfunden", "Kalium ist 9,8 mmol/l [R2]."))
     for second in ("no JSON", (400, "context too long"), analysis(idea(), summary="Es ist 999.")):
