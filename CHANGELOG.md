@@ -5,6 +5,10 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- **The Excel export no longer rounds high-precision signed values or reference ranges** to six significant digits. The shared formatting used in texts is unchanged.
+
 ## [v3.0.0] — 2027-01-01
 
 *Keep track of your medication, and every text now knows everything that you have saved.*
