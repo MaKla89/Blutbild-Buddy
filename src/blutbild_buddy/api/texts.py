@@ -295,7 +295,15 @@ def decide(conversation_id: str, message_id: int, number: int, body: DecidedIn, 
 
 @router.delete("/people/{person_id}/conversations/{conversation_id}")
 def delete_conversation(conversation_id: str, access: Viewer, db: Db):
-    db.delete(_conversation(db, access, conversation_id))
+    conversation = _conversation(db, access, conversation_id)
+    for message in db.scalars(select(Message).where(Message.conversation_id == conversation.id)):
+        task = db.get(Task, message.task_id) if message.task_id else None
+        if (task is not None and task.state in tasks.ACTIVE
+                and task.payload.get("message") == message.id
+                and (task.account_id, task.person_id)
+                == (conversation.account_id, conversation.person_id)):
+            tasks.stop(db, task)
+    db.delete(conversation)
     db.commit()
     return {"ok": True}
 

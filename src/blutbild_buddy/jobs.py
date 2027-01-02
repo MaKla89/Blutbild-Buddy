@@ -426,14 +426,25 @@ def _write_text(run: Run, kind: str, key: str, language: str) -> None:
             db.commit()
 
 
+def _question_message(db, run: Run) -> tuple[Message, Conversation, Person]:
+    """The question must still belong to this task, account and person."""
+    task = db.get(Task, run.task_id)
+    message = db.get(Message, run.payload["message"])
+    conversation = db.get(Conversation, message.conversation_id) if message is not None else None
+    person = db.get(Person, run.person_id)
+    if (task is None or message is None or conversation is None or person is None
+            or message.task_id != run.task_id
+            or (task.account_id, task.person_id) != (run.account_id, run.person_id)
+            or (conversation.account_id, conversation.person_id)
+            != (run.account_id, run.person_id)):
+        raise llm.Stopped
+    return message, conversation, person
+
+
 def answer_question(run: Run) -> dict:
     run.check_stop()
     with run.database.read() as db:
-        message = db.get(Message, run.payload["message"])
-        person = db.get(Person, run.person_id)
-        if message is None or person is None:
-            raise llm.Stopped
-        conversation = db.get(Conversation, message.conversation_id)
+        message, conversation, person = _question_message(db, run)
         earlier = list(db.scalars(select(Message).where(
             Message.conversation_id == conversation.id, Message.id < message.id, Message.text != "")
             .order_by(Message.id)))
@@ -460,12 +471,11 @@ def answer_question(run: Run) -> dict:
     run.check_stop()
     with run.database.write() as db:
         run.check_stop(db)
-        message = db.get(Message, run.payload["message"])
-        if message is not None:
-            message.text, message.sources = text, sources
-            message.suggestions = suggestions or None
-            message.forgotten = forgotten
-            db.commit()
+        message, _conversation, _person = _question_message(db, run)
+        message.text, message.sources = text, sources
+        message.suggestions = suggestions or None
+        message.forgotten = forgotten
+        db.commit()
     return {}
 
 
